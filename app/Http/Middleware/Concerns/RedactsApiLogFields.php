@@ -102,6 +102,11 @@ trait RedactsApiLogFields
         'id', 'ids', 'order_id', 'order_ids', 'product_id', 'variant_id', 'store_id', 'customer_id',
         'user_id', 'category_id', 'segment_id', 'plan_id', 'parent_id', 'shipment_id', 'hold_id',
         'wave_id', 'tier_id', 'delivery_boy_id',
+        /* `INV-001`/`INV-003`, 2026-12-15: the warehouse WRITE doors. A warehouse id is a bounded
+           non-sensitive integer exactly like `hold_id` and `wave_id` above, and the one door whose
+           whole subject is WHICH warehouse would otherwise log a move with its quantity and its
+           product and not its two ends -- a line that reads as complete and is not. */
+        'warehouse_id', 'from_warehouse_id', 'to_warehouse_id',
         // pagination
         'page', 'per_page', 'current_page', 'last_page',
         // result counts -- "keep result counts" is half of what the log is for
@@ -120,6 +125,14 @@ trait RedactsApiLogFields
     private const LOGGABLE_TEXT = [
         'status', 'message', 'success', 'kind', 'type', 'locale', 'rtl', 'method', 'surface',
         'created_at', 'updated_at', 'timestamp',
+        /* 2026-12-15. `outcome` -- the refusal reason the warehouse WRITE doors return beside their
+           sentence, and an "enumerated outcome" in this list's own words above. It is added because
+           OMITTING it was the worse of the two options, not merely a smaller good: the omission
+           form carries the length (`[omitted:string(25)]`), so the refusals were already
+           distinguishable from the log by how long their names are, while the reason itself was
+           unreadable. The human sentence is already logged through `message`, so this discloses no
+           string the line did not already carry. */
+        'outcome',
     ];
 
     /** The most bytes one log LINE may carry, after the allowlist has already shrunk it. */

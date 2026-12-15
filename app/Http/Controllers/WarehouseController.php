@@ -127,6 +127,24 @@ class WarehouseController extends Controller
     public const REFUSED_NOT_INSTALLED =
         'Warehouses are not available on this installation yet. Ask your administrator to enable them.';
 
+    /*
+     * THE FOUR PARSE REFUSALS, PROMOTED FOR THE SAME REASON THE THREE ABOVE WERE, 2026-12-15.
+     * `Api\WarehouseApiController` now carries the WRITE doors as well as the reads, and these are
+     * the sentences a caller gets for a figure that is not a figure. A second copy of a sentence is
+     * a second thing to translate and a second thing to drift: `WarehouseTransferTest` asserts two
+     * of these as literals, so their VALUES are pinned and only their spelling here moved.
+     *
+     * They say "screen" and that is deliberate on both surfaces -- the phone has a screen too, and
+     * one translation key for one refusal is worth more than a sentence tuned per client.
+     */
+    public const REFUSED_UNPARSEABLE_FIGURE = 'That is not a figure this screen can save.';
+
+    public const REFUSED_UNPARSEABLE_VARIANT = 'That is not a variant this screen can save against.';
+
+    public const REFUSED_UNPARSEABLE_MOVE_FIGURE = 'That is not a figure this screen can move.';
+
+    public const REFUSED_UNPARSEABLE_MOVE_VARIANT = 'That is not a variant this screen can move.';
+
     /** How many products the breakdown screen shows at once. */
     private const PER_PAGE = 20;
 
@@ -533,7 +551,7 @@ class WarehouseController extends Controller
         $quantity = filter_var($request->input('quantity'), FILTER_VALIDATE_INT);
 
         if ($productId === false || $warehouseId === false || $quantity === false) {
-            return $this->backToStockWith('error', __('That is not a figure this screen can save.'));
+            return $this->backToStockWith('error', __(self::REFUSED_UNPARSEABLE_FIGURE));
         }
 
         /*
@@ -562,7 +580,7 @@ class WarehouseController extends Controller
             : filter_var($postedVariant, FILTER_VALIDATE_INT);
 
         if ($variantId === false || $variantId < 0) {
-            return $this->backToStockWith('error', __('That is not a variant this screen can save against.'));
+            return $this->backToStockWith('error', __(self::REFUSED_UNPARSEABLE_VARIANT));
         }
 
         /*
@@ -576,7 +594,7 @@ class WarehouseController extends Controller
         $outcome = WarehouseInventory::allocate($resolved, $warehouseId, $productId, $variantId, $quantity);
 
         if ($outcome !== WarehouseInventory::ALLOCATED) {
-            return $this->backToStockWith('error', $this->allocationRefusal($outcome, $variantId));
+            return $this->backToStockWith('error', self::allocationRefusal($outcome, $variantId));
         }
 
         return $this->backToStockWith('success', __('Saved where those units are.'));
@@ -621,7 +639,7 @@ class WarehouseController extends Controller
         $quantity = filter_var($request->input('quantity'), FILTER_VALIDATE_INT);
 
         if ($productId === false || $fromId === false || $toId === false || $quantity === false) {
-            return $this->backToStockWith('error', __('That is not a figure this screen can move.'));
+            return $this->backToStockWith('error', __(self::REFUSED_UNPARSEABLE_MOVE_FIGURE));
         }
 
         /* The same negative-variant refusal, and for the same reason: the service does
@@ -633,7 +651,7 @@ class WarehouseController extends Controller
             : filter_var($postedVariant, FILTER_VALIDATE_INT);
 
         if ($variantId === false || $variantId < 0) {
-            return $this->backToStockWith('error', __('That is not a variant this screen can move.'));
+            return $this->backToStockWith('error', __(self::REFUSED_UNPARSEABLE_MOVE_VARIANT));
         }
 
         /*
@@ -653,7 +671,7 @@ class WarehouseController extends Controller
         );
 
         if ($outcome !== WarehouseInventory::ALLOCATED) {
-            return $this->backToStockWith('error', $this->transferRefusal($outcome, $variantId));
+            return $this->backToStockWith('error', self::transferRefusal($outcome, $variantId));
         }
 
         return $this->backToStockWith('success', __('Moved those units.'));
@@ -667,7 +685,7 @@ class WarehouseController extends Controller
      * `REFUSED_BEYOND_TOTAL`'s sentence would tell a merchant their product's total is wrong when
      * what is wrong is the depot they picked, and those two facts send them to different screens.
      */
-    private function transferRefusal(string $outcome, int $variantId = WarehouseInventory::NO_VARIANT): string
+    public static function transferRefusal(string $outcome, int $variantId = WarehouseInventory::NO_VARIANT): string
     {
         return match ($outcome) {
             WarehouseInventory::REFUSED_SAME_WAREHOUSE
@@ -697,7 +715,7 @@ class WarehouseController extends Controller
      * less: CLAUDE.md records that a refusal asserted without its reason is satisfied by any
      * refusal, including a crash.
      */
-    private function allocationRefusal(string $outcome, int $variantId = WarehouseInventory::NO_VARIANT): string
+    public static function allocationRefusal(string $outcome, int $variantId = WarehouseInventory::NO_VARIANT): string
     {
         /*
          * `P04-P4-02` GAP (c) — ONE OUTCOME, TWO THINGS IT CAN MEAN.

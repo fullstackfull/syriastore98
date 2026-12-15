@@ -509,10 +509,18 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . 'operator naming no merchant is refused rather than served store 1 with a decoy burning id 1, a'
                 . 'merchant naming another tenant\'s `store_id` is refused for want of a STORE rather than for want'
                 . 'of a permission, and the dimension\'s absence is a REFUSAL carrying `installed: false` rather'
-                . 'than an empty list. READ ONLY by decision: the allocation SET and `INV-003`\'s MOVE carry their'
-                . 'own refusal set and two MySQL concurrency harnesses whose guarantees are about a REAL engine,'
-                . 'and `lockForUpdate()` compiles to nothing on SQLite, so no Feature test here could fail for a'
-                . 'concurrency defect in a new write door. A read door cannot oversell.',
+                . 'than an empty list. SUPERSEDED THE SAME DAY, AND THE SUPERSEDED TEXT IS KEPT BECAUSE IT IS THE'
+                . 'FOURTH PLACE THIS ARGUMENT WAS WRITTEN AND THE ONLY ONE NOT IN THE DIFF THAT RETRACTED IT --'
+                . 'it read: "READ ONLY by decision: the allocation SET and `INV-003`\'s MOVE carry their own'
+                . 'refusal set and two MySQL concurrency harnesses whose guarantees are about a REAL engine, and'
+                . '`lockForUpdate()` compiles to nothing on SQLite, so no Feature test here could fail for a'
+                . 'concurrency defect in a new write door. A read door cannot oversell." BOTH HALVES FAILED. A'
+                . 'write door implements no concurrency -- it calls the same `WarehouseInventory` mutators the web'
+                . 'panel has called since `INV-001`, so what a door adds is a gate, a store resolution, four'
+                . 'coercions and nine sentences, every one of which this suite measures exactly as it measures the'
+                . 'web twin\'s; and the harnesses the sentence called a reason to withhold the doors ALREADY'
+                . 'EXISTED in this repository and were re-run before the doors were declared (18 checks / 0'
+                . 'failures and 16 / 0 on MariaDB 10.11.14). The two write doors are declared below.',
         ],
         'warehouses/stock' => [
             'file' => 'tests/Feature/Commerce/WarehouseApiDoorTest.php',
@@ -541,11 +549,72 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . 'operator naming no merchant is refused rather than served store 1 with a decoy burning id 1, a'
                 . 'merchant naming another tenant\'s `store_id` is refused for want of a STORE rather than for want'
                 . 'of a permission, and the dimension\'s absence is a REFUSAL carrying `installed: false` rather'
-                . 'than an empty list. READ ONLY by decision: the breakdown half of the same pair, sharing the'
+                . 'than an empty list. THE READ half of the breakdown pair -- its WRITE sibling is'
+                . '`warehouses/stock/{product}` below, declared the same day, and this entry no longer says the'
+                . 'writes are withheld. Sharing the'
                 . 'resolver and therefore the three cases. Its own additions are the per-variant breakdown -- a'
                 . 'variant sells from `product_variants.stock` and not from the product\'s row, which is the defect'
                 . '`P04-P4-02` gap (c) fixed on the web -- and the `product_id` filter, which is caller input'
                 . 'narrowing a set the store predicate has already bounded.',
+        ],
+        /*
+         * `INV-001` / `INV-003` -- the two warehouse WRITE doors, declared 2026-12-15, the day after
+         * the READ pair above. ONE door test carries both for the same reason the READ pair shares
+         * one: both evaluate the SAME resolver, and every authorization case drives both URIs in a
+         * loop, so splitting the verdict would be two records of one measurement.
+         */
+        'warehouses/stock/{product}' => [
+            'file' => 'tests/Feature/Commerce/WarehouseApiWriteDoorTest.php',
+            'class' => \Tests\Feature\Commerce\WarehouseApiWriteDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_the_product_permission_is_refused_by_reason',
+            'owner' => 'test_the_owning_merchant_allocates_and_is_told_the_new_state',
+            'tenancy' => 'test_another_tenants_warehouse_and_product_are_refused',
+            'reason' => '2026-12-15. `INV-001`\'s allocation SET -- the WRITE half of `warehouses/stock` above, and'
+                . 'the entry that retracts what the `warehouses` entry used to say about withholding it. The gate'
+                . 'is the READ pair\'s own resolver, unchanged: `Api\WarehouseApiController::resolve()` asks the'
+                . 'named guard, then `instanceof User`, then `AdminApiStore::forPrincipal()`, then the web twin\'s'
+                . 'own `WarehouseController::permits()`, then `WarehouseInventory::available()` -- so a write door'
+                . 'cannot drift from the read door beside it or from the browser. STORE BEFORE PERMISSION is'
+                . 'required and not tidy, because `MerchantPermissions::allows()` filters roles ON `store_id`: a'
+                . 'null-store role counts in every store of that tenant and a store-scoped role only in its own,'
+                . 'so the permission question is unanswerable without a store. THE PARSE COMES AFTER THE GATE, so'
+                . 'an unauthorised caller is told the gate\'s sentence and never a coercion\'s. What a WRITE adds'
+                . 'over the read: `strictInt()` rather than `AdminApiStore::integer()`, deliberately, because that'
+                . 'helper refuses `<= 0` and a `quantity` of 0 CLEARS an allocation while -1 must earn its own'
+                . 'refusal -- both measured by mutation, each caught by one case; and `postedVariant()`, which'
+                . 'refuses a NEGATIVE variant because the service does `max(0, $variantId)` and would otherwise'
+                . 'silently write the product\'s own dimension -- also caught by mutation. The verdict leg is an'
+                . 'unpermissioned member of the owning store refused BY REASON on both write URIs; the owner leg'
+                . 'allocates and reads the new state back from `warehouse_inventory` itself rather than from the'
+                . 'envelope; the tenancy leg names another tenant\'s warehouse AND product and proves the refusal'
+                . 'against the allocations table, which matters because `Product` carries a `StoreScope` and is'
+                . 'NOT in `scoped_models`, so the service\'s own `store_id` predicates are the whole control.'
+                . 'Beyond the three: a shopper\'s and a driver\'s token each pass `custom.auth` and are refused by'
+                . '`instanceof User`, no token at all is 401 `Unauthenticated.` from the middleware, an operator'
+                . 'naming no merchant resolves no store, and the default warehouse is refused as a target because'
+                . 'its figure is DERIVED (the authoritative total minus what the real warehouses hold).',
+        ],
+        'warehouses/transfer/{product}' => [
+            'file' => 'tests/Feature/Commerce/WarehouseApiWriteDoorTest.php',
+            'class' => \Tests\Feature\Commerce\WarehouseApiWriteDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_the_product_permission_is_refused_by_reason',
+            'owner' => 'test_a_transfer_moves_the_units_and_preserves_the_total',
+            'tenancy' => 'test_a_move_onto_another_tenants_warehouse_is_refused',
+            'reason' => '2026-12-15. `INV-003`\'s MOVE, the second write door, sharing the resolver and therefore the'
+                . 'three legs with the SET above. Its own additions are what a move has and an allocation does'
+                . 'not: TWO warehouse ids, both checked for ownership BEFORE the transaction opens, so a move'
+                . 'onto another tenant\'s depot is refused rather than half-applied; a same-warehouse move refused'
+                . 'before any query; a move OUT of the derived default allowed, because the default holds the'
+                . 'remainder and moving out of it is how stock first enters a real warehouse; and the invariant'
+                . 'the owner leg actually asserts -- the sum over the breakdown and `products.product_stock` are'
+                . 'both UNCHANGED, a move being the one write that must not alter how many units exist. The'
+                . 'concurrency those two orderings rest on is NOT measurable here (`lockForUpdate()` compiles to'
+                . 'nothing on SQLite, which is single-writer), which is why the row lock is measured instead by'
+                . '`tests/Support/Security/bin/verify-warehouse-transfer-on-mysql.php` -- 16 checks, 0 failed on'
+                . 'MariaDB 10.11.14, with B observed BLOCKING on A\'s row lock and the conditional decrement'
+                . 'affecting zero rows behind a committed writer. That harness existed BEFORE this door and an'
+                . 'earlier register entry said it had to be built: an entry naming an artefact as missing must'
+                . 'name the path it looked at.',
         ],
         'orders/pick-list' => [
             'file' => 'tests/Feature/Commerce/Ord008PickListApiDoorTest.php',

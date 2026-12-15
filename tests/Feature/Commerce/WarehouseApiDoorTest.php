@@ -59,7 +59,15 @@ final class WarehouseApiDoorTest extends SecurityTestCase
     }
 
     /**
-     * PREMISE: BOTH ROUTES ARE DECLARED ONCE, IN THE ADMIN GROUP, WITH ITS MIDDLEWARE.
+     * PREMISE: EVERY ROUTE OF THIS CONTROLLER IS DECLARED ONCE, IN THE ADMIN GROUP, WITH ITS
+     * MIDDLEWARE -- FOUR SINCE 2026-12-15, AND THE METHOD NAME STILL SAYS "BOTH" ON PURPOSE.
+     *
+     * The name is cited by a comment further down this file and renaming it would leave that
+     * citation pointing at nothing, which is the stale-key hazard `CLAUDE.md` §3 spends a paragraph
+     * on -- so the COUNT lives in the assertion, where it is measured, rather than in the name,
+     * where nothing checks it. The assertion gained the two write URIs; the middleware checks in
+     * the loop already covered them, because the loop is keyed on the CONTROLLER and not on a list
+     * of paths. That is why this premise caught the change at all.
      *
      * A later declaration REPLACES an earlier one for the same method+URI in this codebase and
      * silently drops the earlier middleware, and module route files load from `app->booted()` — so a
@@ -91,8 +99,19 @@ final class WarehouseApiDoorTest extends SecurityTestCase
         $this->assertSame([
             'api/admin/warehouses [GET,HEAD]',
             'api/admin/warehouses/stock [GET,HEAD]',
-        ], $seen, 'the warehouse API surface changed. READ ONLY is a decision, not an oversight: a '
-            . 'POST here would be a stock write whose concurrency guarantees SQLite cannot measure.');
+            'api/admin/warehouses/stock/{product} [POST]',
+            'api/admin/warehouses/transfer/{product} [POST]',
+        ], $seen, 'the warehouse API surface changed. The two POSTs are `INV-001`\'s allocation SET '
+            . 'and `INV-003`\'s MOVE, declared 2026-12-15 and driven by '
+            . '`WarehouseApiWriteDoorTest`. ~~READ ONLY is a decision, not an oversight: a POST here '
+            . 'would be a stock write whose concurrency guarantees SQLite cannot measure.~~ THAT '
+            . 'SENTENCE WAS MINE AND WAS WRONG, and this is the FIFTH place it was written and the '
+            . 'only ASSERTED one: a write door implements no concurrency, it calls the same '
+            . '`WarehouseInventory` mutators the web panel has called since `INV-001`, and the two '
+            . 'MariaDB harnesses the sentence treats as unavailable were already in this repository '
+            . '(18/0 and 16/0 on 10.11.14, re-run before the doors were declared). What this '
+            . 'premise still pins is the whole of it: the surface is exactly these four, each '
+            . 'declared once, each carrying both middlewares.');
     }
 
     /*

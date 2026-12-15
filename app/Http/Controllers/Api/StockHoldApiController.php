@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Policies\UserPolicy;
 use App\Services\StockHolds;
+use App\Support\Api\AdminApiStore;
 use App\Support\Api\StockHoldPayload;
 use App\Support\Commerce\InventoryFigures;
 use App\Support\Commerce\InventoryQuantities;
@@ -1006,29 +1007,14 @@ class StockHoldApiController extends Controller
      */
     private function locale(Request $request, User $merchant): string
     {
-        foreach ([$request->query('lang'), $merchant->language ?? ''] as $candidate) {
-            $asked = is_string($candidate) ? $candidate : '';
-            $asked = strtolower(trim($asked));
-            $asked = explode('-', str_replace('_', '-', $asked))[0];
-
-            if (preg_match('/^[a-z]{2}$/', $asked) !== 1) {
-                continue;
-            }
-
-            if (is_file(lang_path($asked . '.json'))) {
-                return $asked;
-            }
-        }
-
         /*
-         * THE APPLICATION DEFAULT, AND NOT `OrderStatusContract::localeForRequest()`, which this
-         * method's first draft ended with. That helper reads `users.language` itself, so it was a
-         * SECOND reader of the very value the loop above already tried -- and the duplication was
-         * not harmless: the mutation that removed the merchant's own language from the loop
-         * SURVIVED, because the fallback silently did the same job. One source for the principal's
-         * language, one fallback for when it has none.
+         * THE BODY MOVED TO `AdminApiStore::locale()` ON 2026-12-15, when the warehouse WRITE
+         * doors became its second consumer. This method stays because it is the name this
+         * controller's tests and docblocks cite, and because the argument above is the reason
+         * the move happened rather than a copy: a COPY in the second controller is exactly what
+         * that paragraph forbids, in its own words and on its own measured evidence.
          */
-        return app()->getLocale();
+        return AdminApiStore::locale($request, $merchant);
     }
 
     /**

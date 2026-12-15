@@ -847,7 +847,22 @@ class Inv002StockHoldReleaseDoorTest extends SecurityTestCase
         }
 
         /* THE ONLY REQUEST KEYS EITHER DOOR READS. A new one would be a new identifier to confine
-           and would have to be argued for here. */
+           and would have to be argued for here.
+
+           SCOPED TO TWO FILES SINCE 2026-12-15, AND THE REASON IS A MEASURED NEAR-MISS RATHER THAN
+           NEATNESS. This census read `self::CONTROLLER` alone. When the warehouse WRITE doors
+           became a second consumer of this controller's `locale()`, its body moved to
+           `AdminApiStore::locale()` -- and the `query('lang')` read went with it, so the census
+           measured THREE keys and went red reporting that a parameter had DISAPPEARED. The honest
+           reading is the opposite of relaxing the list: the parameter is still read, just not in a
+           file this census was looking at, and a census keyed on one file cannot tell "no longer
+           read" from "read somewhere I do not scan". A list shortened to match would have left the
+           `lang` reader uncovered in a file nothing here scans -- which is this repository's
+           safe-set lesson arriving in the instrument instead of the product. Both files are scanned
+           now, so moving a reader between them changes nothing and ADDING one anywhere still
+           fails. */
+        $source .= $this->sourceWithoutComments(base_path('app/Support/Api/AdminApiStore.php'));
+
         preg_match_all("/query\\('([a-z_]+)'\\)/", $source, $matches);
         $keys = array_values(array_unique(array_map('strval', $matches[1])));
         sort($keys);

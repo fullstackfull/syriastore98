@@ -905,11 +905,11 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
      * was being PICKED and not where anything IS. These are the read half, mirroring the two web
      * SCREENS one for one.
      *
-     * READ ONLY, AND THE WRITES ARE NOT HERE BY DECISION RATHER THAN BY OMISSION. `INV-003`'s MOVE
-     * and the allocation SET carry their own refusal set and two MySQL concurrency harnesses whose
-     * guarantees are about a REAL engine -- `lockForUpdate()` compiles to nothing on SQLite, so no
-     * Feature test in this repository can fail for a concurrency defect in a new write door. A read
-     * door cannot oversell anything.
+     * THE READ HALF. **THIS PARAGRAPH ONCE SAID THE WRITES WOULD NEVER BE HERE** -- *"READ ONLY, AND
+     * THE WRITES ARE NOT HERE BY DECISION RATHER THAN BY OMISSION ... no Feature test in this
+     * repository can fail for a concurrency defect in a new write door"* -- and the write doors were
+     * declared below later the same day, because that conclusion did not follow from its own true
+     * premises. The correction is at the declarations and at length in the controller's docblock.
      *
      * THE GATE IS THE WEB TWIN'S OWN METHOD, `WarehouseController::permits()`, called rather than
      * copied: operator first (`isAbleTo()` alone refuses the platform operator), then the tenant
@@ -926,6 +926,35 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
         ->middleware(['custom.auth', 'AdminApiLog']);
 
     Route::get('warehouses/stock', [\App\Http\Controllers\Api\WarehouseApiController::class, 'stock'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
+     * `INV-001` / `INV-003` — THE TWO WRITE DOORS, ADDED 2026-12-15, AND THE COMMENT ABOVE SAID THEY
+     * WOULD NOT BE.
+     *
+     * It read *"READ ONLY, AND THE WRITES ARE NOT HERE BY DECISION RATHER THAN BY OMISSION"*, on the
+     * ground that the MOVE's guarantees rest on a real engine while `lockForUpdate()` compiles to
+     * nothing on SQLite. Both halves of that are true and the conclusion was wrong: these doors
+     * implement no concurrency of their own -- they call the same two mutators the web panel has
+     * called since `INV-001` -- and the two harnesses the comment named as the missing evidence
+     * already existed and were re-run on MariaDB 10.11.14 before these lines were written (18/0 and
+     * 16/0, exit 0). The controller's own docblock carries the correction at length.
+     *
+     * **THE WEB TWIN'S URIs, ONE FOR ONE.** `POST warehouses/stock/{product}` is the SET and
+     * `POST warehouses/transfer/{product}` is the MOVE, which is how `routes/web.php` spells them
+     * and for the reason recorded there: the two doors take different bodies, so a merchant and a
+     * support engineer read one operation with one name on both surfaces.
+     *
+     * **NEITHER COLLIDES WITH A READ.** `GET warehouses/stock` and `POST warehouses/stock/{product}`
+     * differ in both method and URI, and there is no `POST warehouses/{id}` here for `transfer` to
+     * be read as an id of -- the same note the web declarations carry, and worth repeating because
+     * later declarations REPLACE earlier ones for the same method+URI in this codebase and silently
+     * drop the earlier middleware.
+     */
+    Route::post('warehouses/stock/{product}', [\App\Http\Controllers\Api\WarehouseApiController::class, 'allocate'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    Route::post('warehouses/transfer/{product}', [\App\Http\Controllers\Api\WarehouseApiController::class, 'transfer'])
         ->middleware(['custom.auth', 'AdminApiLog']);
 
 });

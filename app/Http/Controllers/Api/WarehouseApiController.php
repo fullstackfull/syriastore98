@@ -14,7 +14,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 /**
- * `INV-001` / `INV-002` — WHERE THE UNITS ARE, ON A PHONE. THE WAREHOUSE READ DOORS.
+ * `INV-001` / `INV-002` / `INV-003` — WHERE THE UNITS ARE, ON A PHONE, AND MOVING THEM.
  * =================================================================================================
  *
  * WHAT WAS MISSING, MEASURED FROM BOTH SIDES. The web panel has shipped a full warehouse surface
@@ -63,15 +63,39 @@ use Illuminate\Support\Facades\DB;
  * branch of the shape that produced thirty-one measured defects in this codebase.
  *
  * -------------------------------------------------------------------------------------------------
- * READ ONLY, AND THE WRITES STAY ON THE WEB PANEL
+ * THE WRITES ARE HERE TOO, AND THE ARGUMENT THAT ONCE WITHHELD THEM WAS MINE AND WAS WRONG
  * -------------------------------------------------------------------------------------------------
  *
- * No allocation, no transfer, no stock movement of any kind. That is a scope decision and not an
- * omission: `INV-003`'s MOVE carries its own refusal set and two MySQL concurrency harnesses
- * (`verify-warehouse-allocation-on-mysql.php`, `verify-warehouse-transfer-on-mysql.php`) whose
- * guarantees are about a REAL ENGINE, and `lockForUpdate()` compiles to nothing on SQLite, so no
- * Feature test in this repository can fail for a concurrency defect in a new write door. A read door
- * cannot oversell anything.
+ * **THIS SECTION SAID "READ ONLY, AND THE WRITES STAY ON THE WEB PANEL" UNTIL 2026-12-15**, on this
+ * reasoning, kept verbatim because the correction is only legible beside it: *"`INV-003`'s MOVE
+ * carries its own refusal set and two MySQL concurrency harnesses … whose guarantees are about a
+ * REAL ENGINE, and `lockForUpdate()` compiles to nothing on SQLite, so no Feature test in this
+ * repository can fail for a concurrency defect in a new write door."*
+ *
+ * Every clause of that is true and the conclusion does not follow, in two steps:
+ *
+ *   1. **THIS DOOR IMPLEMENTS NO CONCURRENCY.** It calls {@see WarehouseInventory::allocate()} and
+ *      {@see WarehouseInventory::transfer()} — the same mutators the web panel has called since
+ *      `INV-001`. A second caller of an already-verified mutator adds no unverified concurrency
+ *      claim; what it adds is a gate, a store resolution, four coercions and nine sentences, every
+ *      one of which the SQLite suite measures exactly as it measures the web twin's.
+ *   2. **THE HARNESSES THE PARAGRAPH NAMED AS THE MISSING EVIDENCE ALREADY EXISTED**, and were
+ *      re-run on MariaDB 10.11.14 the day this door was built: `verify-warehouse-allocation-on-mysql`
+ *      **18 checks / 0 failures** and `verify-warehouse-transfer-on-mysql` **16 checks / 0 failed**,
+ *      both exit 0 — the row lock observed blocking, the conditional decrement affecting zero rows
+ *      behind a committed writer, the derived default never rising, and the unsigned column never
+ *      storing a negative. So the guarantee a stock-move door rests on is MEASURED, on the engine
+ *      production runs, and it was measured before this door was proposed.
+ *
+ * The register entry that carried the same mistake is corrected in its own words
+ * (`REMAINING-ACTION-REGISTER.md` §3.4). CLAUDE.md §4 names this class of error precisely — *a
+ * confident, specific, measured-sounding absence, which converts built work into a dispatch to build
+ * it again* — and the absence here was asserted by the very file that cites the two harnesses.
+ *
+ * **WHAT IS STILL NOT HERE, and this one IS a scope decision:** no stocktake and no adjustment. Both
+ * change `products.product_stock` — HOW MANY there are rather than WHERE they are — which is a stock
+ * business rule and therefore an owner decision, exactly as `WarehouseController::transfer()`'s own
+ * docblock records. Allocation and transfer preserve Σ by construction.
  *
  * **NEVER A 401 ON ANY PATH**, because the shipped app force-clears its session on one. Every
  * refusal is `ApiResponser::error()`'s HTTP 200 with `status: 0`, each distinguishable by REASON —
@@ -227,6 +251,280 @@ class WarehouseApiController extends Controller
     }
 
     /**
+     * `POST api/admin/warehouses/stock/{product}` — SET how many of this product sit in one warehouse.
+     *
+     *     store_id     optional; selects among the PRINCIPAL's own stores only {@see AdminApiStore}.
+     *     warehouse_id required; one of THIS store's, and never the default — see below.
+     *     quantity     required; `0` CLEARS the allocation, which is a real operation and not a
+     *                  missing value.
+     *     variant_id   optional; absent or `''` means the product itself, which is every simple one.
+     *
+     * THE WEB TWIN'S URI, ONE FOR ONE (`POST warehouses/stock/{product}`), because a merchant and a
+     * support engineer reading a log should not have to learn that the two surfaces spell one
+     * operation differently.
+     *
+     * **THE DEFAULT WAREHOUSE IS REFUSED HERE AND IS A LEGITIMATE SOURCE IN {@see transfer()}**, and
+     * that asymmetry is the service's, not this door's: the default's figure is the derived
+     * remainder, so a stored row FOR it would sit inside the sum that derives it — measured at
+     * `total 100, 30 allocated, breakdown summing to 70` when this was first written
+     * ({@see WarehouseInventory::REFUSED_DEFAULT_WAREHOUSE}). A MOVE needs no row of its own.
+     */
+    public function allocate(Request $request, $product): JsonResponse
+    {
+        $resolved = $this->resolve($request);
+
+        if ($resolved instanceof JsonResponse) {
+            return $resolved;
+        }
+
+        $productId = $this->strictInt($product);
+        $warehouseId = $this->strictInt($request->input('warehouse_id'));
+        $quantity = $this->strictInt($request->input('quantity'));
+
+        if ($productId === null || $warehouseId === null || $quantity === null) {
+            return $this->error([], $this->phrase($request, WarehouseController::REFUSED_UNPARSEABLE_FIGURE));
+        }
+
+        $variantId = $this->postedVariant($request);
+
+        if ($variantId === null) {
+            return $this->error([], $this->phrase($request, WarehouseController::REFUSED_UNPARSEABLE_VARIANT));
+        }
+
+        /*
+         * THE SERVICE IS THE ONLY MUTATOR AND THE ONLY JUDGE, which is the web twin's own sentence
+         * and its reason: it owns the warehouse's ownership, the default case, the negative, the
+         * product's tenancy and the figure's bound, each with its own constant. Re-asking any of
+         * them here would be a check that cannot disagree with the one after it — a trap rather
+         * than depth, because it cannot fail a test.
+         */
+        $outcome = WarehouseInventory::allocate($resolved, $warehouseId, $productId, $variantId, $quantity);
+
+        if ($outcome !== WarehouseInventory::ALLOCATED) {
+            return $this->refused(
+                $outcome,
+                $this->phrase($request, WarehouseController::allocationRefusal($outcome, $variantId))
+            );
+        }
+
+        return $this->success(
+            $this->stateAfterWriting($resolved, $productId, $variantId),
+            'warehouse allocation'
+        );
+    }
+
+    /**
+     * `POST api/admin/warehouses/transfer/{product}` — MOVE units between two of this store's
+     * warehouses.
+     *
+     *     store_id            optional; as above.
+     *     from_warehouse_id   required; the default is allowed.
+     *     to_warehouse_id     required; the default is allowed.
+     *     quantity            required; above zero — a move of none is refused by its own constant.
+     *     variant_id          optional; as above.
+     *
+     * **A MOVE AND NOT TWO SETS, which is the whole reason this door exists beside the one above.**
+     * Expressing a transfer as two {@see allocate()} calls is two statements with no transaction
+     * between them, so a failure in the middle leaves the units in neither place or in both, and
+     * neither call can be conditional on the other's success. {@see WarehouseInventory::transfer()}
+     * is one transaction and preserves Σ by construction, so a move is bookkeeping about WHERE the
+     * units are and never a change to HOW MANY there are — which is why it needs no owner decision
+     * while a stocktake would.
+     *
+     * **`REFUSED_BEYOND_HELD` IS NOT `REFUSED_BEYOND_TOTAL`** and the two sentences are different on
+     * purpose: one says the depot you picked does not hold that many, the other says the figure
+     * would exceed the product's own stock. Collapsing them would tell a merchant their total is
+     * wrong when their lorry is, and those two facts send them to different screens.
+     */
+    public function transfer(Request $request, $product): JsonResponse
+    {
+        $resolved = $this->resolve($request);
+
+        if ($resolved instanceof JsonResponse) {
+            return $resolved;
+        }
+
+        $productId = $this->strictInt($product);
+        $fromId = $this->strictInt($request->input('from_warehouse_id'));
+        $toId = $this->strictInt($request->input('to_warehouse_id'));
+        $quantity = $this->strictInt($request->input('quantity'));
+
+        if ($productId === null || $fromId === null || $toId === null || $quantity === null) {
+            return $this->error([], $this->phrase($request, WarehouseController::REFUSED_UNPARSEABLE_MOVE_FIGURE));
+        }
+
+        $variantId = $this->postedVariant($request);
+
+        if ($variantId === null) {
+            return $this->error([], $this->phrase($request, WarehouseController::REFUSED_UNPARSEABLE_MOVE_VARIANT));
+        }
+
+        $outcome = WarehouseInventory::transfer($resolved, $fromId, $toId, $productId, $variantId, $quantity);
+
+        if ($outcome !== WarehouseInventory::ALLOCATED) {
+            return $this->refused(
+                $outcome,
+                $this->phrase($request, WarehouseController::transferRefusal($outcome, $variantId))
+            );
+        }
+
+        return $this->success(
+            $this->stateAfterWriting($resolved, $productId, $variantId),
+            'warehouse transfer'
+        );
+    }
+
+    /**
+     * A refusal that names its reason in a field as well as in a sentence.
+     *
+     * **THE CONSTANT IS CARRIED BECAUSE THE SENTENCE IS NOT A PROTOCOL.** A client branching on
+     * translated prose breaks the first time a sentence is reworded or read in Arabic, and the
+     * alternative this app has already paid for is worse: the segment tier door's first Flutter half
+     * wrote the server's sentence into a field no view read, so five different refusals — the
+     * permission, a foreign row, a bad type, an invariant and a dropped connection — all printed one
+     * generic *"could not save"*.
+     *
+     * **IT DISCLOSES NOTHING THE SENTENCE DOES NOT.** `REFUSED_FOREIGN_WAREHOUSE` is the answer both
+     * for a warehouse that does not exist and for one belonging to another store, and
+     * `REFUSED_FOREIGN_PRODUCT` likewise for the whole `(store, product, variant)` triple — the
+     * service refuses to say WHICH limb disagreed precisely so that neither is an existence oracle,
+     * and these constants inherit that. The web twin already prints a different sentence per
+     * outcome, so the distinction is on both surfaces either way.
+     */
+    private function refused(string $outcome, string $message): JsonResponse
+    {
+        return $this->error(['outcome' => $outcome], $message);
+    }
+
+    /**
+     * A SENTENCE IN THE MERCHANT'S OWN LANGUAGE, WHICH `__()` ON THIS API DOES NOT GIVE.
+     *
+     * THE DEFECT THIS FIXES, MEASURED: api routes run the `api` middleware group, and `SetLocate`
+     * is appended to `web` ONLY (`bootstrap/app.php`), so `__()` on this controller resolves
+     * against `config('app.locale')` -- `env('APP_LOCALE', 'en')`, and `.env.example` ships `en`.
+     * Every refusal on these doors therefore reached an Arabic merchant's phone in ENGLISH, while
+     * the door beside them (`INV-002`'s stock holds) answers in Arabic for the same caller. A new
+     * door that is less capable than the one next to it is the parity defect this phase exists to
+     * close, and the Flutter write sheet shows the server's sentence verbatim, so the English went
+     * all the way to the screen.
+     *
+     * THE ENGLISH SENTENCE IS THE TRANSLATION KEY, which is what makes this a wrapper rather than a
+     * rewrite of the web twin. `resources/lang/ar.json` is keyed by the English text, and
+     * `WarehouseController::allocationRefusal()`/`transferRefusal()` return `__($key)`, which with
+     * an `en` application locale returns the key itself. So this re-translates the key those
+     * methods hand back, and the web panel -- where `SetLocate` already does the job -- is not
+     * touched at all. `Inv001WarehouseApiContractTest` asserts the `en` premise rather than
+     * assuming it, because the wrapper is a no-op for any deployment whose app locale is already
+     * the merchant's.
+     */
+    private function phrase(Request $request, string $sentence): string
+    {
+        $principal = auth('web')->user();
+
+        $translated = trans($sentence, [], AdminApiStore::locale(
+            $request,
+            $principal instanceof User ? $principal : null
+        ));
+
+        return is_string($translated) ? $translated : $sentence;
+    }
+
+    /**
+     * What the figures are NOW, read back through the same builder the screens read.
+     *
+     * **THE WEB TWIN REDIRECTS TO A SCREEN THAT RE-RENDERS; A PHONE HAS NOWHERE TO BE SENT.** So the
+     * success envelope carries the post-write state and the app repaints from it rather than firing
+     * a second request whose answer could already have moved — and critically, these are
+     * {@see WarehouseInventory}'s OWN arrays. Nothing is computed in this file: a sum or a remainder
+     * worked out here would be a second opinion about stock, and stock has exactly one.
+     *
+     * The VARIANT's breakdown when a variant was named and the PRODUCT's otherwise, because those
+     * are different dimensions — a variant line sells from `product_variants.stock` and is sourced
+     * from a `variant_id`-keyed row, which is `P04-P4-02` gap (c)'s whole subject.
+     *
+     * @return array<string,mixed>
+     */
+    private function stateAfterWriting(int $storeId, int $productId, int $variantId): array
+    {
+        return [
+            'store_id' => $storeId,
+            'installed' => true,
+            'product_id' => $productId,
+            'variant_id' => $variantId,
+            /* NULL IS A REAL ANSWER and not a zero: `totalFor()` gives it for a row that is not this
+               store's, and `0` would be a count where there is none. */
+            'total' => WarehouseInventory::totalFor($storeId, $productId, $variantId),
+            'breakdown' => WarehouseInventory::breakdownFor($storeId, $productId, $variantId),
+            'warehouses' => WarehouseInventory::warehousesFor($storeId),
+            'default_warehouse_id' => WarehouseInventory::defaultWarehouseId($storeId),
+        ];
+    }
+
+    /**
+     * An integer exactly as the web twin parses one — and deliberately NOT {@see AdminApiStore::integer()}.
+     *
+     * **THIS IS THE OPPOSITE DECISION FROM THE ONE THE READ DOORS TOOK, AND THE REASON IS `0`.** An
+     * independent review of {@see stock()} correctly replaced a private copy of that coercion with
+     * the shared one, whose contract is *"null for a non-scalar and for `<= 0`"*. On a READ that is
+     * right: a page of zero and a page of `-1` are both no page. On THESE doors it would be a
+     * defect in two places at once:
+     *
+     *   - **`quantity = 0` CLEARS an allocation.** {@see WarehouseInventory::allocate()} deletes the
+     *     row for it and answers `ALLOCATED`. Coerced to null, a merchant emptying a shelf would be
+     *     told *"that is not a figure"*.
+     *   - **A NEGATIVE HAS ITS OWN SENTENCE.** `-1` is refused by the service with
+     *     `REFUSED_NEGATIVE`, which prints *"A warehouse cannot hold fewer than zero units."* —
+     *     true, and about the figure the merchant typed. Coercing it to null would print *"that is
+     *     not a figure"* about a figure.
+     *
+     * So the three ids and the quantity all come through `FILTER_VALIDATE_INT`, the web twin's own
+     * parse, and the SERVICE judges the values. `filter_var` is also what keeps `'5abc'` out —
+     * `is_numeric` accepts `'5.9'`, and MySQL coerces `'5abc'` to row 5 in a `WHERE id = ?`
+     * comparison (the tenancy skill, §4) — and it answers false for an array, so a JSON body posting
+     * `warehouse_id: [1]` is refused here rather than reaching a query.
+     *
+     * @return int|null the integer, or null when the value is not one
+     */
+    private function strictInt($value): ?int
+    {
+        if (is_array($value) || is_object($value) || is_bool($value) || $value === null) {
+            return null;
+        }
+
+        $parsed = filter_var($value, FILTER_VALIDATE_INT);
+
+        return $parsed === false ? null : $parsed;
+    }
+
+    /**
+     * The posted `variant_id`, with absence meaning the product itself.
+     *
+     * **A NEGATIVE IS REFUSED HERE RATHER THAN PASSED ON, and that is the one judgement these doors
+     * make about a value.** The service does `max(0, $variantId)`, so `variant_id=-1` would SILENTLY
+     * become a write to the PRODUCT's dimension and be reported as a success — a figure landing
+     * somewhere the merchant did not ask for. The web twin refuses it for the same measured reason.
+     *
+     * Everything else about the value is the service's: `totalFor()` looks a variant up under
+     * `store_id`, `product_id` and `id` together and answers `REFUSED_FOREIGN_PRODUCT` when any
+     * disagrees, so a posted variant can name neither another tenant's row nor another of this
+     * merchant's own products' rows. Re-asking that here would be a second copy of the rule.
+     *
+     * @return int|null the variant id (0 for "the product itself"), or null when it is unusable
+     */
+    private function postedVariant(Request $request): ?int
+    {
+        $posted = $request->input('variant_id');
+
+        if ($posted === null || $posted === '') {
+            return WarehouseInventory::NO_VARIANT;
+        }
+
+        $variantId = $this->strictInt($posted);
+
+        return ($variantId === null || $variantId < 0) ? null : $variantId;
+    }
+
+    /**
      * The principal, the store and the permission — or the refusal, as a response.
      *
      * ONE METHOD BOTH HANDLERS CALL, which is the web twin's own arrangement
@@ -248,17 +546,17 @@ class WarehouseApiController extends Controller
         $principal = auth('web')->user();
 
         if (! $principal instanceof User) {
-            return $this->error([], __(WarehouseController::REFUSED_NOT_AUTHORISED));
+            return $this->error([], $this->phrase($request, WarehouseController::REFUSED_NOT_AUTHORISED));
         }
 
         $storeId = AdminApiStore::forPrincipal($request, $principal);
 
         if ($storeId === null) {
-            return $this->error([], __(WarehouseController::REFUSED_NO_STORE));
+            return $this->error([], $this->phrase($request, WarehouseController::REFUSED_NO_STORE));
         }
 
         if (! WarehouseController::permits($principal, $storeId)) {
-            return $this->error([], __(WarehouseController::REFUSED_NOT_AUTHORISED));
+            return $this->error([], $this->phrase($request, WarehouseController::REFUSED_NOT_AUTHORISED));
         }
 
         /*
@@ -271,7 +569,7 @@ class WarehouseApiController extends Controller
         if (! WarehouseInventory::available()) {
             return $this->error(
                 ['installed' => false],
-                __(WarehouseController::REFUSED_NOT_INSTALLED)
+                $this->phrase($request, WarehouseController::REFUSED_NOT_INSTALLED)
             );
         }
 

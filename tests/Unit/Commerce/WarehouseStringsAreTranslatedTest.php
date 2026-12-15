@@ -87,6 +87,29 @@ class WarehouseStringsAreTranslatedTest extends TestCase
             }
         }
 
+        /* THE PROMOTED SENTENCES, WHICH THE REGEX ABOVE CANNOT SEE AND WHICH IT STOPPED SEEING
+           SILENTLY. `WarehouseController`'s refusal sentences used to be `__('literal')` at each
+           call site; seven are now `public const` declarations read as `__(self::CONST)`, which the
+           extractor matches as a reference and not as a string. MEASURED 2026-12-15, the day the
+           last four were promoted: the regex finds 82 strings and SIX of the seven constants are
+           not among them (`REFUSED_NOT_INSTALLED`'s value is also written as a literal elsewhere in
+           the file, which is exactly why a spot-check of one constant would have read as clean).
+           Nothing went untranslated -- all six were in both language files when this was found --
+           but the RATCHET was gone: reword one and `test_every_string_has_an_arabic_translation()`
+           would not have noticed, and the anti-vacuity floor of 50 was nowhere near 82, so it could
+           not notice either.
+
+           Read through reflection rather than by re-matching the source: a second regex for
+           `const X = '...'` would be a second extractor to keep in step, and the constants ARE the
+           declaration -- `CLAUDE.md` §3's rule against a second copy of a brace walk is the same
+           rule. This is the safe-set direction too: every `REFUSED_` constant is in, so a NEW one
+           joins the census by existing rather than by somebody remembering to list it. */
+        foreach ((new \ReflectionClass(\App\Http\Controllers\WarehouseController::class))->getConstants() as $name => $value) {
+            if (str_starts_with($name, 'REFUSED_') && is_string($value) && $value !== '') {
+                $found[$value] = true;
+            }
+        }
+
         return array_keys($found);
     }
 
@@ -107,11 +130,18 @@ class WarehouseStringsAreTranslatedTest extends TestCase
      * ANTI-VACUITY. A census that finds nothing passes. 50 was the measured floor when this landed
      * (62 distinct strings across the four files); a number below it means the extractor stopped
      * matching and the assertion below means nothing.
+     *
+     * RAISED TO 80 ON 2026-12-15, and the reason is the better half of this entry: the floor did
+     * NOT catch the regex going blind to seven promoted constants, because 82 is so far above 50
+     * that losing six strings was invisible to it. A floor set far below the real figure is a floor
+     * that only catches total failure. Measured on that day: 82 from the regex, 88 with the
+     * constants reflected in. 80 is under the real figure by enough to survive a deliberate
+     * deletion and close enough to say when an extractor stops matching.
      */
     public function test_the_census_finds_the_strings_at_all(): void
     {
         $this->assertGreaterThan(
-            50,
+            80,
             count($this->translatableStrings()),
             'the extractor found almost no translatable strings, so this file asserts nothing'
         );

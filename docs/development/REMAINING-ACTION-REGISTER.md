@@ -415,8 +415,123 @@ stopped there.
   80.1dp of list left at text scale 2.0 with a 300dp keyboard) was answered by **fully reverting**
   the file and moving the entry to a screen with no flexible child.
 
-- **`INV-001` / `INV-002` — the warehouse WRITE doors (`allocate`, `transfer`) are deliberately NOT
-  published on the admin API, 2026-12-15.** The two READ doors are built and the app calls them
+- ~~**`INV-001` / `INV-002` — the warehouse WRITE doors (`allocate`, `transfer`) are deliberately NOT
+  published on the admin API, 2026-12-15.**~~ **PUBLISHED LATER THE SAME DAY, AND THIS ENTRY WAS
+  WRONG IN THE WAY §4 OF `CLAUDE.md` NAMES.** It is kept whole below, because the correction is only
+  legible beside it and because the error is the register's own rather than a lane's. Two things:
+  **(1) the harness it asks for ALREADY EXISTED, for both doors** —
+  `tests/Support/Security/bin/verify-warehouse-allocation-on-mysql.php` and
+  `verify-warehouse-transfer-on-mysql.php` were in this repository when the entry was written, and
+  `Api\WarehouseApiController`'s own docblock cited them BY NAME in the same change that wrote this
+  paragraph; and **(2) the premise does not reach the conclusion** — a write door implements no
+  concurrency, it calls mutators the web panel has used since `INV-001`, so what a new door adds is a
+  gate, a store resolution, four coercions and nine sentences, every one of which the SQLite suite
+  measures exactly as it measures the web twin's. Re-run on MariaDB 10.11.14 before the doors were
+  declared: **18 checks / 0 failures** and **16 checks / 0 failed**, both exit 0, with the row lock
+  observed blocking, the conditional decrement affecting zero rows behind a committed writer, the
+  derived default never rising, and the unsigned column never storing a negative. **This is exactly
+  the shape `CLAUDE.md` §4 warns about** — *a confident, specific, measured-sounding absence, which
+  converts built work into a dispatch to build it again* — and it was written by the session that had
+  just avoided the same trap on §3.2b, about a hole that had already been fixed. The lesson that
+  survives: an entry naming an artefact as missing must name the path it looked at. What IS still
+  unpublished, and this part is a real scope decision: **no stocktake and no adjustment**, both of
+  which change `products.product_stock` — how many units exist rather than where they are — and are
+  therefore a stock business rule and an owner decision.
+
+  **WHAT THE INDEPENDENT AUTHORIZATION REVIEW FOUND, AND THE TWO FIGURES IT GOT WRONG** (the
+  `tenant-authz-reviewer` agent, read-only, given five priority questions and told its findings would
+  be CHECKED BY MUTATION rather than accepted — which is the only reason this paragraph can separate
+  the three halves):
+
+  * **Clean, and verified rather than taken on trust:** all four caller-controlled ids are stopped by
+    a named store-predicated query (`{product}` and `variant_id` by `totalFor()`, both warehouse ids
+    by `ownsWarehouse()` on each end BEFORE the transaction opens); `stateAfterWriting()` returns
+    nothing `GET api/admin/warehouses` does not already hand the same principal; `data.outcome`
+    inherits the service's deliberate ambiguity **because of the limb ORDER** — `ownsWarehouse()` is
+    asked before the default-warehouse check, so `REFUSED_DEFAULT_WAREHOUSE` can only ever fire for
+    the prober's own default, and a reversed order there WOULD make it a weak oracle; `$product` is a
+    method argument, so a posted `product` key cannot move it; there is no route-model binding
+    anywhere in the repository (`Route::bind('storeSlug')` only), which matters because a typed
+    `Product $product` would have been the S19 shape — `Product` carries a `StoreScope` and is not in
+    `scoped_models`. The platform operator CAN set and move any tenant's allocations: re-verified
+    here rather than assumed, and it is web parity, not a widening — the API calls
+    `WarehouseController::permits()` itself rather than copying it, and `OperatorCapabilityMap`
+    contains no warehouse or stock entry for either surface (measured: 0 hits).
+  * **FINDING 1, CONFIRMED BY EXECUTION AND THE THIRD INSTANCE OF ONE HAZARD CLASS IN ONE SESSION.**
+    `tests/Feature/Security/AdminApiCensusVerdictCoverageGateTest` went **red in exactly the two
+    cases named** — `livePaths()` keys on `$route->uri()` with no method, so each new POST is a
+    separate undeclared path and the derived-figure assertion was off by exactly 2. A BLOCKING gate,
+    in a directory outside this slice's natural test set, reddened by a change that touches no file
+    in it: the same shape `CLAUDE.md` §3 records for `tests/Feature/Tenancy`, for
+    `UnescapedOutputCensusTest` and for `J21CourierReturnDoorCensusTest`. Fixed by DECLARING both
+    doors with their three principals and a dated reason, never by relaxing the gate — 10 passed /
+    253 assertions. The same file also held a **fourth copy of the retracted "READ ONLY by decision"
+    argument**, in neither the diff that retracted it nor anything that asserts prose; corrected in
+    place with the old text quoted.
+  * **FINDING 2, MECHANISM CONFIRMED AND BOTH FIGURES WRONG — which is why a review is checked and
+    not applied.** `WarehouseStringsAreTranslatedTest::translatableStrings()` matches `__('literal')`
+    only, so promoting the refusal sentences to `public const` took them out of the ratchet silently.
+    The review said the census fell *"62 → 58"*; **measured, it finds 82, and SIX of the seven
+    constants are invisible, not seven** — `REFUSED_NOT_INSTALLED`'s value is also written as a
+    literal elsewhere in the same file, which is precisely why a spot-check of one constant would
+    have read as clean. Nothing was untranslated (all six were in both language files), so what had
+    gone was the ratchet alone. Fixed by reflecting every `REFUSED_` constant into the set — a
+    safe-set fix, so a NEW constant joins by existing rather than by being remembered — and the
+    anti-vacuity floor raised **50 → 80**, because a floor 32 below the real figure could not notice
+    six strings leaving. Proved by deleting one Arabic entry: red, with the sentence named. 5 passed.
+  * **The one coverage gap worth a case, and the mutation that settles it.** No write case named
+    another tenant's `store_id`; that limb was driven on the READ door only. Added, and measured:
+    replacing `forPrincipal()`'s ownership intersection with a bare `where('id', $asked)` reddens
+    **only** the new case — the other 21 stay green, every one of them naming a store its own
+    principal owns. **The review's reasoning for the case was itself refuted by mutation**: it said
+    posting `store_id` in the BODY as well as the query was the discriminating shape, and
+    `query('store_id') ?? input('store_id')` left all 22 green, because the query value is present
+    and `??` never falls through. The docblock now carries both the claim and its refutation.
+  * **Hardening taken:** `outcome` added to `RedactsApiLogFields::LOGGABLE_TEXT` — omitting it was
+    the WORSE option, not a smaller good, because the omission form carries the length
+    (`[omitted:string(25)]`), so the refusals were already distinguishable by how long their names
+    are while the reason itself was unreadable; the sentence is logged via `message` already. A zero
+    `warehouse_id` case added, pinning that `0` is refused by OWNERSHIP and not by the coercion,
+    which is the distinction a tidy-up to `AdminApiStore::integer()` would silently invert.
+  * **Declined, with reasons:** no throttle (consistent with every sibling door, and the refusal
+    design gives nothing to enumerate); `available()`'s unmemoised `Schema::hasTable()` calls
+    (pre-existing and identical on the web twin). **Recorded as pre-existing, NOT introduced here:**
+    `WarehouseInventory::transfer()` resolves `$defaultId` OUTSIDE its transaction, so a concurrent
+    change to which warehouse is default could make a transfer treat a non-default as the default —
+    bounded today by `breakdownFor()` keying on a single `$defaultId`, out of this change's scope,
+    and flagged here so a later reader does not attribute it to the write doors.
+
+  **AND THE DEFECT THE REVIEW DID NOT FIND, WHICH ITS OWN ASIDE LED TO.** The review noted in
+  passing that the `api` middleware group has no locale middleware and concluded the Arabic entries
+  therefore *"matter for the web twin"*. Followed up and measured, the conclusion was too kind: the
+  door BESIDE these (`INV-002`'s stock holds) answers the same caller in Arabic, through its own
+  `locale()` resolver, so the warehouse doors were not merely unlocalised — **they were less capable
+  than the door next to them on the same API**, and the Flutter write sheet shows the server's
+  sentence verbatim, so the English reached the screen. Ten sentences now go through one
+  `phrase()`, which translates with `AdminApiStore::locale()`. **The resolver was PROMOTED rather
+  than copied**, and that was not tidiness: its original docblock records a mutation that SURVIVED
+  because a second reader of `users.language` silently did the same job, so a copy in the second
+  controller would have recreated exactly that. The English sentence IS the translation key
+  (`ar.json` is keyed by English text and `APP_LOCALE=en`, both asserted in the contract case rather
+  than assumed), so the web panel is untouched. Proved by mutation: drop the locale argument and the
+  new case fails naming the language.
+
+  **FOURTH CENSUS OUTSIDE THE SLICE SET, SAME SESSION.** The Unit gate then went red at 1 failed /
+  10,579 passed on `ProductLineKeySpellingCensusTest` — `stateAfterWriting()`'s payload added one
+  `'product_id' =>` and one `'variant_id' =>`, moving a figure quoted in two docblocks. Corrected by
+  re-measuring, and **in ONE PASS over all six keys, which is that docblock's own standing
+  instruction and the fifth time it has mattered**: the ratchet stops at the first mismatch, so the
+  failing run named `product_id` alone while TWO keys had moved (`product_id` 217 -> 218 in 82 -> 83
+  files, `variant_id` 101 -> 102 in 42 -> 43). Correcting only the named key would have gone red on
+  the next run. The four censuses that fired this session —
+  `AdminApiCensusVerdictCoverageGateTest`, `J21CourierReturnDoorCensusTest`, the warehouse
+  translation census and this one — were **none of them in the changed files**, which is the
+  argument for running the whole blocking suite on the settled tree rather than a per-slice subset.
+
+  The superseded entry follows.
+
+- **`INV-001` / `INV-002` — [SUPERSEDED, see above] the warehouse WRITE doors (`allocate`,
+  `transfer`) are deliberately NOT published on the admin API, 2026-12-15.** The two READ doors are built and the app calls them
   (`GET api/admin/warehouses`, `GET api/admin/warehouses/stock`; `P04-P4-02` gap (b)). The two MOVE
   doors are not, and the reason is a property of this repository's test environment rather than of
   the feature: `WarehouseInventory::allocate()` and the transfer path rest on `lockForUpdate()`,

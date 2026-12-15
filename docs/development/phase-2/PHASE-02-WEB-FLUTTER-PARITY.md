@@ -38,7 +38,7 @@ it is better than the web panel.
 
 ## 2. The shared API surface
 
-**104 endpoint fields** are declared in `lib/utils/base_api.dart` — **103 the app calls and 1
+**106 endpoint fields** are declared in `lib/utils/base_api.dart` — **105 the app calls and 1
 commented out** — all under `routes/api.php`'s single `Route::prefix('admin')->as('admin.')->group(...)`
 declaration. The storefront API (`api/{slug}/...`)
 is called by **no client in either repository**.
@@ -108,16 +108,43 @@ since Phase 04. A merchant holding only the app could see a product's total stoc
 warehouse held it — and `routes/api.php` contains the sentence *"a merchant standing in their
 warehouse with a phone"* twice, in prose about other doors, which is the shape of the gap.
 
-**THE WRITES ARE ABSENT BY DECISION AND THE ROUTE FILE RECORDS IT.** `warehouses.allocate` and
+**THIS PARAGRAPH SAID THE WRITES WERE ABSENT BY DECISION, AND IT WAS SUPERSEDED LATER THE SAME
+DAY.** Kept verbatim, because the correction only reads beside it: *"`warehouses.allocate` and
 `.transfer` rest on `lockForUpdate()`, which compiles to **nothing** on SQLite — CLAUDE.md §1's own
 measurement — so no test in this repository can fail for the concurrency guarantee those doors would
 be published on, and publishing a stock MOVE whose guarantee cannot be measured here is a worse
-outcome than publishing neither. The two reads are the part that can be measured. Both are declared
+outcome than publishing neither."* Every clause of that is true and the conclusion does not follow.
+See the next paragraph. The two reads are declared
 inside the admin group with `['custom.auth', 'AdminApiLog']`, and the installation check runs AFTER
 the permission gate so an unauthorised caller learns nothing about whether the dimension exists.
 `WarehouseInventory::available()` is **false in production** until an owner runs the migration, which
 is why both payloads carry `installed` and the app renders a named not-installed state rather than an
 error.
+
+**104 -> 106 ON 2026-12-15, THE WRITE HALF — `server-api-routes.json` 226 -> 228.** The two
+constants are `warehouseAllocateUrl` (`POST /warehouses/stock/{product}`, the SET) and
+`warehouseTransferUrl` (`POST /warehouses/transfer/{product}`, the MOVE), mirroring the web twin's
+own URIs one for one. **They are the first PARAMETERISED warehouse constants** — `{product}` is a
+path segment, which `ContractChecker::resolve()` does see, unlike the `?page=` and `?product_id=`
+query values the reads take.
+
+**WHY THE PARAGRAPH ABOVE WAS WRONG, IN TWO STEPS.** (1) *These doors implement no concurrency.* They
+call `WarehouseInventory::allocate()` and `::transfer()` — the same mutators the merchant web panel
+has called since `INV-001`. A second caller of an already-verified mutator adds no unverified
+guarantee; what it adds is a gate, a store resolution, four coercions and nine sentences, all of
+which the SQLite suite measures exactly as it measures the web twin's. (2) *The evidence the
+paragraph named as missing already existed.*
+`tests/Support/Security/bin/verify-warehouse-allocation-on-mysql.php` and
+`verify-warehouse-transfer-on-mysql.php` were both in this repository when that sentence was written
+— the controller's own docblock cited them by name in the same change — and both were re-run on
+MariaDB 10.11.14 before the write doors were declared: **18 checks / 0 failures** and **16 checks /
+0 failed**, exit 0, with the row lock observed blocking, the conditional decrement affecting zero
+rows behind a committed writer, and the derived default never rising.
+
+**WHAT IS STILL NOT PUBLISHED, and this one IS a scope decision:** no stocktake and no adjustment.
+Both change `products.product_stock` — HOW MANY units there are rather than WHERE they are — which
+is a stock business rule and therefore an owner decision. Allocation and transfer preserve Σ by
+construction.
 
 **The authority for the figure is the generated manifest, not this sentence.**
 `tests/Support/ApiContract/manifests/flutter-endpoints.json` is produced by

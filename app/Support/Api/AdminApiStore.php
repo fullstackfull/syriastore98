@@ -130,6 +130,52 @@ final class AdminApiStore
     }
 
     /**
+     * THE LANGUAGE A SENTENCE GOES BACK IN: `?lang=` first, then the merchant's own setting.
+     *
+     * PROMOTED HERE 2026-12-15 FROM `Api\StockHoldApiController::locale()`, WHICH NOW DELEGATES,
+     * and the reason is that method's own recorded lesson rather than tidiness: its first draft
+     * ended with `OrderStatusContract::localeForRequest()`, a SECOND reader of the very column the
+     * loop already tries, and the mutation that removed the merchant's language from the loop
+     * SURVIVED because the duplicate silently did the same job. The warehouse doors are the second
+     * consumer, so copying the method would have recreated exactly that -- two readers of one
+     * value, one able to mask the other's removal. One implementation, two callers.
+     *
+     * THE APP'S LANGUAGE IS A DEVICE CHOICE THE SERVER CANNOT KNOW, which is why `lang` is accepted
+     * at all: a merchant who set the phone to Arabic must not be served English because
+     * `users.language` still says `en`.
+     *
+     * THE VALUE REACHES `trans(..., $locale)` AND THEREFORE A FILE PATH, since Laravel's JSON loader
+     * resolves `lang_path("{$locale}.json")`, which a `../` would walk. So it is not merely trimmed:
+     * the region is stripped (`ar-SY`, `ar_SA` -> `ar`, because a device locale usually carries one),
+     * then TWO LOWERCASE LETTERS AND NOTHING ELSE is the whole accepted alphabet, and the file must
+     * exist. Anything else falls through to the next candidate and finally to the application
+     * default. It is NOT `ContextualHelp::normaliseLocale()`, which folds to the documentation
+     * centre's two locales and would hand a German merchant English.
+     *
+     * `$merchant` is nullable because the earliest refusal on a door -- the one answering a
+     * principal who is not a `User` at all -- has no merchant in hand. `?lang=` still applies there,
+     * which is the right answer: it is the only thing that caller has said about language.
+     */
+    public static function locale(Request $request, ?User $merchant = null): string
+    {
+        foreach ([$request->query('lang'), $merchant->language ?? ''] as $candidate) {
+            $asked = is_string($candidate) ? $candidate : '';
+            $asked = strtolower(trim($asked));
+            $asked = explode('-', str_replace('_', '-', $asked))[0];
+
+            if (preg_match('/^[a-z]{2}$/', $asked) !== 1) {
+                continue;
+            }
+
+            if (is_file(lang_path($asked . '.json'))) {
+                return $asked;
+            }
+        }
+
+        return (string) app()->getLocale();
+    }
+
+    /**
      * A strict positive integer, or null.
      *
      * `is_scalar` FIRST, because `?store_id[]=1` makes `query()` an ARRAY and `(string)` on an array

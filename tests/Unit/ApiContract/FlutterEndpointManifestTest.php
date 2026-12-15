@@ -108,7 +108,7 @@ class FlutterEndpointManifestTest extends TestCase
     public function test_the_endpoint_count_is_the_measured_one(): void
     {
         $this->assertCount(
-            104,
+            106,
             $this->manifest()['endpoints'],
             /*
              * 92 -> 94 on 2026-11-27 [SUPPORT-002], and it was a REGENERATION rather than an
@@ -267,12 +267,28 @@ class FlutterEndpointManifestTest extends TestCase
              * `.stock`, `.allocate` and `.transfer` since Phase 04. A merchant holding only the
              * app could not see WHICH warehouse held the units they were selling.
              *
-             * THE WRITES ARE ABSENT BY DECISION, NOT BY OVERSIGHT, and the route file records it
-             * beside the two declarations: `warehouses.allocate` and `.transfer` rest on
-             * `lockForUpdate()`, which compiles to NOTHING on SQLite, so no test in this
-             * repository can fail for the concurrency guarantee those doors would be published
-             * on. Two GET doors are the part that can be measured here. If a later change adds
-             * the writes, this count moves again and that is the right place to say so.
+             * **THAT PARAGRAPH SAID THE WRITES WERE "ABSENT BY DECISION" AND ENDED BY NAMING
+             * THIS DOCBLOCK AS WHERE A LATER CHANGE WOULD SAY OTHERWISE. IT IS BELOW.** Its
+             * reasoning, kept: *"`warehouses.allocate` and `.transfer` rest on `lockForUpdate()`,
+             * which compiles to NOTHING on SQLite, so no test in this repository can fail for the
+             * concurrency guarantee those doors would be published on."* True, and it does not
+             * follow -- the doors call mutators the WEB panel has called since `INV-001`, whose
+             * locks are measured on MariaDB by two harnesses this repository already shipped.
+             *
+             * 104 -> 106 on 2026-12-15 [INV-001 / INV-003, the write half], the same regeneration
+             * command against repo B on `claude/admiring-goldberg-74e7u4`.
+             *
+             * THE DELTA, two additions, both POSTs:
+             *     warehouseAllocateUrl    /warehouses/stock/{product}
+             *     warehouseTransferUrl    /warehouses/transfer/{product}
+             *
+             * `server-api-routes.json` MOVES WITH THIS ONE TOO -- 226 -> 228 -- so again a new
+             * SURFACE and not a new caller. **AND BOTH ARE PARAMETERISED, which the two READ
+             * doors were not:** `{product}` is a PATH segment and `ContractChecker::resolve()`
+             * does see those, unlike the query values named in the paragraph below. The two
+             * harnesses were re-run before the doors were declared: `verify-warehouse-allocation-on-mysql`
+             * 18 checks / 0 failures, `verify-warehouse-transfer-on-mysql` 16 checks / 0 failed,
+             * both exit 0 on MariaDB 10.11.14.
              *
              * NEITHER CONSTANT IS PARAMETERISED. `/warehouses/stock` takes `?page=` and
              * `?product_id=` as QUERY values, which `ContractChecker::resolve()` never sees --
@@ -298,7 +314,7 @@ class FlutterEndpointManifestTest extends TestCase
         $hash = hash('sha256', json_encode($actual, JSON_UNESCAPED_SLASHES));
 
         $this->assertSame(
-            '4736c8069e550136a011060010088acc679c1294353ac94f0dbe7b690d76152b',
+            'aed29445add5925f002a07f5b9793264bac7a953f6069b9682d30e9679058ac3',
             $hash,
             "The committed field-to-path map has changed.\n\n"
             . "If you regenerated from repo B, this is expected: recompute the hash with\n"

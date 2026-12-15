@@ -67,8 +67,22 @@ use Illuminate\Support\Facades\DB;
  * quoted literal equal to the key is followed by `=>` — the WRITER position, comments excluded
  * because the tokenizer sees them as comments:
  *
- *     `product_id` = 217, `price` = 81, `final_price` = 64, `variant_id` = 101,
+ *     `product_id` = 218, `price` = 81, `final_price` = 64, `variant_id` = 102,
  *     **`quantity` = 75 and `qty` = 53**, in 39 and 24 distinct files respectively.
+ *
+ * (RE-MEASURED 2026-12-15 BY THE LANE PUBLISHING THE `INV-001`/`INV-003` WAREHOUSE WRITE DOORS, IN
+ * ONE PASS OVER ALL SIX KEYS -- this docblock's standing instruction, and the FIFTH time it has
+ * mattered, in the identical shape the paragraph below records: the failing run named `product_id`
+ * and `product_id` ALONE, and TWO keys had moved. `product_id` 217 -> 218 in 82 -> 83 files and
+ * `variant_id` 101 -> 102 in 42 -> 43 files; `price`, `final_price`, `quantity` and `qty` did not
+ * move. BOTH NEW SITES ARE ONE FILE AND ONE ARRAY: `Api\WarehouseApiController` held NONE of these
+ * six keys at the previous commit and now holds exactly two, the `product_id` and `variant_id` of
+ * `stateAfterWriting()`'s post-write payload -- a RESPONSE shape, not a revenue line, which is again
+ * the point of counting it: the census counts SPELLINGS, so an envelope counts exactly as a row
+ * does. The lane's own slice set was Unit/ApiContract, Contract and two Feature directories, and
+ * `tests/Unit/Metrics` was in none of them -- the fourth census this session to go red outside the
+ * per-slice set, after `AdminApiCensusVerdictCoverageGateTest`, `J21CourierReturnDoorCensusTest`
+ * and the warehouse translation census.)
  *
  * (RE-MEASURED 2026-12-14 BY THE LANE CLOSING `GAP-280`, IN ONE PASS OVER ALL SIX KEYS, which is
  * this docblock's standing instruction and the FOURTH time it has mattered: the ratchet iterates

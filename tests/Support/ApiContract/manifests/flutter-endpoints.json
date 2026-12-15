@@ -94,6 +94,16 @@
             "commented": false
         },
         {
+            "field": "warehouseAllocateUrl",
+            "path": "/warehouses/stock/{product}",
+            "commented": false
+        },
+        {
+            "field": "warehouseTransferUrl",
+            "path": "/warehouses/transfer/{product}",
+            "commented": false
+        },
+        {
             "field": "orderListUrl",
             "path": "/orderlist",
             "commented": false

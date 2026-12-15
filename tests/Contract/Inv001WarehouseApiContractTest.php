@@ -104,6 +104,28 @@ class Inv001WarehouseApiContractTest extends SecurityTestCase
     /** One variant's keys, exactly. */
     private const VARIANT = ['id', 'label', 'stock', 'breakdown'];
 
+    /** `INV-001`/`INV-003`, 2026-12-15: the two WRITE doors. `{product}` is a path segment. */
+    private const ALLOCATE_URI = '/api/admin/warehouses/stock/';
+
+    private const TRANSFER_URI = '/api/admin/warehouses/transfer/';
+
+    /**
+     * THE WRITE SUCCESS ENVELOPE'S KEYS, EXACTLY, AND IT IS ONE SHAPE FOR BOTH DOORS.
+     *
+     * A phone has nowhere to be redirected, so where the web twin sends the merchant back to a
+     * screen that re-renders, these doors hand back the post-write state and the app repaints from
+     * it. One shape rather than two because the app has one repaint path: a SET and a MOVE both
+     * answer "here is where the units are now", and a client that had to branch on which door it
+     * called would be reading the envelope's shape instead of its fields.
+     */
+    private const WRITE_ENVELOPE = [
+        'store_id', 'installed', 'product_id', 'variant_id', 'total', 'breakdown', 'warehouses',
+        'default_warehouse_id',
+    ];
+
+    /** A refusal from either write door carries the service's own constant beside the sentence. */
+    private const REFUSAL_ENVELOPE = ['outcome'];
+
     /** @return array{merchant: User, store: Store, default: int, named: int} */
     private function scenario(): array
     {
@@ -554,6 +576,327 @@ class Inv001WarehouseApiContractTest extends SecurityTestCase
                 $response->json('message'),
                 $uri . ': the sentence must be the installation\'s own, the same one both web screens '
                 . 'print, so the browser and the phone describe one server the same way.'
+            );
+        }
+    }
+
+    // ---- the write doors -----------------------------------------------------------------
+
+    /**
+     * BOTH WRITE DOORS ANSWER ONE ENVELOPE, AND THESE ARE ITS KEYS.
+     *
+     * Asserted as a SET EQUALITY in both directions, which is the only form that catches the two
+     * failures that matter: a key the app reads disappearing, and a key arriving that nobody
+     * declared. An added key is additive and safe; a RENAMED one empties a screen.
+     */
+    public function test_both_write_doors_answer_the_same_envelope_keys(): void
+    {
+        $f = $this->scenario();
+        $product = $this->makeProduct($f['store'], 'Olive soap', 100);
+        $second = WarehouseInventory::createWarehouse((int) $f['store']->id, ['name' => 'Homs depot']);
+
+        $allocate = $this->bearer($f['merchant'])->postJson(
+            self::ALLOCATE_URI . $product->id . '?store_id=' . $f['store']->id,
+            ['warehouse_id' => $f['named'], 'quantity' => 30]
+        );
+
+        $transfer = $this->bearer($f['merchant'])->postJson(
+            self::TRANSFER_URI . $product->id . '?store_id=' . $f['store']->id,
+            ['from_warehouse_id' => $f['named'], 'to_warehouse_id' => $second, 'quantity' => 5]
+        );
+
+        foreach (['allocate' => $allocate, 'transfer' => $transfer] as $door => $response) {
+            $response->assertStatus(200);
+            $this->assertSame(1, $response->json('status'), $door . ' refused the scenario');
+
+            $keys = array_keys((array) $response->json('data'));
+            sort($keys);
+            $expected = self::WRITE_ENVELOPE;
+            sort($expected);
+
+            $this->assertSame($expected, $keys, $door . "'s envelope is not the declared shape");
+        }
+    }
+
+    /**
+     * THE TYPES THE APP CASTS, ON THE WRITE ENVELOPE.
+     *
+     * `total` is the one nullable field and it is nullable on purpose: `totalFor()` answers null for
+     * a product it has no figure for, and `0` would be a count where there is none. Everything else
+     * is a definite type, because a client that has to test for null before every repaint will stop
+     * testing somewhere.
+     */
+    public function test_the_write_types_are_the_ones_the_app_casts(): void
+    {
+        $f = $this->scenario();
+        $product = $this->makeProduct($f['store'], 'Olive soap', 100);
+
+        $response = $this->bearer($f['merchant'])->postJson(
+            self::ALLOCATE_URI . $product->id . '?store_id=' . $f['store']->id,
+            ['warehouse_id' => $f['named'], 'quantity' => 30]
+        );
+
+        $response->assertStatus(200);
+
+        $this->assertIsInt($response->json('data.store_id'));
+        $this->assertTrue($response->json('data.installed'));
+        $this->assertIsInt($response->json('data.product_id'));
+        $this->assertIsInt($response->json('data.variant_id'));
+        $this->assertIsInt($response->json('data.total'));
+        $this->assertIsInt($response->json('data.default_warehouse_id'));
+        $this->assertIsArray($response->json('data.breakdown'));
+        $this->assertIsArray($response->json('data.warehouses'));
+
+        /* The two lists are the SAME shapes the read doors send, so one model class serves both and
+           the app cannot come to parse a warehouse two ways. */
+        foreach ((array) $response->json('data.warehouses') as $warehouse) {
+            $this->assertSame(self::WAREHOUSE, array_keys((array) $warehouse));
+        }
+
+        foreach ((array) $response->json('data.breakdown') as $row) {
+            $this->assertSame(self::ALLOCATION, array_keys((array) $row));
+        }
+    }
+
+    /**
+     * THE BREAKDOWN IN A WRITE'S ANSWER SUMS TO THE TOTAL, which is the invariant the app repaints.
+     *
+     * The default's figure is DERIVED (`total − Σ explicit`), so this is the one arithmetic a client
+     * could get wrong by adding the figures itself — and the reason the server sends the derived row
+     * rather than leaving the app to compute it.
+     */
+    public function test_a_write_answers_a_breakdown_that_sums_to_the_total(): void
+    {
+        $f = $this->scenario();
+        $product = $this->makeProduct($f['store'], 'Olive soap', 100);
+
+        $response = $this->bearer($f['merchant'])->postJson(
+            self::ALLOCATE_URI . $product->id . '?store_id=' . $f['store']->id,
+            ['warehouse_id' => $f['named'], 'quantity' => 30]
+        );
+
+        $response->assertStatus(200);
+
+        $rows = (array) $response->json('data.breakdown');
+        $this->assertNotSame([], $rows, 'a store with warehouses answered no breakdown');
+        $this->assertSame(
+            (int) $response->json('data.total'),
+            array_sum(array_column($rows, 'quantity')),
+            'the figures the app is about to print do not add up to the total beside them'
+        );
+
+        $derived = collect($rows)->firstWhere('is_default', true);
+        $this->assertNotNull($derived, 'the derived row is absent, so the app must invent it');
+        $this->assertSame(70, $derived['quantity']);
+    }
+
+    /**
+     * A WRITE REFUSAL CARRIES THE SERVICE'S CONSTANT AS WELL AS THE SENTENCE, AND IS NEVER A 401.
+     *
+     * **THE CONSTANT IS THE PROTOCOL AND THE SENTENCE IS FOR THE MERCHANT.** The segment tier door
+     * paid for this lesson: its first Flutter half wrote the sentence into a field no view read, so
+     * five different refusals all printed one generic *"could not save"*. A client branching on
+     * translated prose breaks the first time it is read in Arabic.
+     */
+    public function test_a_write_refusal_names_its_reason_in_a_field_and_in_a_sentence(): void
+    {
+        $f = $this->scenario();
+        $product = $this->makeProduct($f['store'], 'Olive soap', 10);
+
+        foreach ([
+            /* The DEFAULT holds the derived remainder, so a figure cannot be set against it. */
+            WarehouseInventory::REFUSED_DEFAULT_WAREHOUSE => [
+                'warehouse_id' => $f['default'], 'quantity' => 1,
+            ],
+            WarehouseInventory::REFUSED_BEYOND_TOTAL => [
+                'warehouse_id' => $f['named'], 'quantity' => 11,
+            ],
+            WarehouseInventory::REFUSED_NEGATIVE => [
+                'warehouse_id' => $f['named'], 'quantity' => -1,
+            ],
+            WarehouseInventory::REFUSED_FOREIGN_WAREHOUSE => [
+                'warehouse_id' => 999999, 'quantity' => 1,
+            ],
+        ] as $outcome => $body) {
+            $response = $this->bearer($f['merchant'])->postJson(
+                self::ALLOCATE_URI . $product->id . '?store_id=' . $f['store']->id,
+                $body
+            );
+
+            $response->assertStatus(200, $outcome . ' answered something other than 200');
+            $this->assertSame(0, $response->json('status'), $outcome);
+            $this->assertSame(
+                self::REFUSAL_ENVELOPE,
+                array_keys((array) $response->json('data')),
+                $outcome . ': the refusal payload is not the declared shape'
+            );
+            $this->assertSame($outcome, $response->json('data.outcome'), $outcome);
+            $this->assertIsString($response->json('message'), $outcome);
+            $this->assertNotSame(
+                '',
+                trim((string) $response->json('message')),
+                $outcome . ': a refusal with no sentence is a screen with nothing to show'
+            );
+        }
+    }
+
+    /**
+     * EVERY REFUSAL SENTENCE ON THESE DOORS IS DIFFERENT FROM EVERY OTHER.
+     *
+     * Four facts — your shelf is full, that is not a warehouse of yours, the default is derived, a
+     * figure cannot be negative — reaching the merchant as one sentence is the collapse CLAUDE.md
+     * warns about: a refusal asserted without its reason is satisfied by any refusal, including a
+     * crash. Measured as a set so that two of them merging cannot pass.
+     */
+    /**
+     * THE REFUSAL REACHES AN ARABIC MERCHANT IN ARABIC, AND THE MACHINE VALUE DOES NOT MOVE WITH IT.
+     *
+     * THE PREMISE IS ASSERTED AND NOT ASSUMED, because the whole fix is a no-op without it: api
+     * routes run the `api` middleware group and `SetLocate` is appended to `web` only, so `__()` on
+     * this API resolves against `config('app.locale')`. That is `en` here, so an English sentence
+     * out of `WarehouseController` IS the translation key -- which is what lets the API translate
+     * it per caller without touching the web twin. If a deployment ever sets `APP_LOCALE=ar` this
+     * case says so rather than passing for the wrong reason.
+     *
+     * BOTH SOURCES ARE DRIVEN, in the resolver's own order: `?lang=` is a DEVICE choice the server
+     * cannot know (a merchant whose phone is Arabic while `users.language` still says `en`), and
+     * `users.language` is the stored preference. `INV-002`'s stock-hold door makes the same two
+     * assertions for the same reason, and both now call ONE resolver.
+     *
+     * AND THE HALF A CLIENT DEPENDS ON: `data.outcome` is unchanged in both languages. A localised
+     * enum would be a release the app could not read -- it switches on that value -- so the pair
+     * "sentence moved, outcome did not" is the contract, not either half alone.
+     */
+    public function test_a_write_refusal_answers_in_the_merchants_own_language(): void
+    {
+        $this->assertSame(
+            'en',
+            config('app.locale'),
+            'the application locale is not English, so the English sentences are no longer the keys'
+        );
+
+        $f = $this->scenario();
+        $product = $this->makeProduct($f['store'], 'Olive soap', 10);
+
+        $english = $this->bearer($f['merchant'])->postJson(
+            self::ALLOCATE_URI . $product->id . '?store_id=' . $f['store']->id,
+            ['warehouse_id' => 999999, 'quantity' => 1]
+        );
+
+        /* THE DEVICE'S CHOICE, which the merchant's column knows nothing about. */
+        $byQuery = $this->bearer($f['merchant'])->postJson(
+            self::ALLOCATE_URI . $product->id . '?store_id=' . $f['store']->id . '&lang=ar',
+            ['warehouse_id' => 999999, 'quantity' => 1]
+        );
+
+        /* THE STORED PREFERENCE, with no `lang` on the request at all. */
+        User::where('id', $f['merchant']->id)->update(['language' => 'ar']);
+        Cache::forget('admin_details');
+        (new User)->flushCache();
+
+        $byColumn = $this->bearer($f['merchant'])->postJson(
+            self::TRANSFER_URI . $product->id . '?store_id=' . $f['store']->id,
+            ['from_warehouse_id' => 999999, 'to_warehouse_id' => $f['named'], 'quantity' => 1]
+        );
+
+        foreach (['lang query' => $byQuery, 'users.language' => $byColumn] as $label => $arabic) {
+            $arabic->assertStatus(200, $label);
+            $this->assertSame(0, $arabic->json('status'), $label);
+            $this->assertSame(
+                WarehouseInventory::REFUSED_FOREIGN_WAREHOUSE,
+                $arabic->json('data.outcome'),
+                $label . ': the machine value moved with the language, so the app cannot read it'
+            );
+            $this->assertNotSame(
+                $english->json('message'),
+                $arabic->json('message'),
+                $label . ': the sentence came back in English, so an Arabic merchant reads English'
+            );
+            $this->assertSame(
+                trans('Warehouse not found.', [], 'ar'),
+                $arabic->json('message'),
+                $label . ': the sentence is not the Arabic this installation ships for it'
+            );
+        }
+    }
+
+    public function test_the_write_refusal_sentences_are_all_distinct(): void
+    {
+        $sentences = [];
+
+        foreach ([
+            WarehouseInventory::REFUSED_BEYOND_TOTAL,
+            WarehouseInventory::REFUSED_DEFAULT_WAREHOUSE,
+            WarehouseInventory::REFUSED_NEGATIVE,
+            WarehouseInventory::REFUSED_FOREIGN_WAREHOUSE,
+            WarehouseInventory::REFUSED_FOREIGN_PRODUCT,
+            WarehouseInventory::REFUSED_UNAVAILABLE,
+        ] as $outcome) {
+            $sentences[$outcome] = WarehouseController::allocationRefusal($outcome);
+        }
+
+        foreach ([
+            WarehouseInventory::REFUSED_SAME_WAREHOUSE,
+            WarehouseInventory::REFUSED_BEYOND_HELD,
+        ] as $outcome) {
+            $sentences[$outcome] = WarehouseController::transferRefusal($outcome);
+        }
+
+        $this->assertCount(
+            count($sentences),
+            array_unique($sentences),
+            'two warehouse refusals print the same sentence, so the merchant cannot tell them apart: '
+            . json_encode($sentences)
+        );
+
+        foreach ($sentences as $outcome => $sentence) {
+            $this->assertNotSame('', trim($sentence), $outcome . ' has no sentence');
+        }
+    }
+
+    /**
+     * NO MONEY TRAVELS IN EITHER WRITE DOOR'S `data` EITHER.
+     *
+     * The same claim the read doors carry, and scoped the same way for the same measured reason:
+     * `ApiResponser::success()` defaults `$max_price = 0` and gates it on `isset()`, which `0`
+     * satisfies, so EVERY success envelope on this API carries `max_price: 0`. The claim is about
+     * `data`, and the envelope's own constant is pinned rather than asserted absent.
+     */
+    public function test_no_money_travels_in_either_write_doors_data(): void
+    {
+        $f = $this->scenario();
+        $product = $this->makeProduct($f['store'], 'Olive soap', 100);
+        $second = WarehouseInventory::createWarehouse((int) $f['store']->id, ['name' => 'Homs depot']);
+
+        foreach ([
+            self::ALLOCATE_URI . $product->id => ['warehouse_id' => $f['named'], 'quantity' => 30],
+            self::TRANSFER_URI . $product->id => [
+                'from_warehouse_id' => $f['named'], 'to_warehouse_id' => $second, 'quantity' => 5,
+            ],
+        ] as $uri => $body) {
+            $response = $this->bearer($f['merchant'])
+                ->postJson($uri . '?store_id=' . $f['store']->id, $body);
+
+            $response->assertStatus(200);
+            $this->assertSame(1, $response->json('status'), $uri);
+
+            $data = json_encode($response->json('data'));
+
+            foreach (['price', 'sale_price', 'cost_price', 'currency', 'amount'] as $money) {
+                $this->assertStringNotContainsString(
+                    $money,
+                    (string) $data,
+                    $uri . ": a stock door is answering with money (`{$money}`), and merchant cost is "
+                    . 'confidential under PRICE-006'
+                );
+            }
+
+            $envelope = (array) $response->json();
+            $this->assertSame(
+                0,
+                $envelope['max_price'] ?? null,
+                $uri . ': `ApiResponser::success()` no longer puts a constant 0 here, so this claim '
+                . 'needs re-measuring rather than re-asserting'
             );
         }
     }

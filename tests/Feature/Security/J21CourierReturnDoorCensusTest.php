@@ -272,8 +272,33 @@ class J21CourierReturnDoorCensusTest extends SecurityTestCase
      * `orders` at all -- so `delivered_status`, `return_status` and the whole return vocabulary are
      * unreachable through it. The HALF-TWO classification below therefore gains no entry, which it
      * then proves by running.
+     *
+     * 216 -> 218 on 2026-12-15, AND THE SENTENCE ABOVE IS NO LONGER TRUE OF THAT CONTROLLER.
+     * **THE ENTRY ABOVE CALLS IT "read-only" AND IT NOW CARRIES TWO WRITE DOORS** -- the two the
+     * `104 -> 106` manifest entry records, declared later the same day after the argument for
+     * withholding them was found not to follow from its own premises:
+     *
+     *   +2  `POST api/admin/warehouses/stock/{product}` (the allocation SET) and
+     *       `POST api/admin/warehouses/transfer/{product}` (the `INV-003` MOVE), each declared with
+     *       `['custom.auth', 'AdminApiLog']`.
+     *
+     * **MEASURED, NOT INCREMENTED, and this time the prediction and the measurement agreed: +2
+     * predicted, 218 measured** (the entry above records the run where they did not, and why).
+     *
+     * AND RE-READ FOR THIS CENSUS'S OWN QUESTION RATHER THAN INHERITED FROM THE PARAGRAPH ABOVE,
+     * because the premise that paragraph rested on has changed. What survives verbatim is the part
+     * that matters and it is the SERVICE's, not the controller's: with comments stripped by
+     * `token_get_all()`, `App\Services\WarehouseInventory` names `orders` **0** times,
+     * `delivered_status` **0**, `return_status` **0** and `order_id` **0** -- it touches
+     * `warehouses`, `product_warehouse_stock`, `products` and `product_variants` and no column of
+     * `orders` at all. The controller still holds no `update`, `insert`, `save` or `delete` of its
+     * own (**0** each, measured); its writes go through that service's `allocate()` and `transfer()`,
+     * which preserve the product's own stock figure by construction and never touch an order. Its
+     * single occurrence of the string `orders` is docblock prose. **So a `DeliveryBoy` token passing
+     * `custom.auth` at either write door still reaches no return**, and the HALF-TWO classification
+     * gains no entry -- now for a reason about what the writes DO rather than about there being none.
      */
-    private const DECLARED_DRIVER_REACHABLE_ROUTE_COUNT = 216;
+    private const DECLARED_DRIVER_REACHABLE_ROUTE_COUNT = 218;
 
     /** The sentence J21 answers — the one the three gated doors already carried. */
     private const REFUSED_BY_J21 = 'You do not have permission to perform this action.';
