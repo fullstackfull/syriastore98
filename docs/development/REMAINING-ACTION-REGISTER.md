@@ -261,6 +261,42 @@ bullets, and that file's own docblock forbids widening a safe set to clear a red
 the floors while the matcher is narrow** — that would pin a figure wrong by fourteen rows. If lane B
 does not take it, it falls to the integrator at the end of the integration.
 
+**CLOSED — AND THIS ENTRY SAID THE OPPOSITE OF THE TRUTH FOR TWO DAYS, WHICH IS WORTH MORE THAN THE
+FIX.** Re-measured 2026-12-15 by the integrator at the end of the integration, which is where the
+paragraph above sends whoever reads it last. Every half of the hand-off has already been done — by
+lane B, which owned the gate:
+
+- **The matcher IS qualifier-aware.** `bulletsOf()` keys on
+  `^- \*\*<Field>(?:[:,.;]|\s*[—(\-])[^*\n]*\*\*`, held in a named constant `FIELD_QUALIFIER`, so
+  `- **Next action (superseded 2026-12-06):**` and `- **Responsible, UPDATED …:**` are all seen. It
+  is a SAFE-SET inversion rather than a spellings list, and its own docblock says why a letter may not
+  follow the field name: that is what keeps a hypothetical `- **Gap analysis:**` from reading as a
+  `Gap` bullet, *"which a dangerous-spellings list would have let through"*.
+- **The narrow matcher was KEPT, not deleted** — `narrowBulletsOf()`, used by exactly one premise
+  case, because without it *"the widening above becomes an unfalsifiable claim: nothing would show
+  that a plain colon is not enough"*. That is the revert-verification discipline applied to an
+  instrument instead of to a fix.
+- **The fourteen pairs are gone.** `DECLARED` now holds **two** rows, `P05-17` and `P05-19`, each
+  with the quote its governing bullet must carry and a reason read off both bullets; the other twelve
+  were collapsed into one bullet apiece. `test_no_row_carries_two_decision_bullets_of_one_field_outside_the_declared_set`
+  passes against the widened matcher, which is the assertion this hand-off existed to make possible.
+- **The floors were raised AFTER the widening, in that order** — `Gap` 240 → **280**, `Responsible`
+  330 → **380**, `Next action` 330 → **380**, `MIN_ROWS` **340** — and the file records the ordering
+  as the point: *"Tightening them while the matcher was still narrow would have pinned a figure wrong
+  by fifteen rows, so the order mattered: widen, re-measure, then raise."*
+
+**MEASURED, NOT INFERRED FROM A PASS:** `php artisan test
+tests/Unit/Governance/RowsCarryOneDecisionBulletPerFieldTest.php` → **11 passed / 88 assertions**, and
+the declared set was read out of the source rather than counted by eye.
+
+**WHY THE STALE ENTRY MATTERED.** CLAUDE.md §4 names this failure class in terms — *"a confident,
+specific, measured-sounding absence, which converts built work into a dispatch to build it again"* —
+and it worked exactly that way here: an integrator looking for the last actionable engineering item
+read this section, found a named instrument hole with a count and an owner, and was one step from
+re-widening a matcher that had been widened and re-collapsing twelve bullets that were already single.
+What stopped it was reading the instrument before believing the register. **A hand-off that names its
+own fallback owner needs a closing line from that owner, or the fallback fires twice.**
+
 ## 3.3 The seven repository guards, measured on the integration head
 
 Run on `468e7786e` (2026-12-13), so the final gate does not have to re-run them blind. The scripts
@@ -492,6 +528,42 @@ The review's third citation — `OrderPickListApiController`'s *"narrower than t
 guard"* — is **left as written**: read in context it is scoped to an operator who has chosen no
 merchant, and for that principal it is narrower. Applying a reviewer's list mechanically would have
 replaced a true sentence with a hedge.
+
+### 3.7b The same review on the two warehouse READ doors — 2026-12-15
+
+Run against `Api\WarehouseApiController` (`index`, `stock`) before the commit, for CLAUDE.md §6's
+reason. **Verdict: no authorization or cross-tenant hole, and no change to the authorization path.**
+Checked against source: `product_id` and `page` are filters INSIDE a set `Product::where('store_id',
+$resolved)` has already bounded, never predicates; all three query sites name `store_id` explicitly and
+none relies on a global scope (`Product` and `ProductVariant` are in no `scoped_models` list, so there
+is no scope to rely on — the handler's own `where` is the whole control, for every principal including
+the operator); `Customer` and `DeliveryBoy` extend `Authenticatable` and not `User`, so `instanceof
+User` cannot be satisfied by either even before `custom.auth`'s per-tokenable-class login is
+considered; every refusal is HTTP 200 + `status: 0`, so no new 401 reaches the shipped app; and
+`RedactsApiLogFields` omits `name`, `address`, `sku`, `label`, `warehouse_id` and `total` by allowlist
+default, redacts `code`, and lets only structural keys through.
+
+**BOTH FINDINGS WERE IN THE TESTS, AND ONE OF THE TWO WAS REFUTED BY RUNNING THE MUTATION IT
+PREDICTED.** The pair is the useful record:
+
+| | Finding | Disposition |
+|---|---|---|
+| A1 | The operator case cannot isolate limb 1: `makePlatformAdmin()` writes the canonical lowercase `super admin`, for which `creatorId()` returns the user's OWN id, so limb 2 admits it and a mutation deleting limb 1 would survive. | **REFUTED on the consequence, and the reasoning was right.** The mutation was run: deleting limb 1 leaves all 15 cases green and **no test can do better**, because `MerchantPermissions::names()` has its own operator limb and answers `[WILDCARD]` — so limb 3 admits the operator too and limb 1 is a short-circuit, not a distinct authorization decision. A case claiming to pin it would be claiming a behavioural difference that does not exist. Written into the test's docblock as a measured result, with the `'Super Admin'` spelling kept for what it DOES pin: that spelling is admitted at all, which limb 2 refuses. |
+| A2 | The permission limb is never driven in the ADMITTING direction: `makeMerchant()` writes `admin`, so limb 2 admits the merchant before `MerchantPermissions::allows()` is reached, and the only case touching limb 3 expects a refusal. | **CONFIRMED and fixed.** Forcing limb 3 to refuse left all 14 original cases green. `test_each_gate_limb_is_driven_by_the_principal_that_alone_admits_it` adds permitted staff of the owning store — the principal only limb 3 admits — and now reddens on that mutation: **1 failed, 14 passed**. It also pins the STORE ARGUMENT, which nothing else did: a door passing `0` or the wrong store would refuse that principal while every other case stayed green, and store-before-permission is the ordering this door exists to get right. |
+
+Four smaller ones taken: the no-token case keyed on **401 + `Unauthenticated.`** instead of
+`assertNotSame(1, status)`, which a 404 or a 500 also satisfied; the driver token drives both doors;
+`permits()`'s docblock now carries the precondition `public` turned into a contract (limb 2 says
+nothing about `$storeId`, so call it only with a store already bounded to the principal); and the
+private `integer()` collapsed onto `AdminApiStore::integer()`, whose own docblock had predicted the
+second copy. One prose correction: *"no money travels on either door"* was scoped to `data` while the
+sentence claimed the whole body — `ApiResponser::success()` puts `max_price => 0` on **every**
+envelope on this API — so the absence is now asserted over the raw body AND the platform's constant is
+pinned, which is what the Contract suite's 1,456 → 1,468 assertions buy at an unchanged 182 cases.
+
+**THE REVIEW ALSO CORRECTED THE BRIEF IT WAS GIVEN**, which is worth recording: the service is
+`App\Services\WarehouseInventory`, not `App\Services\Inventory\WarehouseInventory`. The
+controller imports it correctly; the wrong path was in the question, not the code.
 
 ## 4. Rules that cost a lane real time when forgotten
 
