@@ -832,7 +832,13 @@ class BuilderRawQueryVisibilityTest extends TestCase
                `DB::raw`, `selectRaw`, `whereRaw`, `havingRaw` or `orderByRaw` -- so the
                invisible-site count below does not move and no new dynamic fragment needs
                declaring. */
-            ['app' => 576, 'packages' => 45],
+            /* 576 -> 577 in app/ [2026-12-15, `INV-003`]: the ONE
+               `DB::table('product_variants')` statement in
+               `App\Http\Controllers\Api\StocktakeApiController::variantLines()`. Its sibling
+               census carries the full disposition; the one-line version is that it is keyed on
+               `product_id` alone BY DESIGN and confined by a parent product this store was
+               already proved to own. MEASURED, not summed. */
+            ['app' => 577, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '
