@@ -438,6 +438,32 @@ stopped there.
   which change `products.product_stock` — how many units exist rather than where they are — and are
   therefore a stock business rule and an owner decision.
 
+  **2026-12-15 — THAT LAST CLAUSE IS SPENT: THE OWNER TOOK THE DECISION AND BOTH DOORS ARE
+  PUBLISHED.** *"Implement stocktake and stock adjustment in Laravel and Flutter using the existing
+  warehouse business rules, permissions and audit history."* The clause above was a correct
+  reservation and it is recorded rather than deleted, because a reader who finds
+  `GET api/admin/stocktake`, `POST api/admin/stocktake/count` and `POST api/admin/stocktake/adjust`
+  needs to know which kind of change put them there — an owner ruling, not an engineering judgement.
+  **And the sentence's own premise stayed true throughout, which is why the build was small:**
+  `products.product_stock` IS changed by these two writes, and nothing new changes it.
+  `Api\StocktakeApiController` holds not one stock write and not one sentence of its own — the gate
+  is `StocktakeController::permits()` (the web twin's, promoted to `public static` so the limb ORDER
+  lives in one place), the writes are `ProductStockService::applyCountedStock()` and `::adjustStock()`,
+  the vocabulary is `StocktakeOutcomes`, the history is `StockCorrections` with the panel's own event
+  tokens, and the figures are `InventoryFigures::forLine()`. All of those shipped with the web panel
+  on **2026-12-06**; `api/admin` declared no stocktake route at all until this change, measured by
+  `route:list --path=api/admin/stocktake` returning nothing before and three after. **The two new
+  outcomes are gate outcomes rather than stock outcomes** — `NOT_AUTHORISED` and `NO_STORE`, needed
+  because a refusal travels in the same envelope as a success on this API and `outcome` is the only
+  discriminator — and both reuse the panel's existing Arabic sentences.
+  **Evidence:** `Inv003StocktakeApiContractTest` 14 cases / 113 assertions,
+  `Inv003StocktakeApiDoorTest` 21 / 150, three new `AdminApiCensusVerdictCoverageGateTest`
+  declarations, manifests 106 → 109 endpoints and 228 → 231 routes; repo B's screen, sheet,
+  controller, repository and model with 16 + 22 + 8 widget cases and the client contract 105 → 108.
+  **Gap (b) of `P04-P4-02` is thereby closed in full and that row's status does not move** — gap (a)
+  (`INV-007`'s override door, `J170`) is still an owner decision about stock accounting, and it is
+  the only thing holding `PARTIALLY IMPLEMENTED` there.
+
   **WHAT THE INDEPENDENT AUTHORIZATION REVIEW FOUND, AND THE TWO FIGURES IT GOT WRONG** (the
   `tenant-authz-reviewer` agent, read-only, given five priority questions and told its findings would
   be CHECKED BY MUTATION rather than accepted — which is the only reason this paragraph can separate

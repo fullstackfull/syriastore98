@@ -7,6 +7,33 @@ UI deliberately NOT in this slice; three clauses of §04-B remain owner decision
 > It does **not** change `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` or any other `MASTER-PLAN-*`
 > document — those dispositions are the integrator's to apply.
 
+> **READ THIS BEFORE THE TABLES — FOUR CELLS BELOW ARE SUPERSEDED, AND THEY ARE SUPERSEDED IN THE
+> DIRECTION THAT COSTS A TRIP.** This is a dated slice record from **2026-11-27** and it is kept
+> verbatim, because the reasoning in it was sound when it was written and several of its
+> dispositions were later taken by the owner rather than refuted. But `CLAUDE.md` §4 names *a
+> confident, specific, measured-sounding absence* as this project's most expensive kind of
+> staleness — it converts built work into a dispatch to build it again — so the four are named
+> here rather than left for a reader to trip over:
+>
+> * **`INV-001` *"No merchant UI — see §6"*** — the merchant door landed **2026-11-29**
+>   (`WarehouseController`, seven `routes/web.php` declarations, three Blade screens), and the
+>   admin API read and write doors plus a Flutter screen landed **2026-12-15**.
+> * **`INV-002` *"Reserved has no representation anywhere"*** — the hold ledger and its three
+>   admin doors landed **2026-12-06**, and the oversell clause as a per-store policy shortly after.
+> * **`INV-003` *"UNCHANGED … no surface, no movement reason"*** — the **transfer** door landed
+>   2026-12-15 (`POST api/admin/warehouses/transfer/{product}`, mirroring the web twin), and the
+>   **stocktake and adjustment** doors the same day under the owner's own instruction of that date:
+>   *"Implement stocktake and stock adjustment in Laravel and Flutter using the existing warehouse
+>   business rules, permissions and audit history."* The web half — `StocktakeController`, its
+>   three routes, its views, `StockCorrections`' audit history — had in fact shipped on
+>   **2026-12-06**, which is before several of the sentences below were written.
+> * **`INV-003` / `INV-002` in §"owner decisions"** — both were taken. Only `INV-007`'s override
+>   door (raised as `J170`) is still an open owner decision about stock accounting.
+>
+> **The current state of all of this is the `P04-P4-02` row of
+> `docs/development/MASTER-PLAN-REQUIREMENT-TRACEABILITY.md`, not this file.** Nothing below has
+> been edited.
+
 ---
 
 ## 1. The plan's own words

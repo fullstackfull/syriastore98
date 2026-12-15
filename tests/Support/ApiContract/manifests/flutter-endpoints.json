@@ -104,6 +104,21 @@
             "commented": false
         },
         {
+            "field": "stocktakeUrl",
+            "path": "/stocktake",
+            "commented": false
+        },
+        {
+            "field": "stocktakeCountUrl",
+            "path": "/stocktake/count",
+            "commented": false
+        },
+        {
+            "field": "stocktakeAdjustUrl",
+            "path": "/stocktake/adjust",
+            "commented": false
+        },
+        {
             "field": "orderListUrl",
             "path": "/orderlist",
             "commented": false

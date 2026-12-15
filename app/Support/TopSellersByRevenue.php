@@ -67,8 +67,35 @@ use Illuminate\Support\Facades\DB;
  * quoted literal equal to the key is followed by `=>` — the WRITER position, comments excluded
  * because the tokenizer sees them as comments:
  *
- *     `product_id` = 218, `price` = 81, `final_price` = 64, `variant_id` = 102,
+ *     `product_id` = 221, `price` = 81, `final_price` = 64, `variant_id` = 105,
  *     **`quantity` = 75 and `qty` = 53**, in 39 and 24 distinct files respectively.
+ *
+ * (RE-MEASURED 2026-12-15 BY THE LANE PUBLISHING `INV-003`'S STOCKTAKE AND ADJUSTMENT DOORS -- THE
+ * SIXTH TIME, THE SECOND IN ONE DAY, AND THE SAME TWO KEYS AS THE PARAGRAPH DIRECTLY BELOW IT.
+ * `product_id` 218 -> 221 in 83 -> 84 files and `variant_id` 102 -> 105 in 43 -> 44 files; `price`,
+ * `final_price`, `quantity` and `qty` did not move. ALL SIX NEW SITES ARE ONE FILE,
+ * `Api\StocktakeApiController`, which held none of these keys at the previous commit: the pair in
+ * `index()` and `variantLines()` that names the product and the option a count is offered for, the
+ * pair in `record()` that hands `StockCorrections` the row it is writing history against, and the
+ * pair in `stateAfterWriting()`'s post-write payload. Three of the six are therefore an ARGUMENT
+ * shape and a RESPONSE shape rather than a revenue line, which is the same reading the warehouse
+ * paragraph below records and is again why the census counts them: it counts SPELLINGS, so an
+ * envelope and an audit-record argument each count exactly as a row does.
+ *
+ * AND THE DELTA WAS CROSS-CHECKED BEFORE THE FIGURES ABOVE WERE WRITTEN, which is the one thing
+ * this round did that the five before it did not: the new file alone was censused with the same
+ * token definition and holds exactly 3 and 3, so `218 + 3 = 221` and `102 + 3 = 105` reconcile the
+ * measurement against the quoted base from two directions rather than one. That matters here
+ * because the base is exactly what a quoted figure cannot vouch for -- `CLAUDE.md` §3 records a
+ * Contract figure that passed its own `182 + 6 = 188` cross-check while being wrong by one case,
+ * because arithmetic over a quoted base carries an error already in the base straight through.
+ * Here the direct census and the delta agree, so the base is confirmed rather than inherited.
+ *
+ * The lane's slice set was Unit/ApiContract, Contract and two Feature directories, and
+ * `tests/Unit/Metrics` was in none of them -- the FIFTH census this session to go red outside the
+ * per-slice set, which is now a pattern rather than an accident: a new `app/` file that merely
+ * NAMES a product or a variant reddens this ratchet, whatever it does with them. Run
+ * `tests/Unit/Metrics` for any slice that adds a file under `app/`.)
  *
  * (RE-MEASURED 2026-12-15 BY THE LANE PUBLISHING THE `INV-001`/`INV-003` WAREHOUSE WRITE DOORS, IN
  * ONE PASS OVER ALL SIX KEYS -- this docblock's standing instruction, and the FIFTH time it has

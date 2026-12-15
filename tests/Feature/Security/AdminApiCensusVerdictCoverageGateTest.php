@@ -616,6 +616,86 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . 'earlier register entry said it had to be built: an entry naming an artefact as missing must'
                 . 'name the path it looked at.',
         ],
+        'stocktake' => [
+            'file' => 'tests/Feature/Commerce/Inv003StocktakeApiDoorTest.php',
+            'class' => \Tests\Feature\Commerce\Inv003StocktakeApiDoorTest::class,
+            'verdict' => 'test_a_shoppers_token_is_refused_on_all_three_doors',
+            'owner' => 'test_the_read_door_lists_only_this_stores_products',
+            'tenancy' => 'test_another_tenants_merchant_naming_this_store_is_refused',
+            'reason' => '2026-12-15. `INV-003`\'s READ: the catalogue with what each line holds, is promised and has'
+                . 'free, which is the figure the two write doors below reconcile. The gate is the WEB TWIN\'S OWN'
+                . 'METHOD -- `StocktakeController::permits()`, made `public static` in the same change -- so the'
+                . 'three limbs and their ORDER cannot drift between the browser and the phone, and the door is'
+                . 'asserted on CALLING it rather than on behaving like it, because a copy would pass every'
+                . 'behavioural case. STORE BEFORE PERMISSION is required and not tidy:'
+                . '`MerchantPermissions::allows()` filters roles ON `store_id`, so a null-store role counts in'
+                . 'every store of that tenant and a store-scoped role only in its own, and the permission'
+                . 'question is unanswerable without a store. THIS DOOR ASKS THE READ NAME (`Manage Products`)'
+                . 'AND THE TWO WRITES ASK `Edit Products`, which no route can express: an employee who may look'
+                . 'at the figures may not move them, and the read publishes `may_write` -- answered by the same'
+                . 'three limbs -- so the app hides a form rather than offering one that fails on submit. The'
+                . 'verdict leg is a shopper\'s token, which passes `custom.auth` because the middleware matches'
+                . 'the TOKENABLE CLASS and is refused by `instanceof User`, with a driver\'s token beside it'
+                . 'because a `Customer` takes the SAFE branch of that shape; the owner leg proves the list holds'
+                . 'this store\'s catalogue and no other, which is the whole tenancy control since `Product`'
+                . 'carries a `StoreScope` and is NOT in `scoped_models`; the tenancy leg is another tenant\'s'
+                . 'merchant, holding a valid `web` token and both permission names, naming THIS store in'
+                . '`?store_id=` -- refused by `AdminApiStore::forPrincipal()`\'s intersection, which is an empty'
+                . 'SET and not a comparison between the caller\'s own two values. Beyond the three: an operator'
+                . 'who has named no merchant is refused where the browser would serve them store 1, and an'
+                . 'operator who HAS named one is served, which keeps that case honest.',
+        ],
+        'stocktake/count' => [
+            'file' => 'tests/Feature/Commerce/Inv003StocktakeApiDoorTest.php',
+            'class' => \Tests\Feature\Commerce\Inv003StocktakeApiDoorTest::class,
+            'verdict' => 'test_the_read_permission_alone_does_not_open_a_write_door',
+            'owner' => 'test_the_write_permission_opens_both_write_doors_for_an_employee',
+            'tenancy' => 'test_a_product_of_another_store_is_refused_and_nothing_is_written',
+            'reason' => '2026-12-15. THE COUNT: *"I counted the shelf and there are seven"*, and the first door on'
+                . 'this API whose PURPOSE is to change `products.product_stock`. Authorised by the owner on'
+                . '2026-12-15 -- the sibling `WarehouseApiController` docblock says the opposite and is'
+                . 'superseded, not refuted. NOT ONE STOCK WRITE IS IN THE CONTROLLER: it calls'
+                . '`ProductStockService::applyCountedStock()`, the method the stock-writer census already'
+                . 'declares, so no second engine exists to disagree with the first and the model cache is'
+                . 'flushed by the Eloquent write the way `DB::table()` would not. THE OPTIMISTIC PREDICATE IS THE'
+                . 'POINT: the read door publishes `recorded`, the client posts it back as `shown`, and the write'
+                . 'lands only while the column still holds it -- a count against a figure a sale has moved is'
+                . 'refused with `FIGURE_MOVED` and handed the NEW figure, so the merchant counts again instead'
+                . 'of overwriting the sale. The verdict leg is an employee holding the READ name alone, refused'
+                . 'by reason with the column asserted afterwards; the owner leg is the same employee once'
+                . 'granted `Edit Products`, which is the other half and keeps the first honest; the tenancy leg'
+                . 'names another store\'s product and proves the refusal on THAT store\'s column. Beyond the'
+                . 'three, each with the column asserted after it: `counted = 0` is accepted because an empty'
+                . 'shelf is the likeliest count after a write-off and the shared `AdminApiStore::integer()`'
+                . 'coercion would have refused it; a negative count is refused; `7.5`, `7abc`, `[7]` and `true`'
+                . 'are each refused by `filter_var` rather than `is_numeric`, which accepts `5.9`; and'
+                . '`variant_id = -1` is refused rather than silently retargeted at the parent product, which the'
+                . 'service\'s own `max(0, $variantId)` would otherwise do and report as a success.',
+        ],
+        'stocktake/adjust' => [
+            'file' => 'tests/Feature/Commerce/Inv003StocktakeApiDoorTest.php',
+            'class' => \Tests\Feature\Commerce\Inv003StocktakeApiDoorTest::class,
+            'verdict' => 'test_an_event_outside_the_adjustment_set_is_refused',
+            'owner' => 'test_both_writes_are_recorded_in_the_history_under_the_web_twins_own_source',
+            'tenancy' => 'test_a_product_of_another_store_is_refused_and_nothing_is_written',
+            'reason' => '2026-12-15. THE WRITE-OFF: units were damaged, lost, found or put back, and the merchant'
+                . 'says which. Shares the resolver and therefore the gate with the two doors above; what it adds'
+                . 'is the REASON, narrowed to `StockCorrections::ADJUSTMENT_EVENTS` at the door and NOT in the'
+                . 'service, because the service\'s vocabulary serves every writer of the stock columns and a'
+                . 'merchant must not be able to file their own write-off as `product_update` and have the'
+                . 'history read it as a catalogue edit. That is the verdict leg, driven on four values including'
+                . 'the product form\'s own event and the count\'s own event. The owner leg is the AUDIT HISTORY,'
+                . 'which is why it is this door\'s: both writes land in `stock_corrections` under'
+                . '`SOURCE_STOCKTAKE` -- the browser\'s own source and deliberately not a fifth `admin_api` one,'
+                . 'since a history filtered to the stocktake source would otherwise omit every count filed from'
+                . 'a phone and *"when did I last count this?"* would answer with half the truth. The tenancy leg'
+                . 'is shared with the count and drives BOTH URIs against another store\'s product. Beyond the'
+                . 'three: a removal larger than the figure earns `NOT_ENOUGH_TO_REMOVE` and writes NO history'
+                . 'row, which is the distinction `FIGURE_MOVED` must not collapse into -- one means count again,'
+                . 'the other means you are wrong about what you have; a `delta` of 0 is refused; and a count'
+                . 'that AGREED still writes a row, stating one position twice, because the table has no'
+                . 'direction and no quantity column (`D-15`) and the row answers *"when was this last counted"*.',
+        ],
         'orders/pick-list' => [
             'file' => 'tests/Feature/Commerce/Ord008PickListApiDoorTest.php',
             'class' => \Tests\Feature\Commerce\Ord008PickListApiDoorTest::class,

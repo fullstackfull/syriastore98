@@ -957,6 +957,42 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
     Route::post('warehouses/transfer/{product}', [\App\Http\Controllers\Api\WarehouseApiController::class, 'transfer'])
         ->middleware(['custom.auth', 'AdminApiLog']);
 
+    /*
+     * `INV-003` — THE STOCKTAKE AND THE ADJUSTMENT, ADDED 2026-12-15 ON THE OWNER'S OWN APPROVAL,
+     * AND THE WAREHOUSE BLOCK ABOVE RECORDS WHY THEY WERE NOT HERE BEFORE.
+     *
+     * Its controller's docblock closes *"WHAT IS STILL NOT HERE, and this one IS a scope decision: no
+     * stocktake and no adjustment. Both change `products.product_stock` — HOW MANY there are rather
+     * than WHERE they are — which is a stock business rule and therefore an owner decision."* That was
+     * correct and it is SUPERSEDED rather than refuted: the owner authorised both on 2026-12-15, in
+     * those words, *"using the existing warehouse business rules, permissions and audit history"*. The
+     * engineering claim is unchanged — these doors do move a sellable total — and what changed is who
+     * had decided.
+     *
+     * **THE WEB TWIN'S URIs, ONE FOR ONE** (`routes/web.php`'s `stocktake` block): `GET stocktake` is
+     * the screen, `POST stocktake/count` is the count and `POST stocktake/adjust` is the write-off.
+     * `count` and `adjust` are different URIs on purpose, so neither can be read as the other's
+     * parameter and a log line says which operation a merchant performed.
+     *
+     * **THE READ AND THE WRITES ASK DIFFERENT PERMISSION NAMES**, which no route can express and is
+     * therefore stated here as well as in the controller: `GET` asks `Manage Products`, both `POST`s
+     * ask `Edit Products`, and the read door publishes `may_write` so the app hides a form it would be
+     * refused rather than offering one that fails on submit.
+     *
+     * **NOTHING COLLIDES.** `GET stocktake` and the two POSTs differ in method, URI or both, and there
+     * is no `POST stocktake/{id}` here for either verb to be read as an id of — worth saying because
+     * later declarations REPLACE earlier ones for the same method+URI in this codebase and silently
+     * drop the earlier middleware.
+     */
+    Route::get('stocktake', [\App\Http\Controllers\Api\StocktakeApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    Route::post('stocktake/count', [\App\Http\Controllers\Api\StocktakeApiController::class, 'count'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    Route::post('stocktake/adjust', [\App\Http\Controllers\Api\StocktakeApiController::class, 'adjust'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
 });
 
 

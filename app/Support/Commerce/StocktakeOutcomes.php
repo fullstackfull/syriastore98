@@ -61,6 +61,28 @@ class StocktakeOutcomes
     public const NO_REASON = 'no_reason';
 
     /**
+     * THE GATE REFUSED — and the two below exist for the API door, not for the browser.
+     *
+     * The web twin answers both of these with `__('Permission denied.')` and
+     * `__('No store is selected.')` written at its own `resolveStore()`, which is correct there: a
+     * flash message on a redirect to the dashboard is all a browser can say, and the sentence is the
+     * whole of the answer. The API door cannot stop at a sentence. It never answers 401 — the
+     * shipped app force-clears its session on one — so a gate refusal and a count that disagreed
+     * arrive in the SAME envelope (`status: 0`, HTTP 200), and only the `outcome` field tells them
+     * apart. A client that could not distinguish them would show *"enter how many units you
+     * counted"* to a merchant whose employee simply lacks `Edit Products`.
+     *
+     * **THE SENTENCES ARE THE WEB TWIN'S OWN, CHARACTER FOR CHARACTER**, which is the point: both
+     * are existing keys in `resources/lang/ar.json`, so adding an outcome here adds no untranslated
+     * string. A new spelling of *"permission denied"* would be a second Arabic sentence for one fact
+     * — exactly what this class exists to prevent.
+     */
+    public const NOT_AUTHORISED = 'not_authorised';
+
+    /** No store resolved for this principal. See {@see NOT_AUTHORISED} for why these two are here. */
+    public const NO_STORE = 'no_store';
+
+    /**
      * THE SENTENCE FOR AN OUTCOME.
      *
      * The `default` arm is a real sentence and not a placeholder: an outcome this file has not been
@@ -81,6 +103,8 @@ class StocktakeOutcomes
             self::NO_DELTA => 'Enter how many units to add or remove.',
             self::NOT_ENOUGH_TO_REMOVE => 'You do not have that many units to remove.',
             self::NO_REASON => 'Choose why you are adjusting the figure.',
+            self::NOT_AUTHORISED => 'Permission denied.',
+            self::NO_STORE => 'No store is selected.',
             default => 'That count could not be recorded.',
         };
     }

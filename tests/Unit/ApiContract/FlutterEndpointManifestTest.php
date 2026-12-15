@@ -108,7 +108,7 @@ class FlutterEndpointManifestTest extends TestCase
     public function test_the_endpoint_count_is_the_measured_one(): void
     {
         $this->assertCount(
-            106,
+            109,
             $this->manifest()['endpoints'],
             /*
              * 92 -> 94 on 2026-11-27 [SUPPORT-002], and it was a REGENERATION rather than an
@@ -294,6 +294,41 @@ class FlutterEndpointManifestTest extends TestCase
              * `?product_id=` as QUERY values, which `ContractChecker::resolve()` never sees --
              * the path resolves exactly, and the pagination contract is pinned by
              * `Inv001WarehouseApiContractTest` instead.
+             *
+             * 106 -> 109 on 2026-12-15 [INV-003, stocktake and adjustment]:
+             *
+             *     stocktakeUrl         /stocktake          (GET -- the catalogue with each line's
+             *                                               recorded, available and held figures)
+             *     stocktakeCountUrl    /stocktake/count    (POST -- "I counted the shelf")
+             *     stocktakeAdjustUrl   /stocktake/adjust   (POST -- damaged, lost, found, returned)
+             *
+             * `server-api-routes.json` MOVES WITH THIS ONE -- 228 -> 231 -- so the pair again says
+             * a NEW SURFACE on `api/admin` rather than a new caller of a door that already existed.
+             *
+             * AND THE SURFACE IS OLDER THAN THE DOORS, which is this delta's whole shape. The web
+             * panel has had `StocktakeController` with `stocktake`, `stocktake/count` and
+             * `stocktake/adjust`, their Blade views and `StockCorrections`' audit history since
+             * 2026-12-06; `routes/api.php` held ZERO stocktake routes before this change, measured
+             * by `php artisan route:list --path=api/admin/stocktake` returning nothing. So a
+             * merchant holding only repo B could read a stock figure and had no way to correct it
+             * from the device in their hand while standing at the shelf. `INV-003` is literally
+             * «حركات مخزنية وجرد وتحويلات وتسويات» -- movements, STOCKTAKES, transfers and
+             * ADJUSTMENTS -- and the stocktake and adjustment halves were the ones with no door.
+             *
+             * NO NEW SERVICE AND NO NEW ARITHMETIC CAME WITH THEM. `StocktakeApiController` holds
+             * not one stock write and not one sentence of its own: the figures come from
+             * `InventoryFigures::forLine()`, the writes from `ProductStockService`, the vocabulary
+             * from `StocktakeOutcomes`, the history from `StockCorrections` and the gate from
+             * `StocktakeController::permits()` -- the web twin's own, promoted to `public static`
+             * so the limb ORDER lives in one place. The two outcomes that ARE new,
+             * `NOT_AUTHORISED` and `NO_STORE`, exist because this door answers a refusal in the
+             * same envelope as a success and `outcome` is the only discriminator; both reuse the
+             * panel's existing `ar.json` sentences.
+             *
+             * NONE OF THE THREE IS PARAMETERISED, so the parameterised count stays at FOUR. The
+             * product and variant travel in the POST BODY and the store in `?store_id=`, and
+             * `ContractChecker::resolve()` sees neither -- which is why the body's shape is pinned
+             * by `Inv003StocktakeApiContractTest` rather than here.
              */
             'flutter-endpoints.json no longer holds the expected number of endpoints. That is not automatically '
             . 'wrong -- repo B may legitimately have added or removed one -- but it must be a '
@@ -314,7 +349,7 @@ class FlutterEndpointManifestTest extends TestCase
         $hash = hash('sha256', json_encode($actual, JSON_UNESCAPED_SLASHES));
 
         $this->assertSame(
-            'aed29445add5925f002a07f5b9793264bac7a953f6069b9682d30e9679058ac3',
+            'c3f65e5c2f859d6f34fef962feb947002d12188c54167b8f37235b5ae31e740d',
             $hash,
             "The committed field-to-path map has changed.\n\n"
             . "If you regenerated from repo B, this is expected: recompute the hash with\n"

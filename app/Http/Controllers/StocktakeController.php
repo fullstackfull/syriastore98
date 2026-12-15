@@ -95,11 +95,20 @@ use Illuminate\Support\Facades\DB;
  */
 class StocktakeController extends Controller
 {
-    /** The read permission. SEEDED by `Utility::addNewData()`; asserted as a premise by the suite. */
-    private const READ_PERMISSION = 'Manage Products';
+    /**
+     * The read permission. SEEDED by `Utility::addNewData()`; asserted as a premise by the suite.
+     *
+     * **PUBLIC BECAUSE THE API DOOR ASKS THE SAME QUESTION, AND MUST NOT HOLD ITS OWN COPY OF THE
+     * ANSWER.** {@see \App\Http\Controllers\Api\StocktakeApiController} names these two constants
+     * and calls {@see permits()} directly, which is what `WarehouseController` does for the warehouse
+     * doors and for the same reason: a second spelling of a permission name is a second thing to get
+     * wrong, and the one that would go wrong silently is the PAIR — a door that asked the read name
+     * for a write would hand `Manage Products` the power to move a sellable total.
+     */
+    public const READ_PERMISSION = 'Manage Products';
 
-    /** The write permission. Also seeded, and narrower: see the class docblock. */
-    private const WRITE_PERMISSION = 'Edit Products';
+    /** The write permission. Also seeded, and narrower: see the class docblock and {@see READ_PERMISSION}. */
+    public const WRITE_PERMISSION = 'Edit Products';
 
     /** One page of the catalogue. A real store's product list is not a page. */
     private const PER_PAGE = 20;
@@ -163,7 +172,7 @@ class StocktakeController extends Controller
              * merchant a read-only screen they are in fact entitled to write on, and the merchant
              * concludes the feature is broken. One question, one answer, asked in one place.
              */
-            'mayWrite' => $this->permits($user, $resolved, self::WRITE_PERMISSION),
+            'mayWrite' => self::permits($user, $resolved, self::WRITE_PERMISSION),
             /* So the screen can say whether the history link will show anything. A READ. */
             'recordInstalled' => StockCorrections::available(),
         ]);
@@ -430,15 +439,28 @@ class StocktakeController extends Controller
             return redirect()->route('dashboard')->with('error', __('No store is selected.'));
         }
 
-        if (! $this->permits($user, $storeId, $permission)) {
+        if (! self::permits($user, $storeId, $permission)) {
             return redirect()->route('dashboard')->with('error', __('Permission denied.'));
         }
 
         return $storeId;
     }
 
-    /** Operator, then the tenant owner, then the seeded permission scoped to this store. */
-    private function permits(User $user, int $storeId, string $permission): bool
+    /**
+     * Operator, then the tenant owner, then the seeded permission scoped to this store.
+     *
+     * **PUBLIC STATIC SO THE API DOOR CALLS THIS METHOD RATHER THAN REPRODUCING IT**, which is the
+     * arrangement `WarehouseController::permits()` already has and the only one that keeps the ORDER
+     * of the limbs — which IS the control — in a single place. A copy on the API side would be three
+     * limbs that could be reordered by somebody who did not know that `isAbleTo()` alone refuses the
+     * platform operator, and the resulting defect is invisible to any test that drives only a
+     * merchant.
+     *
+     * Static rather than an instance method for the same reason it is there: the API controller is a
+     * different class, and making it extend this one would inherit three web handlers that return
+     * redirects onto a surface that must never answer a 302.
+     */
+    public static function permits(User $user, int $storeId, string $permission): bool
     {
         if (UserPolicy::isOperator($user)) {
             return true;

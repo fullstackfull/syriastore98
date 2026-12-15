@@ -297,8 +297,46 @@ class J21CourierReturnDoorCensusTest extends SecurityTestCase
      * single occurrence of the string `orders` is docblock prose. **So a `DeliveryBoy` token passing
      * `custom.auth` at either write door still reaches no return**, and the HALF-TWO classification
      * gains no entry -- now for a reason about what the writes DO rather than about there being none.
+     *
+     * **218 -> 221, 2026-12-15, FOR `INV-003`'S STOCKTAKE AND ADJUSTMENT DOORS.** Three declarations
+     * in `routes/api.php`, each `['custom.auth', 'AdminApiLog']`:
+     *
+     *   +1  `GET  api/admin/stocktake` -- the READ: every tracked line with its recorded, free and
+     *       reserved figures, paged.
+     *   +2  `POST api/admin/stocktake/count` (a counted figure filed against the shelf) and
+     *       `POST api/admin/stocktake/adjust` (a signed correction carrying a reason).
+     *
+     * **PREDICTED +3 AND MEASURED 221, AND THE TWO READINGS CAME FROM OPPOSITE DIRECTIONS.** The +3
+     * was counted off the three route declarations before any suite ran; the 221 is this census's
+     * own count inside its own process. The warehouse entry above records the run where prediction
+     * and measurement did NOT agree, which is why both are taken.
+     *
+     * AND RE-READ FOR THIS CENSUS'S OWN QUESTION -- *can a courier reach a return through this
+     * door* -- rather than inherited from the paragraph above it. Measured with `token_get_all()`
+     * stripping comments, so this paragraph's own prose cannot satisfy it:
+     * `Api\StocktakeApiController` names `orders` **0** times, `delivered_status` **0**,
+     * `return_status` **0** and `order_id` **0**, and holds **0** each of `->update(`, `->insert(`,
+     * `->save(` and `->delete(`. Its writes go through `ProductStockService::applyCountedStock()`
+     * and `::adjustStock()`, which name `delivered_status`, `return_status`, `order_status_change`
+     * and `product_return` **0** times each -- that service's five occurrences of
+     * `orders`/`order_id` are a constant name and log context, and the TABLE name `'orders'`
+     * appears **0** times in it -- and the history goes to `StockCorrections`, which names no order
+     * column at all. **So a `DeliveryBoy` token passing `custom.auth` at any of the three reaches
+     * no return**, and HALF TWO gains no entry.
+     *
+     * **HALF TWO AGREEING IS EVIDENCE HERE AND NOT A FORMALITY, because the two halves failed
+     * apart.** The run that produced the 221 reported the COUNT assertion red and the writer-set
+     * assertion GREEN -- so the three doors were put to the `delivered_status =`,
+     * `order_status_change(` and `product_return(` needles by the instrument itself and matched
+     * none of them, reaching the same conclusion as the source census above without being told it.
+     *
+     * There is a door-level control as well, and it is the one this file's subject matter is really
+     * about: the controller refuses any principal that is not a `User` BEFORE it resolves a store,
+     * read from the NAMED `web` guard -- so a driver's token, which `custom.auth` logs into
+     * `deliveryboy`, finds `auth('web')->user()` null and is answered `NOT_AUTHORISED`.
+     * `Inv003StocktakeApiDoorTest` drives that arm rather than assuming it.
      */
-    private const DECLARED_DRIVER_REACHABLE_ROUTE_COUNT = 218;
+    private const DECLARED_DRIVER_REACHABLE_ROUTE_COUNT = 221;
 
     /** The sentence J21 answers — the one the three gated doors already carried. */
     private const REFUSED_BY_J21 = 'You do not have permission to perform this action.';

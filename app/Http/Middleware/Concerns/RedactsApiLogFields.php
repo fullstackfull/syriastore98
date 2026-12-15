@@ -107,6 +107,23 @@ trait RedactsApiLogFields
            whole subject is WHICH warehouse would otherwise log a move with its quantity and its
            product and not its two ends -- a line that reads as complete and is not. */
         'warehouse_id', 'from_warehouse_id', 'to_warehouse_id',
+        /* `INV-003`, 2026-12-15: the stocktake and adjustment doors. The same argument as the
+           warehouse ids above, one step stronger because these doors MOVE a sellable total: a line
+           recording that product 218's figure was written, without the figure, is a line that reads
+           as complete and is not. All three are bounded non-sensitive integers; `shown` in
+           particular is a figure the server itself published to the client one request earlier.
+
+           **`reason` IS DELIBERATELY NOT HERE, AND IT IS THE ONE A READER WILL LOOK FOR.** It is an
+           enumerated token on THIS door (`StockCorrections::ADJUSTMENT_EVENTS`, five values) and so
+           would qualify for `LOGGABLE_TEXT` on its own merits -- but the key is not this door's
+           alone. `reason` carries free merchant prose on four web handlers (a subscription
+           cancellation, a support-access grant, a plan request, a finance note, the last capped at
+           500 characters) and an exception's own `reason` on `Api\AuthController`, and the allowlist
+           is keyed on the NAME, not on the handler. Allowlisting it here would start logging those.
+           Nothing is lost: `stock_corrections` records the event for every write, which is the
+           history a merchant and a support engineer actually read, and the log still carries the
+           store, the product, the variant, the figures and the `outcome`. */
+        'counted', 'shown', 'delta',
         // pagination
         'page', 'per_page', 'current_page', 'last_page',
         // result counts -- "keep result counts" is half of what the log is for
