@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Http\Middleware\Concerns\ComparesRowOwnership;
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -51,7 +52,21 @@ use Symfony\Component\HttpFoundation\Response;
  * `variant_id`, `where('product_id', own)->where('id', foreign)` matches no row and no stock moves;
  * with the foreign `product_id`, the variant restock lands. A `product_variants` limb could
  * therefore never disagree with the limb above it, which is a trap and not depth — the rule
- * `PaymentController::customerIdTheIntakeCannotTrust()`'s write-up records as (d).
+ * `PaymentController::customerIdTheIntakeCannotTrust()`'s write-up records. **That write-up carries
+ * no enumerated item `(d)`; this paragraph cited one until an independent review looked for it on
+ * 2026-12-16, which is a dangling provenance pointer rather than a false mechanism — the claim it
+ * was supporting is measured against the vendored query directly, two paragraphs up.**
+ *
+ * **AND THE JUSTIFICATION HAS A PREMISE THE PARAGRAPH BELOW CAN REMOVE, NAMED HERE BECAUSE NEITHER
+ * PARAGRAPH SAW THE OTHER (independent review, 2026-12-16).** "A variant reached at all is a variant
+ * OF the product this guard has proven own-store" needs that product row to EXIST. On the `'no row'`
+ * branch it does not, so an orphaned `product_variants` row would be admitted and its foreign stock
+ * reachable. The control that stops that is NOT in this guard and must not be moved into it: the
+ * `product_variants.product_id` foreign key is `->onDelete('cascade')`
+ * (`2024_01_01_104858_create_product_variants_table`) and `ProductController::destroy()` deletes
+ * variants explicitly, so the application cannot produce the orphan. **So the no-row admission rests
+ * on that cascade, not on the variant lookup's key.** A variant limb here would still false-deny a
+ * genuine return, which is why the answer is this sentence rather than code.
  *
  * ------------------------------------------------------------------------------------------------
  * A NAMED PRODUCT WITH NO ROW IS ADMITTED. THAT IS THE DELIBERATE CHOICE AND IT HAS A COST.
@@ -192,7 +207,19 @@ class AuctionReturnProductOwnershipGuard
          * never disagree with the first, and a check that cannot fail a test is a trap rather than
          * depth.
          */
-        $value = $request->input(self::PRODUCT_KEY);
+        /*
+         * THE SAME BAG THE HANDLER READS, WHICH `input()` IS NOT. The vendored handler reads
+         * `$request->product_id`, i.e. `Arr::get($request->all(), ...)`, and `all()` is the input
+         * bag PLUS the file bag. A multipart part named `product_id` is therefore invisible to
+         * `input()` and visible to the handler — a guard/handler divergence of exactly the class
+         * `PaymentController::customerIdTheIntakeCannotTrust()` and `GuardsGatewayReturn` exist
+         * for, found by an independent review on 2026-12-16. It reached no cross-tenant write (an
+         * `UploadedFile` names no `products` row and no `product_variants.product_id`), so this is
+         * closed as a divergence and not as a hole: an uploaded file arrives as a non-scalar,
+         * `usableId()` answers null, and the branch below refuses it. Reading what the handler
+         * reads is the invariant worth keeping, independently of today's reachability.
+         */
+        $value = Arr::get($request->all(), self::PRODUCT_KEY);
 
         // NOTHING NAMED. The handler writes nothing from an absent key, so there is nothing to
         // authorise and the guard says nothing -- it must not replace the handler's own answer.

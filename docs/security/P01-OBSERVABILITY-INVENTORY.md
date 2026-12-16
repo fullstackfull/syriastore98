@@ -115,8 +115,21 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 459 lines
+### `warning` — 460 lines
 
+> **[2026-12-16, INTEGRATION] 458 -> 460, AND THE WAY IT NEARLY LANDED AT 459 IS THE REASON THIS
+> NOTE EXISTS: TWO BRANCHES BUMPED THIS HEADING TO THE SAME VALUE AND GIT MERGED THEM SILENTLY.**
+> `8b905e08d` added the *Webhook withheld* row for S39-6 and wrote 458 -> 459. `8c720c8ae` added
+> the auction-return refusal row and wrote 458 -> 459 as well. Each was correct on its own branch.
+> `git merge-tree` reported **no conflict** -- identical replacements of identical text are not a
+> conflict -- so the merge produced a heading of 459 above 460 rows, i.e. a figure that was wrong
+> in a merge whose every hunk applied cleanly. `SecurityLogInventoryTest` catches it, which is the
+> whole argument for the test: nothing in the diff, the conflict report or either branch's own
+> green run could have. **The merging session re-derived the figure from the rows rather than
+> adding the two branches' deltas**, as that test's own failure message instructs -- the two
+> happen to agree here, and would not if one branch had removed a row. A COUNTER IN A DOCUMENT IS
+> SAFE FROM A MERGE ONLY IF SOMETHING RE-COUNTS IT AFTERWARDS.
+>
 > **[2026-12-07, INTEGRATION, p-h-saas] 445 -> 447, TWO LINES, RE-DERIVED BY THE INSTRUMENT.**
 > Lane p-h-saas documented two new `warning` rows (SaaS/operator surfaces). The heading is the
 > count of `warning` rows in the table below, which `SecurityLogInventoryTest` names in its own

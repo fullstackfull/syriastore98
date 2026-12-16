@@ -305,6 +305,35 @@ class AuctionReturnProductOwnershipTest extends SecurityTestCase
         $this->assertArrayHasKey($uri, Route::getRoutes()->getRoutesByMethod()['POST'] ?? [],
             "The guard targets `{$uri}`, which is registered by nothing. Either the module renamed "
             . 'it -- in which case the guard is now inert on a live route -- or the entry should go.');
+
+        /*
+         * AND THE OTHER DIRECTION, WHICH THE ASSERTION ABOVE DOES NOT COVER: NOT ONE URI MORE.
+         * Raised by an independent review on 2026-12-16. A uri the guard names catches an upstream
+         * RENAME; it does not catch an upstream ADDITION of a second uri onto the same action, and
+         * the handler is what has to be governed, not the path. `ModuleOrderMutationGuard`'s own
+         * `TARGETS` docblock cites exactly that against itself for `OrderDocumentAccessGuard`'s
+         * `order/{order}` entry, so this is a recorded class and not a hypothetical. Keyed on
+         * `getActionName()`, which is the repository's convention for the same reason
+         * (`RequiresTwoPersonApproval`). Today the set is exactly one; this says so.
+         */
+        $action = \Workdo\AuctionProduct\app\Http\Controllers\AuctionOrdersController::class
+            . '@order_return';
+
+        $reaching = [];
+        foreach (Route::getRoutes() as $route) {
+            if ($route->getActionName() === $action) {
+                $reaching[] = $route->uri();
+            }
+        }
+
+        $reaching = array_values(array_unique($reaching));
+        sort($reaching);
+
+        $this->assertSame([$uri], $reaching,
+            'The set of uris reaching ' . $action . ' is no longer exactly [' . $uri . ']. If the '
+            . 'module added a second path onto the same action, the guard is keyed on the uri and '
+            . 'does not cover it -- govern the action, or add the uri to TARGET_URI deliberately. '
+            . 'Found: ' . json_encode($reaching));
     }
 
     // =============================================================================================
@@ -625,6 +654,28 @@ class AuctionReturnProductOwnershipTest extends SecurityTestCase
         $this->assertNotSame(403, $response->status(),
             'The guard refused a request that names no product at all. Body: '
             . substr((string) $response->getContent(), 0, 300));
+
+        /*
+         * AND A SECOND DISCRIMINATOR, ADDED 2026-12-16 ON AN INDEPENDENT REVIEW'S FINDING. The
+         * assertion above was this case's ONLY one, and `assertNotSame(403, ...)` is satisfied by a
+         * 404 on an unregistered route, a 302 from any earlier gate, or any other failure anywhere
+         * -- so it could pass while proving nothing about THIS guard. It was a weak assertion, not a
+         * false one, because the premise cases pin the route and the middleware order; this makes it
+         * stand on its own. The route is reached and no stock moves: the handler writes nothing from
+         * a key that is not there, which is the whole reason the guard says nothing.
+         */
+        $this->assertNotSame(404, $response->status(),
+            'The route answered 404, so this case proved nothing about the guard -- it never ran. '
+            . 'Body: ' . substr((string) $response->getContent(), 0, 300));
+        $this->assertNotSame(302, $response->status(),
+            'The request was redirected, so an earlier gate answered and the guard never ran. A '
+            . '302 from a gate and a 302 from a missing row are the same status and opposite '
+            . 'facts. Body: ' . substr((string) $response->getContent(), 0, 300));
+
+        $this->assertSame(7, $this->stockOf($own->id),
+            'The caller\'s own stock moved on a request that named no product. Nothing in the '
+            . 'handler reads a key that is absent, so a movement here means the loop found an id '
+            . 'somewhere else -- which is the premise the guard\'s "nothing named" branch rests on.');
     }
 
     /**

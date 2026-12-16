@@ -4004,6 +4004,47 @@ there is **no permission limb** (the row guard on the same uri already carries o
 copy could never disagree with it). The platform operator is waved through, matching the sibling
 guard on the same route.
 
+#### The independent review of the S39-3 guard (2026-12-16, integrator) — SOUND, with five small corrections applied in the merge commit
+
+The lane that built the guard had no Task tool and could not run `tenant-authz-reviewer`, so the
+review was run at integration, as `CLAUDE.md` §6 requires for any change to a route's middleware.
+**Verdict: no false denial, no bypass of the one route that reaches the vendored handler, no
+request-derived tenant predicate, no scope reliance, and every mechanism claim in the guard's
+docblock true.** The reviewer independently re-derived the operator limb, the NULL `store_id`
+refusal, the `scoped_models` absences and the auction writer's own store predicate, and confirmed
+each. Five things came back and all five are applied here rather than filed:
+
+1. **The guard read a different bag from the handler.** `input('product_id')` against the handler's
+   `$request->product_id`, which is `Arr::get($request->all(), …)` — and `all()` is the input bag
+   **plus the file bag**, so a multipart part named `product_id` was invisible to the guard and
+   visible to the handler. It reached no cross-tenant write (an `UploadedFile` names no `products`
+   row), so this was a divergence rather than a hole; it is closed anyway, by reading what the
+   handler reads. An uploaded file is a non-scalar, so `usableId()` answers null and the existing
+   branch refuses it.
+2. **Nothing asserted that `auction-order-return` is the ONLY uri reaching the action.** The uri
+   premise catches an upstream RENAME, not an upstream ADDITION onto the same controller method —
+   the class `ModuleOrderMutationGuard`'s own `TARGETS` docblock cites against itself. Closed with
+   an assertion over `Route::getRoutes()` keyed on `getActionName()`, the repository's convention,
+   asserting the uri set is exactly one.
+3. **The "no variant limb" justification has a premise the "no row is admitted" paragraph removes,
+   and neither paragraph saw the other.** A variant reached at all is a variant of an own-store
+   product — *provided the product row exists*. On the no-row branch it does not, so an orphaned
+   `product_variants` row would be reachable. The control is the `product_variants.product_id`
+   `onDelete('cascade')` plus `ProductController::destroy()`, not the variant lookup's key, so the
+   application cannot produce the orphan. Recorded in the guard as a sentence; **no variant limb was
+   added**, because one would false-deny a genuine return.
+4. **A weak test.** `test_an_absent_product_id_is_admitted` asserted only `assertNotSame(403, …)`,
+   which a 404 on an unregistered route or a 302 from any earlier gate also satisfies. Given a
+   second discriminator (not 404, not 302, and the caller's own stock unmoved).
+5. **Two stale line citations inside `bootstrap/app.php`**, pre-dating this change: `:280` and
+   `:299` for two sibling guards whose registrations had moved. Converted to class citations rather
+   than re-pointed — re-pointing keeps the key that rots.
+
+**Not changed, and the reviewer agreed with each:** the existence signal the 403/non-403 pair gives
+over `products.id` (already available from dozens of unscoped reads), the admission of a
+`product_id` with no row (closing it refuses a genuine return of a deleted product), the absence of
+a permission limb (it could never disagree with the row guard's), and the operator pass-through.
+
 ### S39-4 — the "unseeded permission" premise was FALSE, and it cost a shipped gap — **CLOSED**
 
 **This row originally said the opposite**, and it is kept in corrected form rather than quietly

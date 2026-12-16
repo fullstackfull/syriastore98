@@ -556,9 +556,13 @@ return Application::configure(basePath: dirname(__DIR__))
          *      the module's own entitlement gate refuses afterwards --
          *      `ModulePaymentFlows::completionIsEntitlementGated()` exists because of it, and
          *      without it the boundary recorded a payment as honoured that was then refused.
-         *   2. IT RUNS AFTER `LotteryTicketWriteGuard` (:280) AND `CampaignIntentOwnershipGuard`
-         *      (:299), both of which redirect a session-less return before it is reached. So the
-         *      expired-session case this guard records is recorded for Donation only. Moving this
+         *   2. IT RUNS AFTER `LotteryTicketWriteGuard::class` AND
+         *      `CampaignIntentOwnershipGuard::class` in this same `append()` list -- CITED BY CLASS,
+         *      NOT BY LINE: the two numbers that used to stand here, `:280` and `:299`, were both
+         *      stale by the time an independent review read them on 2026-12-16 (the registrations
+         *      had moved to 300 and 319), which is the drift CLAUDE.md records for every absolute
+         *      line citation. Both of them redirect a session-less return before it is reached, so
+         *      the expired-session case this guard records is recorded for Donation only. Moving this
          *      guard earlier would widen that, and would also move it ahead of two ownership checks
          *      -- which is a decision, not a tidy-up, and is not taken here.
          *

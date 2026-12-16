@@ -313,11 +313,31 @@ class AuctionStatusChangeWebhookPayloadTest extends SecurityTestCase
      * CANNOT FAIL, because nothing in this container binds `request` as a side effect of a read.
      * Measured in `vendor/`: `Application::registerCoreContainerAliases()` registers `'request'` as
      * the ABSTRACT and `Container::alias()` writes `aliases[$alias] = $abstract`, the other
-     * direction, so `app('request')` with nothing bound reaches `Container::build('request')`,
-     * finds no such class and throws `BindingResolutionException`. The guard prevents an EXCEPTION.
-     * The last assertion is kept — it is still true and still cheap — but it no longer claims a
-     * mechanism, and the case now also asserts that removing the guard would THROW, which is the
-     * property that is actually load-bearing.
+     * direction, so `app('request')` with nothing bound reaches `Container::build('request')` and
+     * finds no such class. The guard prevents the attempt. The last assertion is kept — it is
+     * still true and still cheap — but it no longer claims a mechanism.
+     *
+     * **AND THE THIRD CORRECTION, 2026-12-16, WHICH IS THE ONE THAT COST A RED RUN: WHAT THAT
+     * ATTEMPT *DOES* IS NOT A CONSTANT, SO IT MUST NOT BE ASSERTED.** This case used to assert the
+     * exception CLASS — `app('request')` inside a `try`, `$this->fail()` after it, and a
+     * `catch (BindingResolutionException)` — and that assertion is ORDER-DEPENDENT, which no run of
+     * this file alone can show. Three outcomes, measured on one tree in one afternoon, all with
+     * nothing bound:
+     *
+     *   this file alone                            `BindingResolutionException`
+     *   after `AdminLayoutColourStoredXssTest`     a bare `\Error` — probed with a reflected
+     *                                              container: bindings, instances and resolved all
+     *                                              clean, aliases exactly as `vendor/` says
+     *   inside `tests/Feature/Security` entire     it RESOLVED, and the `fail()` fired
+     *
+     * `AnonymousAdministrativeModuleRoutesTest` is a second, independent polluter; both pre-date
+     * this file, both were bisected to a single file against this one case, and neither is a defect
+     * in the product. What an unbound resolve DOES is a property of the PROCESS, not of the
+     * application — which is exactly why `currentRequest()` asks `bound()` rather than catching
+     * something. **So the assertion below is the INVARIANT and not the mechanism:** whatever this
+     * container does with an unbound `request`, the suppression must still answer `false`. That
+     * holds in all three states, and it is not satisfied by deleting the guard — the sibling cases
+     * above drive real requests through it.
      *
      * A SECOND MEASURED CORRECTION, in the opposite direction: a console command or queue worker
      * does NOT reach the `bound()` limb at all. `Illuminate\Foundation\Console\Kernel` bootstraps
@@ -336,17 +356,25 @@ class AuctionStatusChangeWebhookPayloadTest extends SecurityTestCase
         $this->assertFalse(app()->bound('request'),
             'Reading the flag bound a request into the container. A read must stay a read.');
 
-        // WHAT THE `bound()` GUARD IS ACTUALLY FOR: without it this resolve throws, rather than
-        // manufacturing an empty Request as the first draft of this case claimed.
+        /*
+         * THE INVARIANT, NOT THE MECHANISM. Attempting the very resolve the guard exists to avoid
+         * must not change the answer, whichever of the three measured outcomes this process is in.
+         * The `\Throwable` is swallowed deliberately: the point is not that it throws -- it does
+         * not always -- but that the suppression answers `false` either way.
+         */
         try {
             app('request');
-            $this->fail('`app(\'request\')` resolved with nothing bound. The `bound()` guard in '
-                . 'ForeignOrderWebhookSuppression::currentRequest() is documented as preventing an '
-                . 'EXCEPTION; if this container can now resolve it, that reason is stale and the '
-                . 'docblock must be re-measured rather than trusted.');
-        } catch (\Illuminate\Contracts\Container\BindingResolutionException $e) {
-            $this->assertStringContainsString('request', $e->getMessage());
+        } catch (\Throwable $e) {
+            // Measured as BindingResolutionException alone, and as a bare Error after one polluter.
         }
+
+        $this->assertFalse(\App\Support\Webhooks\ForeignOrderWebhookSuppression::isArmed(),
+            'THE SUPPRESSION ANSWERED `true` AFTER A BARE `app(\'request\')`. Whatever this process '
+            . 'lets the container do with an unbound `request`, `currentRequest()` asks `bound()` '
+            . 'first, so the answer must not depend on it.');
+        $this->assertNull(\App\Support\Webhooks\ForeignOrderWebhookSuppression::reason());
+
+        app()->forgetInstance('request');
 
         // AND THE CONSOLE HALF: `request` is bound there, so the `false` is the bag's doing.
         $synthetic = \Illuminate\Http\Request::create(config('app.url', 'http://localhost'));
