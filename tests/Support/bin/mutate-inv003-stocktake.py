@@ -489,9 +489,17 @@ DECLARED_SURVIVORS = {
         'tenant-owner limb (`User::creatorId()` returns `$this->id` for type `super admin`, so the '
         'operator is the root of their own tenant), AND by `MerchantPermissions::names()`, which '
         'answers `WILDCARD` for an operator before it reads a role. So no single limb can be '
-        'observed. The combined arm removes all three and reddens the operator case. The limb is '
-        'still FIRST on purpose: it is the only one of the three that does not depend on a column '
-        'a merchant can change about themselves.',
+        'observed. The combined arm removes all three and reddens the operator case. '
+        '**AND THE FIRST DRAFT OF THIS ENTRY GOT THE REASON THE LIMB STAYS FIRST WRONG**, which is '
+        'worth keeping rather than quietly fixing: it said the limb is "the only one of the three '
+        'that does not depend on a column a merchant can change about themselves". All three read '
+        '`users.type` -- `creatorId()` tests it directly and `names()` asks `isOperator()`, which '
+        'reads it -- so that was false, and false in the reassuring direction, in a note whose '
+        'whole job is to say why a guard may not be deleted. THE REAL REASON: it is the only one of '
+        'the three that states the rule AT THIS GATE. The other two admit an operator '
+        'INCIDENTALLY, one through a method whose job is to name a tenant root and one inside a '
+        'different class\'s permission list, and either could be narrowed by a change that has '
+        'nothing to do with this door.',
 
     'a negative count accepted, driving the recorded figure below zero':
         'DEFENCE IN DEPTH. The same property is refused by '
