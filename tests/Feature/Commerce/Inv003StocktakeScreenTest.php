@@ -2,6 +2,8 @@
 
 namespace Tests\Feature\Commerce;
 
+use App\Http\Controllers\StocktakeController;
+use App\Models\Customer;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\User;
@@ -401,6 +403,125 @@ class Inv003StocktakeScreenTest extends SecurityTestCase
         $this->assertSame('No store is selected.', session('error'));
     }
 
+    /**
+     * **THE OPERATOR WHO *HAS* CHOSEN A STORE IS SERVED IT, AND IS OFFERED THE WRITE FORMS.** The
+     * other half of the case above, and the half nothing asserted until the mutation roster asked
+     * for it on 2026-12-16.
+     *
+     * TWO arms of `mutate-inv003-stocktake.py` survived against all 55 cases of this file and its
+     * sibling for one reason: **no case drove a principal whom {@see StocktakeController::permits()}
+     * admits and `isAbleTo()` alone refuses.** Every merchant above holds a real Laratrust role, so
+     * the gate's operator limb could be deleted, and `mayWrite` could be degraded to Laratrust's own
+     * `@permission` question, with nothing going red.
+     *
+     * A PLATFORM OPERATOR IS THAT PRINCIPAL. They hold no Laratrust role at all, so
+     * `isAbleTo('Edit Products')` is **false** for the one person who may do anything — which is
+     * CLAUDE.md's standing rule that there is no super-admin bypass in this codebase, arriving at
+     * the view layer. A screen gated the Laratrust way shows them a read-only page they are in fact
+     * entitled to write on, and the operator concludes the feature is broken.
+     *
+     * **THE FORMS ARE THE ASSERTION, NOT THE STATUS.** A refused request on this surface is a 302
+     * and a served one is a 200, but a 200 with the forms hidden is the exact defect being hunted,
+     * and only the markup tells those apart.
+     */
+    public function test_an_operator_who_has_chosen_a_store_is_served_its_lines_and_the_write_forms(): void
+    {
+        ['store' => $store] = $this->merchant();
+        $mine = $this->product($store->id, 7);
+
+        $stranger = $this->makeMerchant();
+        $strangerStore = $this->makeStore($stranger);
+        $theirs = $this->product($strangerStore->id, 99);
+
+        /* NO `grantPermission()` CALL, AND THAT IS THE POINT: this principal holds no Laratrust
+           role, so all three limbs of the gate must admit them on operator status alone. */
+        $operator = $this->makeMerchant(['type' => 'super admin', 'current_store' => $store->id]);
+        Cache::forget('admin_details');
+        $operator = User::find($operator->id);
+
+        $this->assertFalse(
+            $operator->isAbleTo(StocktakeController::WRITE_PERMISSION),
+            'premise: Laratrust alone must REFUSE the operator, or this case proves nothing'
+        );
+
+        $response = $this->actingAs($operator)->get(route('stocktake.index'));
+        $response->assertStatus(200);
+        $body = $this->body($response);
+
+        $this->assertStringContainsString(
+            (string) DB::table('products')->where('id', $mine)->value('name'),
+            $body,
+            'the operator was not served the lines of the store they chose'
+        );
+        $this->assertStringNotContainsString(
+            (string) DB::table('products')->where('id', $theirs)->value('name'),
+            $body,
+            "the operator's chosen store leaked another store's product"
+        );
+
+        /* `mayWrite` ANSWERED BY `permits()` AND NOT BY `isAbleTo()`: both forms are rendered. */
+        $this->assertStringContainsString('name="counted"', $body, 'the operator was offered no count form');
+        $this->assertStringContainsString('name="delta"', $body, 'the operator was offered no adjust form');
+    }
+
+    /**
+     * **A SHOPPER'S SESSION IS NOT A LARATRUST SUBJECT, AND THE HANDLER REFUSES IT ITSELF.**
+     *
+     * `isAbleTo()` on a `Customer` is a FATAL, so {@see StocktakeController::resolveStore()} tests
+     * `instanceof User` before anything else touches the principal.
+     *
+     * **THE PREMISE IS STATED RATHER THAN ASSUMED, because this case would otherwise be the exact
+     * trap CLAUDE.md section 1 records.** The route carries `auth`, which answers on the DEFAULT
+     * guard, so over HTTP the middleware normally refuses a shopper before the handler runs and the
+     * handler's own check is invisible — *"a handler-level check behind an `abort()`ing middleware
+     * is invisible to an HTTP test"*. `actingAs(..., 'customers')` makes `customers` the default
+     * guard, which is what carries the request PAST the middleware and puts the handler in the
+     * state the limb exists for: a request with a signed-in principal and **no `web` user at all**.
+     * That state is the thing being asserted; how the test reaches it is fixture.
+     *
+     * **WHAT THE MUTANT ACTUALLY ANSWERS IS AN HTTP 500, measured rather than predicted**, and the
+     * mechanism is worth a sentence because it is a cross-type id collision. With the limb gone,
+     * `$user` is `null` and `getCurrentStore()` runs anyway: it reads
+     * `Store::where('created_by', $user->id)` — a CUSTOMER's id against a column holding USER ids —
+     * resolves whichever store happens to carry that number, and the gate is then handed `null` for
+     * a parameter typed `User $user`, which is a `TypeError`. So the 500 proves the collision as
+     * well: had no store matched, the handler would have refused one statement earlier with `No
+     * store is selected.`, which is a different sentence from the right one and would have been
+     * caught too. Both outcomes are asserted — the status and then the REASON, because every
+     * refusal on this surface is a 302 and only the sentence tells two of them apart.
+     */
+    public function test_a_shoppers_session_is_refused_at_every_door_rather_than_asked_what_it_may_do(): void
+    {
+        ['store' => $store] = $this->merchant();
+        $product = $this->product($store->id, 9);
+
+        $shopper = Customer::create([
+            'name' => 'Shopper ' . $this->uniqueFixtureRef(),
+            'email' => 'shopper' . $this->uniqueFixtureRef() . '@example.test',
+            'password' => bcrypt('irrelevant'),
+            'store_id' => $store->id,
+            'created_by' => 1,
+        ]);
+
+        $this->actingAs($shopper, 'customers');
+        $this->assertNull(auth('web')->user(), 'premise: no `web` user is signed in');
+
+        foreach ([
+            ['get', route('stocktake.index'), []],
+            ['post', route('stocktake.count'), ['product_id' => $product, 'shown' => 9, 'counted' => 1]],
+            ['post', route('stocktake.adjust'), ['product_id' => $product, 'delta' => -1, 'reason' => StockCorrections::EVENT_ADJUSTMENT_LOST]],
+        ] as [$verb, $path, $payload]) {
+            $response = $this->{$verb}($path, $payload);
+
+            $this->assertNotSame(500, $response->getStatusCode(), $path . ' crashed on a shopper session');
+            $response->assertRedirect(route('dashboard'));
+            $this->assertSame('Permission denied.', session('error'), $path . ' gave a shopper a different answer');
+        }
+
+        $this->assertSame(9, $this->recorded($product));
+        $this->assertSame([], $this->corrections((int) $store->id));
+    }
+
     // ═════════════════════════════════════════════════════════════════ THE COUNT
 
     public function test_a_count_sets_the_recorded_figure_to_what_was_counted(): void
@@ -529,6 +650,56 @@ class Inv003StocktakeScreenTest extends SecurityTestCase
     }
 
     /**
+     * **A COUNT THAT AGREES WITH THE FIGURE THE SCREEN SHOWED, AGAINST A ROW THAT HAS SINCE MOVED,
+     * IS NOT "UNCHANGED".** The case above and
+     * {@see test_a_count_against_a_figure_that_has_moved_writes_nothing} between them leave exactly
+     * this hole, and a mutation roster found it on 2026-12-16.
+     *
+     * The service's zero-delta branch has **nothing to make conditional** — there is no write whose
+     * predicate could refuse — so it asks the premise as a plain READ. Replacing that read with
+     * `true` survived all 55 cases of this file and its sibling: the case above counts 5 against a
+     * row still holding 5, where the read answers `true` anyway, and the moved-figure case counts
+     * 7 against 9, where the delta is not zero and the branch is never entered.
+     *
+     * **WHY IT MATTERS AND WHY IT IS INVISIBLE WITHOUT THIS CASE.** *"Your count agrees with the
+     * record"* and *"your count agrees with a record that has since changed"* are different facts
+     * and the merchant acts differently on each. With the premise read gone, the second one is
+     * announced as the first — a GREEN flash, and a `stock_corrections` row stating `9 -> 9` about
+     * a row that holds 8, which is a false fact written into the ledger that answers *"why is this
+     * 8 and not 9"*.
+     */
+    public function test_a_count_that_agrees_with_a_figure_that_has_since_moved_is_not_reported_unchanged(): void
+    {
+        ['merchant' => $merchant, 'store' => $store] = $this->merchant();
+        $product = $this->product($store->id, 9);
+
+        /* THE SHELF WAS SHOWN AS 9 AND THE MERCHANT COUNTED 9. A shopper bought one meanwhile, so
+           the count is a true statement about a shelf the record no longer describes. */
+        Product::query()->whereKey($product)->decrement('product_stock', 1);
+        $this->assertSame(8, $this->recorded($product), 'premise: the sale moved the figure');
+
+        $response = $this->actingAs($merchant)->post(route('stocktake.count'), [
+            'product_id' => $product,
+            'shown' => 9,
+            'counted' => 9,
+        ]);
+
+        $response->assertRedirect();
+        $this->assertSame(
+            StocktakeOutcomes::phrase(StocktakeOutcomes::FIGURE_MOVED),
+            session('error'),
+            'an agreeing count was published as UNCHANGED against a record that had moved'
+        );
+        $this->assertNull(session('success'));
+        $this->assertSame(8, $this->recorded($product));
+        $this->assertSame(
+            [],
+            $this->corrections((int) $store->id),
+            'a count the door refused was still written into the correction record'
+        );
+    }
+
+    /**
      * A COUNT OF ZERO IS A STATEMENT AND IS ACCEPTED; a NEGATIVE one is not a count at all.
      *
      * The distinction is why the service does not reuse `normaliseQuantity()`, which refuses zero
@@ -632,6 +803,49 @@ class Inv003StocktakeScreenTest extends SecurityTestCase
         $this->assertSame(4, $this->recorded($product));
     }
 
+    /**
+     * **THE SAME PROPERTY WHERE IT IS ACTUALLY OBSERVABLE: THE LOADED MODEL IS STALE AND THE WRITE
+     * STILL LANDS.** Driven at the service because it cannot be driven over HTTP, and saying so is
+     * better than an arm that looks covered.
+     *
+     * The case above moves the figure BEFORE the request, and
+     * {@see StocktakeController::line()} then loads the product FRESH — so by the time
+     * {@see ProductStockService::adjustStock()} reads `$model->product_stock` it already holds the
+     * post-sale figure, and an optimistic predicate built from that attribute would match. The
+     * window the predicate's absence actually protects opens INSIDE one request: the door loads the
+     * line, a shopper's checkout takes a unit, and the write goes out against an attribute that is
+     * now a microsecond out of date. A Feature test cannot interleave two requests, so this one
+     * reproduces the state directly and asserts the premise in both halves before driving anything.
+     *
+     * **THE MUTATION THIS EXISTS FOR IS THE 'MAKE THEM CONSISTENT' EDIT**, which is the single most
+     * likely future change to this file: a reader who has just understood why a COUNT carries
+     * `where($column, $expectedUnits)` will reach for the same predicate here, and every count test
+     * and every settled-figure adjustment test would still pass. What breaks is a correct write-off
+     * refused for a reason the merchant cannot see.
+     */
+    public function test_an_adjustment_applies_against_the_row_even_when_the_loaded_model_is_stale(): void
+    {
+        ['store' => $store] = $this->merchant();
+        $product = $this->product($store->id, 10);
+
+        /* WHAT THE DOOR LOADED. Eloquent, because that is what `line()` uses. */
+        $loaded = Product::query()->whereKey($product)->first();
+
+        /* THE SALE, AFTER THE LOAD. Eloquent's own `decrement` for CLAUDE.md's measured reason: a
+           raw `DB::table()->decrement()` would leave later Eloquent reads serving the pre-sale row
+           and this case would pass for the wrong reason. */
+        Product::query()->whereKey($product)->decrement('product_stock', 4);
+
+        $this->assertSame(10, (int) $loaded->product_stock, 'premise: the loaded model is stale');
+        $this->assertSame(6, $this->recorded($product), 'premise: the row moved under it');
+
+        $result = app(ProductStockService::class)->adjustStock($loaded, -2);
+
+        $this->assertTrue($result['applied'], 'a write-off was refused because the loaded model was stale');
+        $this->assertSame(ProductStockService::APPLIED, $result['reason']);
+        $this->assertSame(4, $this->recorded($product));
+    }
+
     public function test_removing_more_units_than_are_recorded_is_refused_and_writes_nothing(): void
     {
         ['merchant' => $merchant, 'store' => $store] = $this->merchant();
@@ -698,6 +912,16 @@ class Inv003StocktakeScreenTest extends SecurityTestCase
             session('error')
         );
         $this->assertSame(6, $this->recorded($product));
+
+        /* AND NO ROW. The harm a zero delta does is not to the figure -- it cannot move one -- but
+           to the record: a correction stating `6 -> 6` under an adjustment reason claims the
+           merchant declared two units lost and found nothing, which is a false fact in the ledger
+           that answers "why is this 6". The figure assertion above cannot see it. */
+        $this->assertSame(
+            [],
+            $this->corrections((int) $store->id),
+            'a refused zero adjustment wrote a correction row stating no change'
+        );
     }
 
     // ═════════════════════════════════════════════════════════════════ VARIANTS
