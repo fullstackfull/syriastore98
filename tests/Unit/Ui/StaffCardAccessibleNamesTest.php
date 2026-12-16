@@ -920,13 +920,23 @@ class StaffCardAccessibleNamesTest extends TestCase
         }
 
         /*
-         * The ar-only orphan ceiling TranslationFileIntegrityTest ratchets on. A key added to
-         * ar.json alone raises this past 31 and fails that gate — asserted here too so this file
-         * fails first, with a message that says why.
+         * The ar-only orphan ceiling TranslationFileIntegrityTest ratchets on, mirrored here so
+         * this file fails first with a message that says why.
+         *
+         * IT IS ZERO, AND IT READ 31 UNTIL 2026-12-16 WHILE THE AUTHORITY READ 0 — so this mirror
+         * carried 31 units of slack and would have admitted 31 Arabic-only keys without a word.
+         * Worse, the sentence it replaced asserted the opposite as a live guarantee: *"a key added
+         * to ar.json alone raises this past 31 and fails that gate"*, which is true only if the
+         * count sits AT the ceiling. Measured on this tree: ar 8,414 keys, en 8,449, ar-only
+         * **0**. `TranslationFileIntegrityTest` moved to 0 on 2026-11-26 after the count rose
+         * 31 -> 76 across ten merged branches, and its own comment states the reason this matters:
+         * *"A ratchet above the real count would have passed while 66 orphans accumulated."* That
+         * is this mirror arriving late to its own lesson.
          */
         $orphans = array_diff(array_keys($ar), array_keys($en));
-        $this->assertLessThanOrEqual(31, count($orphans), sprintf(
-            'ar.json now declares %d key(s) en.json does not (the measured ceiling is 31): %s',
+        $this->assertLessThanOrEqual(0, count($orphans), sprintf(
+            'ar.json now declares %d key(s) en.json does not (the ceiling is 0, matching '
+            . 'TranslationFileIntegrityTest): %s',
             count($orphans), implode(' | ', array_slice($orphans, 0, 6))));
     }
 }
