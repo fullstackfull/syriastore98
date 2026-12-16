@@ -359,5 +359,9 @@ not depend on the fix.
 - **Whether `stores.slug` should have a character rule.** `P1-SEC-99`'s column half, above.
 - **`D-N37`.** Which surface is the supported campaign-management surface. The owner's, tracked on
   `P05-20`, untouched here.
-- **Anything about the other 67 modules.** `P1-SEC-76`'s read-only scan still lists 75 route rows
-  across 54 handlers in 21 modules as leads.
+- **Anything about the other 67 modules.** `P1-SEC-76`'s read-only scan listed 75 route rows across
+  54 handlers in 21 modules as leads. **EXECUTED 2026-12-16, after this inventory and separately
+  from it:** 64 were already answered by some host guard's own route table, 1 is refuted
+  (LynomiaChat's operator surface) and 10 handlers were real, carrying 25 route rows. The 40
+  handlers the mapper could not read — the lookup lives in a trait, a parent or a helper — are not
+  in the 75 and remain unclassified. See `docs/security/P01-SECURITY-WORK-QUEUE.md` (`P1-SEC-76`).

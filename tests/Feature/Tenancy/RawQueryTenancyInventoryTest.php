@@ -1846,7 +1846,19 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            `knows()`, which additionally requires `is_active`. The new statement names `store_id`
            like its nine siblings, so the unscoped figures do not move; itemised in the
            `store_markets` row below. MEASURED, not summed. */
-        $this->assertSame(['app' => 589, 'packages' => 45], $perDir,
+        /* 589 -> 590 in app/ [2026-12-16, `P1-SEC-76`]: ONE `DB::table($table)` statement, in
+           `ModuleAdministrativeRouteGuard::tenantOwnsRow()`, the new `tenant-row:<table>:<param>`
+           rule's own read. It selects `created_by` on a table named by the RULE (never by request
+           input) in order to compare it with the caller's tenant through `sameTenant()` -- the
+           comparison IS the control, so a tenant predicate in the statement would presuppose the
+           answer, which is the reason the guard's nine sibling reads take the same 'comparison'
+           classification rather than an exemption. The table is a VARIABLE, so this site is
+           invisible to the per-table map below and moves no per-table figure. Raw rather than
+           Eloquent for the reason every read in that guard is: the two tables it names
+           (`helpdesk_statuses`, `helpdesk_categories`) have no model in `scoped_models`, so
+           Eloquent would add no predicate either, and a model read inside a middleware would be
+           served from the model cache. MEASURED, not summed. */
+        $this->assertSame(['app' => 590, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -2194,7 +2206,12 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         /* 622 -> 633 on 2026-12-15 [`PRICE-002`'s MARKETS axis]: app 588 + packages 45, the eleven
            statements itemised above carried into the cross-check. */
         /* 633 -> 634 on 2026-12-15 [`PRICE-002` review fix]: `MarketDirectory::belongsTo()`. */
-        $this->assertSame(634, array_sum($perDir));
+        /* 634 -> 635 on 2026-12-16 [`P1-SEC-76`]: `ModuleAdministrativeRouteGuard::tenantOwnsRow()`, the
+           per-directory note above carried into the cross-check. AND THIS CROSS-CHECK EARNED ITSELF ON
+           EXACTLY THAT CHANGE: the per-directory figure was raised and this derived sum was not, so the
+           half-update was caught here rather than by a reader -- which is this repository's standing rule
+           about a duplicated figure arriving as the duplicate that checks the original. */
+        $this->assertSame(635, array_sum($perDir));
     }
 
     /**

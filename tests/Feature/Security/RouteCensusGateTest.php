@@ -227,7 +227,14 @@ class RouteCensusGateTest extends TestCase
                 // `tenant-store-slug:<request key>`: the store is named by its SLUG in a request key rather
                 // than by its id. A SEPARATE pattern and not a widening of the one above, so that a rule
                 // spelled `tenant-store-slugx:` is still unknown and still fails closed here.
-                || preg_match('/^tenant-store-slug:\w+$/', $rule) === 1;
+                || preg_match('/^tenant-store-slug:\w+$/', $rule) === 1
+                // `tenant-row:<table>:<param>` (`P1-SEC-76`): the row is named by a ROUTE parameter and its
+                // tenant marker is `created_by`, not `store_id` -- the two Helpdesk SETUP tables have no
+                // `store_id` column at all, so `store-row:` pointed at them would read a column that is not
+                // there and refuse every caller but the operator. A THIRD pattern and not a widening of either
+                // above, for the reason the comment above gives: a rule spelled `tenant-rowx:` must still be
+                // unknown and must still fail closed here.
+                || preg_match('/^tenant-row:[a-z_]+:\w+$/', $rule) === 1;
 
             $this->assertTrue($known, "{$key} has an unknown rule '{$rule}': the guard would fail it closed for everyone but the operator.");
         }

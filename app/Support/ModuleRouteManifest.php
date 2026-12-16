@@ -113,7 +113,63 @@ final class ModuleRouteManifest
         'POST barcode-settings' => 'settings:store',
         'GET barcode-type' => 'auth',
         'POST bitbucket-settings' => 'settings:global',
+        /*
+         * `P1-SEC-76` -- THE ELEVEN LEADS THAT NO HOST GUARD'S ROUTE TABLE NAMED, EXECUTED 2026-12-16.
+         *
+         * `map-module-id-lookups.py` listed 75 authenticated module routes whose handler body looks a
+         * row up by id and mentions no tenant marker. The header says in terms that a lead is not a
+         * finding and that another host guard may already cover one, so each was checked against the
+         * UNION of every host guard's own route table (this one, `STORE_SLUG_WRITERS`, and the nine
+         * bespoke guards' `TARGETS` / `GUARDED_ROUTES` / `DERIVED` constants, read by reflection rather
+         * than by grepping PHP). **64 of the 75 were already answered** -- `ModuleResourceOwnershipGuard`
+         * alone carries the ten `bundleproduct` entries that `BundleProductMemberOwnershipGuard`'s own
+         * docblock names as "the ROW question". Eleven were not.
+         *
+         * ONE OF THE ELEVEN IS REFUTED AND IS DELIBERATELY NOT HERE:
+         * `POST super-admin/lynomia-integration/links/{link}/reauthenticate` reads
+         * `lynomia_store_links` by a bare id on purpose -- its route group is
+         * `PlatformOperatorOnly`, and approving or re-keying a workspace claim is an operator act
+         * across every store by design. That is the exact case the mapper's header predicts ("it
+         * will list a handler that looks up PLATFORM data on purpose"), and adding a tenancy rule
+         * there would break the surface rather than protect it.
+         *
+         * THE OTHER TEN ARE REAL, AND THE ROUTE ROWS BELOW ARE 25 RATHER THAN 10, which is the
+         * census-spelling lesson again: the mapper flags a route only when the HANDLER BODY matches,
+         * so on a `Route::resource` it reported `destroy` and stayed silent about `update` on the
+         * same uri. Two of those `update` handlers are live writers --
+         * `RecentlyViewedProductsController@update` sets `product_id` from the request AND
+         * `store_id = getCurrentStore()`, so it MOVES another store's row into the caller's own, and
+         * `SideMenuController@update` writes a foreign menu row with its permission check commented
+         * out. The rest (`show`, and BackupRestore's and ReviewReminder's `update`) are stubs today;
+         * they are listed anyway because the question the rule asks -- is this row yours -- is right
+         * whatever the body does, and an unlisted verb is what a later census reports again.
+         */
+        'DELETE backuprestore/{backuprestore}' => 'store-row:backup_restore_logs:backuprestore',
+        'GET backuprestore/{backuprestore}' => 'store-row:backup_restore_logs:backuprestore',
+        'PATCH backuprestore/{backuprestore}' => 'store-row:backup_restore_logs:backuprestore',
+        'PUT backuprestore/{backuprestore}' => 'store-row:backup_restore_logs:backuprestore',
         'POST boost-sales-setting' => 'settings:store',
+        'DELETE delete-status/{id}' => 'tenant-row:helpdesk_statuses:id',
+        'GET edit-status/{id}' => 'tenant-row:helpdesk_statuses:id',
+        'DELETE helpdesk/delete-category/{id}' => 'tenant-row:helpdesk_categories:id',
+        'GET helpdesk/edit-category/{id}' => 'tenant-row:helpdesk_categories:id',
+        'GET iframe/{id}' => 'store-row:side_menus_option:id',
+        'DELETE order-review-reminder/{order_review_reminder}' => 'store-row:order_reviews:order_review_reminder',
+        'GET order-review-reminder/{order_review_reminder}' => 'store-row:order_reviews:order_review_reminder',
+        'PATCH order-review-reminder/{order_review_reminder}' => 'store-row:order_reviews:order_review_reminder',
+        'PUT order-review-reminder/{order_review_reminder}' => 'store-row:order_reviews:order_review_reminder',
+        'DELETE recently-view/{recently_view}' => 'store-row:recently_viewed_products:recently_view',
+        'GET recently-view/{recently_view}' => 'store-row:recently_viewed_products:recently_view',
+        'PATCH recently-view/{recently_view}' => 'store-row:recently_viewed_products:recently_view',
+        'PUT recently-view/{recently_view}' => 'store-row:recently_viewed_products:recently_view',
+        'DELETE reviewreminder/{reviewreminder}' => 'store-row:order_reviews:reviewreminder',
+        'GET reviewreminder/{reviewreminder}' => 'store-row:order_reviews:reviewreminder',
+        'PATCH reviewreminder/{reviewreminder}' => 'store-row:order_reviews:reviewreminder',
+        'PUT reviewreminder/{reviewreminder}' => 'store-row:order_reviews:reviewreminder',
+        'DELETE sidemenu/{sidemenu}' => 'store-row:side_menus_option:sidemenu',
+        'GET sidemenu/{sidemenu}' => 'store-row:side_menus_option:sidemenu',
+        'PATCH sidemenu/{sidemenu}' => 'store-row:side_menus_option:sidemenu',
+        'PUT sidemenu/{sidemenu}' => 'store-row:side_menus_option:sidemenu',
         'GET boostsales' => 'auth',
         'POST boostsales' => 'auth',
         'GET boostsales/create' => 'auth',

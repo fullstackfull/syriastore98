@@ -191,8 +191,8 @@ are exactly these eleven handlers:
    authenticated merchant reached a handler acting on another tenant's row with no ownership
    predicate at all, and that one of the two answers is a server error.
 
-   **The speculative path-traversal lead (b) was measured and is real: `P1-SEC-99`.** There is no
-   character rule on `stores.slug` anywhere in the application and the column is settable from a
+   **The speculative path-traversal lead (b) was measured and is real: `P1-SEC-99`.** ~~There is no
+   character rule on `stores.slug` anywhere in the application~~ and the column is settable from a
    merchant-facing screen, so a merchant can hold a slug that is not a single path segment for their
    **own** store — which an ownership rule does not close. The shape limb does, at this sink. It is
    filed as its own finding because the column is untouched. Measured alongside it: this handler is
@@ -342,9 +342,9 @@ and **no** status. One further `.html(e.event.title)` sink exists in
 module route file and the host's.
 
 **`P1-SEC-99` is new, and is the queue's speculative lead (b) measured.** The consent filename is
-built from the **stored** slug, and `stores.slug` carries no character rule anywhere in the
-application, so a merchant could point their own store's consent file outside `uploads/sample/`. The
-shape limb of the new rule closes it at this sink; the column is untouched and is the finding.
+built from the **stored** slug, and ~~`stores.slug` carries no character rule anywhere in the
+application~~, so a merchant could point their own store's consent file outside `uploads/sample/`. The
+shape limb of the new rule closes it at this sink; the column is untouched and is the finding. **CORRECTED 2026-12-13 BY THE WRITER CENSUS, AND THE ERROR RAN IN THE DIRECTION THAT WASTES A READER'S TIME: there IS one**, `regex:/^[a-z0-9-]+$/` at `AppSettingController::ThemeSettings()`, the host's own rename screen, and two more writers pass the value through `Str::slug()`. What is true is that the COLUMN carries no rule and the FOUR writers do not agree — the actionable half was the one door out of step with the other three, not a change to every writer. See `docs/security/P01-SECURITY-WORK-QUEUE.md` (`P1-SEC-99`).
 
 ## 6d. What the 2026-12-05 re-read changed: `P1-SEC-102`, and a `storefront` disposition that was wrong
 
@@ -428,9 +428,13 @@ whatever it finds: it is an inventory, not a gate. The gate is the test.
   enabled cannot be read from this repository.
 - **Which surface is the supported campaign-management surface.** `D-N37`, the owner's, tracked on
   `P05-20`.
-- **Anything about the other 67 modules.** `P1-SEC-76`'s read-only scan still lists **75 route rows
+- **Anything about the other 67 modules.** `P1-SEC-76`'s read-only scan listed **75 route rows
   across 54 handlers in 21 modules** as leads; this inventory executes the three the `P05-09` row
-  names and nothing else. The Marketing handlers that scan listed are now all dispositioned here.
+  names and nothing else. The Marketing handlers that scan listed are all dispositioned here.
+  **The other 67 modules' share was EXECUTED 2026-12-16, separately from this document:** 64 of the
+  75 were already answered by some host guard's own route table, 1 is refuted and 10 handlers were
+  real, carrying 25 route rows. The 40 handlers the mapper could not read stay unclassified.
+  See `docs/security/P01-SECURITY-WORK-QUEUE.md` (`P1-SEC-76`).
 - **Deployment.** Nothing here is deployed and no migration is involved.
 - **Whether the cookie-consent endpoint should be anonymous.** `GET card_cookie_consent` sits behind
   `auth` + `PlanModuleCheck:Marketing`, so the module's own banner cannot log an **anonymous** card
@@ -441,4 +445,10 @@ whatever it finds: it is an inventory, not a gate. The gate is the test.
   only for entitled merchants browsing cards, which is not the population the artefact is for.
 - **Whether `stores.slug` should have a character rule.** `P1-SEC-99` is closed at the consent sink
   only. A rule on the column would touch every slug writer and the storefront's public identity, and
-  no census of those writers was made here.
+  no census of those writers was made here. **BOTH CENSUSES HAVE SINCE BEEN MADE AND THE QUESTION IS
+  UNCHANGED:** the WRITER census (2026-12-13) found four writers, three constrained and one not, and
+  closed the fourth host-side; the SINK census (2026-12-16,
+  `tests/Unit/Security/StoreSlugPathSinkCensusTest`) found that **exactly one** of 42 candidate methods
+  puts a store slug into a path, and ratchets that in both directions so the next one fails the build.
+  The character grammar itself remains the owner's, for the reason stated: it decides the public
+  identity space and what an existing store may be renamed to.

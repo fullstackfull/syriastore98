@@ -682,7 +682,16 @@ class OwnedPathRawQueryInventoryTest extends TestCase
            `ReviewReminderOrderReviewTenantBindingTest`, five cases, all five red with the route
            removed from `ROUTE_NAMES`. The count is raised because the sites are real and accounted
            for, not to make this pass. */
-        $this->assertCount(51, $sites, "The owned-path raw query inventory changed:\n  "
+        /* 51 -> 52 on 2026-12-16, `P1-SEC-76`: ONE read, `ModuleAdministrativeRouteGuard::tenantOwnsRow()`,
+           the new `tenant-row:<table>:<param>` rule's own `created_by` lookup. The file is already classified
+           'comparison' above and this statement earns that category rather than taking an exemption, for the
+           same reason its nine siblings do: it reads the row's owner IN ORDER TO compare it with the caller's
+           tenant, so a tenant predicate in the statement would presuppose the answer the guard exists to ask.
+           The table comes from the RULE, never from request input. Driven by
+           `ModuleIdLookupLeadsAreClosedTest`, fifteen cases, with all seven cross-tenant cases red when the
+           25 manifest lines are deleted. The count is raised because the site is real and accounted for, not
+           to make this pass. */
+        $this->assertCount(52, $sites, "The owned-path raw query inventory changed:\n  "
             . implode("\n  ", array_keys($sites)));
 
         // Why `$relatedColumn` counts as a tenant predicate: every DERIVED_OWNERSHIP entry

@@ -845,7 +845,17 @@ class BuilderRawQueryVisibilityTest extends TestCase
                where a disposition belongs; this file carries the figure only so a disagreement
                between the two instruments is loud. */
             /* 588 -> 589 on 2026-12-15 [`PRICE-002` review fix]: `MarketDirectory::belongsTo()`. */
-            ['app' => 589, 'packages' => 45],
+            /* 589 -> 590 in app/ on 2026-12-16 [`P1-SEC-76`]: ONE `DB::table($table)` statement in
+               `ModuleAdministrativeRouteGuard::tenantOwnsRow()`. The attribution is recorded against
+               `RawQueryTenancyInventoryTest`'s own per-directory assertion rather than restated here --
+               this file's premise exists to AGREE with that census, and a second copy of the reasoning is
+               a second thing to go stale.
+               RELEVANT TO THIS FILE'S OWN SUBJECT: it is not builder-raw. It is `where`/`first` with a bound
+               parameter and a constant column list, and it adds no `DB::raw`, `selectRaw`, `whereRaw`,
+               `havingRaw` or `orderByRaw`, so the invisible-site count below does not move and no new dynamic
+               fragment needs declaring -- the TABLE is a variable, but a table name is not a fragment of SQL
+               text this census reads, and it comes from the rule rather than from request input. */
+            ['app' => 590, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '

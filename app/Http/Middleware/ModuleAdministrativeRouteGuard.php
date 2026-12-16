@@ -6,6 +6,7 @@ use App\Http\Middleware\Concerns\ComparesRowOwnership;
 use App\Models\Store;
 use App\Models\User;
 use App\Policies\UserPolicy;
+use App\Services\StoredPathPolicy;
 use App\Services\StoreSettingsAccess;
 use App\Support\ModuleRouteManifest;
 use Closure;
@@ -52,6 +53,13 @@ use Symfony\Component\HttpFoundation\Response;
  *                        `store-row:stores:<param>` IS THE SAME RULE WHERE THE ROW IS ITSELF A STORE: the comparison is against the row's own
  *                        primary key, because `stores` carries no `store_id` column (P1-SEC-95 -- Marketing's business-card writers take the
  *                        store from the route and the handler's own "is it yours" test can never be false).
+ *   tenant-row:<table>:<param>  as store-row:, but the row's tenant marker is `created_by` rather than `store_id`, compared with the SAME
+ *                        `sameTenant()` predicate the campaign and ticket rules use (operator first, a user is their own colleague, a root of 1
+ *                        is the operator and not a tenant). For the two Helpdesk SETUP tables, which carry no `store_id` at all:
+ *                        `helpdesk_statuses` and `helpdesk_categories` are `$table->integer('created_by')` and nothing else, so
+ *                        `store-row:` would read a column that does not exist, come back 'unreadable table' and refuse every caller but the
+ *                        operator -- a LOCKOUT, which is the same failure `ownsStoreRow()` records for `stores` and the reason that rule has its
+ *                        own branch. The id is read from the ROUTE only, because those handlers take it as a method argument (`P1-SEC-76`).
  *   owner:campaign-route  as owner:campaign, but the campaign is the route's {id} (the GET screens), not the body key `id`.
  *   owner:helpdesk-ticket-link  as owner:helpdesk-ticket, but the route segment is the ENCRYPTED ticket number the module emails and links
  *                        (`helpdesk-ticket-show/{ticketId}`, and the authenticated `edit-ticket`, `update-ticket` and `ticket-reply`); it is decoded here
@@ -172,6 +180,9 @@ class ModuleAdministrativeRouteGuard
                 // so that it cannot become load-bearing if either prefix is ever shortened.
                 str_starts_with($rule, 'tenant-store-slug:') => $this->tenantOwnsStoreBySlug($user, $rule, $request),
                 str_starts_with($rule, 'tenant-store:') => $this->tenantOwnsStore($user, $rule, $request),
+                // `tenant-row:` shares no prefix with either of the two above -- byte 8 is `r`, not `s` -- so its position here is not
+                // load-bearing either; it sits with them because it answers the same question against a different column.
+                str_starts_with($rule, 'tenant-row:') => $this->tenantOwnsRow($user, $rule, $route),
                 default => false,
             },
         };
@@ -221,6 +232,37 @@ class ModuleAdministrativeRouteGuard
             : $this->readRowStore($table, $id);
 
         return $this->storeMatches($user, $rowStore);
+    }
+
+    /**
+     * `tenant-row:<table>:<param>`: the row of <table> named by the ROUTE parameter <param> was created inside the caller's tenant.
+     *
+     * WHY THIS EXISTS BESIDE `store-row:` RATHER THAN INSTEAD OF IT. `ComparesRowOwnership::readRowStore()` selects `store_id`, which is the
+     * right marker for the tables that have one and is the ONLY marker those tables have. The two Helpdesk setup tables have the opposite
+     * shape: `created_by` and no `store_id`. Pointed at them, `readRowStore()` throws, returns 'unreadable table' and denies everybody but
+     * the operator -- correct fail-closed behaviour for a MISSING table, and a lockout for a table that is simply keyed differently.
+     *
+     * FAIL CLOSED THE SAME WAY, FOR THE SAME REASONS. An unreadable table denies (a module's migrations do not run until the module is
+     * enabled, so its tables are absent from a test schema and from any install whose migration step failed); a missing row denies, because a
+     * row that is not there is nobody's; and `sameTenant()` refuses a NULL or zero `created_by` outright, so two tenant-less rows never
+     * become "the same tenant" by both being nothing.
+     */
+    private function tenantOwnsRow(User $user, string $rule, $route): bool
+    {
+        [, $table, $param] = array_pad(explode(':', $rule, 3), 3, null);
+        $id = $this->usableId($route->parameter((string) $param));
+
+        if (! is_string($table) || $table === '' || $id === null) {
+            return false;
+        }
+
+        try {
+            $row = DB::table($table)->where('id', $id)->first(['created_by']);
+        } catch (\Throwable $e) {
+            return false;
+        }
+
+        return $row !== null && $this->sameTenant($user, $row->created_by);
     }
 
     /**
@@ -448,11 +490,18 @@ class ModuleAdministrativeRouteGuard
         return true;
     }
 
+    /**
+     * DELEGATED, NOT DUPLICATED (`P1-SEC-99`, residual limb). The predicate itself lives on
+     * `StoredPathPolicy`, the class that judges strings which later become paths, so that a NEW SINK has
+     * one thing to call -- a route guard is not callable from a sink, and "the next sink written against a
+     * column whose grammar nothing settles" is what that finding's open half is about. Keeping a second
+     * copy here is the drift hazard `Tests\Support\ScansPhpMethods`' docblock records: the copy that is
+     * subtly wrong keeps passing. `StoreSlugPathSinkCensusTest` asserts the delegation structurally AND
+     * that both answers agree on a value table, because either half alone would pass against two copies.
+     */
     private function isSinglePathSegment(string $value): bool
     {
-        return $value !== ''
-            && preg_match('#[/\\\\]#', $value) !== 1
-            && preg_match('/[\x00-\x1F\x7F]/', $value) !== 1;
+        return StoredPathPolicy::isSafeStoreSlugSegment($value);
     }
 
     /**

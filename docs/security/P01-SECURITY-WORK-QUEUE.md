@@ -7443,7 +7443,7 @@ Host-side, in the one place the repository already keeps module route rules (`Ap
 | open item | state |
 |---|---|
 | **Stored XSS against the operator, found while executing this** (**P1-SEC-75**): a merchant's ticket description, which `store-tickets` stores verbatim, is printed with `{!! !!}` on the **operator's** conversation page (executed: `<img src=x onerror=…>` arrived in the response), and so are the replies; the ticket-list DataTable prints `name`, `subject` and `created_by` through `rawColumns`. The `XSS` middleware is not on these routes and is a substring blocklist. The operator must open tickets, so this is the shortest path from a registered merchant to a platform-operator session | **FIXED host-side — see P1-SEC-75** (an allowlist output filter; the stored text is unchanged; not deployed) |
-| **The same shape elsewhere** — the census still classifies only routes with no authentication. A read-only scan of the **authenticated** module routes that take a parameter (593; 351 mutating) found **75 route rows — 54 distinct handlers in 21 modules, 27 of which check a permission and 27 do not — whose method body looks a row up by id with no tenant marker** (Marketing 9 handlers, LandingPage 7, Helpdesk 6 — these seven routes —, SidebarCustomization 3, Donation 3, AdditionalCustomFields 3, …; 40 handlers could not be read, behind a trait, a parent or a helper). A heuristic: it will list a false positive (a lookup of platform data) and miss a handler whose body mentions a tenant column without applying it. Most of the models carry `store_id`, so the repository's existing `store-row:<table>:<param>` rule is the likely shape of the fix | **LEADS, READ AND NOT EXECUTED** (`tests/Support/Security/bin/map-module-id-lookups.py`); P1-SEC-76 |
+| **The same shape elsewhere** — the census still classifies only routes with no authentication. A read-only scan of the **authenticated** module routes that take a parameter (593; 351 mutating) found **75 route rows — 54 distinct handlers in 21 modules, 27 of which check a permission and 27 do not — whose method body looks a row up by id with no tenant marker** (Marketing 9 handlers, LandingPage 7, Helpdesk 6 — these seven routes —, SidebarCustomization 3, Donation 3, AdditionalCustomFields 3, …; 40 handlers could not be read, behind a trait, a parent or a helper). A heuristic: it will list a false positive (a lookup of platform data) and miss a handler whose body mentions a tenant column without applying it. Most of the models carry `store_id`, so the repository's existing `store-row:<table>:<param>` rule is the likely shape of the fix | **EXECUTED 2026-12-16** — of the 75, **64 were already covered** by some host guard's own route table (the union of twelve guards' constants, 643 keys; not `ModuleRouteManifest::ADMINISTRATIVE` alone, which is how the cross-check first over-reported), **1 is refuted** (LynomiaChat's `PlatformOperatorOnly` surface) and **10 handlers were real**, carrying **25 route rows** and one new rule name `tenant-row:<table>:<param>` for the two Helpdesk setup tables that have `created_by` and no `store_id`. `tests/Feature/Security/ModuleIdLookupLeadsAreClosedTest.php`; P1-SEC-76 |
 | **Helpdesk's category and status routes** (`helpdesk/edit-category/{id}`, `delete-category`, `edit-status`, `delete-status`, …) look a global row up by id, and `updateCategory`/`updateStatus` overwrite `created_by` with the caller | **not a tenant boundary on the seeded roles:** the module's seeder grants `Manage/Create/Edit/Delete Helpdesk Category` and `… Status` to the `super admin` role only, and `RolePolicy::grantableNames` is a positive ceiling, so a tenant cannot mint them. If the platform ever grants one to a tenant role, that tenant edits the shared lists for everyone. Not executed |
 | `ticket-note-store` checks **no permission** (within one tenant, staff without a helpdesk permission can overwrite the note) | recorded; P1-SEC-31 |
 | `update()` still re-assigns `user_id` to the editing colleague (inside one tenant), `index()` lists a non-operator only `where('user_id', <caller>)`, so a tenant's staff do not see the owner's tickets in the list, and the UI shows Delete only to the creator or the operator while the route allows any colleague who holds the permission | unchanged, by design of the vendored module |
@@ -7563,9 +7563,117 @@ Four lenses (a real-browser differential, the PHP side and its limits, the integ
 | **What libxml drops silently**: everything after a NUL byte, after a literal `</body>`, and below 256 levels of nesting; **an unquoted attribute value over about 400 bytes** (which an editor does not write) turns the WHOLE text into escaped text | recorded |
 | **The deployment.** Not deployed; the view cache is keyed by the source path, so an override never reuses a compiled copy of the vendored view (a reviewer read it) | the owner's |
 
-## P1-SEC-76 — authenticated module routes that act on a row by id: 75 route rows with no tenant marker in the handler — **LEADS, READ AND NOT EXECUTED**
+## P1-SEC-76 — authenticated module routes that act on a row by id: 75 route rows with no tenant marker in the handler — **EXECUTED 2026-12-16: 64 were already covered, 1 is refuted, 10 handlers were real and carry 25 new rules**
 
-P1-SEC-68 showed that the route census, which classifies only module routes with **no** authentication, left the authenticated ones unread. `tests/Support/Security/bin/map-module-id-lookups.py` (read-only, no PHP or database needed beyond the census it reads) lists the authenticated module routes that take a parameter — **593, 351 of them mutating** — whose handler's method body contains an id lookup (`::find(`, `::findOrFail(`, `where('id'`, `::destroy(`, `::whereKey(`, `firstOrFail(`) and none of the tenant markers (`created_by`, `creatorId(`, `getCurrentStore(`, `store_id`, `current_store`, `workspace`, …): **75 route rows, 54 distinct handlers in 21 modules, 27 of which check a permission and 27 do not** (Marketing 9 handlers, LandingPage 7, Helpdesk 6 — the P1-SEC-68 routes —, SidebarCustomization 3, Donation 3, AdditionalCustomFields 3, and fifteen modules with one or two); **40 handlers could not be read** (the lookup lives in a trait, a parent or a helper). **It is a heuristic and says so in every line it prints: a lead is not a finding.** It lists a handler that looks up platform data on purpose, and it misses a handler whose body mentions a tenant column without applying it; another host guard (`ModuleResourceOwnershipGuard`, `ModuleOrderMutationGuard`, the manifest's `store-row:` and `owner:` rules) may already cover a route it lists. Most of the models carry `store_id` or `created_by`, so the repository's existing `store-row:<table>:<param>` rule is the likely shape of the fix. **Next:** read and execute each lead through the production loader, as P1-SEC-68 did, and put a rule in `ModuleRouteManifest` for each that is real. Not started.
+P1-SEC-68 showed that the route census, which classifies only module routes with **no** authentication, left the authenticated ones unread. `tests/Support/Security/bin/map-module-id-lookups.py` (read-only, no PHP or database needed beyond the census it reads) lists the authenticated module routes that take a parameter — **593, 351 of them mutating** — whose handler's method body contains an id lookup (`::find(`, `::findOrFail(`, `where('id'`, `::destroy(`, `::whereKey(`, `firstOrFail(`) and none of the tenant markers (`created_by`, `creatorId(`, `getCurrentStore(`, `store_id`, `current_store`, `workspace`, …): **75 route rows, 54 distinct handlers in 21 modules, 27 of which check a permission and 27 do not** (Marketing 9 handlers, LandingPage 7, Helpdesk 6 — the P1-SEC-68 routes —, SidebarCustomization 3, Donation 3, AdditionalCustomFields 3, and fifteen modules with one or two); **40 handlers could not be read** (the lookup lives in a trait, a parent or a helper). **It is a heuristic and says so in every line it prints: a lead is not a finding.** It lists a handler that looks up platform data on purpose, and it misses a handler whose body mentions a tenant column without applying it; another host guard (`ModuleResourceOwnershipGuard`, `ModuleOrderMutationGuard`, the manifest's `store-row:` and `owner:` rules) may already cover a route it lists. Most of the models carry `store_id` or `created_by`, so the repository's existing `store-row:<table>:<param>` rule is the likely shape of the fix.
+
+### a) The arithmetic, because the cross-check is the whole method and it went wrong twice first
+
+```
+  75 leads
+ -64 already answered by SOME host guard's own route table
+ ---
+  11 unanswered
+ - 1 REFUTED: LynomiaChat's operator surface (c)
+ ---
+  10 real handlers -> 25 ROUTE ROWS
+```
+
+**Both failed cross-checks erred in the same direction — a safe set too wide to refuse anything.** The
+first asked whether the lead's booted route carried a guard in its MIDDLEWARE STACK; every host guard
+is in the global `web` group, so the answer was *"all 75 covered"*. The second asked whether
+`ModuleRouteManifest::ADMINISTRATIVE` carried a rule, and reported 22 uncovered, because that constant
+is ONE guard's table and nine others keep their own — `BundleProductMemberOwnershipGuard`'s docblock
+says in terms that *"`ModuleResourceOwnershipGuard`'s ten `bundleproduct` entries answer the ROW
+question"*, so the six BundleProduct leads were already shut. Only the **union** of every guard's route
+table is the safe set: 643 route keys, read by reflection over
+`ModuleRouteManifest::{ADMINISTRATIVE,STORE_SLUG_WRITERS}` and twelve bespoke guards'
+`TARGETS`/`GUARDED_ROUTES`/`DERIVED` constants rather than by grepping PHP
+(`docs/architecture/tools/README.md`'s rule, from the comment census that put a scoped-model count at
+6 against a real 11). The manifest went **609 -> 634**.
+
+### b) Ten handlers, and why they are 25 route rows
+
+**The mapper flags a route only when the handler BODY matches its heuristic**, so on a
+`Route::resource` it reported `destroy` and said nothing about `update` or `show` on the same uri —
+the census-spelling hazard, in the instrument that found the leads. Two of those silent `update`
+handlers are live writers:
+
+| handler | what it does with a foreign id | rule added |
+|---|---|---|
+| `RecentlyViewedProductsController@update` | sets `product_id` from the request **and** `store_id = getCurrentStore()`, so it does not merely edit another store's row — it **MOVES that row into the caller's own tenant**, after which no `store_id` predicate anywhere notices | `store-row:recently_viewed_products:recently_view` |
+| `SideMenuController@destroy` | **permission check COMMENTED OUT** (`// if (auth()->user() && auth()->user()->isAbleTo('Delete Sidebar Menus')) {`), then deletes the row **and every child whose `parent_id` matches the parent's `name`** — one foreign id takes a whole menu tree | `store-row:side_menus_option:sidemenu` |
+| `SideMenuController@iFrameData` | permission check commented out as well; serves a foreign store's embedded `link` | `store-row:side_menus_option:id` |
+| `BackupRestoreController@destroy` | `BackupRestoreLog::find($id)` behind `backup&restore delete`, then **`File::delete()` on the archive the row names** — the backup goes with the row | `store-row:backup_restore_logs:backuprestore` |
+| `ReviewReminderController@destroy` | `OrderReviews::where('id', $x)->delete()` behind `Delete Order Reviews`; reachable on **two** resource uris (`reviewreminder`, `order-review-reminder`) | `store-row:order_reviews:{reviewreminder,order_review_reminder}` |
+| `HelpdeskSystemSetupController@{deleteStatus,editStatus,deleteCategory,editCategory}` | `where('id', $id)->first()` behind a permission and nothing else | `tenant-row:helpdesk_{statuses,categories}:id` |
+
+`BundleProductController@{update,destroy}` and `ProductReviewController@{destroy,update}` were among the
+11 by uri but are covered by `ModuleResourceOwnershipGuard`; the remaining `show` handlers and
+BackupRestore's and ReviewReminder's `update` are **stubs today**. They carry a rule anyway: the
+question *"is this row yours"* is right whatever the body does, a stub is one vendor update away from
+being a writer, and an unlisted verb is precisely what a later census reports as a fresh finding.
+
+**A NEW RULE NAME WAS NEEDED, AND THE REASON IS A LOCKOUT.** Eight of the ten tables carry `store_id`.
+The two Helpdesk SETUP tables do not: `helpdesk_statuses` is `status_name`/`status_color`/`created_by`
+and `helpdesk_categories` is `name`/`color`/`created_by`, with **no `store_id` at all**. Pointed at
+them `store-row:` would select a column that is not there, `readRowStore()` would answer *'unreadable
+table'*, and every caller but the operator would be refused — the same failure
+`ownsStoreRow()`'s `stores` branch exists to avoid. Hence
+`tenant-row:<table>:<param>` (`ModuleAdministrativeRouteGuard::tenantOwnsRow()`), which compares
+`created_by` through the same `sameTenant()` predicate the campaign and ticket rules already use —
+so a demoted merchant rooted at the operator is still refused (P1-SEC-64b).
+
+### c) The one that is REFUTED, and must stay refuted
+
+`POST super-admin/lynomia-integration/links/{link}/reauthenticate` does `LynomiaStoreLink::find($link)`
+with no tenant predicate, which is exactly the flagged shape. Its route group is
+`PlatformOperatorOnly`, and the group's own comment says why: *"Approving a workspace claim grants
+access to a merchant's communication data, so it is an operator act, not a permission a merchant role
+could be granted."* Re-keying any store's link is the operator's job. A tenancy rule there would break
+the surface rather than protect it, so the evidence asserts the OPERATOR GATE instead — if that group
+ever loses it, the premise case goes red and says so.
+
+### d) Evidence
+
+`tests/Feature/Security/ModuleIdLookupLeadsAreClosedTest.php` — **15 cases, 148 assertions**, each
+module loaded through the production loader (`PackageServiceProvider::loadAddons()` by reflection over
+a real `add_on_managers` row, its own migrations run, and a premise assertion that its routes
+registered without which every row assertion would be satisfied by a 404).
+
+**Failing first, by reverting the fix** (CLAUDE.md §6: this project confirms the test fails again
+after the fix is removed). With the 25 manifest lines deleted, **all seven cross-tenant cases go red**
+— every one of them was measuring the guard and every one of the ten handlers really is exploitable —
+while the four premise cases and the three no-lockout controls stay green, which is the right shape:
+the premises read vendored source and the live schema, and a rule that does not exist cannot
+over-refuse.
+
+**THE FIXTURE IS WHERE THIS WOULD HAVE PASSED FOR THE WRONG REASON, IN BOTH DIRECTIONS AT ONCE.** Each
+vendored handler opens with its own `isAbleTo('<permission>')` and answers a redirect-with-error when
+the caller lacks it, and a fixture merchant holds no roles. So a cross-tenant case would have asserted
+*"the foreign row is still there"* against a handler that refused on the PERMISSION and never reached
+the guard — green whether or not the rule exists — and the no-lockout controls would have asserted
+*"the caller's OWN row was deleted"* and failed against a perfectly good rule. That is not a
+hypothesis: `backup&restore delete` is exactly how `a merchant can still delete their own backup log`
+first went red, with the guard admitting the call and the handler refusing it two lines later. The
+test grants every permission its handlers check and **asserts that the grant took**, which leaves the
+guard as the only thing in the request that can refuse.
+
+Two further premise lessons are recorded in the file: `refreshApplication()` between modules threw the
+`:memory:` schema away (*"no such table: add_on_managers"*), and the first draft's *"this FILE contains
+no `getCurrentStore()`"* premise failed against handlers that are exactly as described — eleven correct
+store references live in `RecentlyViewedProductsController`'s other methods and twenty-four in
+`SideMenuController`'s. The claim was always about a METHOD, so it is asked per method with
+`Tests\Support\ScansPhpMethods`.
+
+### e) What this does NOT close
+
+| open item | state |
+|---|---|
+| **40 handlers the mapper could not read** (the lookup lives in a trait, a parent or a helper) are not in the 75 and were not reclassified here | open; the same mapper run lists them |
+| The heuristic **misses** a handler whose body mentions a tenant column without applying it | open by construction; a route census cannot answer it |
+| **`packages/workdo/` is not edited.** Every rule is host-side, in the manifest and the guard, so a vendor update cannot drop it — and equally cannot be fixed by one | by design (CLAUDE.md §2) |
+| The commented-out permission checks in `SideMenuController` stay commented out | vendored; the guard now answers the ownership question the permission never did |
 
 ## P1-SEC-77 — `decrypt()` builds whatever object a ciphertext names, and the key that makes a ciphertext is public — **CONTAINED ON THE BRANCH 2026-11-19, at the one place every call passes through, in two forms (an independent review executed two holes in the first); the key is still public (the owner's); nothing is deployed**
 
@@ -9327,7 +9435,7 @@ handler.
 
 ---
 
-## P1-SEC-99 — `stores.slug` has no character rule, and it becomes a filesystem path — **the consent sink is CLOSED; the FOURTH WRITER is CLOSED (2026-12-13); the character GRAMMAR is OPEN; nothing is deployed**
+## P1-SEC-99 — `stores.slug` has no character rule, and it becomes a filesystem path — **the consent sink is CLOSED; the FOURTH WRITER is CLOSED (2026-12-13); the SINK INVENTORY is CLOSED and RATCHETED (2026-12-16); the character GRAMMAR is OPEN and is the owner's; nothing is deployed**
 
 **Severity: S3 MEDIUM, within the caller's own tenant.** It needs the Marketing entitlement and the
 `Update Store Data` permission on a store the caller owns. No cross-tenant reach: `P1-SEC-97`'s rule
@@ -9372,6 +9480,25 @@ leads, stated as leads: any OTHER sink that interpolates `stores.slug` into a pa
 no inventory of such sinks exists. `StoredPathPolicy` is the right lens for it — it judges strings
 that later become paths — but it is keyed on upload-path columns, not on slugs, so it would need an
 extension rather than a call.
+
+### THE SINK INVENTORY WAS MADE AND IS NOW ASSERTED — 2026-12-16
+
+The entry above leaves two things open and only ONE of them is the grammar. The other is this: *"any OTHER
+sink that interpolates `stores.slug` into a path is still open, and **no inventory of such sinks exists**"*,
+and *"the standing risk that the **next** sink is written against a column nothing constrains"*. An inventory
+written once and not asserted answers the first reader and nobody after them, so what was built is the
+assertion, not a document.
+
+| | |
+|---|---|
+| **what was built** | (1) `StoredPathPolicy::isSafeStoreSlugSegment()` — the SHAPE predicate, on the class that judges strings which later become paths, so a new sink has **one thing to call**; a route guard is not callable from a sink, which is why the control could not stay only in `ModuleAdministrativeRouteGuard`. (2) `ModuleAdministrativeRouteGuard::isSinglePathSegment()` now **delegates** to it rather than keeping a second copy. (3) `tests/Unit/Security/StoreSlugPathSinkCensusTest` — the inventory, ratcheted in both directions. |
+| **the population** | every METHOD in `app/`, `packages/workdo/`, `routes/` and `themes/` whose comment-free body names **both** a slug and a genuine filesystem primitive: **42 methods**, each with one of four dispositions. **The safe set is enumerated, not the dangerous one** (CLAUDE.md §3), so a method that joins the population and is not declared **fails the build naming itself**, whatever it does. |
+| **the measured answer, by a second instrument** | **exactly one** of the 42 puts a store slug into a path: `Workdo\Marketing\…\StoreController::cardCookieConsent()`, the sink already closed. That independently confirms this entry's own *"the sink set … has exactly one member"*, and the four candidates that looked like a second one are each refuted by reading: `StoreController::index()` computes `$store->slug . '.csv'` and hands it to the **view** (the only writer of that name is the judged sink, which recomputes it from the stored slug); `getVcardDownload($slug)` takes the slug as a **lookup key** and writes the fixed `public_path('card/card_logo.jpg')`; `ViewServiceProvider::registerViewFinder()`, `ApiController::landingpage()`, `::product_banner()` and `AppSettingController::MobileScreenContent()` build `base_path('themes/' . $store->theme_id . '/…')` — the **theme id**, an integer FK; and all four PWA manifest writers key on `$store->id`. |
+| **the first instrument was wrong and said so loudly** | it asked the question ONE LINE AT A TIME and found **ZERO** hits across 138 candidate files — against a finding whose sink is already established. The real shape is two statements (`$filename = $store->slug . '.csv';` … `file_put_contents(base_path() . '/uploads/sample/' . $filename)`), so the window is a METHOD. **A census that reports zero where a finding is known to be is evidence of the wrong window, not of safety**, and it is the only reason that zero was not believed. |
+| **AND IT FOUND SOMETHING ON ITS FIRST RUN** | the shipped `isSinglePathSegment()` **accepted `.` and `..`** as whole values, and had since this finding's writer limb shipped. **Latent rather than live**: the one sink appends `.csv`, so a slug of `..` becomes the ordinary filename `...csv` and escapes nothing — which is exactly why it survived a review that read the sink. Refused now, because the method's promise is *"one path component"* and the next sink that uses a slug as a **directory** component (`uploads/<slug>/x`) would escape on it. **Nothing legitimate is refused**: neither `Str::slug()` nor `[a-z0-9-]+` can produce either value, so only the vendored card door could ever have written one. This is the SHAPE question; a dot INSIDE a segment (`store.one`) is still accepted. |
+| **what is STILL OPEN, unchanged** | **the character grammar, and it is the owner's.** `[a-z0-9-]+` at one door, `Str::slug()` at two, the shape rule at the fourth. One case — `test_the_predicate_does_not_impose_a_character_grammar` — asserts that the new predicate accepts `Ünïcödé-شام`, `MiXeD-CaSe`, `a b`, `store_1` and `store.one`, **so that whoever narrows it fails that case and reads this entry** instead of shrinking a shipped identity space (`cards/{slug}`, `api/{slug}/...`, and what an existing store may be renamed to) from inside a security change. |
+| **evidence** | `tests/Unit/Security/StoreSlugPathSinkCensusTest` — **7 cases, 588 assertions**. Reverted both ways: deleting one declared row reddens the ratchet and **names the method** (`app/Models/Store.php::pwa_store`), and giving the guard its own copy of the predicate back reddens the delegation case. The delegation is asserted **structurally and behaviourally** — either half alone would pass against two identical copies and keep passing until one drifted. |
+| **what this does NOT close** | the grammar, above. `GOV-120`/`P1-SEC-40` is untouched. Nothing is deployed. The 40 handlers `P1-SEC-76`'s mapper could not read are a different population and are not covered here. |
 
 **Note on exploitability even once the column is fixed at the consent sink:** the write the traversal
 would perform is itself behind `P1-SEC-97`'s undefined-function wall

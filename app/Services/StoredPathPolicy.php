@@ -305,4 +305,57 @@ final class StoredPathPolicy
             self::assert('value', $setting->value);
         }
     }
+
+    /**
+     * IS THIS STORE SLUG SAFE TO USE AS ONE COMPONENT OF A FILESYSTEM PATH?  `P1-SEC-99`, residual limb.
+     *
+     * -------------------------------------------------------------------------------------------------
+     *  WHAT IT ANSWERS, AND THE LARGER QUESTION IT DELIBERATELY REFUSES TO ANSWER
+     * -------------------------------------------------------------------------------------------------
+     *
+     * It answers the SHAPE question — can this value be a single path component — and nothing else. It does
+     * NOT decide what a slug may SPELL. `stores.slug` is written by four doors that disagree (a
+     * `regex:/^[a-z0-9-]+$/` at `AppSettingController::ThemeSettings()`, `Str::slug()` at two, this shape
+     * rule at the vendored card door), and narrowing them to the strictest would decide the storefront's
+     * public identity space (`cards/{slug}`, `api/{slug}/...`) and what an EXISTING store may be renamed to
+     * — a behaviour change on a shipped surface, which is the owner's call and is recorded as the open limb
+     * of `P1-SEC-99`. So this predicate accepts `Ünïcödé-شام` and `a b`, and
+     * `StoreSlugPathSinkCensusTest::test_the_predicate_does_not_impose_a_character_grammar` asserts that it
+     * does, in both directions: a reader who adds a character rule here will fail that case and be sent to
+     * the queue entry rather than silently shrinking the identity space.
+     *
+     * -------------------------------------------------------------------------------------------------
+     *  WHY IT IS HERE AND NOT ONLY IN THE ROUTE GUARD
+     * -------------------------------------------------------------------------------------------------
+     *
+     * `ModuleAdministrativeRouteGuard` already refuses a non-segment slug at the two doors on its own two
+     * tables, and that is a ROUTE control: it protects those doors and nothing else. `P1-SEC-99`'s standing
+     * risk is neither of them — it is *"the NEXT sink written against a column whose grammar nothing
+     * settles"*, and a route guard is not callable from a sink. This class is where a string that later
+     * becomes a path is judged, so this is the one thing such a sink has to call, and the guard DELEGATES to
+     * it rather than keeping a second copy: two copies of a predicate that must agree is the drift hazard
+     * `Tests\Support\ScansPhpMethods`' docblock records, and the copy that is subtly wrong keeps passing.
+     *
+     * Non-strings are refused rather than coerced. A sink may hold `null`, an array or an object; `(string)`
+     * on any of them produces something — `''`, `'Array'`, a `__toString()` — and two of those three would
+     * be ACCEPTED by a coercing version of this test. Refusing them is the only answer that cannot be read
+     * as "this value is fine".
+     */
+    public static function isSafeStoreSlugSegment($slug): bool
+    {
+        return is_string($slug)
+            && $slug !== ''
+            // `.` AND `..` AS THE WHOLE VALUE. Found by this predicate's own first test run, in the behaviour
+            // it INHERITED from `ModuleAdministrativeRouteGuard::isSinglePathSegment()`, which had accepted
+            // both since P1-SEC-99's writer limb shipped. Latent rather than live: the only sink appends
+            // `.csv`, so a slug of `..` becomes the ordinary filename `...csv` and escapes nothing -- which is
+            // exactly why it survived a review. It is refused here because this method's PROMISE is "one path
+            // component", and the next sink that uses a slug as a DIRECTORY component (`uploads/<slug>/x`)
+            // would escape on it. This is the SHAPE question, not the grammar one: a dot INSIDE a segment
+            // (`store.one`) is still accepted, and the character grammar stays the owner's (see above).
+            && $slug !== '.'
+            && $slug !== '..'
+            && preg_match('#[/\\\\]#', $slug) !== 1
+            && preg_match('/[\x00-\x1F\x7F]/', $slug) !== 1;
+    }
 }
