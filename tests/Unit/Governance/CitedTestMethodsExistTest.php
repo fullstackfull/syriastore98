@@ -244,14 +244,6 @@ final class CitedTestMethodsExistTest extends TestCase
                 . 'owner; guessing would be the wrong kind of fix, because a wrong citation reads '
                 . 'as verified.',
         ],
-        [
-            'file' => 'app/Support/Iam/Executors/DisablePlanExecutor.php',
-            'class' => 'OperatorApprovalPlanDisableTest',
-            'method' => 'test_the_two_paths_refuse_the_same_fixture_for_the_same_reason',
-            'why' => 'THE CLASS DOES NOT EXIST ANYWHERE — not renamed, absent. The docblock claims '
-                . 'a pin that may never have been written, which is GAP-307\'s shape. Worth a real '
-                . 'test rather than a corrected citation.',
-        ],
 
         /*
          * FROZEN HANDOVER TRANSCRIPT TAILS, preserved 2026-12-06 at the account transfer. Each file
