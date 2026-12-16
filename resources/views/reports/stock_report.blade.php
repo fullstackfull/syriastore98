@@ -268,7 +268,7 @@
                                     </a>
                                 </div>
                             </div>
-                            <div class="card-body table-border-style ss-dt-card-body">
+                            <div class="ss-card__body table-border-style ss-dt-card-body">
                                 <div class="table-responsive ecom-data-table">
                                     <table class="table" id="{{ $ssTab['table'] }}" style="width:100%">
                                         <thead>

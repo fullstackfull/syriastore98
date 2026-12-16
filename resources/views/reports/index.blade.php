@@ -30,7 +30,9 @@
     <div class="row">
         <div class="col-xxl-12">
             <div class="ss-card">
-                <x-ss.report-filter id="report" :label="__('Report period')" />
+                <div class="ss-card__body ss-card__body--flush">
+                    <x-ss.report-filter id="report" :label="__('Report period')" />
+                </div>
             </div>
         </div>
 

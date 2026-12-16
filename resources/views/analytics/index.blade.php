@@ -73,86 +73,88 @@
 <div class="row mb-4">
     <div class="col-12">
         <div class="ss-card">
-            <form method="GET" action="{{ route('analytics.index') }}" class="row g-2 align-items-end">
-                <div class="col-sm-4">
-                    <label class="ss-field__label" for="ss_period">{{ __('Period') }}</label>
-                    <select class="form-control" id="ss_period" name="ss_period">
-                        @foreach ($periodOptions as $value => $words)
-                            <option value="{{ $value }}" @selected($periodKey === $value)>{{ $words }}</option>
-                        @endforeach
-                    </select>
-                </div>
+            <div class="ss-card__body">
+                <form method="GET" action="{{ route('analytics.index') }}" class="row g-2 align-items-end">
+                    <div class="col-sm-4">
+                        <label class="ss-field__label" for="ss_period">{{ __('Period') }}</label>
+                        <select class="form-control" id="ss_period" name="ss_period">
+                            @foreach ($periodOptions as $value => $words)
+                                <option value="{{ $value }}" @selected($periodKey === $value)>{{ $words }}</option>
+                            @endforeach
+                        </select>
+                    </div>
 
-                <div class="col-sm-3">
-                    <label class="ss-field__label" for="ss_from">{{ __('From') }}</label>
-                    {{-- `max` IS DEFENCE IN DEPTH AND NOT THE CONTROL. A future start date was a
-                         live 500 (see AnalyticsPeriod::custom()); the server fix is what closes it,
-                         and this only stops the browser offering a day that has not happened. A
-                         `type="date"` input is a hint to a browser, never a guarantee about bytes. --}}
-                    <input class="form-control" type="date" id="ss_from" name="ss_from" max="{{ $periodToday }}" value="{{ $periodFrom }}">
-                </div>
+                    <div class="col-sm-3">
+                        <label class="ss-field__label" for="ss_from">{{ __('From') }}</label>
+                        {{-- `max` IS DEFENCE IN DEPTH AND NOT THE CONTROL. A future start date was a
+                             live 500 (see AnalyticsPeriod::custom()); the server fix is what closes it,
+                             and this only stops the browser offering a day that has not happened. A
+                             `type="date"` input is a hint to a browser, never a guarantee about bytes. --}}
+                        <input class="form-control" type="date" id="ss_from" name="ss_from" max="{{ $periodToday }}" value="{{ $periodFrom }}">
+                    </div>
 
-                <div class="col-sm-3">
-                    <label class="ss-field__label" for="ss_to">{{ __('To') }}</label>
-                    <input class="form-control" type="date" id="ss_to" name="ss_to" max="{{ $periodToday }}" value="{{ $periodTo }}">
-                </div>
+                    <div class="col-sm-3">
+                        <label class="ss-field__label" for="ss_to">{{ __('To') }}</label>
+                        <input class="form-control" type="date" id="ss_to" name="ss_to" max="{{ $periodToday }}" value="{{ $periodTo }}">
+                    </div>
 
-                <div class="col-sm-2">
-                    <button type="submit" class="ss-btn ss-btn--primary w-100">{{ __('Apply') }}</button>
-                </div>
+                    <div class="col-sm-2">
+                        <button type="submit" class="ss-btn ss-btn--primary w-100">{{ __('Apply') }}</button>
+                    </div>
 
-                {{-- The two date inputs only matter for the custom option, and saying so in text
-                     rather than hiding them with JavaScript keeps the form usable with scripting
-                     off — and keeps the hint available to a screen reader, which a `display:none`
-                     would not. --}}
-                <div class="col-12">
-                    <p class="ss-field__hint mb-0">
-                        {{ __('The two dates apply when the period is "a period I choose". A period longer than :count days is shortened, and the end is moved to today if it is later.', ['count' => \App\Support\Analytics\AnalyticsPeriod::MAX_SPAN_DAYS]) }}
-                    </p>
-                </div>
-            </form>
+                    {{-- The two date inputs only matter for the custom option, and saying so in text
+                         rather than hiding them with JavaScript keeps the form usable with scripting
+                         off — and keeps the hint available to a screen reader, which a `display:none`
+                         would not. --}}
+                    <div class="col-12">
+                        <p class="ss-field__hint mb-0">
+                            {{ __('The two dates apply when the period is "a period I choose". A period longer than :count days is shortened, and the end is moved to today if it is later.', ['count' => \App\Support\Analytics\AnalyticsPeriod::MAX_SPAN_DAYS]) }}
+                        </p>
+                    </div>
+                </form>
 
-            @if (! empty($savedPeriods) && count($savedPeriods) > 0)
-                <div class="mt-3">
-                    <h2 class="h6 mb-2">{{ __('Saved periods') }}</h2>
-                    <ul class="list-unstyled d-flex flex-wrap gap-2 mb-0">
-                        @foreach ($savedPeriods as $saved)
-                            <li>
-                                <a class="ss-btn ss-btn--secondary ss-btn--sm"
-                                   href="{{ route('analytics.index', ['ss_view' => $saved->id]) }}">{{ $saved->name }}</a>
-                            </li>
-                        @endforeach
-                    </ul>
-                </div>
-            @endif
+                @if (! empty($savedPeriods) && count($savedPeriods) > 0)
+                    <div class="mt-3">
+                        <h2 class="h6 mb-2">{{ __('Saved periods') }}</h2>
+                        <ul class="list-unstyled d-flex flex-wrap gap-2 mb-0">
+                            @foreach ($savedPeriods as $saved)
+                                <li>
+                                    <a class="ss-btn ss-btn--secondary ss-btn--sm"
+                                       href="{{ route('analytics.index', ['ss_view' => $saved->id]) }}">{{ $saved->name }}</a>
+                                </li>
+                            @endforeach
+                        </ul>
+                    </div>
+                @endif
 
-            {{-- SAVING IS A WRITE, so it is a POST with a token, and it posts the period that is
-                 CURRENTLY ON SCREEN rather than whatever is in the select — the two differ after a
-                 clamp, and saving the un-clamped request would store a period the merchant has
-                 never actually seen. --}}
-            <form method="POST" action="{{ route('saved-views.store') }}" class="row g-2 align-items-end mt-2">
-                @csrf
-                <input type="hidden" name="screen" value="analytics">
+                {{-- SAVING IS A WRITE, so it is a POST with a token, and it posts the period that is
+                     CURRENTLY ON SCREEN rather than whatever is in the select — the two differ after a
+                     clamp, and saving the un-clamped request would store a period the merchant has
+                     never actually seen. --}}
+                <form method="POST" action="{{ route('saved-views.store') }}" class="row g-2 align-items-end mt-2">
+                    @csrf
+                    <input type="hidden" name="screen" value="analytics">
 
-                {{-- `filters[...]`, NOT flat keys. `SavedViewController::store()` reads
-                     `$request->input('filters')` and runs it through the screen's vocabulary; flat
-                     `ss_period` would sanitise to `[]` and the controller would answer "Select at
-                     least one filter before saving a view" on a screen where one is always
-                     selected. Measured against the controller rather than guessed from the form. --}}
-                <input type="hidden" name="filters[ss_period]" value="{{ $periodKey }}">
-                <input type="hidden" name="filters[ss_from]" value="{{ $periodFrom }}">
-                <input type="hidden" name="filters[ss_to]" value="{{ $periodTo }}">
+                    {{-- `filters[...]`, NOT flat keys. `SavedViewController::store()` reads
+                         `$request->input('filters')` and runs it through the screen's vocabulary; flat
+                         `ss_period` would sanitise to `[]` and the controller would answer "Select at
+                         least one filter before saving a view" on a screen where one is always
+                         selected. Measured against the controller rather than guessed from the form. --}}
+                    <input type="hidden" name="filters[ss_period]" value="{{ $periodKey }}">
+                    <input type="hidden" name="filters[ss_from]" value="{{ $periodFrom }}">
+                    <input type="hidden" name="filters[ss_to]" value="{{ $periodTo }}">
 
-                <div class="col-sm-6">
-                    <label class="ss-field__label" for="saved_period_name">{{ __('Save this period as') }}</label>
-                    <input class="form-control" type="text" id="saved_period_name" name="name" maxlength="60"
-                           placeholder="{{ __('e.g. Ramadan campaign') }}">
-                </div>
+                    <div class="col-sm-6">
+                        <label class="ss-field__label" for="saved_period_name">{{ __('Save this period as') }}</label>
+                        <input class="form-control" type="text" id="saved_period_name" name="name" maxlength="60"
+                               placeholder="{{ __('e.g. Ramadan campaign') }}">
+                    </div>
 
-                <div class="col-sm-3">
-                    <button type="submit" class="ss-btn ss-btn--secondary w-100">{{ __('Save') }}</button>
-                </div>
-            </form>
+                    <div class="col-sm-3">
+                        <button type="submit" class="ss-btn ss-btn--secondary w-100">{{ __('Save') }}</button>
+                    </div>
+                </form>
+            </div>
         </div>
     </div>
 </div>
@@ -176,171 +178,173 @@
 <div class="row mb-4">
     <div class="col-12">
         <div class="ss-card">
-            <h2 class="h5 mb-1">{{ __('Scheduled exports') }}</h2>
+            <div class="ss-card__body">
+                <h2 class="h5 mb-1">{{ __('Scheduled exports') }}</h2>
 
-            <p class="ss-muted">
-                {{ __('Receive this file by e-mail on a schedule, at :email.', ['email' => auth('web')->user()?->email]) }}
-            </p>
+                <p class="ss-muted">
+                    {{ __('Receive this file by e-mail on a schedule, at :email.', ['email' => auth('web')->user()?->email]) }}
+                </p>
 
-            @if (! empty($schedules) && count($schedules) > 0)
-                {{-- P2.5-TBL-RESIDUAL, and it is two changes for two reasons.
+                @if (! empty($schedules) && count($schedules) > 0)
+                    {{-- P2.5-TBL-RESIDUAL, and it is two changes for two reasons.
 
-                     `.ss-table ss-table--stack` on all three tables of this screen: static markup
-                     no library initialises, so `table.dataTable` would never match and
-                     `.ss-dt-card-body` would be inert. `.ss-table` mirrors by `text-align: start`
-                     with no RTL arm, rules its rows in both themes, and drops the vendored
-                     uppercase that Arabic cannot render; `--stack` turns each row into one
-                     labelled block below 768px and is what observeStackedTables() selects in
-                     order to state the ARIA roles that `display: block` destroys.
+                         `.ss-table ss-table--stack` on all three tables of this screen: static markup
+                         no library initialises, so `table.dataTable` would never match and
+                         `.ss-dt-card-body` would be inert. `.ss-table` mirrors by `text-align: start`
+                         with no RTL arm, rules its rows in both themes, and drops the vendored
+                         uppercase that Arabic cannot render; `--stack` turns each row into one
+                         labelled block below 768px and is what observeStackedTables() selects in
+                         order to state the ARIA roles that `display: block` destroys.
 
-                     `.ss-table-wrap` ALONGSIDE Bootstrap's `.table-responsive`, not instead of
-                     it, because each of these three tables holds a `<caption
-                     class="ss-visually-hidden">`. That class is `position: absolute !important`,
-                     and GAP-378 measured what an absolutely positioned descendant of a STATIC
-                     scroll container does to a phone layout: +484px of document overflow on
-                     /platform/approvals, from a single visually hidden label whose containing
-                     block sat outside the wrapper. `.ss-table-wrap` is `position: relative`, so
-                     the caption resolves inside the scroller. Bootstrap's own `.table-responsive`
-                     is deliberately NOT changed -- it wraps the grids of all 70 vendored modules,
-                     whose action dropdowns rely on escaping it -- so the two classes sit together
-                     and `ScrollWrapperIsAPositioningContextTest` keeps that division. --}}
-                <div class="table-responsive ss-table-wrap">
-                    <table class="table ss-table ss-table--stack">
-                        <caption class="ss-visually-hidden">{{ __('Scheduled exports') }}</caption>
-                        <thead>
-                            <tr>
-                                <th scope="col">{{ __('Name') }}</th>
-                                <th scope="col">{{ __('Period') }}</th>
-                                <th scope="col">{{ __('How often') }}</th>
-                                <th scope="col">{{ __('Last sent') }}</th>
-                                <th scope="col">{{ __('Action') }}</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @foreach ($schedules as $schedule)
+                         `.ss-table-wrap` ALONGSIDE Bootstrap's `.table-responsive`, not instead of
+                         it, because each of these three tables holds a `<caption
+                         class="ss-visually-hidden">`. That class is `position: absolute !important`,
+                         and GAP-378 measured what an absolutely positioned descendant of a STATIC
+                         scroll container does to a phone layout: +484px of document overflow on
+                         /platform/approvals, from a single visually hidden label whose containing
+                         block sat outside the wrapper. `.ss-table-wrap` is `position: relative`, so
+                         the caption resolves inside the scroller. Bootstrap's own `.table-responsive`
+                         is deliberately NOT changed -- it wraps the grids of all 70 vendored modules,
+                         whose action dropdowns rely on escaping it -- so the two classes sit together
+                         and `ScrollWrapperIsAPositioningContextTest` keeps that division. --}}
+                    <div class="table-responsive ss-table-wrap">
+                        <table class="table ss-table ss-table--stack">
+                            <caption class="ss-visually-hidden">{{ __('Scheduled exports') }}</caption>
+                            <thead>
                                 <tr>
-                                    <th scope="row">{{ $schedule->name }}</th>
-                                    {{-- P05-16. THREE CELLS HERE PRINTED WHAT NO MERCHANT SHOULD BE SHOWN: the
-                                         period's internal key, the outcome's internal code, and a date from
-                                         `toDayDateTimeString()`, which is English whatever the locale. The
-                                         period is named the way the period control names it; the outcome is
-                                         a sentence from the model; the date is formatted for the reader's
-                                         language. A key this version has no name for is still shown as
-                                         itself -- hiding it would lose the only clue to a stale row. --}}
-                                    <td>{{ $schedule->period_key === 'custom'
-                                        ? $schedule->period_from?->toDateString() . ' — ' . $schedule->period_to?->toDateString()
-                                        : ($periodOptions[$schedule->period_key] ?? $schedule->period_key) }}</td>
-                                    <td>{{ $scheduleFrequencies[$schedule->frequency] ?? $schedule->frequency }}</td>
-                                    <td>
-                                        {{-- ANA-003(d) — A PAUSED SCHEDULE MUST NOT READ AS A LIVE ONE.
-                                             Both of the states below print nothing about sending, so without
-                                             this sentence a report somebody paused last month and a report
-                                             whose scheduler has never run look identical in this column --
-                                             and the hint under the table then tells the merchant to go and
-                                             ask their administrator about a schedule they switched off
-                                             themselves. It sits FIRST because it governs what follows: a
-                                             date here is the last send, not evidence that sending continues. --}}
-                                        @if (! $schedule->is_active)
-                                            <span class="ss-stat__hint d-block">{{ __('Paused — not being sent') }}</span>
-                                        @endif
-
-                                        @if ($schedule->hasEverRun())
-                                            <span class="ss-num">{{ $schedule->last_run_at->locale(app()->getLocale())->isoFormat('D MMMM YYYY') }}</span>
-                                            {{-- J183. Was `->format('H:i')`, a hardcoded 24-hour clock on the one panel site that prints a
-                                                 BARE time -- so a merchant who chose `10:30 PM` saw `22:30` here. `dir="ltr"` stays:
-                                                 a clock is read left to right in both languages. --}}
-                                            <span class="ss-num" dir="ltr">{{ \App\Models\Utility::timeFormat($schedule->last_run_at) }}</span>
-                                            @if ($schedule->last_outcome !== \App\Models\AnalyticsReportSchedule::OUTCOME_SENT)
-                                                <span class="ss-stat__hint">{{ $scheduleOutcomes[$schedule->last_outcome] ?? $schedule->last_outcome }}</span>
-                                            @endif
-                                        @else
-                                            {{ __('Never sent yet') }}
-                                        @endif
-                                    </td>
-                                    <td>
-                                        {{-- ANA-003(d) — PAUSE BESIDE STOP, because the screen had only STOP and
-                                             stop DELETES. A merchant silencing a daily report for a week lost the
-                                             name, the period and the cadence and rebuilt them from memory. The
-                                             engine could always do this: `ScheduledReportRunner::runDue()` has
-                                             filtered on `is_active` since ANA-003 and nothing ever wrote it after
-                                             creation.
-
-                                             THE DESIRED STATE IS POSTED, NOT TOGGLED. A toggle applied twice -- a
-                                             double submit, a back button, two tabs -- lands on the opposite of
-                                             what was pressed. The hidden `active` makes the request say what it
-                                             means, so pressing Pause twice leaves it paused.
-
-                                             TWO FORMS AND NOT ONE, and `d-inline` on both so they sit on one row
-                                             in either direction without a directional margin. --}}
-                                        <form method="POST"
-                                              action="{{ route('analytics.schedules.active', $schedule->id) }}"
-                                              class="d-inline">
-                                            @csrf
-                                            <input type="hidden" name="active" value="{{ $schedule->is_active ? 0 : 1 }}">
-                                            <button type="submit" class="ss-btn ss-btn--secondary ss-btn--sm">
-                                                {{ $schedule->is_active ? __('Pause') : __('Resume') }}
-                                            </button>
-                                        </form>
-
-                                        <form method="POST"
-                                              action="{{ route('analytics.schedules.destroy', $schedule->id) }}"
-                                              class="d-inline">
-                                            @csrf
-                                            @method('DELETE')
-                                            <button type="submit" class="ss-btn ss-btn--secondary ss-btn--sm">{{ __('Stop') }}</button>
-                                        </form>
-                                    </td>
+                                    <th scope="col">{{ __('Name') }}</th>
+                                    <th scope="col">{{ __('Period') }}</th>
+                                    <th scope="col">{{ __('How often') }}</th>
+                                    <th scope="col">{{ __('Last sent') }}</th>
+                                    <th scope="col">{{ __('Action') }}</th>
                                 </tr>
+                            </thead>
+                            <tbody>
+                                @foreach ($schedules as $schedule)
+                                    <tr>
+                                        <th scope="row">{{ $schedule->name }}</th>
+                                        {{-- P05-16. THREE CELLS HERE PRINTED WHAT NO MERCHANT SHOULD BE SHOWN: the
+                                             period's internal key, the outcome's internal code, and a date from
+                                             `toDayDateTimeString()`, which is English whatever the locale. The
+                                             period is named the way the period control names it; the outcome is
+                                             a sentence from the model; the date is formatted for the reader's
+                                             language. A key this version has no name for is still shown as
+                                             itself -- hiding it would lose the only clue to a stale row. --}}
+                                        <td>{{ $schedule->period_key === 'custom'
+                                            ? $schedule->period_from?->toDateString() . ' — ' . $schedule->period_to?->toDateString()
+                                            : ($periodOptions[$schedule->period_key] ?? $schedule->period_key) }}</td>
+                                        <td>{{ $scheduleFrequencies[$schedule->frequency] ?? $schedule->frequency }}</td>
+                                        <td>
+                                            {{-- ANA-003(d) — A PAUSED SCHEDULE MUST NOT READ AS A LIVE ONE.
+                                                 Both of the states below print nothing about sending, so without
+                                                 this sentence a report somebody paused last month and a report
+                                                 whose scheduler has never run look identical in this column --
+                                                 and the hint under the table then tells the merchant to go and
+                                                 ask their administrator about a schedule they switched off
+                                                 themselves. It sits FIRST because it governs what follows: a
+                                                 date here is the last send, not evidence that sending continues. --}}
+                                            @if (! $schedule->is_active)
+                                                <span class="ss-stat__hint d-block">{{ __('Paused — not being sent') }}</span>
+                                            @endif
+
+                                            @if ($schedule->hasEverRun())
+                                                <span class="ss-num">{{ $schedule->last_run_at->locale(app()->getLocale())->isoFormat('D MMMM YYYY') }}</span>
+                                                {{-- J183. Was `->format('H:i')`, a hardcoded 24-hour clock on the one panel site that prints a
+                                                     BARE time -- so a merchant who chose `10:30 PM` saw `22:30` here. `dir="ltr"` stays:
+                                                     a clock is read left to right in both languages. --}}
+                                                <span class="ss-num" dir="ltr">{{ \App\Models\Utility::timeFormat($schedule->last_run_at) }}</span>
+                                                @if ($schedule->last_outcome !== \App\Models\AnalyticsReportSchedule::OUTCOME_SENT)
+                                                    <span class="ss-stat__hint">{{ $scheduleOutcomes[$schedule->last_outcome] ?? $schedule->last_outcome }}</span>
+                                                @endif
+                                            @else
+                                                {{ __('Never sent yet') }}
+                                            @endif
+                                        </td>
+                                        <td>
+                                            {{-- ANA-003(d) — PAUSE BESIDE STOP, because the screen had only STOP and
+                                                 stop DELETES. A merchant silencing a daily report for a week lost the
+                                                 name, the period and the cadence and rebuilt them from memory. The
+                                                 engine could always do this: `ScheduledReportRunner::runDue()` has
+                                                 filtered on `is_active` since ANA-003 and nothing ever wrote it after
+                                                 creation.
+
+                                                 THE DESIRED STATE IS POSTED, NOT TOGGLED. A toggle applied twice -- a
+                                                 double submit, a back button, two tabs -- lands on the opposite of
+                                                 what was pressed. The hidden `active` makes the request say what it
+                                                 means, so pressing Pause twice leaves it paused.
+
+                                                 TWO FORMS AND NOT ONE, and `d-inline` on both so they sit on one row
+                                                 in either direction without a directional margin. --}}
+                                            <form method="POST"
+                                                  action="{{ route('analytics.schedules.active', $schedule->id) }}"
+                                                  class="d-inline">
+                                                @csrf
+                                                <input type="hidden" name="active" value="{{ $schedule->is_active ? 0 : 1 }}">
+                                                <button type="submit" class="ss-btn ss-btn--secondary ss-btn--sm">
+                                                    {{ $schedule->is_active ? __('Pause') : __('Resume') }}
+                                                </button>
+                                            </form>
+
+                                            <form method="POST"
+                                                  action="{{ route('analytics.schedules.destroy', $schedule->id) }}"
+                                                  class="d-inline">
+                                                @csrf
+                                                @method('DELETE')
+                                                <button type="submit" class="ss-btn ss-btn--secondary ss-btn--sm">{{ __('Stop') }}</button>
+                                            </form>
+                                        </td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <p class="ss-stat__hint">
+                        {{ __('A scheduled export is sent by the server, not by your browser. If a report says it has never been sent, the server\'s scheduler may not be running — ask whoever administers it.') }}
+                    </p>
+
+                    {{-- ANA-003(d). The two controls look alike and do very different things, so the
+                         difference is stated rather than left to be discovered by a merchant who meant
+                         to pause and finds their configuration gone. --}}
+                    <p class="ss-stat__hint">
+                        {{ __('Pausing keeps the name, the period and the cadence; stopping deletes them.') }}
+                    </p>
+                @else
+                    {{-- P02-I3 residual, and the easiest one to see once it is named: the form that
+                         creates a scheduled export is immediately below this, so "what to do next" was
+                         on screen and unsaid. --}}
+                    <x-ss.empty
+                        :title="__('You have no scheduled exports.')"
+                        :body="__('Use the form below to have this report e-mailed to you on a schedule.')"
+                        icon="calendar-time" />
+                @endif
+
+                <form method="POST" action="{{ route('analytics.schedules.store') }}" class="row g-2 align-items-end mt-2">
+                    @csrf
+                    <input type="hidden" name="ss_period" value="{{ $periodKey }}">
+                    <input type="hidden" name="ss_from" value="{{ $periodFrom }}">
+                    <input type="hidden" name="ss_to" value="{{ $periodTo }}">
+
+                    <div class="col-sm-5">
+                        <label class="ss-field__label" for="schedule_name">{{ __('Send this period as') }}</label>
+                        <input class="form-control" type="text" id="schedule_name" name="name" maxlength="60"
+                               placeholder="{{ __('e.g. Monday morning numbers') }}">
+                    </div>
+
+                    <div class="col-sm-4">
+                        <label class="ss-field__label" for="schedule_frequency">{{ __('How often') }}</label>
+                        <select class="form-control" id="schedule_frequency" name="frequency">
+                            @foreach ($scheduleFrequencies as $value => $words)
+                                <option value="{{ $value }}">{{ $words }}</option>
                             @endforeach
-                        </tbody>
-                    </table>
-                </div>
+                        </select>
+                    </div>
 
-                <p class="ss-stat__hint">
-                    {{ __('A scheduled export is sent by the server, not by your browser. If a report says it has never been sent, the server\'s scheduler may not be running — ask whoever administers it.') }}
-                </p>
-
-                {{-- ANA-003(d). The two controls look alike and do very different things, so the
-                     difference is stated rather than left to be discovered by a merchant who meant
-                     to pause and finds their configuration gone. --}}
-                <p class="ss-stat__hint">
-                    {{ __('Pausing keeps the name, the period and the cadence; stopping deletes them.') }}
-                </p>
-            @else
-                {{-- P02-I3 residual, and the easiest one to see once it is named: the form that
-                     creates a scheduled export is immediately below this, so "what to do next" was
-                     on screen and unsaid. --}}
-                <x-ss.empty
-                    :title="__('You have no scheduled exports.')"
-                    :body="__('Use the form below to have this report e-mailed to you on a schedule.')"
-                    icon="calendar-time" />
-            @endif
-
-            <form method="POST" action="{{ route('analytics.schedules.store') }}" class="row g-2 align-items-end mt-2">
-                @csrf
-                <input type="hidden" name="ss_period" value="{{ $periodKey }}">
-                <input type="hidden" name="ss_from" value="{{ $periodFrom }}">
-                <input type="hidden" name="ss_to" value="{{ $periodTo }}">
-
-                <div class="col-sm-5">
-                    <label class="ss-field__label" for="schedule_name">{{ __('Send this period as') }}</label>
-                    <input class="form-control" type="text" id="schedule_name" name="name" maxlength="60"
-                           placeholder="{{ __('e.g. Monday morning numbers') }}">
-                </div>
-
-                <div class="col-sm-4">
-                    <label class="ss-field__label" for="schedule_frequency">{{ __('How often') }}</label>
-                    <select class="form-control" id="schedule_frequency" name="frequency">
-                        @foreach ($scheduleFrequencies as $value => $words)
-                            <option value="{{ $value }}">{{ $words }}</option>
-                        @endforeach
-                    </select>
-                </div>
-
-                <div class="col-sm-3">
-                    <button type="submit" class="ss-btn ss-btn--secondary w-100">{{ __('Schedule') }}</button>
-                </div>
-            </form>
+                    <div class="col-sm-3">
+                        <button type="submit" class="ss-btn ss-btn--secondary w-100">{{ __('Schedule') }}</button>
+                    </div>
+                </form>
+            </div>
         </div>
     </div>
 </div>
@@ -370,54 +374,56 @@
 <div class="row mb-4">
     <div class="col-12">
         <div class="ss-card">
-            <h2 class="h5 mb-1">{{ __('Alert me when a figure falls below') }}</h2>
+            <div class="ss-card__body">
+                <h2 class="h5 mb-1">{{ __('Alert me when a figure falls below') }}</h2>
 
-            <p class="ss-muted">
-                {{ __('Set your own floor for a figure. If the last few days add up to less than the number you type, a notice is written to this store\'s notifications. Nothing is set until you set it, and a figure you leave blank is not watched at all.') }}
-            </p>
+                <p class="ss-muted">
+                    {{ __('Set your own floor for a figure. If the last few days add up to less than the number you type, a notice is written to this store\'s notifications. Nothing is set until you set it, and a figure you leave blank is not watched at all.') }}
+                </p>
 
-            <form method="POST" action="{{ route('analytics.thresholds.store') }}" class="row g-2 align-items-end mt-2">
-                @csrf
+                <form method="POST" action="{{ route('analytics.thresholds.store') }}" class="row g-2 align-items-end mt-2">
+                    @csrf
 
-                @foreach ($thresholdMetrics as $metricKey => $metricSpec)
-                    <div class="col-sm-4">
-                        <label class="ss-field__label" for="threshold_{{ $metricKey }}">
-                            {{ __($metricSpec['label']) }}
-                        </label>
-                        {{-- `step="any"` because money is not an integer, and `min="0"` because a
-                             negative floor is not a configuration. `MetricThreshold` refuses both on
-                             read as well; the browser's refusal is a courtesy, never the control. --}}
-                        <input class="form-control ss-num" type="number" step="any" min="0"
-                               id="threshold_{{ $metricKey }}" name="{{ $metricKey }}"
-                               value="{{ $thresholds[$metricKey] ?? '' }}"
-                               placeholder="{{ __('Not watched') }}">
+                    @foreach ($thresholdMetrics as $metricKey => $metricSpec)
+                        <div class="col-sm-4">
+                            <label class="ss-field__label" for="threshold_{{ $metricKey }}">
+                                {{ __($metricSpec['label']) }}
+                            </label>
+                            {{-- `step="any"` because money is not an integer, and `min="0"` because a
+                                 negative floor is not a configuration. `MetricThreshold` refuses both on
+                                 read as well; the browser's refusal is a courtesy, never the control. --}}
+                            <input class="form-control ss-num" type="number" step="any" min="0"
+                                   id="threshold_{{ $metricKey }}" name="{{ $metricKey }}"
+                                   value="{{ $thresholds[$metricKey] ?? '' }}"
+                                   placeholder="{{ __('Not watched') }}">
+                        </div>
+                    @endforeach
+
+                    <div class="col-sm-2">
+                        <label class="ss-field__label" for="threshold_window_days">{{ __('Over how many days') }}</label>
+                        <input class="form-control ss-num" type="number" step="1" min="1" max="365"
+                               id="threshold_window_days" name="window_days"
+                               value="{{ $thresholds['window_days'] ?? '' }}"
+                               placeholder="7">
                     </div>
-                @endforeach
 
-                <div class="col-sm-2">
-                    <label class="ss-field__label" for="threshold_window_days">{{ __('Over how many days') }}</label>
-                    <input class="form-control ss-num" type="number" step="1" min="1" max="365"
-                           id="threshold_window_days" name="window_days"
-                           value="{{ $thresholds['window_days'] ?? '' }}"
-                           placeholder="7">
-                </div>
+                    <div class="col-sm-2">
+                        <button type="submit" class="ss-btn ss-btn--secondary w-100">{{ __('Save') }}</button>
+                    </div>
+                </form>
 
-                <div class="col-sm-2">
-                    <button type="submit" class="ss-btn ss-btn--secondary w-100">{{ __('Save') }}</button>
-                </div>
-            </form>
+                <p class="ss-stat__hint mt-2">
+                    {{ __('The figures are the same ones on this screen, in your store\'s currency. A period that mixes currencies is not compared, because there is no exchange rate here to compare it with.') }}
+                </p>
 
-            <p class="ss-stat__hint mt-2">
-                {{ __('The figures are the same ones on this screen, in your store\'s currency. A period that mixes currencies is not compared, because there is no exchange rate here to compare it with.') }}
-            </p>
+                <p class="ss-stat__hint">
+                    {{ __('Typing 0 asks to be told when the store takes nothing at all. Clearing the field switches that alert off. One notice is written per figure per day, however often the check runs.') }}
+                </p>
 
-            <p class="ss-stat__hint">
-                {{ __('Typing 0 asks to be told when the store takes nothing at all. Clearing the field switches that alert off. One notice is written per figure per day, however often the check runs.') }}
-            </p>
-
-            <p class="ss-stat__hint">
-                {{ __('This is a floor, not a trend: it compares the period against the number you typed, and nothing else. The check runs on the server, so if no notice ever arrives, the server\'s scheduler may not be running — ask whoever administers it.') }}
-            </p>
+                <p class="ss-stat__hint">
+                    {{ __('This is a floor, not a trend: it compares the period against the number you typed, and nothing else. The check runs on the server, so if no notice ever arrives, the server\'s scheduler may not be running — ask whoever administers it.') }}
+                </p>
+            </div>
         </div>
     </div>
 </div>
@@ -446,76 +452,78 @@
 <div class="row mb-4">
     <div class="col-12">
         <div class="ss-card">
-            <h2 class="h5 mb-1">{{ __('Trends, unusual figures and forecasts') }}</h2>
+            <div class="ss-card__body">
+                <h2 class="h5 mb-1">{{ __('Trends, unusual figures and forecasts') }}</h2>
 
-            <p class="ss-muted">
-                {{ __('A change between one period and the period before it is arithmetic and is always shown. Whether a change is big enough to call a drop, and what counts as an unusual figure, are judgements about your business — so you set them, and until you do nothing is judged.') }}
-            </p>
+                <p class="ss-muted">
+                    {{ __('A change between one period and the period before it is arithmetic and is always shown. Whether a change is big enough to call a drop, and what counts as an unusual figure, are judgements about your business — so you set them, and until you do nothing is judged.') }}
+                </p>
 
-            <form method="POST" action="{{ route('analytics.movement.store') }}" class="row g-2 align-items-end mt-2">
-                @csrf
+                <form method="POST" action="{{ route('analytics.movement.store') }}" class="row g-2 align-items-end mt-2">
+                    @csrf
 
-                <div class="col-sm-4">
-                    <label class="ss-field__label" for="movement_significance">
-                        {{ __('A change this big is a drop (%)') }}
-                    </label>
-                    <input class="form-control ss-num" type="number" step="any" min="1" max="1000"
-                           id="movement_significance"
-                           name="{{ \App\Support\Analytics\MetricMovement::SIGNIFICANCE_PERCENT_SETTING }}"
-                           value="{{ $movementSettings[\App\Support\Analytics\MetricMovement::SIGNIFICANCE_PERCENT_SETTING] ?? '' }}"
-                           placeholder="{{ __('Not judged') }}">
-                </div>
+                    <div class="col-sm-4">
+                        <label class="ss-field__label" for="movement_significance">
+                            {{ __('A change this big is a drop (%)') }}
+                        </label>
+                        <input class="form-control ss-num" type="number" step="any" min="1" max="1000"
+                               id="movement_significance"
+                               name="{{ \App\Support\Analytics\MetricMovement::SIGNIFICANCE_PERCENT_SETTING }}"
+                               value="{{ $movementSettings[\App\Support\Analytics\MetricMovement::SIGNIFICANCE_PERCENT_SETTING] ?? '' }}"
+                               placeholder="{{ __('Not judged') }}">
+                    </div>
 
-                <div class="col-sm-3">
-                    <label class="ss-field__label" for="movement_baseline">
-                        {{ __('Earlier periods that count as normal') }}
-                    </label>
-                    <input class="form-control ss-num" type="number" step="1" min="1" max="52"
-                           id="movement_baseline"
-                           name="{{ \App\Support\Analytics\MetricMovement::BASELINE_WINDOWS_SETTING }}"
-                           value="{{ $movementSettings[\App\Support\Analytics\MetricMovement::BASELINE_WINDOWS_SETTING] ?? '' }}"
-                           placeholder="{{ __('Not set') }}">
-                </div>
+                    <div class="col-sm-3">
+                        <label class="ss-field__label" for="movement_baseline">
+                            {{ __('Earlier periods that count as normal') }}
+                        </label>
+                        <input class="form-control ss-num" type="number" step="1" min="1" max="52"
+                               id="movement_baseline"
+                               name="{{ \App\Support\Analytics\MetricMovement::BASELINE_WINDOWS_SETTING }}"
+                               value="{{ $movementSettings[\App\Support\Analytics\MetricMovement::BASELINE_WINDOWS_SETTING] ?? '' }}"
+                               placeholder="{{ __('Not set') }}">
+                    </div>
 
-                <div class="col-sm-3">
-                    <label class="ss-field__label" for="movement_deviation">
-                        {{ __('This far from normal is unusual (%)') }}
-                    </label>
-                    <input class="form-control ss-num" type="number" step="any" min="1" max="1000"
-                           id="movement_deviation"
-                           name="{{ \App\Support\Analytics\MetricMovement::DEVIATION_PERCENT_SETTING }}"
-                           value="{{ $movementSettings[\App\Support\Analytics\MetricMovement::DEVIATION_PERCENT_SETTING] ?? '' }}"
-                           placeholder="{{ __('Not set') }}">
-                </div>
+                    <div class="col-sm-3">
+                        <label class="ss-field__label" for="movement_deviation">
+                            {{ __('This far from normal is unusual (%)') }}
+                        </label>
+                        <input class="form-control ss-num" type="number" step="any" min="1" max="1000"
+                               id="movement_deviation"
+                               name="{{ \App\Support\Analytics\MetricMovement::DEVIATION_PERCENT_SETTING }}"
+                               value="{{ $movementSettings[\App\Support\Analytics\MetricMovement::DEVIATION_PERCENT_SETTING] ?? '' }}"
+                               placeholder="{{ __('Not set') }}">
+                    </div>
 
-                <div class="col-sm-2">
-                    <button type="submit" class="ss-btn ss-btn--secondary w-100">{{ __('Save') }}</button>
-                </div>
-            </form>
+                    <div class="col-sm-2">
+                        <button type="submit" class="ss-btn ss-btn--secondary w-100">{{ __('Save') }}</button>
+                    </div>
+                </form>
 
-            <p class="ss-stat__hint mt-2">
-                {{ __('Both unusual-figure fields are needed together: a number of periods with no distance from normal cannot say what is far from it, and the other way round.') }}
-            </p>
+                <p class="ss-stat__hint mt-2">
+                    {{ __('Both unusual-figure fields are needed together: a number of periods with no distance from normal cannot say what is far from it, and the other way round.') }}
+                </p>
 
-            <dl class="mt-3 mb-0">
-                @foreach ($movementReadings as $readingKey => $reading)
-                    <dt class="ss-field__label">
-                        @if ($readingKey === 'significance')
-                            {{ __('What counts as a drop') }}
-                        @elseif ($readingKey === 'anomaly')
-                            {{ __('What counts as unusual') }}
-                        @else
-                            {{ __('Forecast') }}
-                        @endif
-                    </dt>
-                    <dd class="ss-stat__hint">
-                        @if ($reading->isKnown())
-                            <span class="ss-num">{{ $reading->value }}</span>
-                        @endif
-                        {{ $reading->explanation }}
-                    </dd>
-                @endforeach
-            </dl>
+                <dl class="mt-3 mb-0">
+                    @foreach ($movementReadings as $readingKey => $reading)
+                        <dt class="ss-field__label">
+                            @if ($readingKey === 'significance')
+                                {{ __('What counts as a drop') }}
+                            @elseif ($readingKey === 'anomaly')
+                                {{ __('What counts as unusual') }}
+                            @else
+                                {{ __('Forecast') }}
+                            @endif
+                        </dt>
+                        <dd class="ss-stat__hint">
+                            @if ($reading->isKnown())
+                                <span class="ss-num">{{ $reading->value }}</span>
+                            @endif
+                            {{ $reading->explanation }}
+                        </dd>
+                    @endforeach
+                </dl>
+            </div>
         </div>
     </div>
 </div>
@@ -719,47 +727,49 @@
 <div class="row">
     <div class="col-12">
         <div class="ss-card mt-3">
-            <h2 class="h5 mb-1">{{ __('Devices by referring page') }}</h2>
+            <div class="ss-card__body">
+                <h2 class="h5 mb-1">{{ __('Devices by referring page') }}</h2>
 
-            <p class="ss-muted mb-3">
-                {{ __('Period') }}: {{ $figures['deviceChannels']['period'] }}
-            </p>
+                <p class="ss-muted mb-3">
+                    {{ __('Period') }}: {{ $figures['deviceChannels']['period'] }}
+                </p>
 
-            @if ($figures['deviceChannels']['rows'] === [])
-                <p>{{ __('Not available') }}</p>
-            @else
-                <div class="table-responsive ss-table-wrap">
-                    <table class="table ss-table ss-table--stack">
-                        <caption class="ss-visually-hidden">
-                            {{ __('Devices by referring page') }} — {{ $figures['deviceChannels']['period'] }}
-                        </caption>
-                        <thead>
-                            <tr>
-                                <th scope="col">{{ __('Device') }}</th>
-                                <th scope="col">{{ __('Referring page') }}</th>
-                                <th scope="col">{{ __('Visits') }}</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @foreach ($figures['deviceChannels']['rows'] as $row)
+                @if ($figures['deviceChannels']['rows'] === [])
+                    <p>{{ __('Not available') }}</p>
+                @else
+                    <div class="table-responsive ss-table-wrap">
+                        <table class="table ss-table ss-table--stack">
+                            <caption class="ss-visually-hidden">
+                                {{ __('Devices by referring page') }} — {{ $figures['deviceChannels']['period'] }}
+                            </caption>
+                            <thead>
                                 <tr>
-                                    {{-- The DEVICE is the row's header, as it is in every other
-                                         breakdown here: with three plain cells a screen reader
-                                         announces the count with no indication of which pair it
-                                         belongs to. The referring page is an ordinary cell, so the
-                                         pairing announced is device → count and the second column
-                                         is read as data about it. --}}
-                                    <th scope="row">{{ $row['device'] }}</th>
-                                    <td>{{ $row['channel'] }}</td>
-                                    <td>{{ $row['count'] }}</td>
+                                    <th scope="col">{{ __('Device') }}</th>
+                                    <th scope="col">{{ __('Referring page') }}</th>
+                                    <th scope="col">{{ __('Visits') }}</th>
                                 </tr>
-                            @endforeach
-                        </tbody>
-                    </table>
-                </div>
-            @endif
+                            </thead>
+                            <tbody>
+                                @foreach ($figures['deviceChannels']['rows'] as $row)
+                                    <tr>
+                                        {{-- The DEVICE is the row's header, as it is in every other
+                                             breakdown here: with three plain cells a screen reader
+                                             announces the count with no indication of which pair it
+                                             belongs to. The referring page is an ordinary cell, so the
+                                             pairing announced is device → count and the second column
+                                             is read as data about it. --}}
+                                        <th scope="row">{{ $row['device'] }}</th>
+                                        <td>{{ $row['channel'] }}</td>
+                                        <td>{{ $row['count'] }}</td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                @endif
 
-            <p class="ss-stat__hint">{{ $figures['deviceChannels']['hint'] }}</p>
+                <p class="ss-stat__hint">{{ $figures['deviceChannels']['hint'] }}</p>
+            </div>
         </div>
     </div>
 </div>

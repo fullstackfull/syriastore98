@@ -86,88 +86,90 @@
 <div class="row mb-4">
     <div class="col-12">
         <div class="ss-card">
-            <h2 class="h5 mb-1">{{ __('Ask for access to a store') }}</h2>
+            <div class="ss-card__body">
+                <h2 class="h5 mb-1">{{ __('Ask for access to a store') }}</h2>
 
-            <p class="ss-muted">
-                {{ __('This records a request. It allows nothing by itself.') }}
-            </p>
+                <p class="ss-muted">
+                    {{ __('This records a request. It allows nothing by itself.') }}
+                </p>
 
-            {{-- The field ids are prefixed to stay unique on a page that also lists grants, so the
-                 summary needs the mapping or its links would point at nothing. The component's own
-                 note says the id-matches-bag-key convention is what `$fieldIds` exists to override. --}}
-            <x-ss.error-summary :errors="$errors" :fieldIds="[
-                'store_id' => 'support_access_store',
-                'kind' => 'support_access_kind',
-                'scope' => 'support_access_scope',
-                'duration_minutes' => 'support_access_duration',
-                'reason' => 'support_access_reason',
-            ]" />
+                {{-- The field ids are prefixed to stay unique on a page that also lists grants, so the
+                     summary needs the mapping or its links would point at nothing. The component's own
+                     note says the id-matches-bag-key convention is what `$fieldIds` exists to override. --}}
+                <x-ss.error-summary :errors="$errors" :fieldIds="[
+                    'store_id' => 'support_access_store',
+                    'kind' => 'support_access_kind',
+                    'scope' => 'support_access_scope',
+                    'duration_minutes' => 'support_access_duration',
+                    'reason' => 'support_access_reason',
+                ]" />
 
-            <form method="POST" action="{{ route('platform.support_access.store') }}" class="row g-3 mt-2">
-                @csrf
+                <form method="POST" action="{{ route('platform.support_access.store') }}" class="row g-3 mt-2">
+                    @csrf
 
-                <div class="col-md-3">
-                    <label class="ss-field__label" for="support_access_store">{{ __('Store') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
-                    <input class="form-control" type="number" min="1" step="1"
-                           id="support_access_store" name="store_id" required
-                           value="{{ old('store_id') }}"
-                           placeholder="{{ __('Store number') }}">
-                    <span class="ss-field__hint d-block">
-                        {{ __('The store\'s own number, as Store 360 shows it.') }}
-                    </span>
-                </div>
+                    <div class="col-md-3">
+                        <label class="ss-field__label" for="support_access_store">{{ __('Store') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
+                        <input class="form-control" type="number" min="1" step="1"
+                               id="support_access_store" name="store_id" required
+                               value="{{ old('store_id') }}"
+                               placeholder="{{ __('Store number') }}">
+                        <span class="ss-field__hint d-block">
+                            {{ __('The store\'s own number, as Store 360 shows it.') }}
+                        </span>
+                    </div>
 
-                <div class="col-md-3">
-                    <label class="ss-field__label" for="support_access_kind">{{ __('Kind') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
-                    <select class="form-control" id="support_access_kind" name="kind" required>
-                        @foreach ($kinds as $kind)
-                            <option value="{{ $kind }}" @selected(old('kind') === $kind)>
-                                {{ $kindLabels[$kind] ?? $kind }}
-                            </option>
-                        @endforeach
-                    </select>
-                    <span class="ss-field__hint d-block">
-                        {{ __('A support request asks the merchant. Emergency access asks other operators instead, and is for when something cannot wait.') }}
-                    </span>
-                </div>
+                    <div class="col-md-3">
+                        <label class="ss-field__label" for="support_access_kind">{{ __('Kind') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
+                        <select class="form-control" id="support_access_kind" name="kind" required>
+                            @foreach ($kinds as $kind)
+                                <option value="{{ $kind }}" @selected(old('kind') === $kind)>
+                                    {{ $kindLabels[$kind] ?? $kind }}
+                                </option>
+                            @endforeach
+                        </select>
+                        <span class="ss-field__hint d-block">
+                            {{ __('A support request asks the merchant. Emergency access asks other operators instead, and is for when something cannot wait.') }}
+                        </span>
+                    </div>
 
-                <div class="col-md-3">
-                    <label class="ss-field__label" for="support_access_scope">{{ __('What it covers') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
-                    <select class="form-control" id="support_access_scope" name="scope" required>
-                        @foreach ($scopes as $scope)
-                            <option value="{{ $scope }}" @selected(old('scope') === $scope)>
-                                {{ $scopeLabels[$scope] ?? $scope }}
-                            </option>
-                        @endforeach
-                    </select>
-                    <span class="ss-field__hint d-block">
-                        {{ __('Only the widest covers signing in as the merchant. Ask for the narrowest that answers the question.') }}
-                    </span>
-                </div>
+                    <div class="col-md-3">
+                        <label class="ss-field__label" for="support_access_scope">{{ __('What it covers') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
+                        <select class="form-control" id="support_access_scope" name="scope" required>
+                            @foreach ($scopes as $scope)
+                                <option value="{{ $scope }}" @selected(old('scope') === $scope)>
+                                    {{ $scopeLabels[$scope] ?? $scope }}
+                                </option>
+                            @endforeach
+                        </select>
+                        <span class="ss-field__hint d-block">
+                            {{ __('Only the widest covers signing in as the merchant. Ask for the narrowest that answers the question.') }}
+                        </span>
+                    </div>
 
-                <div class="col-md-3">
-                    <label class="ss-field__label" for="support_access_duration">{{ __('For how long, in minutes') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
-                    <input class="form-control" type="number" min="1" step="1"
-                           id="support_access_duration" name="duration_minutes" required
-                           value="{{ old('duration_minutes') }}">
-                    <span class="ss-field__hint d-block">
-                        {{ __('At most :support minutes for a support request and :emergency for emergency access.', ['support' => $supportCeiling, 'emergency' => $emergencyCeiling]) }}
-                    </span>
-                </div>
+                    <div class="col-md-3">
+                        <label class="ss-field__label" for="support_access_duration">{{ __('For how long, in minutes') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
+                        <input class="form-control" type="number" min="1" step="1"
+                               id="support_access_duration" name="duration_minutes" required
+                               value="{{ old('duration_minutes') }}">
+                        <span class="ss-field__hint d-block">
+                            {{ __('At most :support minutes for a support request and :emergency for emergency access.', ['support' => $supportCeiling, 'emergency' => $emergencyCeiling]) }}
+                        </span>
+                    </div>
 
-                <div class="col-12">
-                    <label class="ss-field__label" for="support_access_reason">{{ __('Why') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
-                    <textarea class="form-control" id="support_access_reason" name="reason" rows="2"
-                              maxlength="1000" required>{{ old('reason') }}</textarea>
-                    <span class="ss-field__hint d-block">
-                        {{ __('The merchant reads this before answering, and so does every approver. A request with no reason is not something anyone can agree to.') }}
-                    </span>
-                </div>
+                    <div class="col-12">
+                        <label class="ss-field__label" for="support_access_reason">{{ __('Why') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
+                        <textarea class="form-control" id="support_access_reason" name="reason" rows="2"
+                                  maxlength="1000" required>{{ old('reason') }}</textarea>
+                        <span class="ss-field__hint d-block">
+                            {{ __('The merchant reads this before answering, and so does every approver. A request with no reason is not something anyone can agree to.') }}
+                        </span>
+                    </div>
 
-                <div class="col-12">
-                    <button type="submit" class="ss-btn ss-btn--primary">{{ __('Record the request') }}</button>
-                </div>
-            </form>
+                    <div class="col-12">
+                        <button type="submit" class="ss-btn ss-btn--primary">{{ __('Record the request') }}</button>
+                    </div>
+                </form>
+            </div>
         </div>
     </div>
 </div>

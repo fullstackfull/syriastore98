@@ -69,97 +69,99 @@
 <div class="row">
     <div class="col-12">
         <div class="ss-card">
-            <form method="GET" action="{{ $action }}" class="row g-2 align-items-end">
-                <div class="col-sm-4">
-                    <label class="ss-field__label" for="ss_period">{{ __('Period') }}</label>
-                    <select class="form-control" id="ss_period" name="ss_period">
-                        {{-- The empty option is the SHIPPED DEFAULT and must stay first: with no
-                             `ss_period` the report covers all time, exactly as it did before this
-                             filter existed. Selecting a period is opt-in. --}}
-                        <option value="" @selected($periodKey === '')>{{ __('All time') }}</option>
-                        @foreach ($periodOptions as $value => $words)
-                            <option value="{{ $value }}" @selected($periodKey === $value)>{{ $words }}</option>
-                        @endforeach
-                    </select>
-                </div>
-
-                <div class="col-sm-3">
-                    <label class="ss-field__label" for="ss_from">{{ __('From') }}</label>
-                    {{-- `max` is a hint to the browser and never a guarantee about bytes; the
-                         server clamp in `AnalyticsPeriod::custom()` is the control. --}}
-                    <input class="form-control" type="date" id="ss_from" name="ss_from"
-                           max="{{ $periodToday }}" value="{{ $periodFrom }}">
-                </div>
-
-                <div class="col-sm-3">
-                    <label class="ss-field__label" for="ss_to">{{ __('To') }}</label>
-                    <input class="form-control" type="date" id="ss_to" name="ss_to"
-                           max="{{ $periodToday }}" value="{{ $periodTo }}">
-                </div>
-
-                <div class="col-sm-2">
-                    <button type="submit" class="ss-btn ss-btn--primary w-100">{{ __('Apply') }}</button>
-                </div>
-
-                <div class="col-12">
-                    {{-- NAMED AS THE OPTION IS LABELLED, which it was not. This sentence used to
-                         read "when the period is set to Custom" -- and the select has never
-                         offered an option called Custom: `AnalyticsPeriod::options()` labels that
-                         key `a period I choose`. The mismatch was just as visible in Arabic
-                         («مضبوطة على مخصص» against «فترة أختارها»). Found by review AFTER the
-                         extraction had carried it to a second screen, which is exactly the failure
-                         this component's docblock cites about its four-times-copied neighbour.
-
-                         This is `/analytics`'s own sentence, reused rather than reworded, so the
-                         four surfaces now say one thing in one place -- and it states the cap up
-                         front instead of leaving `clampNote()` to disclose it after the fact. --}}
-                    <p class="ss-muted mb-0">
-                        {{ __('The two dates apply when the period is "a period I choose". A period longer than :count days is shortened, and the end is moved to today if it is later.', ['count' => \App\Support\Analytics\AnalyticsPeriod::MAX_SPAN_DAYS]) }}
-                    </p>
-                    @if ($periodClamped)
-                        {{-- A period that was shortened or moved must say so beside the figure,
-                             not silently answer a different question. --}}
-                        <p class="ss-muted mb-0" role="status">{{ $periodClamped }}</p>
-                    @endif
-                </div>
-            </form>
-
-            @if ($screen !== '')
-                @if (count($savedPeriods) > 0)
-                    <div class="mt-3">
-                        <h2 class="h6 mb-2">{{ __('Saved periods') }}</h2>
-                        <ul class="list-unstyled d-flex flex-wrap gap-2 mb-0">
-                            @foreach ($savedPeriods as $saved)
-                                <li>
-                                    {{-- The name is the merchant's own text and is printed through
-                                         Blade's escaping like any other stored string. --}}
-                                    <a class="ss-btn ss-btn--secondary ss-btn--sm"
-                                       href="{{ route(\App\Support\Analytics\ReportSavedPeriod::SCREENS[$screen], [\App\Support\Analytics\ReportSavedPeriod::KEY_VIEW => $saved->id]) }}">{{ $saved->name }}</a>
-                                </li>
+            <div class="ss-card__body">
+                <form method="GET" action="{{ $action }}" class="row g-2 align-items-end">
+                    <div class="col-sm-4">
+                        <label class="ss-field__label" for="ss_period">{{ __('Period') }}</label>
+                        <select class="form-control" id="ss_period" name="ss_period">
+                            {{-- The empty option is the SHIPPED DEFAULT and must stay first: with no
+                                 `ss_period` the report covers all time, exactly as it did before this
+                                 filter existed. Selecting a period is opt-in. --}}
+                            <option value="" @selected($periodKey === '')>{{ __('All time') }}</option>
+                            @foreach ($periodOptions as $value => $words)
+                                <option value="{{ $value }}" @selected($periodKey === $value)>{{ $words }}</option>
                             @endforeach
-                        </ul>
-                    </div>
-                @endif
-
-                {{-- SAVING IS A WRITE, so it is a POST with a token. --}}
-                <form method="POST" action="{{ route('saved-views.store') }}" class="row g-2 align-items-end mt-2">
-                    @csrf
-                    <input type="hidden" name="screen" value="{{ $screen }}">
-                    <input type="hidden" name="filters[{{ \App\Support\Analytics\AnalyticsPeriod::KEY_PERIOD }}]" value="{{ $periodKey }}">
-                    <input type="hidden" name="filters[{{ \App\Support\Analytics\AnalyticsPeriod::KEY_FROM }}]" value="{{ $periodFrom }}">
-                    <input type="hidden" name="filters[{{ \App\Support\Analytics\AnalyticsPeriod::KEY_TO }}]" value="{{ $periodTo }}">
-
-                    <div class="col-sm-6">
-                        <label class="ss-field__label" for="saved_period_name">{{ __('Save this period as') }}</label>
-                        <input class="form-control" type="text" id="saved_period_name" name="name" maxlength="60"
-                               placeholder="{{ __('e.g. Ramadan campaign') }}">
+                        </select>
                     </div>
 
                     <div class="col-sm-3">
-                        <button type="submit" class="ss-btn ss-btn--secondary w-100">{{ __('Save') }}</button>
+                        <label class="ss-field__label" for="ss_from">{{ __('From') }}</label>
+                        {{-- `max` is a hint to the browser and never a guarantee about bytes; the
+                             server clamp in `AnalyticsPeriod::custom()` is the control. --}}
+                        <input class="form-control" type="date" id="ss_from" name="ss_from"
+                               max="{{ $periodToday }}" value="{{ $periodFrom }}">
+                    </div>
+
+                    <div class="col-sm-3">
+                        <label class="ss-field__label" for="ss_to">{{ __('To') }}</label>
+                        <input class="form-control" type="date" id="ss_to" name="ss_to"
+                               max="{{ $periodToday }}" value="{{ $periodTo }}">
+                    </div>
+
+                    <div class="col-sm-2">
+                        <button type="submit" class="ss-btn ss-btn--primary w-100">{{ __('Apply') }}</button>
+                    </div>
+
+                    <div class="col-12">
+                        {{-- NAMED AS THE OPTION IS LABELLED, which it was not. This sentence used to
+                             read "when the period is set to Custom" -- and the select has never
+                             offered an option called Custom: `AnalyticsPeriod::options()` labels that
+                             key `a period I choose`. The mismatch was just as visible in Arabic
+                             («مضبوطة على مخصص» against «فترة أختارها»). Found by review AFTER the
+                             extraction had carried it to a second screen, which is exactly the failure
+                             this component's docblock cites about its four-times-copied neighbour.
+
+                             This is `/analytics`'s own sentence, reused rather than reworded, so the
+                             four surfaces now say one thing in one place -- and it states the cap up
+                             front instead of leaving `clampNote()` to disclose it after the fact. --}}
+                        <p class="ss-muted mb-0">
+                            {{ __('The two dates apply when the period is "a period I choose". A period longer than :count days is shortened, and the end is moved to today if it is later.', ['count' => \App\Support\Analytics\AnalyticsPeriod::MAX_SPAN_DAYS]) }}
+                        </p>
+                        @if ($periodClamped)
+                            {{-- A period that was shortened or moved must say so beside the figure,
+                                 not silently answer a different question. --}}
+                            <p class="ss-muted mb-0" role="status">{{ $periodClamped }}</p>
+                        @endif
                     </div>
                 </form>
-            @endif
+
+                @if ($screen !== '')
+                    @if (count($savedPeriods) > 0)
+                        <div class="mt-3">
+                            <h2 class="h6 mb-2">{{ __('Saved periods') }}</h2>
+                            <ul class="list-unstyled d-flex flex-wrap gap-2 mb-0">
+                                @foreach ($savedPeriods as $saved)
+                                    <li>
+                                        {{-- The name is the merchant's own text and is printed through
+                                             Blade's escaping like any other stored string. --}}
+                                        <a class="ss-btn ss-btn--secondary ss-btn--sm"
+                                           href="{{ route(\App\Support\Analytics\ReportSavedPeriod::SCREENS[$screen], [\App\Support\Analytics\ReportSavedPeriod::KEY_VIEW => $saved->id]) }}">{{ $saved->name }}</a>
+                                    </li>
+                                @endforeach
+                            </ul>
+                        </div>
+                    @endif
+
+                    {{-- SAVING IS A WRITE, so it is a POST with a token. --}}
+                    <form method="POST" action="{{ route('saved-views.store') }}" class="row g-2 align-items-end mt-2">
+                        @csrf
+                        <input type="hidden" name="screen" value="{{ $screen }}">
+                        <input type="hidden" name="filters[{{ \App\Support\Analytics\AnalyticsPeriod::KEY_PERIOD }}]" value="{{ $periodKey }}">
+                        <input type="hidden" name="filters[{{ \App\Support\Analytics\AnalyticsPeriod::KEY_FROM }}]" value="{{ $periodFrom }}">
+                        <input type="hidden" name="filters[{{ \App\Support\Analytics\AnalyticsPeriod::KEY_TO }}]" value="{{ $periodTo }}">
+
+                        <div class="col-sm-6">
+                            <label class="ss-field__label" for="saved_period_name">{{ __('Save this period as') }}</label>
+                            <input class="form-control" type="text" id="saved_period_name" name="name" maxlength="60"
+                                   placeholder="{{ __('e.g. Ramadan campaign') }}">
+                        </div>
+
+                        <div class="col-sm-3">
+                            <button type="submit" class="ss-btn ss-btn--secondary w-100">{{ __('Save') }}</button>
+                        </div>
+                    </form>
+                @endif
+            </div>
         </div>
     </div>
 </div>
