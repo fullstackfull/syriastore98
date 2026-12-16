@@ -665,6 +665,19 @@ class OrderRefundController extends Controller
 
             $productRefundData = []; // Initialize an array to store product_refund data
 
+            /*
+             * `GAP-366` (second half) / `P01-E1` — THE ORDER IS RESOLVED **BEFORE** THE DISPLAY
+             * LOOP, BECAUSE THE DISPLAY NAME NEEDS THE VARIANT AND THE ORDER IS WHERE IT LIVES.
+             * =========================================================================================
+             *
+             * These two statements were a few blocks further down, feeding the condition column
+             * only. They are HOISTED rather than duplicated: a second resolver would be a second
+             * thing to drift, which is the hazard `RefundStock()`'s own correction records.
+             * Everything below that used them is unchanged and still reads these variables.
+             */
+            $orderModel = $this->findOrderInCurrentStore($order['id']);
+            $returnVariantIds = $orderModel === null ? [] : $this->resolveVariantIdsFromOrder($orderModel);
+
             foreach ($product_refund_id_array as $item) {
                 if (isset($item['product_refund_id'])) {
                     $productRefundId = $item['product_refund_id'];
@@ -674,13 +687,73 @@ class OrderRefundController extends Controller
                     // Retrieve product data based on product_refund_id
                     $product = Product::find($productRefundId);
 
-                    $productName = $product->name; // Product name by default
+                    /*
+                     * A REFUND LINE CAN NAME A PRODUCT THAT IS GONE, and `$product->name` on null
+                     * raised *"Attempt to read property on null"* inside this `try` — so one
+                     * deleted product took the WHOLE refund screen down with
+                     * *"Something Went wrong."*, for every line. `order_refunds.product_refund_id`
+                     * is JSON with no foreign key onto `products`, so a merchant's own delete
+                     * leaves exactly this row behind; it is ordinary, not exotic.
+                     *
+                     * The id is still the KEY of the row below, so the quantity and the return
+                     * price the merchant filed are still shown — only the name is unknown.
+                     *
+                     * THE EXISTING KEY, NOT A NEW ONE. `__('Product no longer available')` is
+                     * already declared in `en.json` AND `ar.json` and already used in exactly this
+                     * sense by `cart/show.blade.php` and `wishlist/show.blade.php` (a line whose
+                     * product row is gone). Inventing a synonym would add an undeclared string in
+                     * fifteen locales and move the localisation ratchets for nothing.
+                     */
+                    $productName = $product === null
+                        ? __('Product no longer available')
+                        : (string) $product->name;
 
                     // Check if the product has a variant
-                    if ($product->variant_product == '1') {
-                        $product = ProductVariant::where('id',$product->id)->first();
-                        $variantName = $product->variant; // Variant name if it's a variant product
-                        $productName = "$productName - $variantName";
+                    if ($product !== null && $product->variant_product == '1') {
+                        /*
+                         * `GAP-366` — THIS READ WAS `ProductVariant::where('id', $product->id)`:
+                         * A VARIANT LOOKED UP BY A **PRODUCT** ID.
+                         * =================================================================
+                         *
+                         * `products.id` and `product_variants.id` are different key spaces — two
+                         * independent auto-increment sequences over one shared database — so the
+                         * numbers collide as a matter of arithmetic rather than of attack. The read
+                         * therefore returned a variant of a DIFFERENT product, and
+                         * `ProductVariant` is absent from `config/tenancy.php`'s `scoped_models`
+                         * exactly like `Product`, so `StoreScope::isActiveFor()` short-circuits and
+                         * no predicate is added for ANY principal: the row could be another
+                         * STORE's, and its `variant` string was printed on this merchant's screen.
+                         * Where no row carried the number at all, `$product->variant` on null
+                         * raised and the screen was lost — the failure a merchant actually hits.
+                         *
+                         * THE CORRECTION IS `RefundStock()`'s, NOT A SECOND SPELLING OF IT. That
+                         * method was fixed for precisely this read (`ProductVariant::find(
+                         * $product->id)`, which restored stock to the wrong row) and its shape is:
+                         * take the variant id from the ORDER's own `product_json` — the refund
+                         * payload records none — then ask with the PARENT and the STORE both in
+                         * the predicate, and where the order names no single variant, do not guess.
+                         *
+                         * IT FAILS SOFT, exactly like the condition column beside it: an
+                         * unresolvable variant, or an order this store does not own, yields the
+                         * product's own name rather than a wrong name and rather than a dead
+                         * screen. `resolveVariantIdsFromOrder()` answers null for a product whose
+                         * lines carry DIFFERENT variant ids, because that choice is undecidable —
+                         * the same lines `RefundStock()` already skips.
+                         *
+                         * NOTE IT NO LONGER REASSIGNS `$product`. The old line overwrote the
+                         * Product with a ProductVariant, so every later reader of `$product` in
+                         * this loop would have been reading the wrong model.
+                         */
+                        $variantId = $returnVariantIds[(string) $productRefundId] ?? null;
+
+                        $variantRow = $variantId === null ? null : ProductVariant::where('id', $variantId)
+                            ->where('product_id', $product->id)
+                            ->where('store_id', $orderModel->store_id)
+                            ->first();
+
+                        if ($variantRow !== null) {
+                            $productName = $productName . ' - ' . $variantRow->variant;
+                        }
                     }
 
                     // Store the data in an associative array with product_refund_id as the key
@@ -704,11 +777,16 @@ class OrderRefundController extends Controller
              * "damaged" recorded and the goods would still go back on sale. So the same resolver is
              * called here, and the control posts what it returns.
              *
-             * (The display name above has the OPPOSITE bug and it is NOT fixed here, because it is
-             * pre-existing, cosmetic, and outside this slice:
-             * `ProductVariant::where('id', $product->id)` looks a variant up by a PRODUCT id —
-             * different key spaces, the same wrong-row read `RefundStock()` was corrected for. It
-             * mislabels a variant line or throws on a missing row; it decides nothing. Reported.)
+             * (The display name above HAD the opposite bug and this paragraph said it was not fixed
+             * here. `GAP-366`'s second half closed it: `ProductVariant::where('id', $product->id)`
+             * looked a variant up by a PRODUCT id — different key spaces, the same wrong-row read
+             * `RefundStock()` was corrected for — and it is now resolved from this same
+             * `$returnVariantIds` map, which is why the two statements below are HOISTED above that
+             * loop rather than left here. **It was not merely cosmetic:** `ProductVariant` carries
+             * no tenant predicate for anybody, so a colliding id printed ANOTHER STORE's variant
+             * name on this merchant's screen, and a missing one took the screen down through this
+             * method's own catch-all. Driven by
+             * `Tests\Feature\Security\RefundScreenVariantNameIsTheOrdersOwnVariantTest`.)
              *
              * Both reads are store-scoped and both fail SOFT: a cross-tenant or missing order
              * yields no variants and no verdicts, so the column renders as "not recorded" rather
@@ -724,8 +802,9 @@ class OrderRefundController extends Controller
              * verdict. The day that skip is replaced by a real per-line choice, this control needs
              * the same choice.
              */
-            $orderModel = $this->findOrderInCurrentStore($order['id']);
-            $returnVariantIds = $orderModel === null ? [] : $this->resolveVariantIdsFromOrder($orderModel);
+            /* `$orderModel` and `$returnVariantIds` are resolved ONCE, above the display loop that
+               now also needs them — see the hoist there. Re-resolving them here would be a second
+               read of the same two rows and a second thing to keep in step. */
             $returnInspections = app(\App\Services\ReturnInspection::class)
                 ->forOrder(getCurrentStore(), $order['id']);
 
