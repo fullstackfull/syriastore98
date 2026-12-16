@@ -48,12 +48,16 @@ AR = 'resources/lang/ar.json'
 
 MUTATIONS = [
     Mutation(
+        # Re-pointed 2026-12-16: `premium-cards` wrapped this screen's content in
+        # `.ss-card__body`, which indented the block by four spaces. The mutated PROPERTY is
+        # unchanged; only the anchor's whitespace moved. Caught by
+        # `MutationHarnessAnchorsResolveTest` at integration, on its first merge.
         name='1. the analytics empty branch goes back to a bare paragraph',
         path=ANALYTICS,
         old='''<x-ss.empty
-                    :title="__('You have no scheduled exports.')"
-                    :body="__('Use the form below to have this report e-mailed to you on a schedule.')"
-                    icon="calendar-time" />''',
+                        :title="__('You have no scheduled exports.')"
+                        :body="__('Use the form below to have this report e-mailed to you on a schedule.')"
+                        icon="calendar-time" />''',
         new="""<p>{{ __('You have no scheduled exports.') }}</p>""",
         test_file=TEST,
         filter='test_the_screens_empty_branch_is_on_the_design_systems_component',
@@ -102,11 +106,15 @@ MUTATIONS = [
         filter='test_every_phase_02_surface_string_has_an_arabic_translation',
     ),
     Mutation(
+        # Re-pointed 2026-12-16: `premium-cards` wrapped this screen's content in
+        # `.ss-card__body`, which indented the block by four spaces. The mutated PROPERTY is
+        # unchanged; only the anchor's whitespace moved. Caught by
+        # `MutationHarnessAnchorsResolveTest` at integration, on its first merge.
         name='7. the Arabic RENDER leg: the next step disappears from the rendered page',
         path=ANALYTICS,
-        old='''                    :body="__('Use the form below to have this report e-mailed to you on a schedule.')"
-                    icon="calendar-time" />''',
-        new='''                    icon="calendar-time" />''',
+        old='''                        :body="__('Use the form below to have this report e-mailed to you on a schedule.')"
+                        icon="calendar-time" />''',
+        new='''                        icon="calendar-time" />''',
         test_file=RENDER,
         filter='test_the_analytics_empty_state_says_what_to_do_next',
     ),

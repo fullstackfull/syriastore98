@@ -158,8 +158,19 @@ class MerchantResidualTablesRenderTest extends SecurityTestCase
                 . 'roles are never stated');
         }
 
-        $this->assertStringContainsString('ss-table-wrap', $body,
-            'the scroll wrappers lost `.ss-table-wrap`, so each table\'s visually hidden '
+        /*
+         * EVERY table, not "the page holds the string somewhere". This screen renders up to three
+         * tables and `resources/views/analytics/index.blade.php` has carried 2-3 live
+         * `.ss-table-wrap` sites since the roster was written, so a whole-page
+         * `assertStringContainsString` is satisfied by any ONE survivor: measured 2026-12-16,
+         * `mutate-p25-tbl-residual.py` arm 9 strips the class from the `Scheduled exports`
+         * wrapper and the old form of this assertion PASSED (4 passed, 50 assertions). The arm's
+         * anchor had been dead since `premium-cards` re-indented the block, so the roster printed
+         * "anchor occurs 0 times" rather than SURVIVED and the hole was never scored. Keyed on the
+         * table's ANCESTRY, which is where the containing block actually comes from.
+         */
+        $this->assertSame([], $this->tablesWithoutAncestorClass($body, 'ss-table-wrap'),
+            'a scroll wrapper lost `.ss-table-wrap`, so that table\'s visually hidden '
             . '`<caption>` resolves against a containing block OUTSIDE the scroller — the '
             . 'GAP-378 mechanism that pushed /platform/approvals sideways by 484px at 390px');
     }
@@ -408,6 +419,51 @@ class MerchantResidualTablesRenderTest extends SecurityTestCase
         }
 
         return preg_split('/\s+/', trim($m[1]), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+    }
+
+    /**
+     * Every table whose ANCESTRY does not carry $class, named by its caption.
+     *
+     * The sibling above answers "does SOME table have it", which is the right question for a
+     * screen with one table and the wrong one for a screen with three — see the call site.
+     *
+     * @return list<string>
+     */
+    private function tablesWithoutAncestorClass(string $html, string $class): array
+    {
+        $dom = new \DOMDocument();
+        libxml_use_internal_errors(true);
+        // The encoding hint keeps an Arabic caption legible in the failure message; without it
+        // `loadHTML()` assumes ISO-8859-1 and the offender arrives as mojibake.
+        $dom->loadHTML('<?xml encoding="UTF-8">' . $html);
+        libxml_clear_errors();
+
+        $offenders = [];
+
+        foreach (iterator_to_array($dom->getElementsByTagName('table')) as $table) {
+            $wrapped = false;
+
+            for ($node = $table->parentNode; $node !== null; $node = $node->parentNode) {
+                if ($node instanceof \DOMElement
+                    && in_array($class, preg_split('/\s+/', trim((string) $node->getAttribute('class'))) ?: [], true)) {
+                    $wrapped = true;
+                    break;
+                }
+            }
+
+            if ($wrapped) {
+                continue;
+            }
+
+            $caption = $table->getElementsByTagName('caption')->item(0);
+            $named = $caption === null ? '' : trim((string) $caption->textContent);
+
+            $offenders[] = $named !== ''
+                ? $named
+                : '<table class="' . $table->getAttribute('class') . '">';
+        }
+
+        return $offenders;
     }
 
     private function tableHasAncestorWithClass(string $html, string $class): bool
