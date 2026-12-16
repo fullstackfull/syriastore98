@@ -11,9 +11,9 @@ use PHPUnit\Framework\TestCase;
  * `MasterPlanTraceabilityCountsTest` already pins ONE sentence in each of the three consumer
  * documents against `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md`'s own rows:
  *
- *   - `CLAUDE.md`                                 §5's `394 requirements, **220 verified complete, ...`
+ *   - `CLAUDE.md`                                 §5's `<total> requirements, **<verified> verified complete, ...`
  *   - `docs/development/PROJECT-STATE.md`         `**Current figures (gate-enforced): ...**`
- *   - `docs/development/FINAL-CLOSURE-PACKAGE.md` `**Totals: 394 recovered · 220 verified complete ...**`
+ *   - `docs/development/FINAL-CLOSURE-PACKAGE.md` `**Totals: <total> recovered · <verified> verified complete ...**`
  *
  * WHAT NOTHING PINNED WAS THE SECOND COPY, AND ON 2026-12-16 THERE WERE FOUR OF THEM -- three in
  * `PROJECT-STATE.md` and one in `FINAL-CLOSURE-PACKAGE.md`, all stale, in the document CLAUDE.md

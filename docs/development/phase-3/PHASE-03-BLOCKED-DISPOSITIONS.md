@@ -8,10 +8,10 @@
 | | |
 |---|---|
 | rows in the Phase 03 section | **38** |
-| VERIFIED COMPLETE | **21** |
-| PARTIALLY IMPLEMENTED | **16** |
+| VERIFIED COMPLETE | **23** |
+| PARTIALLY IMPLEMENTED | **14** |
 | IMPLEMENTED — VERIFICATION INCOMPLETE | **1** |
-| **not VERIFIED COMPLETE, and therefore carried below** | **17** |
+| **not VERIFIED COMPLETE, and therefore carried below** | **15** |
 
 **20 → 21 ON 2026-12-01, AND THE ROW THAT MOVED IS THIS FILE'S OWN REQUIREMENT.** `P03-ACC-05`
 asked for a dispositions document carrying every row in the matrix that is not VERIFIED COMPLETE,
@@ -22,8 +22,18 @@ and every copy of three figures**, which is the ratchet working as designed: a r
 LEAVE the dispositions table, because a disposition for a completed requirement is the stale
 enumeration the row itself was raised about.
 
-Those figures agree with the document's own per-phase summary row (`| 03 Storefront … | 38 | 21 |
-**17** |`), which `MasterPlanTraceabilityCountsTest` ratchets. **Two of the 38 ids are not `P03-*`** —
+Those figures agree with the document's own per-phase summary row (`| 03 Storefront … | 38 | 23 |
+**15** |`), which `MasterPlanTraceabilityCountsTest` ratchets.
+
+**THE FOUR FIGURES IN THE TABLE ABOVE WERE STALE BY ONE UNTIL 2026-12-16, AND NOTHING CHECKED THEM —
+WHICH IS THIS DOCUMENT'S OWN SUBJECT ARRIVING IN ITS OWN HEADER.** They read `21 / 16 / 17` against a
+matrix that already held `22 / 15 / 16`: `P03-M7-01`'s promotion on 2026-12-01 moved *“nine ratcheted
+figures in five documents”* and this table was not one of them, because
+`Phase03DispositionsCoverEveryOpenRowTest` asserts the `all <n>` heading, the `n of m` summary and the
+group sizes — not this block. The figures above are now the post-promotion ones (`P03-C-01`, below),
+measured from the matrix's Phase 03 section in the same pass. **The lesson is the one CLAUDE.md §4
+states in a line:** a duplicated figure is only safe if something checks it, and a table captioned
+*“measured … today”* is the most convincing form an unchecked one can take. **Two of the 38 ids are not `P03-*`** —
 `CUST-003` and `CUST-005` are decision-family ids filed in the Phase 03 section — and both are
 carried here, because the question this file answers is "which rows are not complete", not "which
 ids start with P03".
@@ -39,7 +49,7 @@ omission."* The matrix records that Phase 03 failed it:
 > mode the owner's rule exists to prevent. … Phase 2.5 produced a BLOCKED-DISPOSITIONS document;
 > Phase 03 produced none.
 
-This is that document, in the Phase 2.5 shape. It carries **all 16**, not the nine the matrix could
+This is that document, in the Phase 2.5 shape. It carries **all 15**, not the nine the matrix could
 name.
 
 **IT TOUCHES THE MATRIX FOR EXACTLY ONE ROW — ITS OWN — AND NOT FOR ANY OTHER.** Phase 2.5's
@@ -80,7 +90,7 @@ The 16 rows are not 16 problems.
 |---|---|---|---|
 | **A** | 4 | nothing — engineering done or landing on this branch | an integrator, by merging and reconciling |
 | **B** | 4 | content or judgement only a person can supply (legal text, contact details, native-Arabic review, human a11y review, visual acceptance) | **the owner** |
-| **C** | 6 | a product decision with no engineering blocker: the front door, the content-management path, the architectural deviation, SEO's receiving phase, the reorder UI's fate, the review rule | **the owner** |
+| **C** | 5 | a product decision with no engineering blocker: the front door, the content-management path, SEO's receiving phase, the reorder UI's fate, the review rule | **the owner** |
 
 **`P03-C-02` MOVED FROM C TO A ON 2026-12-01** and the reason is worth keeping: it was filed as a
 decision because the row's `Next action` reads *"decide and implement the front door"*. Measured,
@@ -93,7 +103,7 @@ content links to it"* is an **operator content action** that works today, not en
 | **D** | 1 | a live defect, open and named | an engineer |
 | **E** | 1 | a decision register that was never opened, which is the structural cause of several rows above | an integrator + the owner |
 
-**Groups B and C are 11 of the 16.** The honest headline of Phase 03's coverage is therefore not
+**Groups B and C are 10 of the 15.** The honest headline of Phase 03's coverage is therefore not
 "eleven things are unbuilt" — it is **eleven things are waiting on a person, and Phase 03 never put
 them in front of that person.** That is the real content of `P03-ACC-05`'s failure.
 
@@ -358,7 +368,7 @@ labels go through the translator, because a label hard-coded in English is the g
 |---|---|
 | **Disposition** | **DISCHARGED BY THIS FILE, AND THE MATRIX ROW WAS MOVED TO `VERIFIED COMPLETE` BY THE LANE THAT BUILT IT.** |
 | **Why it was promoted here and not left to an integrator** | The first version of this file said *"IT DOES NOT TOUCH THE MATRIX, AND THAT IS DELIBERATE"*, on the ground that promoting a row on the strength of a document would be a falsification. That ground holds for the OTHER rows and does not hold for this one: `P03-ACC-05`'s requirement IS a document, its `Next action` was *"Produce a Phase 03 dispositions document carrying every row in this matrix that is not VERIFIED COMPLETE, each with a named disposition"*, and the document's coverage is asserted in **both directions** by `Phase03DispositionsCoverEveryOpenRowTest` — an open row with no disposition reddens it, and so does a disposition for a row that has since closed. So the evidence is an executable check rather than the existence of a file. |
-| **Residual** | None. All 16 rows are carried, which is 7 more than the matrix could name. |
+| **Residual** | None. All 15 rows are carried, which is 6 more than the matrix could name. (16 and 7 until 2026-12-16, when `P03-C-01` was promoted on `D-21` and left the §7 table.) |
 | **What the promotion cost, recorded because it is the ratchet's point** | This row left the §7 table, group A went 6 → 5, the row-count phrase in three headings went from eighteen to seventeen, the header figures went 20/17/18 → 21/16/17, and the owner summary's four-way split went 11+5+1+1 → 11+4+1+1. Every one of those is asserted. **A promotion that did not move them would have been caught, which is why it was safe to make.** The count phrase is spelled out in words here on purpose: `test_every_copy_of_the_row_count_is_the_real_one` matches `all <n>` **anywhere in the document**, so writing the old figure in that form — even while explaining that it changed — would redden the ratchet. That is CLAUDE.md's census-satisfied-by-prose trap, met inside the edit that moved the figure. |
 
 ### `P03-M7-01` — the closeout package · **PROMOTED 2026-12-01, so it is no longer carried below**
@@ -407,14 +417,14 @@ reasons and would be switched off within a week.
 
 ---
 
-## 4. Group C — product decisions with no engineering blocker (6 rows)
+## 4. Group C — product decisions with no engineering blocker (5 rows)
 
-Disposition for all six: **AWAITING AN OWNER DECISION.** Each is a question, not a backlog item,
+Disposition for all five: **AWAITING AN OWNER DECISION.** Each is a question, not a backlog item,
 and engineering has a recommendation for every one. **None of these is decided by this file.**
 
 | row | the question | engineering's recommendation | the cost of not deciding |
 |---|---|---|---|
-| `P03-C-01` | Accept the architectural deviation — first-party code-owned pages instead of `LandingPage` content? | **Accept**, on M5 §2's measurements | The deviation was decided *and documented* by engineering. There is no Phase 03 decision register for an approval to live in (Group E) |
+| ~~`P03-C-01`~~ **ANSWERED `D-21`, 2026-12-06; ROW PROMOTED 2026-12-16** | ~~Accept the architectural deviation — first-party code-owned pages instead of `LandingPage` content?~~ | ~~**Accept**, on M5 §2's measurements~~ **ACCEPTED** — *“Approved as built”*, under the December brief's grant of decision authority over architecture, with the measurement attached: the prohibition's target (a second landing-page **engine**) is absent. Recorded in `AUTONOMOUS-DECISIONS-2026-12-06.md` `D-21` and `PHASE-03-C-FAMILY-DISPOSITIONS.md` §5A Q1, and ratcheted in both directions by `Phase03OfficialSiteDecisionsStayRecordedTest` | The cost named here is DISCHARGED: a register for the approval to live in was opened on 2026-12-01 (Group E) and the approval lives in it. The row left this document's §7 table on 2026-12-16 — **a disposition for a completed requirement is the stale enumeration `P03-ACC-05` was raised about**, so the row count and the group size moved with it |
 | `P03-C-02` | What is the **front door**? Either `/platform` becomes what `/` serves, or `LandingPage` links to it | Decide either way; both are small | **Seven well-built, well-tested pages that no visitor path reaches.** Recorded in neither M5 §11 nor the final report |
 | `P03-C-05` | Accept code-owned marketing copy, or schedule a managed-content path? | Record the acceptance **and** name where legal text is published from | Knock-on: the five legal documents and the contact details the owner must supply **can only be published by a developer** |
 | `P03-MP-01` | Which phase receives the remaining SEO limbs — **`hreflang` for ar/en** and **`robots.txt`**? | **RAISED 2026-12-01 as `J112` (hreflang) and `J113` (robots.txt)** — and the question turned out NOT to be "which phase": neither limb is buildable as specified. `hreflang` needs a per-language URL and the storefront's language is a cookie, so every alternate would point at the page itself; `robots.txt` sits at the shared host root, and a per-store `{slug}/robots.txt` is a route no crawler requests. Each entry states the measurement and the options, with no recommendation. **ANSWERED AND BUILT 2026-12-02 — and the claim in this cell that *"neither limb is buildable as specified"* was true of the code and wrong as a conclusion.** The owner refused both closes and named the constraint (*"preserve existing shared URLs and use a backward-compatible URL strategy"*), which selects the additive locale parameter and the sitemap INDEX. Both limbs ship | **ALL FIVE SEO OBLIGATIONS NOW LANDED.** hreflang for ar/en on the storefront and the official site, with a locale-carrying canonical so the variant is not collapsed; `robots.txt` as a middleware-free, zero-query route carrying a `Sitemap:` line; a `<sitemapindex>` over every active store plus the official site; and `xhtml:link` alternates in every per-store entry with its `<loc>` values unchanged. Nothing is awaiting a receiving phase. Residuals are named in `PHASE-03-MP-01-MULTILINGUAL-SEO.md` §8 |
@@ -497,7 +507,7 @@ acceptance**, which engineering may not claim — not a decision.
 
 ---
 
-## 7. Final dispositions — all 16
+## 7. Final dispositions — all 15
 
 | row | group | disposition |
 |---|---|---|
@@ -508,7 +518,6 @@ acceptance**, which engineering may not claim — not a decision.
 | `P03-D-03` | B | Owner item: native Arabic review. Code samples closed by `GAP-106` — **and this table was right while the traceability row was not: 2026-12-02 found that row's `Actual behaviour` and `Gap` still recording the limb as unexercised, 4 corpus files and 4 test cases later. Corrected, and the two documents are now compared by `Phase03DocsCodeSampleRowIsNotStaleTest`** |
 | `P03-D-07` | B | Owner item: human a11y review. Automated coverage is not a pass |
 | `P03-A-02` | B | Owner item: visual acceptance. Plus: recommend declaring harnesses manual-by-design |
-| `P03-C-01` | C | Owner decision. Recommend accepting the deviation |
 | `P03-C-02` | **A** | **Engineering done 2026-12-01** — the choice is now a switch and the default is unchanged; the decision is still the owner's. Its "nothing links to it" half was an operator action all along. See `PHASE-03-C-FAMILY-DISPOSITIONS.md` §2 |
 | `P03-C-05` | C | Owner decision: content management, and where legal text publishes from |
 | `P03-MP-01` | C | ~~Owner decision~~ **ANSWERED 2026-12-02 and both limbs BUILT.** Raised 2026-12-01 as `J112` + `J113`; the owner refused both closes and named a backward-compatible URL strategy, which made the additive locale parameter and the sitemap index the buildable form. *"Neither limb is buildable as written"* was a conclusion about one option, not about the requirement (see §4) |
@@ -526,8 +535,18 @@ requirement (`P03-ACC-05`) and the closeout row (`P03-M7-01`), each because an e
 covers it **in both directions** — not because a document exists. `P03-M7-01`'s promotion moved
 nine ratcheted figures in five documents, and the ratchets named all nine on the first red run.
 
-**The honest summary for the owner:** Phase 03 is **22 of 38** verified. Of the 16 that are not,
-**11 need a decision or a piece of content from you**, 3 are engineering landing now, 1 is an open
+**A THIRD WAS PROMOTED ON 2026-12-16 AND FOR A DIFFERENT REASON, WHICH IS WHY IT IS STATED
+SEPARATELY RATHER THAN ADDED TO THE PAIR ABOVE.** `P03-C-01` moved because the **decision** it was
+waiting for had been taken ten days earlier and recorded as `D-21`, while its own label went on
+saying `PARTIALLY IMPLEMENTED` — so it is a promotion on a RECORD, not on an executable check of the
+requirement, and the executable check in the set (`Phase03OfficialSiteDecisionsStayRecordedTest`)
+covers the DECISION staying recorded rather than the pages. **The eleven rows still waiting on the
+owner became ten** and group C lost a row; nothing else about this document's reading of Phase 03
+changed. **The same reconciliation pass put thirty-one other open rows across every phase to the same
+question and promoted none of them**, so this is not the start of a sweep.
+
+**The honest summary for the owner:** Phase 03 is **23 of 38** verified. Of the 15 that are not,
+**10 need a decision or a piece of content from you**, 3 are engineering landing now, 1 is an open
 defect, and 1 is a bookkeeping artefact that explains several of the others — and that last
 one's register was opened on 2026-12-01, so what is left of it is a **twelfth** thing for you:
 ratifying the three M0 decisions, one of which engineering answered outside the options the
