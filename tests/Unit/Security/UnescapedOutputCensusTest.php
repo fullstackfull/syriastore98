@@ -107,13 +107,17 @@ use Tests\TestCase;
  * `{{ \App\Support\Ui\DesignSystemAssets::version(...) }}`, and it holds no `{!!`, no `{{{` and no
  * `<script>` at all. So `bladeFiles` is the ONLY figure that moves, 1,464 -> 1,465, and
  * `scannableFiles` 509, `sites` 2,385, `unsafe` 397 and safe-by-shape 1,988 all stand, each
- * re-measured by the assertions below rather than assumed. THE SLICE ALSO REWROTE THREE OPERATOR
+ * re-measured by the assertions below rather than assumed. **A SECOND INCLUDE OF THE SAME SHAPE
+ * ARRIVED AT INTEGRATION ON THE SAME DAY** — `layouts/includes/store-syria-premium.blade.php`,
+ * lane premium-merchant's opt-in sheet — so `bladeFiles` is **1,466**, and the other five were
+ * re-measured on the merged tree and every one holds. Each lane had measured its own worktree
+ * correctly; neither could see the other's file. THE SLICE ALSO REWROTE THREE OPERATOR
  * VIEWS END TO END — `superadmin/host_claims`, `superadmin/security_log` and
  * `superadmin/platform_incidents/index`, about 400 changed lines between them — and not one of the
  * three is new and not one gained a raw print, which is the half of a diff this size a reader
  * expects to move here and which does not.
  *
- * **1,988 of the 2,385 raw-print sites are safe by shape. 397 are named here**, out of 1,465 Blade
+ * **1,988 of the 2,385 raw-print sites are safe by shape. 397 are named here**, out of 1,466 Blade
  * files of which 509 hold a raw print at all.
  *
  * **2026-12-15 — `PRICE-002`'s MARKETS AXIS: the Blade total is 1,464 and NOTHING ELSE MOVED.** Two
@@ -1803,7 +1807,28 @@ final class UnescapedOutputCensusTest extends TestCase
            this tree answers 1,465 directly. THE THREE RECOMPOSED OPERATOR VIEWS OF THAT SLICE ARE
            MODIFICATIONS, NOT ADDITIONS, so they contribute nothing here, which is the half a
            reader of a 400-line diff would expect to move and does not. */
-        $this->assertSame(1465, count(Census::bladeFiles($this->root())),
+        /* 1,465 -> 1,466 [2026-12-16, integration of the four premium/analysis lanes]: a SECOND
+           opt-in stylesheet include, `resources/views/layouts/includes/store-syria-premium.blade.php`
+           from lane premium-merchant -- the sibling of the operator one named just above, and the
+           same shape. IT HOLDS ZERO RAW PRINTS, READ rather than inferred: its whole body is one
+           Blade comment plus one `<link>` whose two values go through `{{ asset(...) }}` and
+           `{{ \App\Support\DesignSystemAssets::version(...) }}`; it contains no `{!!`, no `{{{`,
+           no `<?=` and no `<script>` (all four spellings counted, all four zero).
+
+           AND THE OTHER FIVE FIGURES WERE RE-MEASURED RATHER THAN ASSUMED TO HOLD -- which is the
+           whole point of doing this at integration rather than bumping the one that went red.
+           `Census::sites()`, `unsafeByShape()`, `scannableFiles()` and the `Form::`/`Html::` count
+           were all run on the merged tree through the REAL stripper: 509, 2,385, 397, 1,988 and
+           1,898, every one unmoved. Only this count moves, and it moves by one although the
+           integration merged four lanes and 236 files.
+
+           WHY IT WENT RED HERE AND NOT IN ANY LANE: lane premium-superadmin measured 1,465 in its
+           own worktree, correctly, because its worktree held ONE of the two new includes; lane
+           premium-merchant added the other and ran `tests/Unit/Ui`, `Governance` and three Feature
+           directories, not `tests/Unit/Security`. Each lane's figure was right about its own tree
+           and wrong about the merge. That is the `tests/Feature/Tenancy` paragraph of CLAUDE.md §3
+           arriving at a census whose two contributions are individually invisible. */
+        $this->assertSame(1466, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
         /* 503 -> 505 ON 2026-12-06 AT INTEGRATION, AND THIS ONE IS NOT ARITHMETIC. Two of the eight
            new views DO hold a raw print, which is the question this census exists for, so both were
