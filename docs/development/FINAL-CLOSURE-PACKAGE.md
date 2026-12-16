@@ -28,7 +28,7 @@ prevent. **A green gate set is not scope coverage, and neither is a human decisi
 | | state | who can close it |
 |---|---|---|
 | 1 | **Engineering completion** of approved actionable implementation | **Reached**, with the single exception named in §4 and §6 | engineering |
-| 2 | **Original requirement coverage** | **NOT reached** — 219 of 394 verified, 175 open (§2) | engineering, over time |
+| 2 | **Original requirement coverage** | **NOT reached** — the figures are in §2's own `Totals:` line, which a test asserts against the matrix's rows; this cell restated them (**219 of 394 verified, 175 open**) and was stale within a day | engineering, over time |
 | 3a | **Gap bookkeeping** | **Reached 2026-12-12** — the gap register's `NOT IMPLEMENTED` bucket is empty; see §2 | engineering |
 | 3 | **Verification** | **Reached for the frozen candidate** (§3), on the engines named there | engineering |
 | 4 | **Human acceptance** | **NOT reached, and no assistant may record it** (§5) | the owner / an authorised human reviewer |

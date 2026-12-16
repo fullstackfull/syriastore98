@@ -5,7 +5,7 @@
 > - Laravel `main` `4e878b8df` (UNCHANGED). **PR #144** (`claude/affectionate-mendel-298yrd` @ `12f65c659`) carries the full **Laravel-12 consolidation** — waves 1–5 + PRICE-002 + PRD-002 + all consolidation fixes; #145–#152 and the L12 PR #146 are closed as merged into it.
 > - Flutter `main` `611b44234` (Flutter #11 + architecture-graph #12 merged).
 > - #144 CI on `12f65c659`: **every automated check GREEN** (both required Tests jobs, advisory, merge-base, MySQL, static, secret, browser, capture); the ONLY red is the human **"Security-sensitive diff: human checklist"**. **— STALE AS A STANDING CLAIM, 2026-12-13: that is a measurement OF `12f65c659`, and it was still being quoted as current nine commits later. On `c124d6b66` the BLOCKING `Secret scan` step was `failure` on a line of prose that pasted the scanner’s own digit-bearing fixture (fixed in `d619cc709`; re-run exit 0). It was stale in the direction that matters, because it is the sentence a reader uses to conclude that only a human can move the board. `FINAL-CLOSURE-PACKAGE.md` §11.6 has it in full. READ THE CURRENT HEAD’S CHECK RUNS.**
-> - **NEXT EXECUTABLE ACTION:** a human must (1) add the standalone PR-body line `SECURITY-DIFF-REVIEW: completed` on #144 and (2) perform the independent financial review (pricing engine, midtrans rail, loyalty spend); then execute the authorized **merge-commit of #144 → `main`** (CI green + both human gates). Fix-forward any required check that regresses — never force-push, never self-attest a human gate. After the main merge, apply the requirement-matrix promotions the merge supports (the matrix records **218 of 394 verified** as of 2026-12-13, test-asserted — this line said **209 of 406** until then, stale in BOTH figures and in the first sentence a transferred session reads; do NOT bump without per-row evidence) and deliver the final closure. Production-only items (midtrans go-live J261, SUPPORT-004 enforcement flip, `price_lists` production migration, APP_KEY rotation / incident #120) stay owner/production. **The 2026-12-13 block immediately below supersedes this bullet's
+> - **NEXT EXECUTABLE ACTION:** a human must (1) add the standalone PR-body line `SECURITY-DIFF-REVIEW: completed` on #144 and (2) perform the independent financial review (pricing engine, midtrans rail, loyalty spend); then execute the authorized **merge-commit of #144 → `main`** (CI green + both human gates). Fix-forward any required check that regresses — never force-push, never self-attest a human gate. After the main merge, apply the requirement-matrix promotions the merge supports (**the verified figure is NOT restated here any more — read the one test-asserted sentence, `Current figures (gate-enforced): …`, and do NOT bump it without per-row evidence.** This bullet carried **218 of 394 verified** until 2026-12-16, and **209 of 406** before 2026-12-13: stale twice, in the first sentence a transferred session reads. `MatrixVerifiedFigureIsNotRestatedTest` now refuses the restatement itself rather than waiting for it to rot again) and deliver the final closure. Production-only items (midtrans go-live J261, SUPPORT-004 enforcement flip, `price_lists` production migration, APP_KEY rotation / incident #120) stay owner/production. **The 2026-12-13 block immediately below supersedes this bullet's
 > description of WHAT IS MERGED: #144's head is not the delivered work.**
 >
 > ### NEXT EXECUTABLE ACTION (2026-12-16, THE TWO FINAL LANES ARE IN — read THIS block first)
@@ -95,8 +95,15 @@
 >
 > **6. THE REGISTER AND MATRIX FIGURES ON THIS HEAD**, all re-derived from the rows rather than
 > adjusted by a difference: gap register **185 status + 429 measured = 614 rows**; requirement matrix
-> unchanged at **218 of 394 verified** (no requirement's status moved — `GAP-1425` is a defect fix,
-> not a requirement promotion, and `GAP-1426` is an open owner/H2 question).
+> unmoved BY THIS HEAD's work (no requirement's status moved here — `GAP-1425` is a defect
+> fix, not a requirement promotion, and `GAP-1426` is an open owner/H2 question). **THE FIGURE
+> ITSELF IS NOT RESTATED, BECAUSE THIS SENTENCE RESTATED IT AND WAS WRONG AT THE MOMENT IT WAS
+> WRITTEN:** it read *"unchanged at 218 of 394 verified"* on a tree whose matrix already read
+> **220** — `402cc18c2` (`PRICE-003`) is an ancestor of the very commit that wrote the claim,
+> and `3d8aee762` (`PRICE-002`) had moved it to 219 the day before. "Unchanged" was true of the
+> head's own work and false of the figure, and copying the previous block's number is exactly how
+> the two came apart. Read `Current figures (gate-enforced): …` below, which a test asserts
+> against the matrix's rows.
 >
 > ---
 >
@@ -307,8 +314,10 @@
 > answer would cost. Remaining items are owner or
 > production by the owner's own boundaries — midtrans go-live (J261), SUPPORT-004's enforcement flip,
 > the `price_lists` production migration, the APP_KEY rotation and incident #120 — plus the two gates
-> above. Do **not** bump a matrix figure without per-row evidence; the matrix records **218 of 394
-> verified** and the 394 is a double count removed, **not a reduction in scope**.
+> above. Do **not** bump a matrix figure without per-row evidence; read the figure from the one
+> test-asserted sentence (`Current figures (gate-enforced): …`) rather than from here — this
+> clause restated **218 of 394 verified** and went stale two days later — and note that the 394 is
+> a double count removed, **not a reduction in scope**.
 >
 > **UPDATED 2026-12-12 (THIRD session — the owner's FINAL EXECUTION directive). THE TWO HUMAN GATES
 > ARE STILL THE ONLY BLOCKERS, AND THE LIST BEHIND THEM IS NOW SHORTER AND MORE ACCURATE. Candidate
