@@ -186,7 +186,7 @@ MUTATIONS = [
         'C5-a  the correction DELETES the record as well -- the preservation case',
         SERVICE, RECORD_RETURN,
         """        $event = AuditLog::record(self::ACTION, $refund, $old, $new, $actor);
-        \Illuminate\Support\Facades\DB::table('order_refunds')->where('id', (int) $refund->id)->delete();
+        \\Illuminate\\Support\\Facades\\DB::table('order_refunds')->where('id', (int) $refund->id)->delete();
 
         return $event;""",
         CORRECTION, 'test_the_correction_writes_only_a_compensating_event',
@@ -195,7 +195,7 @@ MUTATIONS = [
         'C5-b  the correction DELETES the record as well -- the duplicate-payment case',
         SERVICE, RECORD_RETURN,
         """        $event = AuditLog::record(self::ACTION, $refund, $old, $new, $actor);
-        \Illuminate\Support\Facades\DB::table('order_refunds')->where('id', (int) $refund->id)->delete();
+        \\Illuminate\\Support\\Facades\\DB::table('order_refunds')->where('id', (int) $refund->id)->delete();
 
         return $event;""",
         CORRECTION, 'test_a_correction_does_not_remove_the_record_from_the_duplicate_refund_check',
