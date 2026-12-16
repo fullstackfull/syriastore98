@@ -8370,5 +8370,10 @@
     "An option charge must be a positive amount, or empty for no charge.": "يجب أن تكون رسوم الخيار مبلغًا موجبًا، أو فارغة إذا كان بلا رسوم.",
     "(+:amount)": "(+:amount)",
     "+:amount per item": "+:amount لكل قطعة",
-    "Prices and markets": "الأسعار والأسواق"
+    "Prices and markets": "الأسعار والأسواق",
+    "Set per variant": "يُحدَّد لكل متغيّر",
+    "Products you add appear here, ready to sell.": "المنتجات التي تضيفها تظهر هنا، جاهزة للبيع.",
+    "Tracked products at or below their low-stock threshold, falling back to the store threshold when a product sets none.": "المنتجات المتتبَّع مخزونها التي بلغت حدّ قلة المخزون أو أقل، ويُستخدَم حدّ المتجر عندما لا يحدِّد المنتج حدّاً خاصاً به.",
+    "Tracked products whose quantity has reached zero. The low-stock threshold does not move this boundary.": "المنتجات المتتبَّع مخزونها التي بلغت كميتها صفراً. حدّ قلة المخزون لا يُغيّر هذا الحدّ.",
+    "The ten tracked products holding the most units. Ranked by quantity, not by any threshold.": "أكثر عشرة منتجات متتبَّع مخزونها من حيث عدد الوحدات. مرتَّبة حسب الكمية، لا حسب أي حدّ."
 }

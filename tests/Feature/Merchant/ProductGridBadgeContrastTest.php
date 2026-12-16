@@ -483,10 +483,43 @@ class ProductGridBadgeContrastTest extends SecurityTestCase
      * SCOPE CONTROL. The decorative icon chip on the Add-Product tile carries no text, so it is not
      * a status badge and must NOT have been converted — that would have turned a contrast fix into a
      * layout change.
+     *
+     * `P2.5-F-02`, 2026-12-16 — THIS GUARD DID ITS JOB AND ITS PREMISE HAS NOW EXPIRED, so it is
+     * re-pointed rather than deleted or relaxed. It was written to stop a CONTRAST slice straying
+     * into layout, and it held: the host markup `<div class="bg-primary proj-add-icon">` survived
+     * that slice untouched. The catalogue has since been redesigned as a composition under
+     * `P2.5-F-02`, which is an authorised layout change and replaced the whole tile, so the host
+     * class is gone by intent and not by a contrast fix overreaching.
+     *
+     * WHAT THE CASE WAS ACTUALLY ABOUT SURVIVES THE REDESIGN UNCHANGED, and that is what it now
+     * asserts: the Add tile's icon mark is DECORATIVE — it carries no text of its own and it is
+     * hidden from assistive technology, so the tile is announced by its title and body and not by
+     * a glyph. Asserting the host class was only one spelling of that; asserting the property
+     * catches the regression that matters, which is an icon acquiring a name or a label acquiring
+     * a glyph. Proved to still bite by `tests/Support/bin/mutate-p25-f02-premium-merchant.py`.
      */
     public function test_the_decorative_add_product_icon_chip_was_left_alone(): void
     {
-        $this->assertStringContainsString('<div class="bg-primary proj-add-icon">', $this->viewSource(),
-            'The Add-Product tile\'s decorative icon chip was converted; it carries no text and is out of scope.');
+        $source = $this->viewSource();
+
+        $this->assertSame(
+            1,
+            preg_match('/<span class="ssp-new__mark" aria-hidden="true"><i class="[^"]*"><\/i><\/span>/', $source),
+            'The Add-Product tile\'s icon mark is no longer decorative: it must carry no text of '
+            . 'its own and stay hidden from assistive technology, so the tile is announced by its '
+            . 'title and body rather than by a glyph.'
+        );
+
+        $this->assertStringNotContainsString(
+            'proj-add-icon',
+            $source,
+            'The host Add-Product chip is back. It was replaced by the design-system tile under '
+            . 'P2.5-F-02; a second, host-styled add affordance beside it is the three-tile-systems '
+            . 'problem this pass exists to remove.'
+        );
+
+        /* The tile itself must still be named, by real text rather than by the icon. */
+        $this->assertStringContainsString('<span class="ssp-new__title">', $source,
+            'The Add-Product tile has lost its visible title.');
     }
 }

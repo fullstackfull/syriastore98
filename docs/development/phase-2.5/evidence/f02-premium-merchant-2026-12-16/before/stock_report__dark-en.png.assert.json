@@ -1,0 +1,29 @@
+{
+  "capture": "stock_report__dark-en.png",
+  "capturedAt": "2026-12-16T16:49:42.931Z",
+  "claimed": {
+    "surface": "/stock-report",
+    "theme": "dark",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/stock-report",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Stock Reports",
+    "h1": "Stock Reports",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 1340,
+    "contentInnerTextLen": 426,
+    "contentHead": "Low In Stock Out Of Stock Most Stocked Low in Stock Products Export Low in Stock Products to CSV 10 25 50 100 Entries Per Page Product Name Category Stock Statu",
+    "dataSsTheme": "dark",
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8941/assets/css/style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "1823cc3687cb023e478623eaba8eef5b"
+  }
+}

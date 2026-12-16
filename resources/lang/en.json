@@ -8405,5 +8405,10 @@
     "An option charge must be a positive amount, or empty for no charge.": "An option charge must be a positive amount, or empty for no charge.",
     "(+:amount)": "(+:amount)",
     "+:amount per item": "+:amount per item",
-    "Prices and markets": "Prices and markets"
+    "Prices and markets": "Prices and markets",
+    "Tracked products at or below their low-stock threshold, falling back to the store threshold when a product sets none.": "Tracked products at or below their low-stock threshold, falling back to the store threshold when a product sets none.",
+    "Tracked products whose quantity has reached zero. The low-stock threshold does not move this boundary.": "Tracked products whose quantity has reached zero. The low-stock threshold does not move this boundary.",
+    "The ten tracked products holding the most units. Ranked by quantity, not by any threshold.": "The ten tracked products holding the most units. Ranked by quantity, not by any threshold.",
+    "Products you add appear here, ready to sell.": "Products you add appear here, ready to sell.",
+    "Set per variant": "Set per variant"
 }
