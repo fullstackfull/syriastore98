@@ -168,11 +168,18 @@ MUTATIONS = [
         test_file=STOCK_TEST,
         filter='test_the_three_panes_are_one_loop_and_cannot_drift_apart',
     ),
+    # Both anchors below name the pane body, which carried the host Bootstrap `card-body` class
+    # inside an `.ss-card` frame until 2026-12-16. That class is DEAD there -- Bootstrap declares
+    # `--bs-card-spacer-y/x` on `.card`, never `:root`, so with no `.card` ancestor the padding
+    # resolved to nothing and the panes rendered flush against the frame. It is now the design
+    # system's own `ss-card__body`. The mutated PROPERTY is unchanged in both cases; only the
+    # class name the anchor matches moved, and PremiumMerchantMutationRosterIsLiveTest reported
+    # both as measuring NOTHING until it did.
     Mutation(
         name='the stray grid row returns around a pane body',
         path=STOCK_VIEW,
-        old='                            <div class="card-body table-border-style ss-dt-card-body">',
-        new='                            <div class="row mt-3 g-0">\n                            <div class="card-body table-border-style ss-dt-card-body">',
+        old='                            <div class="ss-card__body table-border-style ss-dt-card-body">',
+        new='                            <div class="row mt-3 g-0">\n                            <div class="ss-card__body table-border-style ss-dt-card-body">',
         test_file=STOCK_TEST,
         filter='test_the_three_panes_are_one_loop_and_cannot_drift_apart',
     ),
@@ -252,11 +259,13 @@ MUTATIONS = [
     # Both were written for an earlier slice, both fired on this redesign, and both were moved to
     # the property they were really about. A re-pointed assertion that no longer bites is a guard
     # deleted with extra steps, so each is mutated here.
+    # (The pane body's class moved with the padding fix -- see the note on the stray-grid-row
+    # mutation above. `ss-dt-card-body`, the class THIS mutation strips, did not move.)
     Mutation(
         name='the looped stock card body loses the class the pinned-column CSS keys on',
         path=STOCK_VIEW,
-        old='<div class="card-body table-border-style ss-dt-card-body">',
-        new='<div class="card-body table-border-style">',
+        old='<div class="ss-card__body table-border-style ss-dt-card-body">',
+        new='<div class="ss-card__body table-border-style">',
         test_file='tests/Feature/Merchant/StockReportPredicateTest.php',
         filter='test_every_stock_tab_pins_its_action_column_to_the_visible_edge',
     ),

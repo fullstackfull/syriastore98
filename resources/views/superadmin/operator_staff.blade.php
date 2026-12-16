@@ -93,134 +93,136 @@
 <div class="row mb-4">
     <div class="col-12">
         <div class="ss-card">
-            <h2 class="h5 mb-1">{{ __('Add an operator staff member') }}</h2>
+            <div class="ss-card__body">
+                <h2 class="h5 mb-1">{{ __('Add an operator staff member') }}</h2>
 
-            <p class="ss-muted">
-                {{ __('This creates a new platform account. It never changes an existing merchant into an operator, because a merchant\'s own records are tied to their account.') }}
-            </p>
+                <p class="ss-muted">
+                    {{ __('This creates a new platform account. It never changes an existing merchant into an operator, because a merchant\'s own records are tied to their account.') }}
+                </p>
 
-            <x-ss.error-summary :errors="$errors" :fieldIds="[
-                'name' => 'operator_staff_name',
-                'email' => 'operator_staff_email',
-                'password' => 'operator_staff_password',
-                'note' => 'operator_staff_note',
-                'capabilities' => 'operator_staff_capability_' . ($grantable[0] ?? 'none'),
-            ]" />
+                <x-ss.error-summary :errors="$errors" :fieldIds="[
+                    'name' => 'operator_staff_name',
+                    'email' => 'operator_staff_email',
+                    'password' => 'operator_staff_password',
+                    'note' => 'operator_staff_note',
+                    'capabilities' => 'operator_staff_capability_' . ($grantable[0] ?? 'none'),
+                ]" />
 
-            <form method="POST" action="{{ route('platform.staff.store') }}" class="row g-3 mt-2">
-                @csrf
+                <form method="POST" action="{{ route('platform.staff.store') }}" class="row g-3 mt-2">
+                    @csrf
 
-                <div class="col-md-6">
-                    <label class="ss-field__label" for="operator_staff_name">{{ __('Name') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
-                    <input class="form-control" type="text" maxlength="120"
-                           id="operator_staff_name" name="name" required
-                           value="{{ old('name') }}"
-                           aria-describedby="operator_staff_name_hint">
-                    <span class="ss-field__hint d-block" id="operator_staff_name_hint">
-                        {{ __('How this person appears in the audit trail of everything they do.') }}
-                    </span>
-                </div>
-
-                <div class="col-md-6">
-                    <label class="ss-field__label" for="operator_staff_email">{{ __('Email address') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
-                    <input class="form-control" type="email" maxlength="191"
-                           id="operator_staff_email" name="email" required
-                           value="{{ old('email') }}"
-                           aria-describedby="operator_staff_email_hint">
-                    <span class="ss-field__hint d-block" id="operator_staff_email_hint">
-                        {{ __('They sign in with this. It must not already belong to any account, merchant or operator.') }}
-                    </span>
-                </div>
-
-                <div class="col-md-6">
-                    <label class="ss-field__label" for="operator_staff_password">{{ __('First password') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
-                    <input class="form-control" type="password" minlength="8" maxlength="191"
-                           id="operator_staff_password" name="password" required
-                           autocomplete="new-password"
-                           aria-describedby="operator_staff_password_hint">
-                    <span class="ss-field__hint d-block" id="operator_staff_password_hint">
-                        {{ __('At least eight characters. Give it to them in person or by a channel you trust — it is never shown again on this screen and it is never emailed.') }}
-                    </span>
-                </div>
-
-                <div class="col-md-6">
-                    <label class="ss-field__label" for="operator_staff_password_confirmation">{{ __('First password again') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
-                    <input class="form-control" type="password" minlength="8" maxlength="191"
-                           id="operator_staff_password_confirmation" name="password_confirmation" required
-                           autocomplete="new-password"
-                           aria-describedby="operator_staff_password_confirmation_hint">
-                    <span class="ss-field__hint d-block" id="operator_staff_password_confirmation_hint">
-                        {{ __('Typed twice, because a password nobody can read back cannot be corrected later.') }}
-                    </span>
-                </div>
-
-                <div class="col-12">
-                    <label class="ss-field__label" for="operator_staff_note">{{ __('Why this person has this access') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
-                    <textarea class="form-control" id="operator_staff_note" name="note" rows="2"
-                              maxlength="255" required
-                              aria-describedby="operator_staff_note_hint">{{ old('note') }}</textarea>
-                    <span class="ss-field__hint d-block" id="operator_staff_note_hint">
-                        {{ __('In your own words. A delegation nobody wrote a reason for is one nobody can review later, so this is required.') }}
-                    </span>
-                </div>
-
-                <div class="col-12">
-                    <fieldset>
-                        <legend class="ss-field__label">
-                            {{ __('What they may do') }}<span class="ss-label__required" aria-hidden="true">*</span>
-                        </legend>
-
-                        <span class="ss-field__hint d-block mb-2" id="operator_staff_capability_hint">
-                            {{ __('Pick the narrowest set that lets them do their job. Anything not ticked is refused, including screens added to the platform later.') }}
+                    <div class="col-md-6">
+                        <label class="ss-field__label" for="operator_staff_name">{{ __('Name') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
+                        <input class="form-control" type="text" maxlength="120"
+                               id="operator_staff_name" name="name" required
+                               value="{{ old('name') }}"
+                               aria-describedby="operator_staff_name_hint">
+                        <span class="ss-field__hint d-block" id="operator_staff_name_hint">
+                            {{ __('How this person appears in the audit trail of everything they do.') }}
                         </span>
+                    </div>
 
-                        @if (! empty($templates))
-                            <div class="mb-3" data-ss-operator-staff-templates>
-                                <span class="ss-muted d-block mb-1">{{ __('Or start from a role:') }}</span>
-                                @foreach ($templates as $template => $members)
-                                    <button type="button"
-                                            class="ss-btn ss-btn--secondary me-2 mb-2"
-                                            data-ss-operator-staff-template="{{ $template }}"
-                                            data-ss-capabilities="{{ implode(' ', $members) }}">
-                                        {{ __(\App\Support\Iam\OperatorCapabilities::templateLabelKey($template)) }}
-                                    </button>
-                                @endforeach
-                                <span class="ss-field__hint d-block">
-                                    {{ __('A role only ticks the boxes for you. Change any of them before saving; nothing remembers which role you started from.') }}
-                                </span>
-                            </div>
-                        @endif
+                    <div class="col-md-6">
+                        <label class="ss-field__label" for="operator_staff_email">{{ __('Email address') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
+                        <input class="form-control" type="email" maxlength="191"
+                               id="operator_staff_email" name="email" required
+                               value="{{ old('email') }}"
+                               aria-describedby="operator_staff_email_hint">
+                        <span class="ss-field__hint d-block" id="operator_staff_email_hint">
+                            {{ __('They sign in with this. It must not already belong to any account, merchant or operator.') }}
+                        </span>
+                    </div>
 
-                        <div class="row g-2">
-                            @foreach ($grantable as $capability)
-                                <div class="col-md-6">
-                                    <div class="form-check">
-                                        <input class="form-check-input" type="checkbox"
-                                               id="operator_staff_capability_{{ $capability }}"
-                                               name="capabilities[]"
-                                               value="{{ $capability }}"
-                                               data-ss-operator-staff-capability="{{ $capability }}"
-                                               @checked(in_array($capability, (array) old('capabilities', []), true))
-                                               aria-describedby="operator_staff_capability_desc_{{ $capability }}">
-                                        <label class="form-check-label" for="operator_staff_capability_{{ $capability }}">
-                                            {{ __(\App\Support\Iam\OperatorCapabilities::labelKey($capability)) }}
-                                        </label>
-                                        <span class="ss-field__hint d-block" id="operator_staff_capability_desc_{{ $capability }}">
-                                            {{ __(\App\Support\Iam\OperatorCapabilities::descriptionKey($capability)) }}
-                                        </span>
-                                    </div>
+                    <div class="col-md-6">
+                        <label class="ss-field__label" for="operator_staff_password">{{ __('First password') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
+                        <input class="form-control" type="password" minlength="8" maxlength="191"
+                               id="operator_staff_password" name="password" required
+                               autocomplete="new-password"
+                               aria-describedby="operator_staff_password_hint">
+                        <span class="ss-field__hint d-block" id="operator_staff_password_hint">
+                            {{ __('At least eight characters. Give it to them in person or by a channel you trust — it is never shown again on this screen and it is never emailed.') }}
+                        </span>
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="ss-field__label" for="operator_staff_password_confirmation">{{ __('First password again') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
+                        <input class="form-control" type="password" minlength="8" maxlength="191"
+                               id="operator_staff_password_confirmation" name="password_confirmation" required
+                               autocomplete="new-password"
+                               aria-describedby="operator_staff_password_confirmation_hint">
+                        <span class="ss-field__hint d-block" id="operator_staff_password_confirmation_hint">
+                            {{ __('Typed twice, because a password nobody can read back cannot be corrected later.') }}
+                        </span>
+                    </div>
+
+                    <div class="col-12">
+                        <label class="ss-field__label" for="operator_staff_note">{{ __('Why this person has this access') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
+                        <textarea class="form-control" id="operator_staff_note" name="note" rows="2"
+                                  maxlength="255" required
+                                  aria-describedby="operator_staff_note_hint">{{ old('note') }}</textarea>
+                        <span class="ss-field__hint d-block" id="operator_staff_note_hint">
+                            {{ __('In your own words. A delegation nobody wrote a reason for is one nobody can review later, so this is required.') }}
+                        </span>
+                    </div>
+
+                    <div class="col-12">
+                        <fieldset>
+                            <legend class="ss-field__label">
+                                {{ __('What they may do') }}<span class="ss-label__required" aria-hidden="true">*</span>
+                            </legend>
+
+                            <span class="ss-field__hint d-block mb-2" id="operator_staff_capability_hint">
+                                {{ __('Pick the narrowest set that lets them do their job. Anything not ticked is refused, including screens added to the platform later.') }}
+                            </span>
+
+                            @if (! empty($templates))
+                                <div class="mb-3" data-ss-operator-staff-templates>
+                                    <span class="ss-muted d-block mb-1">{{ __('Or start from a role:') }}</span>
+                                    @foreach ($templates as $template => $members)
+                                        <button type="button"
+                                                class="ss-btn ss-btn--secondary me-2 mb-2"
+                                                data-ss-operator-staff-template="{{ $template }}"
+                                                data-ss-capabilities="{{ implode(' ', $members) }}">
+                                            {{ __(\App\Support\Iam\OperatorCapabilities::templateLabelKey($template)) }}
+                                        </button>
+                                    @endforeach
+                                    <span class="ss-field__hint d-block">
+                                        {{ __('A role only ticks the boxes for you. Change any of them before saving; nothing remembers which role you started from.') }}
+                                    </span>
                                 </div>
-                            @endforeach
-                        </div>
-                    </fieldset>
-                </div>
+                            @endif
 
-                <div class="col-12">
-                    <button type="submit" class="ss-btn ss-btn--primary" data-ss-operator-staff-create>
-                        {{ __('Create this staff account') }}
-                    </button>
-                </div>
-            </form>
+                            <div class="row g-2">
+                                @foreach ($grantable as $capability)
+                                    <div class="col-md-6">
+                                        <div class="form-check">
+                                            <input class="form-check-input" type="checkbox"
+                                                   id="operator_staff_capability_{{ $capability }}"
+                                                   name="capabilities[]"
+                                                   value="{{ $capability }}"
+                                                   data-ss-operator-staff-capability="{{ $capability }}"
+                                                   @checked(in_array($capability, (array) old('capabilities', []), true))
+                                                   aria-describedby="operator_staff_capability_desc_{{ $capability }}">
+                                            <label class="form-check-label" for="operator_staff_capability_{{ $capability }}">
+                                                {{ __(\App\Support\Iam\OperatorCapabilities::labelKey($capability)) }}
+                                            </label>
+                                            <span class="ss-field__hint d-block" id="operator_staff_capability_desc_{{ $capability }}">
+                                                {{ __(\App\Support\Iam\OperatorCapabilities::descriptionKey($capability)) }}
+                                            </span>
+                                        </div>
+                                    </div>
+                                @endforeach
+                            </div>
+                        </fieldset>
+                    </div>
+
+                    <div class="col-12">
+                        <button type="submit" class="ss-btn ss-btn--primary" data-ss-operator-staff-create>
+                            {{ __('Create this staff account') }}
+                        </button>
+                    </div>
+                </form>
+            </div>
         </div>
     </div>
 </div>
