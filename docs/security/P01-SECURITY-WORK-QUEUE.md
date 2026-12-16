@@ -3974,7 +3974,7 @@ the attack no-ops there and a green suite proves nothing. The same engine-hiding
 Found by the adversarial review *after* 23 green tests and a passing gate. Fixed: presence in the
 input hands a key the decision, and `filter_var(FILTER_VALIDATE_INT)` decides whether it is usable.
 
-### S39-6 — one id, two tables: the auction status change leaks host-order PII — **OPEN, #62**
+### S39-6 — one id, two tables: the auction status change leaks host-order PII — **FIXED on the branch 2026-12-16, as a SUPPRESSION and not a refusal, exactly where the row said the fix belonged; executed before and after; nothing is deployed**
 
 `AuctionOrdersController:230` calls `Order::order_detail($request->id)` — the **host** model — with
 the id this guard authorised against `auction_product_orders`. Independent id sequences, so
@@ -3985,6 +3985,91 @@ billing and delivery name, address, email and phone.
 The P1-ORD-04 shape in **read** form. Not closable by widening the guard: requiring `orders.id = X`
 to be own-store would false-deny on every id collision across the two sequences, which is frequent.
 The fix belongs where the leak is.
+
+**EXECUTED BEFORE THE FIX, and the payload is the record.** `AuctionStatusChangeWebhookPayloadTest`
+drives the real route with `SafeWebhook::transportUsing()` capturing `CURLOPT_POSTFIELDS`. The
+captured body carried the victim's `store_id`, `email`, `telephone`, address, line items and totals —
+a complete PII envelope, not a fragment. It also showed the *absent*-id case transmitting
+`{"message":"Order not found."}`, i.e. the door fires whatever `order_detail()` returns.
+
+**WHAT WAS DONE — a suppression, because a refusal would be the false denial the row ruled out.**
+`App\Support\Webhooks\ForeignOrderWebhookSuppression` is a request-scoped flag.
+`ModuleOrderMutationGuard` arms it, from the new `'host_order_table' => 'orders'` key on the
+`auction-order-status-change/{id}` target, whenever the id is unusable, the host table is unreadable,
+no host row exists, or the host row belongs to another store. `Utility::webhook()` answers `false`
+as its first statement when armed. **The status change itself still succeeds** — the merchant's own
+action on their own auction order completes; only the outbound copy of somebody else's order is
+withheld. The flag is request-scoped by construction because `Utility::webhook()` has **nine** call
+sites and a process-wide latch would silence the other eight.
+
+**WHY `Utility::webhook()` AND NOT A STORE PREDICATE IN `order_detail()`.** `Order::order_detail()`
+has five vendored callers across three other modules (PartialPayments ×2, AuctionProduct, Automatic
+Order Printing ×2). A blanket predicate there would change four handlers nobody measured, in
+`packages/workdo/`, which this project's boundaries forbid editing anyway.
+
+**BOTH HALVES ARE INDEPENDENTLY LOAD-BEARING, proved by two separate reverts.** Removing the
+`Utility::webhook()` guard: 3 failed / 3 passed. Removing `'host_order_table' => 'orders'` from the
+target: the same 3 failed / 3 passed. Restored: **6 passed / 75 assertions**, with the own-store
+control and a `test_outside_a_request_nothing_is_suppressed` case both green.
+
+**ROUND 2 — THE PLATFORM OPERATOR WAS THE ONE PRINCIPAL THE FIRST ROUND EXEMPTED, and an
+independent tenancy review of round 1 found it rather than a test.** `ModuleOrderMutationGuard`
+short-circuits for a `super admin` before any ownership limb. That is right for *may this principal
+act* — the operator legitimately drives every store's support workflow — and it is the **wrong test
+for the egress question**, because the destination is not the operator: the vendored handler resolves
+it as `Store::find(getCurrentStore())`, i.e. the `webhooks` row of whichever MERCHANT'S store the
+operator is parked in. So an operator parked in store A, changing an auction order there, posted
+store B's host order to store A's endpoint — the same leak, on the principal round 1 returned early
+for. The arming call is now made inside that branch, with the id resolved for that purpose only;
+`storeMatches()` carries **no operator exemption** (it compares `getCurrentStore($user->id)` to the
+row's `store_id` and nothing else), so the operator's own parked store still sends and every other
+store is withheld — the same rule as a merchant's, reached by a different route. Two cases, and the
+revert check reddens **exactly one** of them: `1 failed, 7 passed`, the failure being
+`test_the_platform_operator_does_not_webhook_another_tenants_host_order_either` while
+`test_the_control_the_operator_parked_in_a_store_still_gets_that_stores_own_webhook` stays green, so
+the new limb is a narrowing and not a blanket.
+
+**THREE DOCBLOCK MECHANISMS THAT WERE WRONG, FOUND BY THE SAME REVIEW, AND WORTH MORE THAN THE CODE
+FIX.** Each was a sentence a future reader would have acted on.
+
+1. *"Resolving `request` out of a container that has none registered would bind a fresh empty
+   Request"* — **false.** `Application::registerCoreContainerAliases()` registers `'request'` as the
+   ABSTRACT (`'request' => [Illuminate\Http\Request::class, Symfony\…\Request::class]`) and
+   `Container::alias($abstract, $alias)` writes `aliases[$alias] = $abstract`, the OTHER direction —
+   so `app('request')` with nothing bound reaches `Container::build('request')`, finds no such class
+   and throws `BindingResolutionException`. The `bound()` guard prevents an **exception**, not a side
+   effect. The call was right; its reason was not, and a reason that is wrong in the safe direction
+   is the kind a later reader deletes as redundant.
+2. *"`isArmed()` answers `false` outside a request, which is also the right answer for a queue job or
+   a console command"* — **right answer, wrong mechanism.**
+   `Illuminate\Foundation\Console\Kernel` bootstraps `SetRequestForConsole`, which calls
+   `$app->instance('request', Request::create(config('app.url')))`, so in **every** Artisan command
+   and queue worker `request` IS bound — to a synthetic GET with an empty attribute bag. The `false`
+   comes from the bag. Both halves are now asserted in
+   `test_outside_a_request_nothing_is_suppressed`, which also **could not fail** on its last
+   assertion before (*"Reading the flag BOUND a request into the container"* — nothing in this
+   container does that), so the case was teaching a mechanism while measuring nothing on that line.
+3. *"`$reason` is recorded so the operator-facing log says which limb armed it"* — **only the
+   foreign-row limb logs.** That division is deliberate (the absent-row and unreadable-table limbs
+   are the ordinary *this id names nothing here* cases, and a line per such request is noise), but
+   the docblock stated it as though all four logged. The reason is now passed into that one line's
+   context, which also gives `reason()` a reader outside the test, and the division is stated in
+   both the method and `docs/security/P01-OBSERVABILITY-INVENTORY.md` so the two cannot drift apart
+   quietly.
+
+**AND ONE LIMB WAS DEAD CODE UNTIL ROUND 2 MADE IT LIVE.** The `'unusable id'` arm could not fire:
+`handle()` already answers `deny($request, 'no id')` for a null id before the arming call. It is
+reachable now, and only from the operator's path, which reaches the arming call before any such
+limb exists for it — so round 2 resolved round 1's dead branch as a side effect rather than by
+deleting it.
+
+**ONE TEST THAT FAILED AGAINST A CORRECT IMPLEMENTATION, recorded because it is a harness trap, not
+a defect.** A case asserting "the flag does not leak into another request" read `isArmed()` from the
+test body. Laravel's test client *binds each request into the container and leaves it there*, so a
+static read after the call sees the last request's attribute bag — the assertion was measuring the
+harness. Rewritten to drive a SECOND HTTP request (own-store host order) and assert it sends, plus a
+separate case that calls `app()->forgetInstance('request')` first and asserts the read did not bind
+one back.
 
 ### S39-7 — four cross-tenant writes behind `Route::resource`, and the census that could not see them — **CLOSED**
 
@@ -4122,7 +4207,7 @@ legitimately reaches these screens already holds the name. The one principal a b
 *would* lock out is the platform operator, for whom `isAbleTo()` is false; the shared trait checks
 the operator first, and a test now says so.
 
-### S39-13 — `POST lotteryresult` forges PAID host orders and plants rows in the victim's tenant — **OPEN, #64**
+### S39-13 — `POST lotteryresult` forges PAID host orders and plants rows in the victim's tenant — **CONTAINED on the branch; `LotteryDrawOwnershipGuard` is registered on the `web` group (`bootstrap/app.php`, the `appendToGroup` call naming it) and driven by `tests/Feature/Security/LotteryResultOwnershipTest` and `LotteryTicketWriterTest`. The heading read OPEN, #64 until 2026-12-16, after the guard had shipped**
 
 `LotteryResultController::store():66-193`, reachable from `Route::resource('lotteryresult', …)`, with
 **no permission check** (only `index():32` checks `Manage Lottery Winner`). It takes `selected_codes`
@@ -4146,7 +4231,7 @@ scoped to the methods somebody happened to look at.** An exemption that is true 
 and silent about what matters reads as coverage. All three lottery entries now state which methods
 were read and which were not.
 
-### S39-14 — a customer can forge an auction bid attributed to another customer on another store's product — **OPEN, #65**
+### S39-14 — a customer can forge an auction bid attributed to another customer on another store's product — **CONTAINED on the branch; `AuctionBidIdentityGuard` is registered on the `web` group (`bootstrap/app.php`, the `appendToGroup` call naming it) and driven by `tests/Feature/Security/AuctionBidForgeryTest`. The heading read OPEN, #65 until 2026-12-16, after the guard had shipped**
 
 `POST /{storeSlug}/product-bid` (`['web']`-only group; measured `gatherMiddleware()` is literally
 `["web"]`) →`addProductbidamount:1580-1608`. It checks `auth('customers')->user()` for **presence**
@@ -6725,8 +6810,8 @@ MySQL/PHP disagreement; `resolveManageableUser` keeps the operator-first order a
 | **B-01 MEDIUM** | `getAdminAllSetting()` (`helper.php:728-742`) replaces a non-`admin` user by `User::find($user->created_by)` — for a principal rooted at the operator, the **operator** — and reads the operator's settings in the operator's current store. `POST /setting-form` and `POST /get-email-fields` gate only on `StoreSettingsAccess::permits()` (`Manage Setting`, which the shared `admin` role holds and a self-demoted merchant keeps), so those Settings tabs print the platform's **non-secret** mail, storage and gateway fields; `check_file()` loads the resolved row's storage settings into the request's runtime config. Read, not executed. `Setting` is not a scoped model, so this change cannot reach it. Both skeptics: not refuted; it predates this change and is not worsened by it | **FIXED — subsection i)** (a central helper, so it got its own failing-first test, mutation and review rather than a line in 67b) |
 | B-02 LOW | `User::switchableStores()` still lists the operator's active stores to a root-of-1 principal and offers a control `changeStore()` now refuses; its docblock says it "mirrors that handler's predicate exactly" | **FIXED — subsection i)** |
 | B-03 LOW | `UserController::UserUnable`, `user` branch: `$ownerId = $target->creatorId()` feeds `storeUserCounter()`, returning the operator's store names and per-store staff counts to a root-of-1 principal targeting their own row (the `store` branch was fixed) | **FIXED — subsection i)** |
-| B-08 info | `BulkDeleteTenantGuard`'s roles predicate still reads `created_by = $user->creatorId()`; a root-of-1 principal reaches it only if `PlanModuleCheck:BulkDelete` passes, which depends on the operator's `user_active_modules` rows (data-dependent shield) | OPEN, named |
-| B-12 | the plan-owner reads `User::find($user->creatorId())` (`ProductController.php:617-619`, `ShopifyProductController.php:143-146`, `WoocomProductController.php:101-102`, `helper.php:1829-1832`) apply the operator's plan to a root-of-1 principal — the same class as `Utility`'s storage helpers | OPEN, named |
+| B-08 info | `BulkDeleteTenantGuard`'s roles predicate still reads `created_by = $user->creatorId()`; a root-of-1 principal reaches it only if `PlanModuleCheck:BulkDelete` passes, which depends on the operator's `user_active_modules` rows (data-dependent shield) | **FIXED — subsection p)**: the guard grew a `roles` limb keyed on `merchantTenantRoot()`, and the shield was measured to be no shield (the operator's own activations satisfy `PlanModuleCheck` for a principal rooted at them) |
+| B-12 | the plan-owner reads `User::find($user->creatorId())` (`ProductController.php:617-619`, `ShopifyProductController.php:143-146`, `WoocomProductController.php:101-102`, `helper.php:1829-1832`) apply the operator's plan to a root-of-1 principal — the same class as `Utility`'s storage helpers | **FIXED — subsection p)**: `QuotaOwner::forActor()` at all four sites plus the three `Utility` storage helpers and the theme-media credit-back |
 | A-02 LOW | an EMPTY `current_store` is fail-open for a principal who owns no store, so "clear the stale pointer" is the wrong remediation | **Recorded in f)**: do not NULL a pointer |
 | A-03 / C-09 LOW | the memo is keyed by `creatorId()` alone while the first draft's answer also depended on the principal's class | **FIXED**: one rule for every principal; a test fills the memo with a plain principal rooted at the operator first |
 | A-04 / B-06 / C-08 LOW | stale prose: `TenantRootSinksTest`'s header ("NOT FIXED HERE"), the `ownedStoreIds()` / `admissibleStoreIds()` docblocks, `config/tenancy.php`, `BelongsToStore`, the census docblocks, `resolveManageableUser`'s docblock, this document's own cells | **FIXED** (comments and prose only) |
@@ -6760,9 +6845,9 @@ was stale — noted for the next brief.
 | B-03, B-05, B-06, B-07 LOW | the listings tests had no principal rooted at a non-merchant that is not the operator; the counters' totals were not asserted; the storage tab's render was not asserted; the operator control did not exercise the changed helper | **FIXED**: each added, and the mutants that exploit each are killed |
 | B-09 LOW | `switchableStores()`'s docblock said the type question was "not asked at all" | **FIXED** |
 | A-03, A-04 LOW | the empty settings array is silent for the populations it applies to; the helper fix closes the `$setting` array, not every other read on those screens that keys on `current_store` | recorded: intended, fail-closed, and the second is the "not retroactive" residue of f)/g) |
-| C-02 LOW | `LynomiaChat`'s `EnsureStoreOwnsLink` is an unlisted copy of the `stores.created_by = creatorId()` predicate; shielded in a default install because `PlanModuleCheck:LynomiaChat` resolves the operator's `user_active_modules` rows, which the seed leaves empty | OPEN (first-party package; latent) |
-| C-03 LOW | `OrderNote::authorNameFor()` treats a root of 1 as a tenant, so a self-demoted merchant is shown the operator's display name on notes the operator wrote into their store | OPEN (name only) |
-| B-08 / B-12 / `StoredUpload` / `ProductMediaReclaimer` / `Utility` / `RolePolicy` | as named in h) | OPEN, except `StoredUpload`: **FIXED — subsection k)** |
+| C-02 LOW | `LynomiaChat`'s `EnsureStoreOwnsLink` is an unlisted copy of the `stores.created_by = creatorId()` predicate; shielded in a default install because `PlanModuleCheck:LynomiaChat` resolves the operator's `user_active_modules` rows, which the seed leaves empty | **FIXED — subsection q), and the LOW is CORRECTED there:** executed, the read door issues an `sso_auth_token` into the operator's own Lynomia workspace. The listing was the smaller half |
+| C-03 LOW | `OrderNote::authorNameFor()` treats a root of 1 as a tenant, so a self-demoted merchant is shown the operator's display name on notes the operator wrote into their store | **FIXED — subsection q)** |
+| B-08 / B-12 / `StoredUpload` / `ProductMediaReclaimer` / `Utility` / `RolePolicy` | as named in h) | **ALL FIXED except `ProductMediaReclaimer`**: `StoredUpload` in k); B-08, B-12, `Utility` and `RolePolicy` in p). `ProductMediaReclaimer`'s limb is deliberately left open and must not be re-dispatched — see §f |
 
 **C-01, the shape of the fix and its limits.** The fix is the shared definition once more (`UserPolicy::merchantTenantRoot()`): a merchant and their staff are re-stamped to the merchant as before (the P1-PLT-07
 normalisation, pinned by the sixteen existing `SettingsCreatedByOwnershipTest` cases, all green); the operator needs none; a non-merchant root keeps the writer's own id, outside the pool. **It does not repair
@@ -7070,6 +7155,121 @@ with its reason.
 | reverted, each fix reddens its own case and no other | `ownsRole()` → 2 red; `tenantOwner()`'s fallback → 1 red; the bulk limb → 1 red; `PlanEntitlements`+`ProductController` → 1 red; `Utility` → 1 red |
 
 ---
+
+### q) P1-SEC-67c rows C-02 and C-03 — the last two review findings that were OPEN by name only (2026-12-16)
+
+Both were carried as names for four weeks: one graded LOW, one with no grade at all. **Both were
+executed before anything was changed, and the LOW was wrong about which half mattered.**
+
+#### 1. C-02 — `EnsureStoreOwnsLink`: the "unlisted copy" was an SSO grant into the operator's workspace
+
+The row describes the defect as *an unlisted copy of the `stores.created_by = creatorId()`
+predicate*, i.e. a consistency observation, and grades it LOW on a shield: `PlanModuleCheck:
+LynomiaChat` resolves the operator's `user_active_modules` rows, which the seed leaves empty.
+
+**The consistency observation was correct and the grade was about the smaller half.**
+`LynomiaDemotedMerchantStoreOwnershipTest` drives both doors as a merchant who used the product's
+own supported self-demotion, with `current_store` pointed at a store the platform operator created:
+
+| door | measured, before the fix |
+|---|---|
+| `POST /lynomia/connect/provision` | **302, and a real `lynomia_store_links` row created on the OPERATOR's store** with the demoted merchant's `owner_user_id`. `store_id` is UNIQUE, so it also leaves the operator permanently unable to connect their own store |
+| `GET /lynomia/open` | **302 to `<base>/app/login?email=…&sso_auth_token=…`** — a single sign-on **credential** for the platform operator's own Lynomia workspace |
+
+The read door is the worse one and the row does not mention it. The disposition cell above is
+corrected rather than merely ticked, because a grade that survives its own closure teaches the next
+reader the wrong triage.
+
+**WHAT WAS DONE.** `$ownerId = (int) $user->creatorId()` became
+`UserPolicy::merchantTenantRoot($user)`, with `UserPolicy::isOperator()` falling back to the
+operator's own key and a `null` refusing. **The operator fallback is not a special case bolted on; it
+is the same number** — a super admin's row is not type `admin`, so `merchantTenantRoot()` answers
+`null` for them too, and a bare substitution would have locked the platform out of its own store,
+whereas `creatorId()` already returned `$this->id` for `admin` AND `super admin` alike. So the
+operator's answer is byte-identical, a merchant's is byte-identical, their staff's is byte-identical,
+and the only answer that changes is the one for a principal with no merchant tenant at all. The
+middleware's header previously stated `creatorId()`'s behaviour **as the design**; that paragraph is
+now followed by why it was the wrong identity.
+
+This is the one vendored package the project's boundaries permit editing (CLAUDE.md §2 excepts
+first-party `LynomiaChat`), so the fix is at the door rather than wrapped around it.
+
+**Evidence.** 5 cases / 14 assertions, all green. Revert-checked: with `creatorId()` restored,
+**2 failed / 3 passed** — exactly the two finding cases, with all three controls (an undemoted
+merchant provisioning their own store, a merchant's staff reaching the merchant's store, the operator
+provisioning their own store) still green, which is what says the fix is a narrowing and not a
+lockout. The whole `tests/Feature/Lynomia/` directory then ran **739 passed / 8,488 assertions**.
+
+**THE PRECONDITION, STATED SO NOBODY RE-GRADES THIS FROM THE CODE ALONE.** Reaching it needs
+`current_store` pointing at an operator store, and `StoreController::changeStore()` refuses a demoted
+row (P1-SEC-67b) while an undemoted merchant does not own that store either — so the pointer arrives
+**out of band**, which is the stale and contaminated population P1-SEC-66 records, and which the test
+therefore writes directly. Closed for legacy and out-of-band rows rather than against a live product
+path, and closed anyway because leaving one unlisted copy of a predicate the rest of the application
+has standardised is how the class comes back.
+
+**THE COST IS NOT ZERO, AND THE FIRST DRAFT OF THE MIDDLEWARE'S HEADER SAID IT WAS.** It claimed
+*"their staff's is byte-identical … and the only answer that changes is the one for a principal with
+no merchant tenant at all"* — a sentence that reads as a complete cost statement and is not one. The
+independent tenancy review of this fix found the population it misses: **the staff of a self-demoted
+merchant** lose this module's screens for their own employer's store. Their `created_by` still names
+the employer, so `creatorId()` matched `Store.created_by` and they passed; `merchantTenantRoot()`
+answers null because the employer's row is no longer type `admin`, and they are not the operator.
+
+**Accepted, and it is the fork the owner already holds, widened by one module.** The identical
+population already loses `getAdminAllSetting()` — subsection i) records that as an owner decision
+pending. It fails closed, so it is an availability regression and not a hole. The alternative —
+permitting a root that is merely *not the operator* — is a LOCAL re-derivation of the tenant-root
+rule the rest of the application has standardised on, which is how this class came back the last
+three times. So it is accepted, stated in the header, and **measured in both directions**:
+`test_the_cost_staff_of_a_self_demoted_merchant_are_refused` beside the existing control that staff
+of an undemoted merchant still pass. A cost nothing measures is a cost the next reader rediscovers
+as a bug report.
+
+**THE SAME NARROWING HAS A DISPLAY COST AT C-03 AND IT IS MEASURED TOO.** `merchantTenantRoot()` is
+null on both sides for a demoted employer and their staff, and a null root on either side refuses —
+deliberately, because `null === null` would have been the C-03 defect again in a new spelling. So
+staff of a self-demoted merchant stop seeing their employer's name on notes the employer wrote.
+Display only; `test_the_cost_staff_of_a_self_demoted_merchant_are_not_shown_the_employers_name`
+pins it.
+
+**AND ONE ORPHANED DOCBLOCK, which is the stale-citation class arriving as a misplaced block rather
+than a wrong line number.** `OrderNote`'s P2-04-6 header documented `authorNameFor()` and sat above
+`timelineTone()` two methods higher — `timelineTone()` had been inserted between them with a docblock
+of its own — so it read as *that* method's contract, and it still stated `creatorId()` as the tenant
+rule, i.e. the rule C-03 had just replaced. A reader who found the orphan first learned the
+superseded rule from it. Moved to its method and the sentence corrected; the NULL-is-common
+paragraph it carries is the only place the common answer is explained, so it was moved rather than
+deleted.
+
+**Three harness traps hit on the way, all recorded in the test and all instances of what CLAUDE.md
+already warns about.** (1) The operator control failed as *"locked out of their own store"* against
+**unfixed** code, because `XSS::handle()`'s updater gate redirects a `super admin` under
+`RefreshDatabase` — fixed by extending `SecurityTestCase` for `satisfyUpdaterGate()`. (2) A
+`UniqueConstraintViolationException` on `permission_role`, because the harness's `entitle()` already
+grants all eight permissions and the extra grant inserted a duplicate pair. (3) Both merchant
+controls then went red with `'Permission denied '` — a message naming the **wrong gate**: the refusal
+was `PlanModuleCheck`, because `SecurityTestCase::setUp()`'s `satisfyUpdaterGate()` calls
+`ModuleFacade::allModules()`, which is `Cache::rememberForever`, so the module list memoised EMPTY
+**before** the harness wrote its `add_on_managers` row. `Cache::flush()` after the boot fixes it.
+That is CLAUDE.md §1's cache-memoisation trap arriving exactly as written.
+
+#### 2. C-03 — `OrderNote::authorNameFor()`
+
+The row is accurate and had no grade. `authorNameFor()` compared `$author->creatorId()` with
+`$viewer->creatorId()`, so a self-demoted merchant — whose `creatorId()` is the platform operator's
+id — was shown the operator's display name on notes the operator wrote into their store.
+
+**WHAT WAS DONE.** `merchantTenantRoot()` on both sides, behind two limbs that are stated in the
+method's docblock rather than inferred: an operator short-circuit, and self-authorship (a principal
+is always shown their own name). **A null root on EITHER side is a refusal, not a match** — two
+principals with no merchant tenant are not thereby in the same one, and `null === null` would have
+been the whole defect again in a new spelling.
+
+**Evidence.** `OrderNoteAuthorTest` **13 passed / 48 assertions** with two new cases. Revert-checked
+to `creatorId()`: **1 failed / 12 passed**, the one being
+`a demoted merchant is not shown the operators name` — so the existing twelve could not have caught
+it, which is why the row survived four weeks.
 
 ## P1-SEC-72 — the image-upload helper stored any file under the client's own extension, and its first caller needs only a registration — **FIXED ON THE BRANCH 2026-11-18, in two commits (the fix, then the corrections its independent review asked for); nothing is deployed; what is already on the server is the owner's to look at**
 

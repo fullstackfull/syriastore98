@@ -115,7 +115,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 458 lines
+### `warning` — 459 lines
 
 > **[2026-12-07, INTEGRATION, p-h-saas] 445 -> 447, TWO LINES, RE-DERIVED BY THE INSTRUMENT.**
 > Lane p-h-saas documented two new `warning` rows (SaaS/operator surfaces). The heading is the
@@ -666,6 +666,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Middleware/DisabledModuleRouteGuard.php` | Disabled-module payment return refused. |
 | `app/Http/Middleware/FlashedMessageSafety.php` | an exception object was flashed to a session and was replaced before it could be rendered |
 | `app/Http/Middleware/LotteryDrawOwnershipGuard.php` | lottery draw refused |
+| `app/Http/Middleware/ModuleOrderMutationGuard.php` | Webhook withheld: the payload would have described an order in another store |
 | `app/Http/Middleware/ModuleOrderMutationGuard.php` | module order mutation refused |
 | `app/Http/Middleware/ModuleResourceOwnershipGuard.php` | module resource mutation refused |
 | `app/Http/Middleware/RefuseCrossStoreCustomerSession.php` | refused a storefront sign-in that resolved a customer of another store |
@@ -953,6 +954,29 @@ and is charged without it, and will ask why.
 when a shopper disputes a gateway-paid total, alongside
 `tests/Feature/Commerce/RewardRedemptionGatewayReturnGateTest`, which drives the A-then-B scenario on
 four rails with raw ledger rows and pins the matching-customer control byte for byte.
+
+---
+
+### The row added 2026-12-16 (`S39-6`, a webhook that would have described another store's order)
+
+`app/Http/Middleware/ModuleOrderMutationGuard.php` — *Webhook withheld: the payload would have described an order in another store*
+
+**Why it exists.** `AuctionOrdersController`'s status change authorises the id against
+`auction_product_orders` and then hands the SAME integer to `Order::order_detail()`, the **host**
+table, whose id sequence is independent — so the outbound webhook body carried another tenant's
+billing and delivery name, address, email, telephone, line items and totals. Measured on the wire
+before the fix. The containment is a **suppression, not a refusal**: the merchant's status change on
+their own auction order still completes, and only the outbound copy is withheld, because refusing
+would false-deny on every id collision across the two sequences — which is frequent and is why the
+work queue's own entry said the fix belonged at the leak rather than at the guard.
+
+| | |
+|---|---|
+| **destination** | the application log, the same channel and retention as every other row here. No new sink, no new channel. |
+| **reader** | whoever audits whether an outbound integration ever described a row outside the caller's tenant, and a merchant support case asking why a configured webhook did not fire for one status change. It carries `route`, `row_id`, `host_table` and `actor_id` — the two sides of the decision and who drove it. |
+| **why it is a `warning` and not `info`** | It marks a control refusing something that would otherwise have left the platform. On a healthy tenant it is never reached: it fires only when an auction order id collides with a host order id belonging to a different store, which is a provable cross-tenant read, not a configuration mistake. |
+| **it cannot become noise** | Only the `auction-order-status-change/{id}` target carries `host_order_table`, so one route can reach it — on the merchant path AND, since the second round, on the platform operator's, which the first round's operator short-circuit had exempted. The other three arming conditions — an unusable id, an unreadable table, no host row — are deliberately silent: they are the ordinary absent-row cases and withholding the webhook is the whole of the answer, so logging them would turn a routine 404-shaped request into a line a human is asked to read. |
+| **the message carries no apostrophe, on purpose** | `SecurityLogInventoryTest` keys this inventory on `(file, message)` and captures the message with `[^'"]{10,200}`, so an escaped apostrophe truncates the captured text at the backslash and the documented row reads as a sentence fragment. The first draft was *"another store's order"*; it is now *"an order in another store"*. The census's own shape decided the wording, which is the same lesson as the `GAP-280` row below whose message had to become a constant. |
 
 ---
 
