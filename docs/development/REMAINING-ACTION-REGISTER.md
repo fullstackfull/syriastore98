@@ -15,14 +15,27 @@ It supersedes nothing. `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` stays the matri
 
 | # | Action | Who |
 |---|---|---|
-| H1 | Work `.github/SECURITY-DIFF-REVIEW.md` against its 18-item pack, then add `SECURITY-DIFF-REVIEW: completed` on its own line to PR #144's body | a person, not an assistant |
-| H2 | An **independent** financial review against its 12-item pack | a second person |
+| H1 | Work `.github/SECURITY-DIFF-REVIEW.md` against its 18-item pack, then add `SECURITY-DIFF-REVIEW: completed` on its own line to the body of the OPEN pull request to `main` | a person, not an assistant |
+| H2 | An **independent** financial review against its pack | a second person |
+
+**THE PR NUMBER IN H1 MOVES AND THIS TABLE NAMED A MERGED ONE — READ THE OPEN PR, NOT THIS CELL.**
+Measured 2026-12-16: **#144 is merged** (`merged_at` 2026-12-15, by `fullstackfull`) and so is
+**#153**, which was this same branch and whose merge commit `3ca855bd1` is an ancestor of `main`.
+The live pull request is **#154**, opened 2026-12-16 from `claude/admiring-goldberg-74e7u4` @
+`27226c8d2` onto `main` with the eight commits that sit above it. **Both #144 and #153 were merged by
+the owner with ZERO standalone `SECURITY-DIFF-REVIEW: completed` lines in their bodies** — recorded
+as a fact about what happened, not as a precedent an assistant may follow: §1's rule binds
+assistants and the owner is not an assistant. H1 and H2 are therefore still open, and the pack
+counts below are the thing to re-read.
 
 **Measured 2026-12-13** on PR #144 at head `16428c50a` (`state=open`, `merged=false`,
 `mergeable=true`, `mergeable_state=unstable`): **0 reviews**, **0** standalone unfenced
 `SECURITY-DIFF-REVIEW: completed` lines, security pack **18 unticked / 0 ticked**, financial pack
 **12 unticked / 0 ticked**. That is an anchored reading, not a standing fact — re-read the PR
-rather than quoting this line. No
+rather than quoting this line. **AND IT IS NOW THREE DAYS STALE IN EVERY FIELD, WHICH IS THE
+PARAGRAPH'S OWN POINT ARRIVING: that PR is merged, and the financial pack is no longer 12.** The
+2026-12-16 reading is in the cell above and the pack counts are read from the files, not from here
+— `FINAL-FINANCIAL-REVIEW-EVIDENCE.md` gained `GAP-1425` and `GAP-1426` that day. No
 assistant may tick either, record either, or merge past either. These two gates are the whole of what
 holds the `main` merge; the automated checks are a separate question and are measured at the head,
 never quoted from a document.
