@@ -389,11 +389,30 @@ class BareKeyProductReadClassificationTest extends TestCase
          * the cross-store variant-name disclosure this change closed, and nothing else in the
          * suite would say so.
          */
+        /*
+         * THE VARIANT PREDICATES ARE ONE CHAIN NEEDLE AND NOT THREE PRESENCE CHECKS, AND THE
+         * REASON IS A HOLE AN INDEPENDENT REVIEW FOUND IN THE THREE-CHECK VERSION (2026-12-16).
+         * Every needle here is a substring test over a 765-line method body, so three needles
+         * written as `->where('product_id', ...)`, `->where('store_id', ...)` and the subject ask
+         * only whether those strings occur SOMEWHERE in `show()` — not whether they occur on the
+         * SAME statement. `show()` already holds a sibling store predicate,
+         * `Product::where('store_id', $orderModel->store_id)` for the exchange catalogue; today it
+         * is spelled with `::` and the leading `->` keeps the needles apart by luck. Rewrite that
+         * one line as `Product::query()->where('store_id', $orderModel->store_id)` — an ordinary,
+         * behaviour-preserving tidy-up — and the store needle would be satisfied by the sibling
+         * while the variant lookup's own `store_id` predicate could be DELETED with this ratchet
+         * still green. That is this project's central hazard, a control that passes for the wrong
+         * reason, arriving inside the control built to prevent it. Spelling the whole chain as one
+         * needle closes it: the text can only be satisfied by the variant lookup itself, because
+         * no other statement in the method is that statement. Proved by driving both halves —
+         * deleting the store predicate from the chain reddens this, and so does deleting it AFTER
+         * rewriting the sibling as `Product::query()->where(...)`, which is the case the three
+         * separate needles missed.
+         */
         'app/Http/Controllers/OrderRefundController.php::show()' => [
             '$this->findOrderInCurrentStore($order[\'id\'])',
             '$this->resolveVariantIdsFromOrder($orderModel)',
-            '->where(\'product_id\', $product->id)',
-            '->where(\'store_id\', $orderModel->store_id)',
+            'ProductVariant::where(\'id\', $variantId) ->where(\'product_id\', $product->id) ->where(\'store_id\', $orderModel->store_id) ->first()',
         ],
 
         // SEAM_REFUSES — each spelled as that seam really writes it.
@@ -595,7 +614,22 @@ class BareKeyProductReadClassificationTest extends TestCase
                 }
             }
 
+            /*
+             * THE BODY IS WHITESPACE-NORMALISED, AND SO IS EVERY NEEDLE, so that a control may be
+             * written as the CHAIN it really is rather than as the separable fragments it happens
+             * to be split across lines as. Without this a multi-line statement can only be pinned
+             * one `->where()` at a time, and a per-fragment pin asks whether the text occurs
+             * somewhere in the method rather than whether it occurs on the statement the
+             * disposition rests on — see the `OrderRefundController::show()` entry above for the
+             * hole that opened. Collapsing runs of whitespace on BOTH sides leaves every
+             * single-line needle matching exactly as before (they contain no whitespace runs to
+             * collapse) and makes a chain needle expressible at all.
+             */
+            $normalisedBody = (string) preg_replace('/\s+/', ' ', $bodies[$method]);
+
             foreach ($required as $text) {
+                $text = (string) preg_replace('/\s+/', ' ', $text);
+
                 /*
                  * `assertTrue(str_contains(...))` rather than `assertStringContainsString`, measured:
                  * the latter puts the whole 765-line method body in the diff and PHPUnit then prints
@@ -603,7 +637,7 @@ class BareKeyProductReadClassificationTest extends TestCase
                  * the reader. A refusal that does not name its reason is this project's own rule
                  * arriving in a test's output.
                  */
-                $this->assertTrue(str_contains($bodies[$method], $text),
+                $this->assertTrue(str_contains($normalisedBody, $text),
                     "THE CONTROL IS GONE FROM `$relative::$method()`.\n\n"
                     . "Missing: " . $text . "\n\n"
                     . "These sites were classified safe BECAUSE of it:\n  "

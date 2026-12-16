@@ -115,7 +115,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 460 lines
+### `warning` — 461 lines
 
 > **[2026-12-16, INTEGRATION] 458 -> 460, AND THE WAY IT NEARLY LANDED AT 459 IS THE REASON THIS
 > NOTE EXISTS: TWO BRANCHES BUMPED THIS HEADING TO THE SAME VALUE AND GIT MERGED THEM SILENTLY.**
@@ -576,6 +576,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/OrderRefundController.php` | Refund cancellation refused: the record does not match the order |
 | `app/Http/Controllers/OrderRefundController.php` | Refund restock skipped a line with an unusable quantity |
 | `app/Http/Controllers/OrderRefundController.php` | Refund restock clamped to the units the order lines lost |
+| `app/Http/Controllers/OrderRefundController.php` | Refund screen could not resolve the variant the order names; the line shows the product name |
 | `app/Http/Controllers/OtpIntegrationController.php` (1 of 2) | OTP test refused: the provider address is not a permitted outbound host. |
 | `app/Http/Controllers/OtpIntegrationController.php` (2 of 2) | OTP test refused: the provider address is not a permitted outbound host. |
 | `app/Http/Controllers/OtpIntegrationController.php` | OTP test failed with an exception. |

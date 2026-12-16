@@ -719,9 +719,17 @@ class OrderRefundController extends Controller
                          * independent auto-increment sequences over one shared database — so the
                          * numbers collide as a matter of arithmetic rather than of attack. The read
                          * therefore returned a variant of a DIFFERENT product, and
-                         * `ProductVariant` is absent from `config/tenancy.php`'s `scoped_models`
-                         * exactly like `Product`, so `StoreScope::isActiveFor()` short-circuits and
-                         * no predicate is added for ANY principal: the row could be another
+                         * `ProductVariant` CARRIES NO `StoreScope` AT ALL. It is absent from
+                         * `config/tenancy.php` entirely and the model is `use HasFactory, Cachable;`
+                         * with no `BelongsToStore` — so this is NOT the `Product` case, where a
+                         * scope IS registered and `StoreScope::isActiveFor()` short-circuits it to
+                         * nothing. The CONCLUSION is identical, no predicate for ANY principal, and
+                         * the MECHANISM is not: `getGlobalScopes()` answers `[]` here and the
+                         * misleading `[StoreScope]` there, so a reader who checks it gets a
+                         * straight answer on this model and a trap on the other. Measured in both
+                         * directions 2026-12-16, after an independent review of this very fix found
+                         * this comment asserting the `Product` mechanism of a model that has none.
+                         * Either way the row could be another
                          * STORE's, and its `variant` string was printed on this merchant's screen.
                          * Where no row carried the number at all, `$product->variant` on null
                          * raised and the screen was lost — the failure a merchant actually hits.
@@ -743,6 +751,27 @@ class OrderRefundController extends Controller
                          * NOTE IT NO LONGER REASSIGNS `$product`. The old line overwrote the
                          * Product with a ProductVariant, so every later reader of `$product` in
                          * this loop would have been reading the wrong model.
+                         *
+                         * WHAT IT COSTS THE PLATFORM OPERATOR — WRITTEN DOWN HERE BECAUSE
+                         * `RefundStock()` WRITES ITS OWN COST DOWN AND THIS DID NOT.
+                         * `getCurrentStore()` answers store 1 for a `super admin` whose
+                         * `current_store` is empty, so an operator reading store 7's refund screen —
+                         * which `OrderDocumentAccessGuard` admits them to, and which
+                         * `Order::order_detail()` serves unscoped — resolves no order through
+                         * `findOrderInCurrentStore()` and loses the variant suffix, exactly as the
+                         * inspection column, the entitlement block and the exchange panel beside it
+                         * already degrade. For a DISPLAY door that is the safe direction, and it is
+                         * still a real capability cost rather than a no-op: the route back is to
+                         * switch `current_store`, not to widen the predicate.
+                         *
+                         * AND THE UNRESOLVED-VARIANT BRANCH NO LONGER REFUSES IN SILENCE.
+                         * `product_variants.store_id` is nullable, carries no foreign key, and
+                         * GAP-237 records it drifting — so a LEGITIMATE legacy row can fail this
+                         * predicate. The restock door logs that case loudly; this one said nothing,
+                         * so a merchant learned of a drifted row only when stock failed to move,
+                         * which is the late signal. The warning below fires only where the order
+                         * NAMED a variant and it did not resolve. An ordinary line with no variant
+                         * is not that case and stays quiet.
                          */
                         $variantId = $returnVariantIds[(string) $productRefundId] ?? null;
 
@@ -750,6 +779,15 @@ class OrderRefundController extends Controller
                             ->where('product_id', $product->id)
                             ->where('store_id', $orderModel->store_id)
                             ->first();
+
+                        if ($variantId !== null && $variantRow === null) {
+                            \Log::warning('Refund screen could not resolve the variant the order names; the line shows the product name', [
+                                'store_id' => $orderModel->store_id,
+                                'order_id' => $orderModel->id,
+                                'product_id' => $product->id,
+                                'variant_id' => $variantId,
+                            ]);
+                        }
 
                         if ($variantRow !== null) {
                             $productName = $productName . ' - ' . $variantRow->variant;
