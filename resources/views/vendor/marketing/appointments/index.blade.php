@@ -73,7 +73,7 @@
             <div class="col-xl-4 card">
                 <div class="card-body ">
                     <h4 class="">{{ __('Appointments') }}</h4>
-                    <small>{{ __('This data is only for current month ') }}</small>
+                    <small>{{ __('This data is only for current month') }}</small>
                     <ul class="event-cards list-group list-group-flush mt-3 w-100 ">
                         @foreach ($arrayJson as $appointment)
                             @php

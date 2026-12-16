@@ -1114,7 +1114,7 @@
                             <div class="subtitle">
                                 {{ __('SOLID FOUNDATION')}}
                             </div>
-                            <h2>  {{ __('A style theme, together with a dedicated Laravel backend ')}} <b> {{ __('and an intuitive mobile app')}} </b></h2>
+                            <h2>  {{ __('A style theme, together with a dedicated Laravel backend')}} <b> {{ __('and an intuitive mobile app')}} </b></h2>
                         </div>
                         <p> {{ __('gives your business an unfair advantage. The package doesn’t just provide you with everything you need to start selling online. It gives you a solid foundation for an eCommerce business for years to come.”')}} </p>
                         <div class="btn-group">
@@ -1167,7 +1167,7 @@
                             <div class="subtitle">
                                 {{ __('SOLID FOUNDATION')}}
                             </div>
-                            <h2>  {{ __('A style theme, together with a dedicated Laravel backend ')}} <b> {{ __('and an intuitive mobile app')}} </b></h2>
+                            <h2>  {{ __('A style theme, together with a dedicated Laravel backend')}} <b> {{ __('and an intuitive mobile app')}} </b></h2>
                         </div>
                         <p> {{ __('gives your business an unfair advantage. The package doesn’t just provide you with everything you need to start selling online. It gives you a solid foundation for an eCommerce business for years to come.”')}} </p>
                         <div class="btn-group">
@@ -1221,7 +1221,7 @@
                             <div class="subtitle">
                                 {{ __('SOLID FOUNDATION')}}
                             </div>
-                            <h2>  {{ __('A style theme, together with a dedicated Laravel backend ')}} <b> {{ __('and an intuitive mobile app')}} </b></h2>
+                            <h2>  {{ __('A style theme, together with a dedicated Laravel backend')}} <b> {{ __('and an intuitive mobile app')}} </b></h2>
                         </div>
                         <p> {{ __('gives your business an unfair advantage. The package doesn’t just provide you with everything you need to start selling online. It gives you a solid foundation for an eCommerce business for years to come.”')}} </p>
                         <div class="btn-group">
@@ -1275,7 +1275,7 @@
                             <div class="subtitle">
                                 {{ __('SOLID FOUNDATION')}}
                             </div>
-                            <h2>  {{ __('A style theme, together with a dedicated Laravel backend ')}} <b> {{ __('and an intuitive mobile app')}} </b></h2>
+                            <h2>  {{ __('A style theme, together with a dedicated Laravel backend')}} <b> {{ __('and an intuitive mobile app')}} </b></h2>
                         </div>
                         <p> {{ __('gives your business an unfair advantage. The package doesn’t just provide you with everything you need to start selling online. It gives you a solid foundation for an eCommerce business for years to come.”')}} </p>
                         <div class="btn-group">
@@ -1329,7 +1329,7 @@
                             <div class="subtitle">
                                 {{ __('SOLID FOUNDATION')}}
                             </div>
-                            <h2>  {{ __('A style theme, together with a dedicated Laravel backend ')}} <b> {{ __('and an intuitive mobile app')}} </b></h2>
+                            <h2>  {{ __('A style theme, together with a dedicated Laravel backend')}} <b> {{ __('and an intuitive mobile app')}} </b></h2>
                         </div>
                         <p> {{ __('gives your business an unfair advantage. The package doesn’t just provide you with everything you need to start selling online. It gives you a solid foundation for an eCommerce business for years to come.”')}} </p>
                         <div class="btn-group">
