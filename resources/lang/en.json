@@ -8404,5 +8404,6 @@
     "A customisation charge must be a positive amount, or empty for no charge.": "A customisation charge must be a positive amount, or empty for no charge.",
     "An option charge must be a positive amount, or empty for no charge.": "An option charge must be a positive amount, or empty for no charge.",
     "(+:amount)": "(+:amount)",
-    "+:amount per item": "+:amount per item"
+    "+:amount per item": "+:amount per item",
+    "Prices and markets": "Prices and markets"
 }

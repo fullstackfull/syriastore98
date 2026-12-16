@@ -8369,5 +8369,6 @@
     "A customisation charge must be a positive amount, or empty for no charge.": "يجب أن تكون رسوم التخصيص مبلغًا موجبًا، أو فارغة إذا كان بلا رسوم.",
     "An option charge must be a positive amount, or empty for no charge.": "يجب أن تكون رسوم الخيار مبلغًا موجبًا، أو فارغة إذا كان بلا رسوم.",
     "(+:amount)": "(+:amount)",
-    "+:amount per item": "+:amount لكل قطعة"
+    "+:amount per item": "+:amount لكل قطعة",
+    "Prices and markets": "الأسعار والأسواق"
 }
