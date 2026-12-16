@@ -95,7 +95,25 @@ use Tests\TestCase;
  * `Census::sites()`, `unsafeByShape()`, `bladeFiles()` and `scannableFiles()` on this tree before
  * this paragraph was written, which is the step the note further down records being skipped.
  *
- * **1,988 of the 2,385 raw-print sites are safe by shape. 397 are named here**, out of 1,464 Blade
+ * SUPERSEDED READING [pre P06-06 slice 4]: *"1,988 of the 2,385 raw-print sites are safe by shape.
+ * 397 are named here, out of 1,464 Blade files of which 509 hold a raw print at all."*
+ *
+ * **2026-12-16 — `P06-06` SLICE 4, THE PREMIUM OPERATOR REGISTERS: ONE new view, ZERO new sites,
+ * and this is the shape where a reader expects the opposite.** The view is
+ * `resources/views/layouts/includes/store-syria-premium-operator.blade.php`, the include that links
+ * the slice's new stylesheet — the sibling of `layouts/includes/store-syria-ds.blade.php`. It was
+ * READ rather than inferred from the completeness limb being green: its whole body is one `<link>`
+ * whose two values go through `{{ asset(...) }}` and
+ * `{{ \App\Support\Ui\DesignSystemAssets::version(...) }}`, and it holds no `{!!`, no `{{{` and no
+ * `<script>` at all. So `bladeFiles` is the ONLY figure that moves, 1,464 -> 1,465, and
+ * `scannableFiles` 509, `sites` 2,385, `unsafe` 397 and safe-by-shape 1,988 all stand, each
+ * re-measured by the assertions below rather than assumed. THE SLICE ALSO REWROTE THREE OPERATOR
+ * VIEWS END TO END — `superadmin/host_claims`, `superadmin/security_log` and
+ * `superadmin/platform_incidents/index`, about 400 changed lines between them — and not one of the
+ * three is new and not one gained a raw print, which is the half of a diff this size a reader
+ * expects to move here and which does not.
+ *
+ * **1,988 of the 2,385 raw-print sites are safe by shape. 397 are named here**, out of 1,465 Blade
  * files of which 509 hold a raw print at all.
  *
  * **2026-12-15 — `PRICE-002`'s MARKETS AXIS: the Blade total is 1,464 and NOTHING ELSE MOVED.** Two
@@ -1773,7 +1791,19 @@ final class UnescapedOutputCensusTest extends TestCase
            `<script>` interpolates no markup at all (it calls `form.submit()` on a change event).
            So `scannableFiles`, `sites`, `unsafe` and safe-by-shape are all re-measured below rather
            than assumed, and only this count moves. */
-        $this->assertSame(1464, count(Census::bladeFiles($this->root())),
+        /* 1,464 -> 1,465 [2026-12-16, lane premium-superadmin, `P06-06` slice 4]: ONE new view,
+           `resources/views/layouts/includes/store-syria-premium-operator.blade.php` -- the include
+           that links the new premium-operator stylesheet, the sibling of
+           `layouts/includes/store-syria-ds.blade.php`. IT HOLDS ZERO RAW PRINTS, READ rather than
+           inferred from the completeness limb above being green: its whole body is one `<link>`
+           whose two values go through `{{ asset(...) }}` and `{{ \App\Support\Ui\DesignSystemAssets::version(...) }}`,
+           and it contains no `{!!`, no `{{{` and no `<script>` at all. So `scannableFiles`, `sites`,
+           `unsafe` and safe-by-shape all stand still -- each re-measured below rather than assumed
+           -- and only this count moves. RE-MEASURED, not summed: `count(Census::bladeFiles())` on
+           this tree answers 1,465 directly. THE THREE RECOMPOSED OPERATOR VIEWS OF THAT SLICE ARE
+           MODIFICATIONS, NOT ADDITIONS, so they contribute nothing here, which is the half a
+           reader of a 400-line diff would expect to move and does not. */
+        $this->assertSame(1465, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
         /* 503 -> 505 ON 2026-12-06 AT INTEGRATION, AND THIS ONE IS NOT ARITHMETIC. Two of the eight
            new views DO hold a raw print, which is the question this census exists for, so both were

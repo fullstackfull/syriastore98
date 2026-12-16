@@ -1,0 +1,208 @@
+{
+  "record": "P06-06 slice 4 — the three recomposed operator registers, measured after the redesign",
+  "why": "Addendum C's premium role-appropriate design clause. Slices 1-3 closed CONTRAST on this surface; this slice is COMPOSITION. The contrast figures below read PASS BEFORE this slice too, on the same harness with the same flags, which is the point rather than a disappointment: a clean contrast sheet is not evidence about composition. What the redesign is asserted by is tests/Unit/Ui/OperatorRegisterCompositionTest and tests/Feature/Ui/OperatorRegisterCompositionRendersTest, not by these captures.",
+  "measuredAt": "2026-12-16",
+  "branch": "lane/premium-superadmin",
+  "harness": "tests/Support/bin/measure-superadmin-premium-live.cjs (unmodified)",
+  "invocation": "node tests/Support/bin/measure-superadmin-premium-live.cjs --base http://127.0.0.1:8777 --surfaces /platform/host-claims,/platform/security-log,/platform/incidents --shots --out docs/development/phase-6/evidence/p06-06",
+  "settings": {
+    "APP_DEBUG": false,
+    "DEBUGBAR_ENABLED": false,
+    "debugBarExclusion": "by ancestor (.phpdebugbar), never by subtracting a constant",
+    "viewport": "1440x1000",
+    "deviceScaleFactor": 2,
+    "fullPage": true,
+    "database": "sqlite database/p2dev.sqlite, seeded by database/seed-p2dev.php",
+    "principal": "operator@example.test (users.type = 'super admin')"
+  },
+  "totals": {
+    "surfacesRequested": 3,
+    "combinations": 4,
+    "cellsMeasured": 12,
+    "cellsExpected": 12,
+    "premiseFailures": 0,
+    "unreachable": 0,
+    "contrastFindings": 0,
+    "contrastGroups": 0,
+    "offOriginRequestsAborted": 48,
+    "result": "PASS",
+    "exitCode": 0,
+    "distinctCaptureHashes": 12
+  },
+  "limits": [
+    "SQLite under CACHE_STORE=file, not the production MySQL. Nothing measured here is schema-sensitive.",
+    "No human visual acceptance. CLAUDE.md records Phase 06 as engineering under way, not authorised to merge or release.",
+    "Contrast only. This harness measures text, control-label and icon contrast; it has no instrument for composition, which is why the composition claim is carried by the two test files named above and not by this record.",
+    "Three of the 46 declared operator views that map to a file. The other 43 are unmeasured for composition and unrecomposed."
+  ],
+  "surfaces": [
+    {
+      "surface": "/platform/host-claims",
+      "view": "resources/views/superadmin/host_claims.blade.php",
+      "captures": [
+        "platform_host_claims__light-en.png",
+        "platform_host_claims__dark-en.png",
+        "platform_host_claims__light-ar.png",
+        "platform_host_claims__dark-ar.png"
+      ],
+      "cells": {
+        "light-en": {
+          "theme": "light",
+          "dir": "ltr",
+          "backgroundMeasured": "rgb(249, 250, 251)",
+          "textFindings": 0,
+          "controlFindings": 0,
+          "controlsMeasured": 2,
+          "iconFindings": 0,
+          "iconsMeasured": 0,
+          "captureSha256Prefix": "f6c7e3f54b293ac7"
+        },
+        "dark-en": {
+          "theme": "dark",
+          "dir": "ltr",
+          "backgroundMeasured": "rgb(34, 36, 44)",
+          "textFindings": 0,
+          "controlFindings": 0,
+          "controlsMeasured": 2,
+          "iconFindings": 0,
+          "iconsMeasured": 0,
+          "captureSha256Prefix": "0dc51a4d18ee586d"
+        },
+        "light-ar": {
+          "theme": "light",
+          "dir": "rtl",
+          "backgroundMeasured": "rgb(249, 250, 251)",
+          "textFindings": 0,
+          "controlFindings": 0,
+          "controlsMeasured": 2,
+          "iconFindings": 0,
+          "iconsMeasured": 0,
+          "captureSha256Prefix": "a21caace0f6538b4"
+        },
+        "dark-ar": {
+          "theme": "dark",
+          "dir": "rtl",
+          "backgroundMeasured": "rgb(34, 36, 44)",
+          "textFindings": 0,
+          "controlFindings": 0,
+          "controlsMeasured": 2,
+          "iconFindings": 0,
+          "iconsMeasured": 0,
+          "captureSha256Prefix": "d5ee0fde1c956a4d"
+        }
+      }
+    },
+    {
+      "surface": "/platform/security-log",
+      "view": "resources/views/superadmin/security_log.blade.php",
+      "captures": [
+        "platform_security_log__light-en.png",
+        "platform_security_log__dark-en.png",
+        "platform_security_log__light-ar.png",
+        "platform_security_log__dark-ar.png"
+      ],
+      "cells": {
+        "light-en": {
+          "theme": "light",
+          "dir": "ltr",
+          "backgroundMeasured": "rgb(249, 250, 251)",
+          "textFindings": 0,
+          "controlFindings": 0,
+          "controlsMeasured": 1,
+          "iconFindings": 0,
+          "iconsMeasured": 0,
+          "captureSha256Prefix": "4d19197dac086a44"
+        },
+        "dark-en": {
+          "theme": "dark",
+          "dir": "ltr",
+          "backgroundMeasured": "rgb(34, 36, 44)",
+          "textFindings": 0,
+          "controlFindings": 0,
+          "controlsMeasured": 1,
+          "iconFindings": 0,
+          "iconsMeasured": 0,
+          "captureSha256Prefix": "0fd420da49b6302f"
+        },
+        "light-ar": {
+          "theme": "light",
+          "dir": "rtl",
+          "backgroundMeasured": "rgb(249, 250, 251)",
+          "textFindings": 0,
+          "controlFindings": 0,
+          "controlsMeasured": 1,
+          "iconFindings": 0,
+          "iconsMeasured": 0,
+          "captureSha256Prefix": "081b38f0e2bfced5"
+        },
+        "dark-ar": {
+          "theme": "dark",
+          "dir": "rtl",
+          "backgroundMeasured": "rgb(34, 36, 44)",
+          "textFindings": 0,
+          "controlFindings": 0,
+          "controlsMeasured": 1,
+          "iconFindings": 0,
+          "iconsMeasured": 0,
+          "captureSha256Prefix": "2cc1277bf5ba0837"
+        }
+      }
+    },
+    {
+      "surface": "/platform/incidents",
+      "view": "resources/views/superadmin/platform_incidents/index.blade.php",
+      "captures": [
+        "platform_incidents__light-en.png",
+        "platform_incidents__dark-en.png",
+        "platform_incidents__light-ar.png",
+        "platform_incidents__dark-ar.png"
+      ],
+      "cells": {
+        "light-en": {
+          "theme": "light",
+          "dir": "ltr",
+          "backgroundMeasured": "rgb(249, 250, 251)",
+          "textFindings": 0,
+          "controlFindings": 0,
+          "controlsMeasured": 2,
+          "iconFindings": 0,
+          "iconsMeasured": 0,
+          "captureSha256Prefix": "b29db831a975fd05"
+        },
+        "dark-en": {
+          "theme": "dark",
+          "dir": "ltr",
+          "backgroundMeasured": "rgb(34, 36, 44)",
+          "textFindings": 0,
+          "controlFindings": 0,
+          "controlsMeasured": 2,
+          "iconFindings": 0,
+          "iconsMeasured": 0,
+          "captureSha256Prefix": "3c8cfcd6b809973a"
+        },
+        "light-ar": {
+          "theme": "light",
+          "dir": "rtl",
+          "backgroundMeasured": "rgb(249, 250, 251)",
+          "textFindings": 0,
+          "controlFindings": 0,
+          "controlsMeasured": 2,
+          "iconFindings": 0,
+          "iconsMeasured": 0,
+          "captureSha256Prefix": "d73c25cbc898b368"
+        },
+        "dark-ar": {
+          "theme": "dark",
+          "dir": "rtl",
+          "backgroundMeasured": "rgb(34, 36, 44)",
+          "textFindings": 0,
+          "controlFindings": 0,
+          "controlsMeasured": 2,
+          "iconFindings": 0,
+          "iconsMeasured": 0,
+          "captureSha256Prefix": "640f5ef2f11eefcf"
+        }
+      }
+    }
+  ]
+}

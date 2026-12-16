@@ -147,6 +147,31 @@ class ArabicUiCoverageTest extends TestCase
          */
         'resources/views/delivery-syria/*.blade.php',
         'resources/views/kyc/*.blade.php',
+
+        /*
+         * P06-06. THE PLATFORM OPERATOR'S OWN SCREENS, and they were at 100% and unguarded, which
+         * is the only moment a glob like this is free to add.
+         *
+         * MEASURED BEFORE ADDING, both directories, on 2026-12-16: `superadmin/*.blade.php`
+         * carried **463** distinct `__()` keys and **zero** missing from `ar.json`;
+         * `superadmin/platform_incidents/*.blade.php` carried 59 and zero. So this is not a sweep,
+         * it is a ratchet over work that was already right -- and nothing had been holding it
+         * right. The operator surface is the one place where English leaking through reads as
+         * "internal tooling, Arabic optional", which is exactly the habit a bilingual platform
+         * cannot afford at the top of its own hierarchy.
+         *
+         * THE SECOND GLOB IS NOT REDUNDANT. `glob()` does not recurse, which this file's own
+         * `platform/content/` comment records learning the hard way: `resources/views/platform/*`
+         * left fourteen strings of a subdirectory unscanned. `superadmin/` has exactly one
+         * subdirectory today and it is named here rather than left to be discovered.
+         *
+         * THE REDESIGN THAT ADDED THIS GLOB IMMEDIATELY OWED IT 27 KEYS -- the register bands,
+         * subtitles and rail headings of `host_claims` and `security_log` -- which is the whole
+         * argument: those 27 would have shipped as English on an Arabic page with every suite
+         * green, and this census is what turned them into a red run instead.
+         */
+        'resources/views/superadmin/*.blade.php',
+        'resources/views/superadmin/platform_incidents/*.blade.php',
         'resources/views/theme_analytic.blade.php',
 
         // ADDED WITH THE SURFACE ITSELF (MKT-004, 2026-11-21), which is the only time this list has

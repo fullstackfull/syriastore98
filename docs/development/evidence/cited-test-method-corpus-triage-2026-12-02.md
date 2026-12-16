@@ -102,6 +102,17 @@ became `..._is_the_measured_one_across_ten_files`: the live test deliberately st
 count, because a figure in a method name is a duplicated figure. The document's claim — that the case
 pins which surfaces use the component — is still true.
 
+**AND IT HAD NOT ACTUALLY STOPPED CARRYING ONE, WHICH THIS ROW DID NOT NOTICE — 2026-12-16, lane
+premium-superadmin.** `..._across_ten_files` is itself a figure in a method name, and it was already
+wrong when this triage was written: the file count was eleven by then and the paragraph above reads
+as if the duplication had been discharged. It went to fourteen, and `P06-06` slice 4 took it to
+seventeen, at which point `CitedTestMethodsExistTest` caught the Phase-5 README citing a method that
+no longer existed. The method is now
+`test_the_hint_count_on_this_component_is_the_measured_one_across_the_files_that_carry_it` — no
+figure at all — and the README citation follows it. **The lesson is this row's own, one step
+further: moving a figure from "twelve/seven" to "ten" is not removing it, it is restating it, and a
+restated figure rots exactly as fast as the one it replaced.**
+
 # 5. Bucket (b) — specifications and former names, taken out of the citation shape
 
 Where a specification demonstrably landed, the live case is now cited beside it. Thirteen did:

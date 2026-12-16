@@ -305,7 +305,7 @@ class StatHintIsVisibleTest extends TestCase
      * measured as nine across five, and the error reached three committed documents before the
      * recount caught it.
      */
-    public function test_the_hint_count_on_this_component_is_the_measured_one_across_ten_files(): void
+    public function test_the_hint_count_on_this_component_is_the_measured_one_across_the_files_that_carry_it(): void
     {
         $views = base_path('resources/views');
         $hits = [];
@@ -593,10 +593,38 @@ class StatHintIsVisibleTest extends TestCase
            so 30 + 6 = 36 hits (or 32 + 4), 13 + 1 = 14 files (or 12 + 2). The two deltas are
            independent (different views), confirmed by the per-file tally. A RISE is fine; a DROP
            means a hint was removed, which is what this ratchet exists to make somebody read. */
-        $this->assertCount(36, $hits,
+        /* 36 -> 48 and 14 -> 17 files [2026-12-16, lane premium-superadmin, `P06-06` slice 4]:
+           TWELVE new tiles, four on each of the three operator registers this slice recomposed --
+           `superadmin/host_claims.blade.php`, `superadmin/security_log.blade.php` and
+           `superadmin/platform_incidents/index.blade.php`. All three are NEW files in this census:
+           none of them carried a summary band at all before, which was the slice's own finding --
+           FOUR of the 46 declared operator views did.
+
+           EVERY ONE OF THE TWELVE IS A COUNT, SO NONE CARRIES A MONEY CAVEAT, and the hint is a
+           DEFINITION in each case -- which is the `_sales_stats` `Orders` lesson above applied to a
+           surface where it matters more, because the four counts on a register are near-synonyms
+           in English and are not interchangeable in fact:
+
+             host claims        Hosts claimed / Serving traffic / DNS never proven / Releases
+                                recorded. "Claimed" and "serving" differ by one setting, and a
+                                claim with no DNS proof is still a held host -- the hint says so,
+                                because "DNS never proven" reads as a fault and is not one.
+             security log       Events / Critical / Warnings / Days read. All four are counted
+                                WITHIN THE CURRENT FILTER and over whatever files were read, so
+                                each hint states the population rather than leaving the reader to
+                                assume it is everything the application ever logged.
+             incidents          Open now / Critical open / Closed / Recorded in all. "Critical" is
+                                what an OPERATOR called an incident when they recorded it, and the
+                                hint says severity describes impact and obliges nothing -- the
+                                distinction `PlatformIncidentPolicy::noAlertingNotice()` exists for.
+
+           RE-MEASURED on this tree, not summed: 48 hits across 17 files, and both arithmetics agree
+           (36 + 12 = 48, 14 + 3 = 17). A RISE is fine -- update the figures and say which views. A
+           DROP means a hint was removed, which is what this ratchet exists to make somebody read. */
+        $this->assertCount(48, $hits,
             "x-ss.stat hint count moved. Found:\n  " . implode("\n  ", $hits));
 
-        $this->assertCount(14, array_unique($hits),
-            'x-ss.stat hints should span fourteen files: ' . implode(', ', array_unique($hits)));
+        $this->assertCount(17, array_unique($hits),
+            'x-ss.stat hints should span seventeen files: ' . implode(', ', array_unique($hits)));
     }
 }
