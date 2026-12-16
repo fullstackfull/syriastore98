@@ -943,8 +943,28 @@ class Utility extends Model
      * now against exact floats on both sides instead of a rounded string on one. A plan whose limit
      * equals the new total still refuses; that is shipped policy, not something this fix decides.
      */
+    /**
+     * CHARGE AN UPLOAD AGAINST AN ACCOUNT'S STORAGE QUOTA.
+     *
+     * `$createdId` IS RESOLVED THROUGH `QuotaOwner` AND NOT TRUSTED AS GIVEN -- `P1-SEC-64b (f)`.
+     * About fifty call sites reach this method and most pass `Auth::user()->creatorId()`, which is
+     * the PLATFORM OPERATOR's id for a merchant who used the product's own supported self-demotion.
+     * This method reads that account's `plans.storage_limit` AND increments its
+     * `users.storage_limit` (consumed mebibytes), so such a caller was enforced against the
+     * operator's plan and charged to the operator's figure. MEASURED through `POST /product`: the
+     * operator's figure moved 0 -> 0.001326 and the merchant's never moved at all, which makes their
+     * own allowance unbounded in practice.
+     *
+     * THE REWRITE IS HERE AND NOT AT THE CALL SITES BECAUSE IT CANNOT BE AT THE CALL SITES:
+     * TWENTY-FOUR of them are inside `packages/workdo/`, which this project does not edit, so a
+     * sweep would have left the vendored uploaders wrong. `QuotaOwner::forPresentedId()` returns its
+     * argument unchanged for every ordinary owner id and rewrites only when the operator's own id is
+     * presented by a non-operator panel principal -- see that method for the three conditions.
+     */
     public static function updateStorageLimit($createdId, $image_size)
     {
+        $createdId = \App\Support\Saas\QuotaOwner::forPresentedId($createdId);
+
         $user   = User::find($createdId);
         if ($user) {
             $plan = Plan::find($user->plan_id);
@@ -976,8 +996,15 @@ class Utility extends Model
          * every upload-delete cycle. Clamped at zero by `StorageUsage::minus()`: a file charged
          * 0.00 before this fix is credited its real size now, which could otherwise drive the
          * stored figure negative and hand the merchant free quota on top of the plan limit.
+         *
+         * AND IT HAS TO LAND ON THE SAME ACCOUNT -- `P1-SEC-64b (f)`. `updateStorageLimit()` resolves
+         * the charged account through `QuotaOwner`, so the credit resolves it the same way or the
+         * two drift by exactly the amount this row is about. The id handed to `resolveAll()` above is
+         * DELIBERATELY left as the caller gave it: that argument answers a different question (whose
+         * store folder may this path name) and `StoredUpload` already applies the operator-acting
+         * rule to it itself, under P1-SEC-67d. Two questions, two resolutions, one shape.
          */
-        $user   = User::find($createdId);
+        $user   = User::find(\App\Support\Saas\QuotaOwner::forPresentedId($createdId));
         if ($user) {
             $total_storage = \App\Support\Storage\StorageUsage::minus($user->storage_limit, $fileSize);
             $user->storage_limit = \App\Support\Storage\StorageUsage::persist($total_storage);
@@ -1043,8 +1070,13 @@ class Utility extends Model
          * has always assumed `$company_id` names a row. Left as it is, because adding a guard would
          * change which callers silently stop crediting, and that is a separate decision from the
          * arithmetic this slice was opened for.
+         *
+         * THE ACCOUNT IS RESOLVED THE SAME WAY THE CHARGE RESOLVES IT -- `P1-SEC-64b (f)`; see
+         * `updateStorageLimit()`. `QuotaOwner::forPresentedId()` only ever answers with an id that
+         * names a row (the caller's own, or the input unchanged), so the unguarded dereference below
+         * is no more exposed than it was.
          */
-        $user   = User::find($company_id);
+        $user   = User::find(\App\Support\Saas\QuotaOwner::forPresentedId($company_id));
         $total_storage = \App\Support\Storage\StorageUsage::minus($user->storage_limit, $fileSize);
 
         $user->storage_limit = \App\Support\Storage\StorageUsage::persist($total_storage);

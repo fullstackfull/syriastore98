@@ -168,8 +168,28 @@ final class ImportLayerTenancyCensusTest extends SecurityTestCase
             . 'store predicate and no permission check, behind middleware [web] alone.'],
 
         // ------------------------------------------------------------- the host-side storefront syncs
-        'app/Http/Controllers/ShopifyProductController.php::show() -> User::find' => ['unscoped', 'ok_other_column',
-            '`users` has no store_id; User::find($user->creatorId()) is the caller\'s OWN tenant root'],
+        /*
+         * TWO ROWS WERE DELETED HERE ON 2026-12-16, AND A DELETION IS WHY THIS WENT RED.
+         * `ShopifyProductController::show() -> User::find` and `WoocomProductController::show() ->
+         * User::find` were both `['unscoped', 'ok_other_column']`, with the reason "`users` has no
+         * store_id; `User::find($user->creatorId())` is the caller's OWN tenant root". That reason
+         * was true of the TENANCY question and false of the one P1-SEC-64b (f) asks: `creatorId()`
+         * is the PLATFORM OPERATOR's id for a merchant who used the product's own supported
+         * self-demotion, so both sites read the operator's `plan_id` and capped the importer's
+         * product count against the operator's plan. Both now call
+         * `App\Support\Saas\QuotaOwner::forActor($user)` and hold no `User::find` at all.
+         *
+         * SO THE SITES DID NOT CHANGE VERDICT -- THEY LEFT THIS LAYER, and that is the shape
+         * CLAUDE.md records as the one nobody expects: *"a removal breaks a line-keyed inventory
+         * too ... because a removal reads as a tidy-up rather than a census edit."* The rows are
+         * DELETED rather than re-pointed, which is what a resolved entry gets.
+         *
+         * WHERE THE LOOKUP WENT, so this census does not lose sight of it: `QuotaOwner` is outside
+         * `ImportLayerTenancyCensus::FILES` (it is not an importer), and it is covered in both
+         * directions by `tests/Feature/Saas/DemotedMerchantQuotaOwnerTest.php` -- including the
+         * control that the platform operator keeps their own quota, which is the lockout this
+         * narrowing could otherwise have caused.
+         */
         'app/Http/Controllers/ShopifyProductController.php::show() -> Category::where' => ['scoped', 'ok', 'Category::where(store_id, $storeId)'],
         'app/Http/Controllers/ShopifyProductController.php::edit() -> Category::where' => ['scoped', 'ok', 'as show()\'s Category::where'],
         'app/Http/Controllers/ShopifyProductController.php::edit() -> ProductVariant::where (1 of 3)' => ['unscoped', 'ok_derived',
@@ -178,8 +198,7 @@ final class ImportLayerTenancyCensusTest extends SecurityTestCase
         'app/Http/Controllers/ShopifyProductController.php::edit() -> ProductVariant::where (2 of 3)' => ['unscoped', 'ok_derived', 'as (1 of 3)'],
         'app/Http/Controllers/ShopifyProductController.php::edit() -> ProductVariant::where (3 of 3)' => ['unscoped', 'ok_derived', 'as (1 of 3)'],
         'app/Http/Controllers/ShopifyProductController.php::edit() -> ProductImage::where' => ['scoped', 'ok', 'ProductImage::where(..., store_id, $storeId)'],
-        'app/Http/Controllers/WoocomProductController.php::show() -> User::find' => ['unscoped', 'ok_other_column',
-            'as ShopifyProductController::show() -> User::find'],
+        // `WoocomProductController::show() -> User::find` was here; see the note above.
     ];
 
     private function census(): ImportLayerTenancyCensus
@@ -323,14 +342,23 @@ final class ImportLayerTenancyCensusTest extends SecurityTestCase
             array_values(self::DISPOSITIONS)
         ));
 
-        $this->assertSame(['scoped' => 8, 'unscoped' => 18], [
+        /* `unscoped` 18 -> 16 and `ok_other_column` 4 -> 2 [2026-12-16, P1-SEC-64b (f)]: the two
+           `show() -> User::find` rows deleted from the table above, because the two importers no
+           longer hold that lookup at all -- they call `QuotaOwner::forActor()`, which is outside
+           this census's FILES. BOTH FIGURES MOVE BY THE SAME TWO and no other bucket moves, which
+           is the cross-check: the rows carried one verdict and one disposition between them, so a
+           change in only one of these two numbers would mean something else moved as well.
+           RE-MEASURED on this tree rather than subtracted -- the first run after the deletion
+           reported `scoped => 8, unscoped => 18` against an actual 16, which is this figure
+           earning its own existence. */
+        $this->assertSame(['scoped' => 8, 'unscoped' => 16], [
             'scoped' => $verdicts['scoped'],
             'unscoped' => $verdicts['unscoped'],
         ]);
 
         $this->assertSame([
             'ok' => 8,
-            'ok_other_column' => 4,
+            'ok_other_column' => 2,
             'ok_derived' => 3,
             'ok_route_store' => 1,
             'OPEN' => 10,

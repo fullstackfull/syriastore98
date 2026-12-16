@@ -6492,7 +6492,7 @@ platform-wide template, rewrote another merchant's, a refused write still create
 | id | finding | state |
 |---|---|---|
 | **P1-SEC-64** | `PUT /email_template_lang/{id}` rewrites any template's `from`, subject and body for any signed-in user | **CLOSED for the host route** — ownership predicate before validation; 8 tests. **Incomplete as first reported: see P1-SEC-64b.** |
-| **P1-SEC-64b** | the second doors an independent review of that fix found (below) | **CLOSED in this branch** (items 1–6); mutation 10 of 10 killed |
+| **P1-SEC-64b** | the second doors an independent review of that fix found (below) | **CLOSED in this branch** (items 1–6); mutation 10 of 10 killed. **The §f table of findings found OUTSIDE that fix is now six-of-eight closed too — subsections g), k) and p)**; what remains there is the owner's fork and one vendored residual |
 | **P1-SEC-65** | PDFVouchers `POST coupencode/Status/store` — recorded as a cross-tenant status write + email send | **WITHDRAWN (2026-11-18) — already guarded**; the entry was wrong. See b) |
 
 **Both authorisation changes need the human security checklist.** Nothing here has been deployed.
@@ -6613,18 +6613,18 @@ narrows who may call; the AI-key trace matches the owner's 2026-10-22 decision; 
    or (b) close the *enabling step* instead — a refusal placed before the `type` write at `UserController.php:333` (about three lines) — and let the sinks keep reading a root of 1 as the platform. They are not
    exclusive, but (a) is the one with a cost.
 
-**Found outside the change.** All OPEN, all by reading unless stated; none is new code and none is exploitable through the ten fixed sinks:
+**Found outside the change.** As first written: all OPEN, all by reading unless stated; none is new code and none is exploitable through the ten fixed sinks. **THAT HEADING IS NO LONGER TRUE AND IS CORRECTED RATHER THAN LEFT STANDING (2026-12-16): read each row's own state.** Six of the eight are now FIXED or RESOLVED — `P1-SEC-67b` and `resolveManageableUser` in subsection g), `StoredUpload` in k), the `RolePolicy` and `Utility` rows in subsection p), and the `DeliveryBoy` drift in `CLAUDE.md` — and **"by reading" stopped being true before "OPEN" did**: every row closed since has been EXECUTED first, and in subsection p) that discipline corrected the grading of one row and caught a cross-tenant case passing with the defect present:
 
 | id | where | state |
 |---|---|---|
 | **P1-SEC-67b** | `StoreScope::ownedStoreIds()` — handlers whose only tenant control is the scope (Menu and SupportTicket destroy; Customer, Cart, OrderNote, DeliveryBoy reads) | **HIGH. FIXED — subsection g.** *As found:* a skeptic traced the two destroy handlers to the claimed effect and could not refute it. `BulkDeleteTenantGuard` shares the set, but its scenario was **refuted as written**: `PlanModuleCheck:BulkDelete` refuses a demoted merchant first |
-| `RolePolicy::tenantOwner()` / `ownsRole()` | a demoted merchant's role-grant ceiling is the operator's seeded grant | **MEDIUM → LOW.** Mechanism confirmed; under the shipped seeds only `Manage Email Template` falls outside a merchant's own grant |
+| `RolePolicy::tenantOwner()` / `ownsRole()` | a demoted merchant's role-grant ceiling is the operator's seeded grant | **MEDIUM → LOW. FIXED — subsection p) (2026-12-16).** And the review's grading was right about the CEILING and silent about the bigger half: `ownsRole()` carried no store exemption at all, so a demoted merchant with their store intact could REWRITE and DELETE an operator-authored role in it — executed through `PUT`/`DELETE /roles/{role}` before the fix |
 | `StoredUpload` rule 3, `ProductMediaReclaimer` | the operator's cross-tenant-folder exemption is inherited by an operator-rooted principal, via a stored path planted in a `settings` row | **MEDIUM. `StoredUpload` FIXED — subsection k)**, where it was executed before the fix. `ProductMediaReclaimer`'s limb is LOW and left, with the reason, in k) |
-| `Utility` storage helpers | an operator-rooted uploader mutates the operator's own storage counter and applies the operator's plan | **MEDIUM**, web surface not refuted |
+| `Utility` storage helpers | an operator-rooted uploader mutates the operator's own storage counter and applies the operator's plan | **MEDIUM. FIXED — subsection p) (2026-12-16).** Both halves executed first: the operator's consumed figure moved `0 → 0.001326` on a demoted merchant's upload, and the PLAN half let that merchant create a product past their own cap. **RESIDUAL, vendored:** `AuctionProductController:104` and `DigitalProductController:88` read `User::find($user->creatorId())->plan_id` themselves inside `packages/workdo/`, so their product CAP still resolves the operator; their COUNT and their uploads do not |
 | `Api\DashboardController::resolveManageableUser` | an unpatched third copy of the P0 predicate, safe only because `resolveOwnedStore()` runs first | **LOW** (hardening); not reachable today. **FIXED — subsection g**, so a reordered or a new caller cannot reopen it |
 | not retroactive | a `users.current_store` that the OLD `changeStore` already pointed at the operator's store keeps it | read-only query below |
 | within-tenant | `UserUnable`'s store branch and `changeStatus` check ownership but no permission: zero-permission staff of a merchant can switch that merchant's stores | **LOW**, pre-existing, not cross-tenant |
-| drift | `config/tenancy.php` lists `DeliveryBoy` as scoped (batch 4); the project notes say it is not | documentation |
+| drift | `config/tenancy.php` lists `DeliveryBoy` as scoped (batch 4); the project notes say it is not | **RESOLVED (2026-11-24), and the config was the one telling the truth.** `CLAUDE.md`'s scoped-model table said `DeliveryBoy` was unscoped; an adversarial verifier refused that, and `tests/Unit/Tenancy/ClaudeMdScopedModelClaimTest` now re-measures every row of it against the booted container in both directions, so the two cannot drift again silently |
 
 **Read-only detection for the owner** (nothing here touches production). **The first version of this section was wrong, and the fourth independent review found it:** its single query kept a row
 only where `stores.created_by <> creatorId()` — the exact NEGATION of the old `changeStore` gate (`stores.created_by = creatorId()`) — so it could not return one pointer that gate had written. It found
@@ -6890,6 +6890,184 @@ Three lenses (soundness and blast radius of the `SettingOwnership::keep()` chang
 **How the gate for k) was then run.** With the network on and routed as always, through a local chaining proxy that bounds each outbound tunnel (10 s to be established, 20 s to live), so a stalled host costs seconds instead of the run. That run (on `108acd52`) opened 25 tunnels: 19 closed normally and 6 were cut at the bound — five to `www.paiementpro.net`, one to `api.ravepay.co` — and the known-outcome gate passed. The script is session-local and not committed.
 
 **For the owner:** (1) may the suite reach third-party hosts at all, in CI and on a developer's machine; (2) the timeout rule for gateway calls. (The test-only change that was item (3) is made: `d7a63b79`.)
+
+---
+
+### p) P1-SEC-64b (f) rows 2 and 4 — the role doors and the SaaS quota, executed then closed (2026-12-16)
+
+The §f table above left three rows OPEN in FIRST-PARTY code. Two are closed here; the third was
+measured and is left with its measurement, which is the point of recording it rather than restating
+the grade.
+
+**Every claim below was EXECUTED before anything was changed**, which the queue's standing rule
+requires and which earned itself twice in this slice: once when a cross-tenant case passed with the
+defect present, and once when a grading turned out to be about the smaller half.
+
+#### 1. `RolePolicy::ownsRole()` — the live half the review's grading did not name
+
+The §f row reads "a demoted merchant's role-grant **ceiling** is the operator's seeded grant", graded
+MEDIUM → LOW because under the shipped seeds only `Manage Email Template` falls outside a merchant's
+own grant. That is accurate about `tenantOwner()`. It is silent about `ownsRole()`, which keys on the
+same `creatorId()` and — **unlike `tenantOwner()` — carries no store-ownership exemption at all**, so
+the demoted merchant needs no exotic precondition: they keep their store.
+
+MEASURED through the real doors, with `Edit Role` / `Delete Role` granted and the grant asserted so
+the refusal cannot be the permission check: a merchant who used the product's own supported
+self-demotion **REWROTE** (`PUT /roles/{role}` → 302, `ROLE NAME NOW: stolen-by-a-demoted-merchant`)
+and **DELETED** (`DELETE /roles/{role}`) a role the platform operator had authored in their store.
+
+**Such roles exist through the product.** `StoreController::changeStore()` lets a `super admin`
+switch into ANY store on the platform — recorded as `operator_store_switched` and deliberately not
+gated on `support_access.enforce` — and `RoleController::store()` then stamps
+`created_by = Auth::user()->creatorId()` = 1 with `store_id = getCurrentStore()`. A support visit
+therefore leaves behind exactly the row this admitted.
+
+**Fixed** by resolving the tenant through `UserPolicy::merchantTenantRoot()`, whose `null` the
+existing `empty()` turns into a refusal. The same `creatorId()` keyed **`BulkDeleteTenantGuard`'s
+`roles` limb**, whose own comment promises it is "the same pair `ownsRole()` applies … rather than a
+looser cousin of it" — so narrowing only the policy would have made that sentence false. It is
+narrowed too, failing closed (`null`, which the caller turns into 403) rather than filtering on
+`created_by IS NULL`.
+
+> **THE FALSE GREEN, recorded because it is this project's commonest one.** The first run of the
+> bulk-delete case PASSED with the limb absent. `ActivatedModule()` resolves a principal's module
+> entitlements through `creatorId()` too, so the demoted merchant resolved the OPERATOR's
+> activations, the operator had none in the fixture, and the route answered **302 to `/dashboard`**
+> before the tenant filter ran — a refusal by the module gate, read as a refusal by the guard. With
+> `BulkDelete` activated for the operator, an ordinary production state, the route is reachable and
+> the delete landed (200, `{"status":true}`, the row gone).
+
+#### 2. `RolePolicy::tenantOwner()` — the residual its own docblock named
+
+That docblock ended on "a merchant with NO store who demotes themselves still resolves to the
+operator". MEASURED: such a row's `grantableNames()` went from `['Manage Product']` to
+`['Manage Product', 'Manage Plan', 'Manage Setting']` across the demotion.
+
+**The precondition is NOT reachable through the product as it ships**, and saying so is part of the
+disposition rather than an argument against it: registration creates a store with the account,
+`StoreController::ownerstoredestroy()` refuses to delete a merchant's **last** store
+(`$user_stores > 1`), and `StoreController::destroy()` always refuses. So this closes the class for
+legacy and out-of-band rows. It is closed anyway because the store limb was a workaround for a
+predicate that already exists.
+
+**The store limb STAYS and must not be removed as redundant**: the fallback now refuses a demoted row
+outright, so without that limb a merchant who demotes themselves *while keeping their store* would
+grant nothing at all — a lockout, not a fix.
+
+**And the docblock's "FOR A USER THE PLATFORM OPERATOR CREATED, THE OWNER *IS* THE OPERATOR …
+deliberately NOT special-cased" is now false and is rewritten, not left standing.** That decision
+predates GAP-279, which refused the same principal role CREATION through `merchantTenantRoot()` on
+the ground that "the capability removed IS the defect". The two now agree.
+
+#### 3. The `Utility` storage helpers — and the plan, which is the half with money in it
+
+§f row 4 names both: "mutates the operator's own storage counter **and applies the operator's plan**".
+Both executed through one request, `POST /product`:
+
+| half | measured before the fix |
+|---|---|
+| the allowance | a merchant capped at `max_products = 1`, already holding one, demoted themselves and **created a second**. `ProductController::store()` read `$creator = User::find($user->creatorId())` → the operator, whose plan says `-1`, and `$user->countProducts()` resolved the same owner → the operator's catalogue in that store, **zero** |
+| the counter | the operator's `users.storage_limit` (CONSUMED mebibytes) moved **0 → 0.001326** on that upload, and the merchant's never moved — so their own storage allowance was unbounded in practice and the operator's consumed figure carried a tenant's files |
+
+**Nothing crosses a tenant boundary**: the product is still written into the merchant's own store.
+What crosses is the COMMERCIAL boundary, which is the severity the row gives it.
+
+**Fixed with one resolver, `App\Support\Saas\QuotaOwner`, and the reason it is a class is
+structural.** The storage counter is reached from about **fifty** call sites and **twenty-four of them
+are inside `packages/workdo/`**, which this project does not edit — so a call-site sweep is incapable
+of closing it. The rewrite therefore lives at the one point every caller passes through, inside
+`Utility::updateStorageLimit()`, `changeStorageLimit()` and `changeproductStorageLimit()`, and every
+vendored uploader is corrected without being touched.
+
+Two questions, two methods, because they are genuinely different:
+
+* `forActor(?User)` — the operator keeps their own quota (**admitted FIRST**, because
+  `merchantTenantRoot()` is `null` for a `super admin` and a blind substitution would have locked the
+  operator out of their own allowance); a merchant is their own owner; a merchant's staff take their
+  merchant's, which is the delegation `FinancePermissionGrantTest` pins; **anybody else resolves to
+  THEMSELVES, never the operator.**
+* `forPresentedId(mixed)` — returns its argument unchanged unless the id names the operator AND a
+  non-operator `User` is signed into the `web` guard. This is `StoredUpload::mayTouchStoreFolder()`'s
+  shape deliberately: P1-SEC-67d closed the sibling sink with "the exemption is the operator ACTING,
+  not the operator's ID", and this is that rule applied to the operator's QUOTA.
+
+**Themselves and not `null`**, which is why this is a narrowing and not a second lockout: `null` would
+make `PlanEntitlements` answer "no readable plan", which under SAAS-001's recorded ruling is the same
+as "out of allowance". The demotion leaves `users.plan_id` exactly where it was, so resolving to the
+actor keeps the account that pays.
+
+Repointed with it: `PlanEntitlements::tenantRoot()` (so `User::countProducts()` and every door that
+reaches a count through it obey one definition), `ProductController`, `WoocomProductController`,
+`ShopifyProductController`, and `AppSettingController`'s storage CREDIT-BACK — a credit must land on
+the account the charge landed on or the two drift by exactly the amount this row is about.
+
+> **THE CREDIT-BACK IS WHERE THIS FIX BROKE SOMETHING, AND THE SUITE CAUGHT IT.** The first version
+> of that line was `QuotaOwner::forActor(\Auth::user())`, which for a merchant returns **the
+> authenticated instance itself** — an object loaded before the charge — so `$owner->storage_limit`
+> still held the PRE-CHARGE figure and `save()` wrote the credit **over** the charge: measured
+> `1.000095 → 0.0` where it should have returned to `1.000095`, red in
+> `PlatformUploaderDoorsTest::test_a_refused_image_on_the_product_page_setting_answers_cleanly_and_is_not_charged_to_the_plan`.
+> CLAUDE.md records the general form — two reads of one row ALIAS under `CACHE_STORE=array` — and
+> this is its **mirror: one read that is too OLD rather than two that are the same object.** The site
+> now repeats the charge's own resolution (`forPresentedId()` over the same argument) and re-reads
+> the row with `User::find()`; `QuotaOwner::forActor()`'s docblock carries the warning, because the
+> method answers WHICH ACCOUNT and never WHICH INSTANCE TO WRITE THROUGH.
+>
+> **And its parameter is untyped for a second reason of the same kind:** `Auth::user()` is a
+> `Customer` on a route whose guard is `customers`, which a `?User` hint turns into a TypeError on a
+> money path.
+
+**A CENSUS BROKE ON THE REMOVAL, which is the half nobody expects.**
+`ImportLayerTenancyCensusTest` declared `ShopifyProductController::show() -> User::find` and
+`WoocomProductController::show() -> User::find`, both `['unscoped', 'ok_other_column']` with the
+reason *"`users` has no store_id; `User::find($user->creatorId())` is the caller's OWN tenant
+root"* — true of the TENANCY question and false of the one this row asks. Repointing those two
+importers at `QuotaOwner` left them holding **no `User::find` at all**, so two declared sites
+*left the layer* rather than changing verdict, and the ratchet went red on a removal. The rows are
+DELETED, with a note saying where the lookup went and which test now covers it, and both derived
+totals were **re-measured rather than subtracted** — `unscoped` 18 → 16 and `ok_other_column`
+4 → 2, moving by the same two, which is the cross-check that nothing else moved with them.
+
+**RESIDUAL, vendored:** `AuctionProductController:104` and `DigitalProductController:88` read
+`User::find($user->creatorId())->plan_id` themselves inside `packages/workdo/`, so their product CAP
+still resolves the operator for a demoted merchant. Their product COUNT does not (it goes through
+`User::countProducts()`) and their uploads do not. Closing the last limb means editing a vendored
+module, which is outside this project's boundaries.
+
+#### 4. The read-only listings — measured, and left
+
+The third group is the pervasive `created_by = creatorId()` listing. The worry is real on its face:
+`UserController::index()` selects `where('created_by', creatorId())`, every merchant carries
+`created_by = 1`, and a demoted merchant's `creatorId()` IS 1 — so that term alone selects the
+**entire merchant roster**. What stops it is the second term in the same query,
+`where('current_store', getCurrentStore())`: another merchant's pointer names their own store.
+
+So the disclosure is bounded by the store pointer and not by the tenant term, which is fragile enough
+to deserve an assertion rather than a sentence —
+`RoleTenantRootNarrowingTest::test_a_demoted_merchant_sees_no_other_merchant_on_the_staff_roster`
+drives `GET /users` as a demoted merchant and asserts the other merchant's address is absent **and
+that the page lists somebody**, so the absence cannot be an empty roster. **Not fixed**, deliberately:
+narrowing the tenant term would make the screen EMPTY for a demoted merchant rather than wrong, which
+changes a read-only surface for a population the owner's fork is still open on, and closes nothing
+this measurement shows to be open.
+
+#### 5. The owner's fork is UNCHANGED by all of this
+
+Subsection f) puts the choice to the owner: (a) keep the refusals, with a possible lockout of staff
+the operator created, or (b) refuse the `type` write itself at `UserController.php:333`. Nothing here
+takes that decision. The quota resolver in fact *reduces* (a)'s cost: operator-rooted staff resolve to
+themselves rather than being refused, so they keep a quota of their own instead of losing one.
+**Blocking self-demotion remains the owner's**, as does `ProductMediaReclaimer`'s limb, left in k)
+with its reason.
+
+#### 6. Evidence
+
+| what | where |
+|---|---|
+| the role doors, both directions, with the controls that say it is a narrowing | `tests/Feature/Security/RoleTenantRootNarrowingTest.php` (7 cases) |
+| the bulk-delete limb and the no-lockout control | `tests/Feature/Tenancy/BulkDeleteAuthorizationTest.php` (2 new cases) |
+| the quota: both halves, the operator-lockout control, the presented-id rewrite in both directions | `tests/Feature/Saas/DemotedMerchantQuotaOwnerTest.php` (7 cases) |
+| reverted, each fix reddens its own case and no other | `ownsRole()` → 2 red; `tenantOwner()`'s fallback → 1 red; the bulk limb → 1 red; `PlanEntitlements`+`ProductController` → 1 red; `Utility` → 1 red |
 
 ---
 

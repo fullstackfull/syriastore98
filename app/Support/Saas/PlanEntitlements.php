@@ -194,19 +194,26 @@ final class PlanEntitlements
     /**
      * The tenant root of an actor.
      *
-     * `creatorId()` is `$this->id` for `admin`/`super admin`, else `created_by`. A row whose
-     * `created_by` names nothing resolves to the actor itself rather than to null, because an
-     * unreadable creator must not silently move the quota onto a different account.
+     * DELEGATED TO `QuotaOwner::forActor()` BY `P1-SEC-64b (f)`, and the delegation IS the fix.
+     * This body was `creatorId()` with an unreadable-creator fallback to the actor, and `creatorId()`
+     * is `created_by` for any row whose type is not `admin`/`super admin` -- which for every merchant
+     * is the PLATFORM OPERATOR. So a merchant who used the product's own supported self-demotion had
+     * their whole quota answered about the operator: MEASURED through `POST /product`, a merchant
+     * capped at one product created a second, because the operator's plan says `-1` and the operator
+     * owns no products in that store.
+     *
+     * `QuotaOwner` keeps every answer this method already gave -- the operator themselves, a merchant
+     * themselves, a merchant's staff their merchant -- and resolves anybody else to THEMSELVES rather
+     * than to the operator. It is one definition for the quota-owner question, shared with the five
+     * first-party doors that used to read `User::find($user->creatorId())` and with the storage
+     * counters inside `Utility`, so none of them can drift from this class again.
+     *
+     * The principle this method's old docblock stated is unchanged and is why the fallback is the
+     * actor and not null: usage must never move silently onto a different account.
      */
     private static function tenantRoot(User $actor): User
     {
-        $rootId = $actor->creatorId();
-
-        if ((int) $rootId === (int) $actor->getKey()) {
-            return $actor;
-        }
-
-        return User::find($rootId) ?? $actor;
+        return QuotaOwner::forActor($actor) ?? $actor;
     }
 
     /**

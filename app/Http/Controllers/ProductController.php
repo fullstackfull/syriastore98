@@ -640,7 +640,13 @@ class ProductController extends Controller
         if (auth()->user() && auth()->user()->isAbleTo('Create Product')) {
             try {
                 $user = \Auth::user();
-                $creator = User::find($user->creatorId());
+                // `QuotaOwner::forActor()` AND NOT `User::find($user->creatorId())` -- P1-SEC-64b (f).
+                // `creatorId()` is the PLATFORM OPERATOR's id for a merchant who used the product's own
+                // supported self-demotion, so this line used to hand them the operator's plan while
+                // `countProducts()` measured the operator's catalogue in their store (zero). Measured:
+                // a merchant capped at one product created a second. The resolver keeps every other
+                // answer identical -- a merchant is their own owner, staff take their merchant's.
+                $creator = \App\Support\Saas\QuotaOwner::forActor($user);
                 $total_products = $user->countProducts();
                 $plan = Plan::find($creator->plan_id);
 

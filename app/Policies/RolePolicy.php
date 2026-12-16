@@ -167,9 +167,39 @@ class RolePolicy
             && strtolower(trim((string) $actor->type)) === self::PLATFORM_ADMIN;
     }
 
+    /**
+     * THE TENANT IS `UserPolicy::merchantTenantRoot()` AND NOT `creatorId()` -- P1-SEC-64b (f).
+     *
+     * MEASURED before this line changed, through the real `PUT /roles/{role}` with `Edit Role`
+     * granted and asserted: a merchant who used the product's own supported self-demotion (setting
+     * their `users.type` to a role name) REWROTE a role the platform operator had authored in their
+     * store. `creatorId()` returns `created_by` for any row whose type is not `admin`/`super
+     * admin`, and every merchant's `created_by` is the operator, so the demotion moved
+     * `$actorTenant` to 1 -- and roles carrying `created_by = 1` with that merchant's `store_id`
+     * really exist, because `changeStore()` lets a `super admin` switch into ANY store on the
+     * platform and `RoleController::store()` then stamps `created_by = Auth::user()->creatorId()`
+     * with `store_id = getCurrentStore()`. A support visit therefore leaves behind exactly the row
+     * this admitted. `delete()` reached it on the same predicate.
+     *
+     * UNLIKE `tenantOwner()` THIS HAD NO STORE-OWNERSHIP EXEMPTION AT ALL, which is why it was the
+     * live half: the demoted merchant keeps their store, so no exotic precondition is needed.
+     *
+     * `merchantTenantRoot()` is `creatorId()` only when that id names a type-`admin` row, and null
+     * otherwise -- the same spelling ten shipped sinks use and the one `changeStore()` names in as
+     * many words ("and refuses a demoted row, which is why it is not `creatorId()`"). `empty()`
+     * below turns that null into a refusal, so this fails closed.
+     *
+     * WHAT IT NARROWS, stated rather than assumed: only a principal whose tenant root is not a
+     * type-`admin` merchant -- a demoted row, and staff the OPERATOR created. For the latter the
+     * project has already taken this decision (`Gap279NullStoreRoleWriterTest`: they resolve no
+     * store, are permanently refused role creation by this same predicate, and "the capability
+     * removed IS the defect"). A merchant editing their own role and a staff member editing their
+     * merchant's are both unaffected and both pinned by controls in
+     * `RoleTenantRootNarrowingTest`.
+     */
     protected function ownsRole(User $actor, Role $role): bool
     {
-        $actorTenant = $actor->creatorId();
+        $actorTenant = UserPolicy::merchantTenantRoot($actor);
 
         if (empty($actorTenant) || empty($role->created_by)) {
             return false;
@@ -393,17 +423,16 @@ class RolePolicy
      * returns `$this->id` for type `admin`/`super admin`, else `created_by`), so this follows it
      * rather than introducing a second notion of tenancy.
      *
-     * FOR A USER THE PLATFORM OPERATOR CREATED, THE OWNER *IS* THE OPERATOR. `UserController:159`
-     * stamps `created_by = Auth::user()->id`, so a non-admin user created through the operator's
-     * own `/users` screen has the operator as its tenant owner and its ceiling is the operator's
-     * grant minus the denylist -- roughly sixteen names such as `Manage Plan`, `Manage Setting`
-     * and the Coupon and User groups. That is NOT an escalation above a tenant ceiling (the
-     * operator IS their tenant) and it is strictly NARROWER than before this change, when the
-     * same principal could grant anything not denylisted, the finance six included. It is spelled
-     * out because the sentence "no principal can exceed its tenant's ceiling" is only true if
-     * "tenant" is read as including the platform. Raised by adversarial review; deliberately NOT
-     * special-cased, because an operator-owner exception would be a wider change than the finding
-     * warrants and would break legitimate operator-side delegation.
+     * A USER THE PLATFORM OPERATOR CREATED NOW RESOLVES TO NO OWNER AND GRANTS NOTHING -- and this
+     * paragraph said the OPPOSITE until P1-SEC-64b (f) closed it, so the history is kept rather
+     * than overwritten. `UserController:159` stamps `created_by = Auth::user()->id`, so a non-admin
+     * user created through the operator's own `/users` screen is rooted at the operator; this used
+     * to hand it the operator's grant minus the denylist, deliberately, on the ground that the
+     * operator IS its tenant. GAP-279 then refused that same principal role CREATION -- through
+     * `UserPolicy::merchantTenantRoot()`, the predicate the fallback below now uses -- recording
+     * that "the capability removed IS the defect". Keeping a ceiling for a principal that cannot
+     * reach the write path was all the old reading bought, and it is the same `creatorId()`
+     * reading a demoted merchant exploits, so the two are closed together.
      *
      * THIS CONTROL IS COUPLED TO `RESERVED_NAMES`, and the coupling should be visible. Staff at
      * parity with their merchant inherit `Create Role` and `Edit User` -- precisely the S13-b
@@ -448,15 +477,47 @@ class RolePolicy
          * `created_by = Auth::user()->id`, so a STAFF member who created a user would satisfy it
          * and would wrongly lose the delegation the test above pins.
          *
-         * RESIDUAL, stated rather than papered over: a merchant with NO store who demotes
-         * themselves still resolves to the operator. Registration creates a store with the
-         * account (`RegisteredUserController:138`), so the shape is unusual, but it is not
-         * impossible and this limb does not cover it.
+         * THIS LIMB IS STILL LOAD-BEARING AFTER P1-SEC-64b (f) AND MUST NOT BE REMOVED AS
+         * REDUNDANT: the fallback below refuses a demoted row outright, so without this limb a
+         * merchant who demotes themselves WHILE KEEPING THEIR STORE would grant nothing at all --
+         * a lockout, not a fix. This limb keeps their OWN held set as the ceiling, which is the
+         * correct answer; the fallback covers the storeless case by failing closed. The residual
+         * this paragraph used to end on ("a merchant with NO store who demotes themselves still
+         * resolves to the operator") is what that fallback closed.
          */
         if (Store::where('created_by', $actor->id)->exists()) {
             return $actor;
         }
 
-        return User::find($ownerId);
+        /*
+         * AND THE FALLBACK RESOLVES A MERCHANT ROOT ONLY -- P1-SEC-64b (f), the residual the
+         * paragraph above used to end on ("a merchant with NO store who demotes themselves still
+         * resolves to the operator").
+         *
+         * MEASURED live before this limb: a type-`admin` row owning no store demoted itself and
+         * `grantableNames()` went from `['Manage Product']` to `['Manage Product', 'Manage Plan',
+         * 'Manage Setting']` -- the operator's seeded grant minus `config('superadminaccess')`.
+         * `UserPolicy::isMerchantRow()` is asked of the row already in hand rather than calling
+         * `merchantTenantRoot()`, which would read it a second time; it is the same definition
+         * that function uses, which is the shape `helper.php` records for this exact situation.
+         *
+         * THE PRECONDITION IS NOT REACHABLE THROUGH THE PRODUCT AS IT SHIPS, and saying so is part
+         * of the fix rather than an argument against it: registration creates a store with the
+         * account, `StoreController::ownerstoredestroy()` refuses to delete a merchant's last
+         * store (`$user_stores > 1`), and `StoreController::destroy()` always refuses. So this
+         * closes the class for legacy and out-of-band rows. It is closed anyway because the store
+         * limb above is a workaround for a predicate that already exists, and because the
+         * sentence it replaces conceded the shape was "not impossible".
+         *
+         * THE DOCBLOCK ABOVE USED TO SAY THE OPPOSITE -- "FOR A USER THE PLATFORM OPERATOR
+         * CREATED, THE OWNER *IS* THE OPERATOR ... deliberately NOT special-cased". That decision
+         * predates GAP-279, which refused the same principal role CREATION through
+         * `merchantTenantRoot()` on the ground that the capability removed IS the defect. The two
+         * now agree; the old paragraph is rewritten rather than left standing, because a stale
+         * claim about a control sends the next reader to defend behaviour that is gone.
+         */
+        $owner = User::find($ownerId);
+
+        return UserPolicy::isMerchantRow($owner) ? $owner : null;
     }
 }

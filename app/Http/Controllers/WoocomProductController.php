@@ -101,7 +101,9 @@ class WoocomProductController extends Controller
         if(auth()->user() && auth()->user()->isAbleTo('Create Woocommerce Product'))
         {
             $user = auth()->user();
-            $creator = User::find($user->creatorId());
+            // P1-SEC-64b (f), the same three lines as `ProductController::store()`: `creatorId()` is
+            // the platform operator for a self-demoted merchant, so the cap below was the operator's.
+            $creator = \App\Support\Saas\QuotaOwner::forActor($user);
             $total_products = $user->countProducts();
             $plan = Plan::find($creator->plan_id);
             if (($total_products >= $plan->max_products) && ($plan->max_products != -1)) {

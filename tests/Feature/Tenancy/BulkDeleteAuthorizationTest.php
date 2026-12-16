@@ -938,6 +938,107 @@ class BulkDeleteAuthorizationTest extends SecurityTestCase
             'The merchant\'s own role should still be deletable.');
     }
 
+    /**
+     * P1-SEC-64b (f) -- AND THE SAME PAIR MUST REFUSE A DEMOTED TENANT ROOT, because the comment on
+     * the `roles` limb promises it is "the same pair `App\Policies\RolePolicy::ownsRole()` applies
+     * on the single-record path rather than a looser cousin of it", and narrowing only the policy
+     * would have made that sentence false.
+     *
+     * THE SHAPE, measured on the single-record path first (`RoleTenantRootNarrowingTest`): a
+     * merchant who uses the product's own supported self-demotion moves `creatorId()` onto the
+     * platform operator, and a role carrying `created_by = 1` with their own `store_id` is left
+     * behind whenever a `super admin` uses `changeStore()` to visit that store and creates one
+     * (`RoleController::store()` stamps `Auth::user()->creatorId()`).
+     *
+     * `StoreScope::ownedStoreIds()` already refuses a demoted root (P1-SEC-67b), so `$storeIds`
+     * here is `[current_store]` -- their OWN store -- and the store half of the predicate holds.
+     * It is the `created_by` half that was wrong, which is why this case is about a role in the
+     * caller's own store rather than a cross-store one.
+     *
+     * THE MODULE IS ACTIVATED FOR THE OPERATOR AND THAT LINE IS LOAD-BEARING. Without it this case
+     * PASSED WITH THE DEFECT PRESENT: `ActivatedModule()` resolves a principal's module
+     * entitlements through `creatorId()` too, so the demoted merchant resolved the OPERATOR's
+     * activations, the operator had none, and the route answered 302 to `/dashboard` long before
+     * the tenant filter ran -- a refusal by the module gate, read as a refusal by the guard. With
+     * `BulkDelete` activated for the operator, which is an ordinary production state, the route is
+     * reachable and the delete landed (200, `{"status":true}`, the row gone). This is rule 1 of this
+     * file arriving from the other direction: the status was not the problem, the REACHABILITY was.
+     */
+    public function test_a_demoted_merchant_cannot_bulk_delete_an_operator_authored_role(): void
+    {
+        $this->enableBulkDeleteAddon();
+        $this->makePlatformAdmin(['id' => 1]);
+        userActiveModule::create(['user_id' => 1, 'module' => 'BulkDelete']);
+
+        [$merchant, $store] = $this->merchantWithAddon();
+
+        $operatorAuthored = \App\Models\Role::forceCreate([
+            'name' => 'operator-authored-' . uniqid(),
+            'display_name' => 'Operator Authored',
+            'guard_name' => 'web',
+            'created_by' => 1,
+            'store_id' => $store->id,
+        ]);
+
+        $merchant->type = 'Shop Manager';
+        $merchant->save();
+        (new User)->flushCache();
+
+        $actor = User::find($merchant->id);
+
+        $this->assertSame(1, (int) $actor->creatorId(),
+            'PREMISE: the demotion must move `creatorId()` onto the operator, or the fixture has '
+            . 'not reproduced the condition and the assertion below passes for free.');
+
+        $this->actingAs($actor)->post(route('bulk-delete'), [
+            'type' => 'roles',
+            'ids' => [$operatorAuthored->id],
+        ]);
+
+        $this->assertSame([$operatorAuthored->id], $this->survivingIds('roles', [$operatorAuthored->id]),
+            'A merchant who demoted their own `type` BULK-DELETED a role the platform operator '
+            . 'authored in their store: the limb keyed on `creatorId()`, which the demotion moved '
+            . 'onto the operator.');
+    }
+
+    /**
+     * CONTROL -- AND AN UNDEMOTED MERCHANT STILL BULK-DELETES THEIR OWN ROLE AND NOT THE
+     * OPERATOR'S, with the operator's module activation in place exactly as above.
+     *
+     * This is the half that says the fix is a narrowing and not a lockout. It also pins the two
+     * halves of the predicate apart: the operator-authored role shares this caller's `store_id`, so
+     * its survival can only be the `created_by` half, and the caller's own role is deleted in the
+     * same request, so the request itself was admitted.
+     */
+    public function test_the_control_an_undemoted_merchant_still_bulk_deletes_their_own_role(): void
+    {
+        $this->enableBulkDeleteAddon();
+        $this->makePlatformAdmin(['id' => 1]);
+        userActiveModule::create(['user_id' => 1, 'module' => 'BulkDelete']);
+
+        [$merchant, $store] = $this->merchantWithAddon();
+
+        $operatorAuthored = \App\Models\Role::forceCreate([
+            'name' => 'operator-authored-' . uniqid(),
+            'display_name' => 'Operator Authored',
+            'guard_name' => 'web',
+            'created_by' => 1,
+            'store_id' => $store->id,
+        ]);
+        $own = $this->makeRole($merchant, $store, 'the-merchants-own-' . uniqid());
+
+        $this->actingAs(User::find($merchant->id))->post(route('bulk-delete'), [
+            'type' => 'roles',
+            'ids' => [$operatorAuthored->id, $own->id],
+        ]);
+
+        $this->assertSame([], $this->survivingIds('roles', [$own->id]),
+            'CONTROL: a merchant can no longer bulk-delete their OWN role, so the narrowing is a '
+            . 'lockout rather than a fix.');
+        $this->assertSame([$operatorAuthored->id], $this->survivingIds('roles', [$operatorAuthored->id]),
+            'An ordinary merchant deleted a role the platform operator authored in their store.');
+    }
+
     // =========================================================================================
     //  F. FAIL-CLOSED, AND THE STATUS CODES
     // =========================================================================================

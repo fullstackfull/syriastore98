@@ -1435,7 +1435,25 @@ if ($mayChangeRouting && $request->enable_domain === 'enable_subdomain') {
                 // P1-SEC-73. This site could not be refused while the sixth argument skipped the validator, and it answered with a redirect
                 // where its only caller reads `$upload['error']` -- HTTP 500 on any refusal. It answers in its own shape, and gives back what
                 // it charged: nothing was stored.
-                $owner = \App\Models\User::find(\Auth::user()->creatorId());
+                // P1-SEC-64b (f): the credit-back must land on the account the CHARGE landed on, and
+                // `Utility::updateStorageLimit()` now resolves that through `QuotaOwner`. Reading
+                // `creatorId()` bare would credit the platform operator for a self-demoted merchant's
+                // refused upload -- the mirror image of the charge defect, and a drift between the two
+                // is what `StorageUsage`'s docblock calls out as the thing that must not happen. So the
+                // CHARGE's own resolution is repeated here, `forPresentedId()` over the same argument
+                // the charge above passes, rather than a second notion of who the owner is.
+                //
+                // AND IT IS RE-READ WITH `User::find()` RATHER THAN HANDED `Auth::user()`. The first
+                // version of this line was `QuotaOwner::forActor(\Auth::user())`, which returns the
+                // AUTHENTICATED INSTANCE ITSELF for a merchant -- an object loaded before the charge,
+                // so `$owner->storage_limit` still held the PRE-CHARGE figure and `save()` wrote the
+                // credit over the charge: measured, 1.000095 -> 0.0 where it should have returned to
+                // 1.000095, caught by `PlatformUploaderDoorsTest::test_a_refused_image_...`. CLAUDE.md
+                // records the general form (two reads of one row ALIAS under `CACHE_STORE=array`); this
+                // is its mirror -- one read that is too OLD rather than two that are the same object.
+                $owner = \App\Models\User::find(
+                    \App\Support\Saas\QuotaOwner::forPresentedId(\Auth::user()->creatorId())
+                );
                 if ($owner) {
                     // The fourth site of the same arithmetic; see App\Support\Storage\StorageUsage.
                     $owner->storage_limit = \App\Support\Storage\StorageUsage::persist(

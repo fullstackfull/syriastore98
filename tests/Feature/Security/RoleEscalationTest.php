@@ -549,8 +549,12 @@ class RoleEscalationTest extends SecurityTestCase
             403,
             $response->getStatusCode(),
             'The new gate has locked a merchant out of their own role edit form. '
-            . 'RolePolicy::ownsRole requires roles.created_by == creatorId() AND '
-            . 'roles.store_id == getCurrentStore(), which is exactly what update() '
+            // `merchantTenantRoot()` since P1-SEC-64b (f), 2026-12-16 -- `creatorId()` with no
+            // merchant-root test let a self-demoted merchant rewrite an operator-authored role in
+            // their own store. For THIS principal, an undemoted type-`admin` merchant, the two
+            // answers are identical, which is why this case did not move.
+            . 'RolePolicy::ownsRole requires roles.created_by == UserPolicy::merchantTenantRoot() '
+            . 'AND roles.store_id == getCurrentStore(), which is exactly what update() '
             . 'already enforced on the write.'
         );
         $response->assertOk();

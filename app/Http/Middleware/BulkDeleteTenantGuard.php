@@ -2,6 +2,8 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\User;
+use App\Policies\UserPolicy;
 use App\Scopes\StoreScope;
 use Closure;
 use Illuminate\Http\Request;
@@ -630,8 +632,40 @@ class BulkDeleteTenantGuard
         // (laratrust_setup_tables.php:25). `whereIn('store_id', ...)` already refuses NULL, and
         // `created_by` is added so the predicate is the same pair App\Policies\RolePolicy::
         // ownsRole() applies on the single-record path rather than a looser cousin of it.
+        //
+        // AND THE TENANT IS `UserPolicy::merchantTenantRoot()`, NOT `creatorId()` -- P1-SEC-64b (f),
+        // AND THE FIRST VERSION OF THE TEST FOR IT PASSED WITHOUT THIS LINE, FOR THE WRONG REASON.
+        //
+        // MEASURED, through the real endpoint: a merchant who used the product's own supported
+        // self-demotion (setting `users.type` to a role name) moved `creatorId()` onto the platform
+        // operator and BULK-DELETED a role the operator had authored in their store --
+        // `{"status":true,"message":"Records deleted successfully"}`, 200, the row gone, while their
+        // OWN role survived because its `created_by` is their id and no longer matches. Such roles
+        // exist because `changeStore()` lets a `super admin` switch into any store and
+        // `RoleController::store()` then stamps `created_by = Auth::user()->creatorId()` = 1.
+        //
+        // THE WRONG REASON IS WORTH RECORDING because it is this project's commonest false green:
+        // the first run of the case passed with the limb absent, because `ActivatedModule()`
+        // resolves a principal's module entitlements through `creatorId()` TOO, so a demoted
+        // merchant resolved the operator's activations, the operator had none in the fixture, and
+        // the route answered 302 to `/dashboard` before any of this ran. Activating `BulkDelete`
+        // for the operator -- a perfectly ordinary production state -- made the route reachable and
+        // the delete landed. A status code would have photographed the dashboard as a refusal.
+        //
+        // FAIL CLOSED rather than filtering on null: `where('created_by', null)` compiles to
+        // `is null` and would match any role with no author. `null` here is the same answer the
+        // "no discriminator and no stated derivation" arm gives and the caller turns it into 403.
+        // Nobody legitimate is narrowed -- a merchant resolves their own id and staff resolve their
+        // merchant's, exactly as `creatorId()` did, and the platform operator never reaches this
+        // method at all (section D admits `MODE_TENANT` only, and an operator is `MODE_SUPER_ADMIN`).
         if ($type === 'roles' && Schema::hasColumn($table, 'created_by')) {
-            $query->where('created_by', $user->creatorId());
+            $root = UserPolicy::merchantTenantRoot($user instanceof User ? $user : null);
+
+            if ($root === null) {
+                return null;
+            }
+
+            $query->where('created_by', $root);
         }
 
         return $query->pluck('id')->map(fn ($value) => (string) $value)->all();
