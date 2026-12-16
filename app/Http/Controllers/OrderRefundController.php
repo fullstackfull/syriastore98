@@ -1316,6 +1316,45 @@ class OrderRefundController extends Controller
                 $grand_total_price = ($total_product_price + $order->delivery_price + $order->tax_price) - $order->coupon_price;
                 $order->final_price = $grand_total_price;
                 $order->product_price = $total_product_price;
+                /*
+                 * `P01-C1` limb 1 -- THIS WRITER NOW DERIVES ITS TOTAL THROUGH THE ONE SEAM.
+                 * =====================================================================================
+                 *
+                 * WARN-ONLY, AND THAT IS AN OWNER BOUNDARY RATHER THAN A SHORTCUT. Promoting this to
+                 * `assertConsistent()` would REFUSE a refund cancellation whose numbers disagree, which
+                 * is a material change to what the platform charges; the cutover is `P1-ORD-02`
+                 * criterion 1 and belongs to the owner. Nothing here changes a figure: the four
+                 * arguments are the values the two lines above already computed and are about to
+                 * persist, and the call's only effect is a log line when they do not add up.
+                 *
+                 * THE ORDINARY PATH IS SILENT BY IDENTITY -- `$grand_total_price` IS the sum of these
+                 * four, so the call reports nothing on a correct cancellation, which
+                 * `RefundRecomputationRepresentationTest` already measured for the sibling door
+                 * (*"the instrument a reviewer would reach for ... answers CLEAN"*). WHAT IT DOES CATCH
+                 * is the one thing that identity cannot guarantee: that the float the writer persists
+                 * is REPRESENTABLE as money at all. Measured 2026-12-16 on this door: a 10.00 line with
+                 * 0.10 of carriage and 0.20 of tax persists 10.299999999999999 into the cash column,
+                 * which the reconciler refuses as `claimed_total_not_representable` rather than
+                 * rounding it away. `OrderTotalReconciler`'s own docblock is why: *"Anything that does
+                 * not fit is REJECTED rather than approximated."*
+                 *
+                 * THE SITE IS A LITERAL AND NOT `__METHOD__`, which the three pre-existing covered
+                 * writers use. MEASURED on PHP 8.3.6: inside a closure `__METHOD__` is the string
+                 * `{closure}`, not `Class::method` -- and this write is inside the
+                 * `\DB::transaction(function () ...)` above, so `__METHOD__` would log a `site` that
+                 * names nothing. `self::class . '::<method>'` is the same shape the other sites log
+                 * and cannot go stale the way a line number does.
+                 */
+                (new \App\Services\OrderTotalReconciler())->warnIfInconsistent(
+                    [
+                        'product_price' => $total_product_price,
+                        'tax_price' => $order->tax_price,
+                        'delivery_price' => $order->delivery_price,
+                        'coupon_price' => $order->coupon_price,
+                    ],
+                    $order->final_price,
+                    self::class . '::CancelRefundStatus'
+                );
                 $order->product_json = json_encode($productJson);
                 $order->save();
 
@@ -3011,6 +3050,46 @@ class OrderRefundController extends Controller
 
                         $order->product_price = $lineTotal;
                         $order->final_price = max(0.0, $grandTotal);
+                        /*
+                         * `P01-C1` limb 1 -- THE SETTLEMENT WRITER DERIVES ITS TOTAL THROUGH THE SEAM.
+                         * =============================================================================
+                         *
+                         * WARN-ONLY, for the reason the twin call in `CancelRefundStatus()` states:
+                         * refusing a settled refund is a material financial change and the cutover is
+                         * `P1-ORD-02` criterion 1, the owner's. Nothing here moves a figure.
+                         *
+                         * `$taxInTheTotal` AND NOT `$order->tax_price`, WHICH IS THE WHOLE CARE IN THIS
+                         * CALL. On a whole-order return `J39-c` drops the tax from the recomputation
+                         * while `P1-INV-15` (C) deliberately LEAVES `orders.tax_price` at the original
+                         * recorded amount, because the refund ceiling reads that column as what was
+                         * charged. So the stored row does NOT reconcile against its own tax column
+                         * after a full refund, BY DESIGN -- passing `$order->tax_price` here would
+                         * report that designed divergence as a mismatch on every full refund, which is
+                         * exactly the false disagreement this limb was told not to manufacture. The
+                         * four values below are the ones `$grandTotal` was actually built from, so the
+                         * question asked is this writer's own arithmetic.
+                         *
+                         * WHAT IT THEREFORE REPORTS is the `max(0.0, ...)` floor: a FIXED coupon larger
+                         * than the lines that remain drives `$grandTotal` negative and the floor writes
+                         * 0.00 instead (the measured case in the block above -- coupon 450, lines 500,
+                         * every unit refunded, `final_price` -410). That floor is deliberate and
+                         * prorating the coupon is a revenue-reporting decision nobody has taken, so the
+                         * honest claim is that the persisted total is NOT the sum of its components
+                         * there; this call is what says so instead of leaving it silent.
+                         *
+                         * The site is a literal because this write is inside the `\DB::transaction()`
+                         * closure above -- measured on PHP 8.3.6, `__METHOD__` is `{closure}` there.
+                         */
+                        (new \App\Services\OrderTotalReconciler())->warnIfInconsistent(
+                            [
+                                'product_price' => $lineTotal,
+                                'tax_price' => $taxInTheTotal,
+                                'delivery_price' => $order->delivery_price,
+                                'coupon_price' => $order->coupon_price,
+                            ],
+                            $order->final_price,
+                            self::class . '::RefundAmonut'
+                        );
                         $order->save();
                     } else {
                         // The column is free text and can be unparseable. Refusing to guess is the

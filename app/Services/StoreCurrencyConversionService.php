@@ -210,7 +210,46 @@ class StoreCurrencyConversionService
 
                 $calculatedFinalPrice = ($order->product_price + $order->delivery_price + $order->tax_price) - $order->coupon_price - $order->return_price;
                 $order->final_price = round(max(0, $calculatedFinalPrice), 2);
-                
+
+                /*
+                 * `P01-C1` limb 1 -- THE CONVERSION WRITER DERIVES ITS TOTAL THROUGH THE ONE SEAM.
+                 * =====================================================================================
+                 *
+                 * WARN-ONLY. `assertConsistent()` would throw out of the surrounding `DB::transaction()`
+                 * and abandon a whole store's currency conversion part-way; promoting it is
+                 * `P1-ORD-02` criterion 1 and is the owner's decision. Nothing here changes a figure.
+                 *
+                 * THIS IS THE ONE WRITER WHOSE COMPONENTS ARE ALL FIVE AND ALL FRESHLY DERIVED -- the
+                 * five assignments above are the converted figures this row is about to store, and
+                 * `return_price` is already in `OrderTotalReconciler::SUBTRACTIVE_COMPONENTS`, so the
+                 * map below is complete rather than a subset. `$order->final_price` is read back
+                 * deliberately: it is what is persisted, not `$calculatedFinalPrice`, and the
+                 * difference between the two is precisely what this call exists to notice.
+                 *
+                 * WHAT IT REPORTS, MEASURED 2026-12-16: the `max(0, ...)` floor. An order whose recorded
+                 * coupon exceeds its converted lines (10.00 of goods under a 50.00 coupon, doubled by
+                 * the rate to 20.00 and 100.00) derives -80.00 and persists 0.00 -- a row that states a
+                 * discount it does not subtract. The floor is right (a negative payable is worse) and
+                 * prorating is a revenue decision nobody has taken, so the honest statement is that the
+                 * stored total is not the sum of its components there, and this says so. On an ordinary
+                 * conversion the identity holds and the call is silent.
+                 *
+                 * The site is a literal because this write is inside the `DB::transaction()` closure
+                 * that opens this method -- measured on PHP 8.3.6, `__METHOD__` there is `{closure}`.
+                 */
+                (new OrderTotalReconciler())->warnIfInconsistent(
+                    [
+                        'product_price' => $order->product_price,
+                        'delivery_price' => $order->delivery_price,
+                        'tax_price' => $order->tax_price,
+                        'coupon_price' => $order->coupon_price,
+                        'return_price' => $order->return_price,
+                    ],
+                    $order->final_price,
+                    self::class . '::convertStoreCurrentValues'
+                );
+
+
                 // ✅✅✅ هنا يتم حفظ كود ورمز العملة الجديدة للطلب ✅✅✅
                 $order->currency_code = $toCurrency;
                 $order->currency_symbol = $newCurrencySymbol;
