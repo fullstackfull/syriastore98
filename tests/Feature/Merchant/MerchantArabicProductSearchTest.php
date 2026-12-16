@@ -193,6 +193,26 @@ class MerchantArabicProductSearchTest extends SecurityTestCase
 
         $this->assertSame([(int) $this->needle->id], array_map('intval', $folded),
             'premise: the shared predicate reaches it, and reaches only this tenant\'s copy.');
+
+        /*
+         * AND THE FOREIGN ROW IS REACHABLE BY THE FOLDED LIMB TOO -- the premise every
+         * `assertNotContains` below depends on and none of them states. If the observer ever
+         * stopped writing `name_normalised` for that row, each of those controls would pass
+         * VACUOUSLY while reporting that the parenthesised group holds. Measured unscoped, so the
+         * only thing keeping the foreign row out of a door is that door's own predicate.
+         */
+        $unscoped = array_map('intval', ProductNameIndex::applyNameFilter(
+            Product::query(),
+            self::TYPED
+        )->pluck('id')->all());
+
+        sort($unscoped);
+        $expected = [(int) $this->needle->id, (int) $this->foreign->id];
+        sort($expected);
+
+        $this->assertSame($expected, $unscoped,
+            'premise: BOTH rows fold, so every foreign-store control in this file is capable of '
+            . 'firing. A control that cannot fire reports that a group holds without measuring it.');
     }
 
     /* ==================================================================== 2 — the admin API */
@@ -263,16 +283,44 @@ class MerchantArabicProductSearchTest extends SecurityTestCase
             . 'is the second.');
     }
 
-    /** The till is a per-store surface; a foreign product must never appear in it. */
+    /**
+     * The till is a per-store surface; a foreign product must never appear in it.
+     *
+     * THIS CASE'S FIRST VERSION COULD NOT FAIL, AND AN INDEPENDENT REVIEW CAUGHT IT. It asserted
+     * the absence of `id="<foreign id>"`, and the till fragment emits NO `id=` ATTRIBUTE AT ALL --
+     * measured by extracting every `id="` from `ProductController::searchProducts()`, which yields
+     * none. The product id reaches the markup only inside
+     * `data-url="/addToCart/<id>/<session_key>"`. So with the fold's `where(Closure)` group removed,
+     * store B's row really would render and the assertion would still have passed, because the
+     * string it looked for is absent either way. The sibling case could not catch it either: both
+     * products carry the IDENTICAL name, so a `assertStringContainsString(self::STORED, ...)` is
+     * satisfied by whichever row came back.
+     *
+     * It now keys on two strings the fragment genuinely carries and that are unique to the foreign
+     * row -- its `data-url` and its `uniqid()`-suffixed slug -- and asserts the needle WAS served,
+     * because an absence assertion over an empty payload is the other way this passes for nothing.
+     */
     public function test_the_till_search_keeps_another_stores_product_out(): void
     {
         $html = $this->tillHtml(self::TYPED, '0');
 
+        $this->assertStringContainsString('/addToCart/' . $this->needle->id . '/', $html,
+            'premise: this tenant\'s own product is in the fragment. Without it the two absence '
+            . 'assertions below are satisfied by an empty payload.');
+
         $this->assertStringNotContainsString(
-            'id="' . $this->foreign->id . '"',
+            '/addToCart/' . $this->foreign->id . '/',
             $html,
             'another store\'s product reached the till. The group around the folded limb is what '
             . 'keeps the store_id predicate in force.'
+        );
+
+        $this->assertStringNotContainsString(
+            $this->foreign->slug,
+            $html,
+            'another store\'s product reached the till, by slug. Asserted separately from the id '
+            . 'because the variant branch builds a different url (`/pos/product-variant/<id>/`) and '
+            . 'a fragment could carry one spelling without the other.'
         );
     }
 
@@ -354,19 +402,39 @@ class MerchantArabicProductSearchTest extends SecurityTestCase
             . 'with no filterColumn at all, so it fell through to yajra\'s generated predicate.');
     }
 
+    /** The same door through yajra's OTHER path: the per-column filter rather than the search box. */
+    public function test_the_product_list_per_column_filter_reaches_the_folded_name(): void
+    {
+        $this->assertContains(self::STORED, $this->listNames(self::TYPED, true),
+            'the product list\'s per-column name filter cannot reach an Arabic product name. '
+            . 'yajra reaches the callback by two paths and this is the one the search box does '
+            . 'not exercise.');
+    }
+
     /**
-     * Tenancy on the list is settled by `ProductDataTable::query()`'s own `store_id` predicate; the
-     * assertion is here because the folded limb is added by a callback yajra runs against a FRESH
-     * builder and nests, and "nested" is the property that keeps the outer predicate in force.
+     * WHAT THIS CASE ACTUALLY GUARDS, STATED HONESTLY AFTER A REVIEW SAID THE NAME OVERSOLD IT:
+     * `ProductDataTable::query()`'s own `store_id` predicate. Delete that and the count becomes 2.
+     * It does NOT measure `applyNameFilter()`'s parenthesised group, because yajra's
+     * `applyFilterColumn()` nests the callback's wheres itself -- so removing the helper's group
+     * would still leave the list correct, and this case would stay green. The group is measured on
+     * the admin API and the palette, where nothing else nests it, and by the harness's own group
+     * mutation.
      */
-    public function test_the_product_list_filter_keeps_another_stores_product_out(): void
+    public function test_the_product_list_is_confined_to_its_own_store(): void
     {
         $this->assertCount(1, $this->listNames(self::TYPED),
             'the list returned more than this tenant\'s single matching product.');
     }
 
-    /** @return array<int, string> the plain-text names the product list serves for a search term */
-    private function listNames(string $term): array
+    /**
+     * @param  bool  $perColumn  drive the PER-COLUMN filter instead of the global search box.
+     *                           yajra reaches `applyFilterColumn()` by two different paths and
+     *                           nests the callback's group differently in each (`'and'` for the
+     *                           column, `'or'` inside `globalSearch()`'s own group), so a test
+     *                           that drives only one leaves the other unexercised.
+     * @return array<int, string> the plain-text names the product list serves for a search term
+     */
+    private function listNames(string $term, bool $perColumn = false): array
     {
         $query = ['draw' => 1, 'start' => 0, 'length' => 100];
 
@@ -378,13 +446,13 @@ class MerchantArabicProductSearchTest extends SecurityTestCase
             $query["columns[{$i}][name]"] = $column;
             $query["columns[{$i}][searchable]"] = 'true';
             $query["columns[{$i}][orderable]"] = 'true';
-            $query["columns[{$i}][search][value]"] = '';
+            $query["columns[{$i}][search][value]"] = $perColumn && $column === 'name' ? $term : '';
             $query["columns[{$i}][search][regex]"] = 'false';
         }
 
         $query['order[0][column]'] = 0;
         $query['order[0][dir]'] = 'asc';
-        $query['search[value]'] = $term;
+        $query['search[value]'] = $perColumn ? '' : $term;
         $query['search[regex]'] = 'false';
 
         $response = $this->actingAs($this->merchant)
@@ -453,6 +521,15 @@ class MerchantArabicProductSearchTest extends SecurityTestCase
      */
     public function test_no_merchant_name_search_door_keeps_a_bare_name_predicate(): void
     {
+        /*
+         * THREE DOORS, NOT FOUR, AND THE REASON IS STATED BECAUSE A REVIEW HAD TO INFER IT.
+         * `ProductDataTable::dataTable()` is deliberately absent: its category, brand and label
+         * filters each contain the literal `'name', 'like'` for the RELATED model, so including it
+         * would fire on predicates that have nothing to do with the product's own name. The list
+         * door therefore has the positive census above and no companion here -- which is a real
+         * asymmetry rather than an oversight, and the harness's `filterColumn` mutation is what
+         * covers it.
+         */
         $doors = [
             'app/Http/Controllers/Api/DashboardController.php' => 'searchProductsByName',
             'app/Http/Controllers/ProductController.php' => 'searchProducts',

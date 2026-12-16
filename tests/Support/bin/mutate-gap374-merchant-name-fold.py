@@ -49,6 +49,10 @@ PALETTE = 'app/Http/Controllers/MerchantSearchController.php'
 LIST_ = 'app/DataTables/ProductDataTable.php'
 
 # Each mutation: (label, file, find, replace). `find` must occur exactly once.
+#
+# A mutation needing TWO edits is written as (label, file, [(find, replace), ...]) -- the group
+# mutation below needs both ends of a closure, and splitting it into two mutations would leave the
+# source un-parseable in each half.
 MUTATIONS = [
     (
         'admin API (the shipped Flutter door) loses the fold',
@@ -107,6 +111,35 @@ MUTATIONS = [
         '',
     ),
     (
+        # THE MUTATION AN INDEPENDENT REVIEW SAID WAS MISSING, AND IT IS THE MOST IMPORTANT ONE.
+        # The five site mutations above revert to a bare `name LIKE` that KEEPS the store
+        # predicate, so each measures "does the fold reach this door" and none measures "does the
+        # parenthesised group hold". This one takes the group away and leaves the fold: every limb
+        # attaches to `$query` directly, so the folded `orWhere` escapes the caller's `store_id`
+        # -- the `GAP-341` shape -- and a foreign store's identically-named product comes back on
+        # every door that has no other nesting. `Product` is in no `scoped_models` list, so nothing
+        # else would catch it.
+        'ProductNameIndex loses the parenthesised group (the GAP-341 shape)',
+        'app/Support/Search/ProductNameIndex.php',
+        [
+            (
+                """        $query->where(function ($inner) use ($raw, $folded, $stored, $synonyms) {
+            $inner->where('name', 'LIKE', $raw);""",
+                """        $inner = $query;
+        {
+            $inner->where('name', 'LIKE', $raw);""",
+            ),
+            (
+                """        });
+
+        return $query;""",
+                """        }
+
+        return $query;""",
+            ),
+        ],
+    ),
+    (
         'the palette stops stripping before its length gate (the wildcard dump returns)',
         PALETTE,
         '        $term = $this->strip($raw);\n',
@@ -158,17 +191,29 @@ def main():
     caught = 0
     survived = []
 
-    for label, relative, find, replace in MUTATIONS:
-        original = io.open(relative, encoding='utf-8').read()
+    for entry in MUTATIONS:
+        label, relative = entry[0], entry[1]
+        edits = entry[2] if isinstance(entry[2], list) else [(entry[2], entry[3])]
 
-        if original.count(find) != 1:
-            print('MUTATION SKIPPED -- the anchor is not unique in %s (%d matches): %s'
-                  % (relative, original.count(find), label))
-            survived.append(label + ' [anchor not found]')
+        original = io.open(relative, encoding='utf-8').read()
+        mutated = original
+        unique = True
+
+        for find, replace in edits:
+            if mutated.count(find) != 1:
+                print('MUTATION SKIPPED -- the anchor is not unique in %s (%d matches): %s'
+                      % (relative, mutated.count(find), label))
+                survived.append(label + ' [anchor not found]')
+                unique = False
+                break
+
+            mutated = mutated.replace(find, replace)
+
+        if not unique:
             continue
 
         try:
-            io.open(relative, 'w', encoding='utf-8').write(original.replace(find, replace))
+            io.open(relative, 'w', encoding='utf-8').write(mutated)
             ok, tail = run_test()
         finally:
             io.open(relative, 'w', encoding='utf-8').write(original)
