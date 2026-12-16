@@ -47,6 +47,13 @@ never quoted from a document.
 Each of these is blocked by something no amount of engineering here reaches. They are **not**
 backlog and must not be re-dispatched to a lane.
 
+**THIS SECTION AND §2.1 ARE THE REQUIREMENT-ID-KEYED HALF OF THE OWNER'S REGISTER.** The other half
+is `OWNER-DECISION-PACKAGE.md`, keyed by decision topic, holding decisions engineering raised that
+have no matrix row. Searching *that* file for a requirement id finds nothing — measured 2026-12-16 —
+so a reader arriving with `P01-F7` or `P01-RP-5` in hand belongs here, and a reader asking "what
+money decisions are outstanding" belongs there. Neither is a subset of the other and neither is being
+merged into the other.
+
 | id | what it needs |
 |---|---|
 | `GOV-120` / `P1-SEC-40` / #120 | a deployment. The deny rules are armed **in the repository** and proved on real Apache and nginx; arming is not deploying, and conflating the two is a recorded past error. The exposed database dump must not be accessed or imported. |

@@ -17,6 +17,19 @@ and are still the owner's; the alternative was shipping an answer under the owne
 **Standing rule this file obeys:** engineering does not invent financial, commercial, legal, consent
 or authorization policy. Where an option would do that, it is marked and not taken.
 
+**WHAT THIS FILE IS NOT KEYED BY, AND WHERE TO GO IF THAT IS THE KEY YOU HOLD.** This file is keyed
+by **decision topic** — money, security, commercial policy, text, what a figure means, acceptance,
+scope — because that is the shape that lets the owner take them a kind at a time. It is **not keyed
+by Master-Plan requirement id**, and searching it for one (`P01-F7`, `P01-RP-5`, `P05-10`,
+`P01-LEDGER-OWN-nn`) finds nothing, which was measured on 2026-12-16 and reads like an omission. It
+is not one. Those rows are held in **`REMAINING-ACTION-REGISTER.md` §2 (outside this container) and
+§2.1 (still `OWNER DECISION REQUIRED`)**, each with what it needs and from whom.
+
+**Neither document is a subset of the other, and neither is being merged into the other.** This one
+holds decisions raised by engineering that have no matrix row; that one holds matrix rows whose
+residual is a decision. Deliberately no count of either set appears here: a duplicated figure is only
+safe if something checks it, and nothing would check this one. Read the two sections by name.
+
 ---
 
 ## INDEX — every open decision, grouped by what kind of thing it is
