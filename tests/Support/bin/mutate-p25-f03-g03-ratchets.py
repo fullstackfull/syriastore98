@@ -139,11 +139,18 @@ MUTATIONS = [
     # `components/ss/choice-group.blade.php` contains the literal example `:hint="__('...')"` -- so
     # the test demanded an Arabic translation for an ellipsis. Reverting to the raw read must redden
     # it again, or the repair is not what fixed it.
+    # RE-POINTED 2026-12-16. The comment-stripped read moved out of `ArabicUiCoverageTest` into
+    # `Tests\Support\ExtractsTranslationKeys` when `PanelSurfaceTranslationCensusTest` became a
+    # second reader of the same extraction, so this anchor matched ZERO times from that refactor
+    # onwards and the arm proved nothing. The case it must redden is unchanged, and so is the
+    # claim: let prose back into the scan and the gate must go red again. The trait, not
+    # `StripsSourceComments` beneath it -- that one is read across the whole suite, so a mutation
+    # there would redden far more than this census and would say nothing about it.
     Mutation(
         name="THE ARABIC CENSUS READS COMMENTS AGAIN: the stripper is removed",
-        path=ARABIC,
-        old='                $source = $this->sourceWithoutComments($file);',
-        new='                $source = (string) file_get_contents($file);',
+        path='tests/Support/ExtractsTranslationKeys.php',
+        old='        $source = $this->sourceWithoutComments($absolutePath);',
+        new='        $source = (string) file_get_contents($absolutePath);',
         test_file=ARABIC,
         filter='test_every_phase_02_surface_string_has_an_arabic_translation',
     ),
