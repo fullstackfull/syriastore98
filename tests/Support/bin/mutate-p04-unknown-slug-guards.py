@@ -44,14 +44,28 @@ GUARD = """        if (empty($store)) {
         }
 """
 
+# M1 AND M3 WERE RE-POINTED 2026-12-16, AND THE TWO HANDLERS NO LONGER WRITE THE SAME REFUSAL.
+# `product_cartlist`'s guard was later rewritten to `Utility::error(['message' => ...])` while
+# `cart_remove`'s kept the inline `response()->json([...])` above, so `GUARD` stopped matching in
+# the first handler and TWO of this file's three mutations quoted text that occurs ZERO times --
+# including M3, the one written because the add case could not tell a correct refusal from a
+# refusal claiming success. A mutation that does not land prints "survived", so from that
+# refactor this battery read 1 caught / 2 survived and the honest answer was that it had stopped
+# measuring two thirds of itself. `Utility::error()` sets `status => 0` and `Utility::success()`
+# sets `status => 1`, so the SUCCESS-envelope claim is expressed by swapping the one for the
+# other -- the claim is unchanged, only the spelling of the refusal is.
+CARTLIST_GUARD = """        if (empty($store)) {
+            return Utility::error(['message' => __('Something went wrong')]);
+        }
+
+        $customer = auth('customers')->user();"""
+
 MUTATIONS = [
     Mutation(
         name='P04SLUG/M1 product_cartlist loses its unknown-slug guard',
         path=CART,
-        old=GUARD + """
-        $customer = auth('customers')->user();""",
-        new="""
-        $customer = auth('customers')->user();""",
+        old=CARTLIST_GUARD,
+        new="""        $customer = auth('customers')->user();""",
         test_file=TEST,
         filter='test_adding_to_a_basket_on_an_unknown_slug_does_not_crash',
     ),
@@ -68,19 +82,9 @@ MUTATIONS = [
     Mutation(
         name='P04SLUG/M3 product_cartlist refuses with a SUCCESS envelope',
         path=CART,
-        old="""        if (empty($store)) {
-            return response()->json([
-                'status' => 0,
-                'message' => __('Something went wrong'),
-            ]);
-        }
-
-        $customer = auth('customers')->user();""",
+        old=CARTLIST_GUARD,
         new="""        if (empty($store)) {
-            return response()->json([
-                'status' => 1,
-                'message' => __('Something went wrong'),
-            ]);
+            return Utility::success(['message' => __('Something went wrong')]);
         }
 
         $customer = auth('customers')->user();""",

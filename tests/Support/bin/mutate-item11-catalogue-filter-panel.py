@@ -112,8 +112,18 @@ MUTATIONS = [
     Mutation(
         name='10. the scripted restore goes back to prefixes no markup has',
         path=VIEW,
-        old="""            $('#category-' + tag).prop('checked', true);""",
-        new="""            $('#tag_' + tag).prop('checked', true);""",
+        # RE-POINTED 2026-12-16, AND THE REASON IS THE ONE THIS ARM WAS WRITTEN ABOUT. It quoted
+        # the client-side restore line itself; `CUST-003` then DELETED every client-side restore
+        # (the `checked` attributes are rendered by the server now), so from that day the anchor
+        # matched ZERO times and this arm measured nothing -- in a roster a blocking Unit test
+        # registers as live. The case it must redden, `test_the_scripted_restore_uses_the_ids_the
+        # _markup_has`, is now an ABSENCE assertion over four selector spellings, so the mutation
+        # that inverts it is to put one back rather than to mis-spell one that is there. The claim
+        # is unchanged: a scripted restore keyed on prefixes no markup has must be caught.
+        old="""    let initialPage = urlParams.get('page') || 1;""",
+        new="""    $('#tag_' + tag).prop('checked', true);
+
+    let initialPage = urlParams.get('page') || 1;""",
         test_file=TEST,
         filter='test_the_scripted_restore_uses_the_ids_the_markup_has',
     ),
@@ -139,7 +149,9 @@ MUTATIONS = [
 ]
 
 if __name__ == '__main__':
+    # `sys.exit`: `ShopperFavouritesMutationRosterIsLiveTest` keys on this status, and this block
+    # discarded it -- so the dead anchor above printed "proves NOTHING" into a gate that read 0.
     if len(sys.argv) > 1 and sys.argv[1] in ('check', '--check'):
-        check(MUTATIONS)
-    else:
-        run(MUTATIONS, command=['vendor/bin/phpunit'])
+        sys.exit(check(MUTATIONS))
+
+    sys.exit(run(MUTATIONS, command=['vendor/bin/phpunit']))

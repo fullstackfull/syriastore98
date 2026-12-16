@@ -82,18 +82,26 @@ MUTATIONS = [
         "if (false) {\n            return self::existing($storedPath, null);\n        }",
         GEN, 'test_nothing_is_written_when_the_owning_store_cannot_be_determined',
     ),
+    # BOTH RE-POINTED 2026-12-16, AND THE SPLIT IS WHY THEY DIED. These two arms were written
+    # against ONE combined condition, `if ($width < $displayedWidth && ! is_file(base_path($path)))`,
+    # each dropping one half of it. A later refactor separated the two questions: the no-upscale
+    # rule now lives in `describe()`, which returns the applicable rungs, and the already-on-disk
+    # filter is the `array_filter` in the generator. So the combined line occurs ZERO times and
+    # both arms stopped landing -- a full run printed two SURVIVED, reading as "neither the
+    # no-upscale rule nor idempotence is actually tested" when in fact neither mutation arrived.
+    # Each claim is unchanged; each now anchors the half of the condition it was always about.
     Mutation(
         'a rung wider than the original is written (upscaling)',
         SERVICE,
-        "if ($width < $displayedWidth && ! is_file(base_path($path))) {",
-        "if (! is_file(base_path($path))) {",
+        "            if ($width < $displayedWidth) {",
+        "            if (true) {",
         GEN, 'test_an_original_narrower_than_the_smallest_rung_gets_nothing',
     ),
     Mutation(
         'an existing variant is rewritten every time',
         SERVICE,
-        "if ($width < $displayedWidth && ! is_file(base_path($path))) {",
-        "if ($width < $displayedWidth) {",
+        "            static fn (string $path): bool => ! is_file(base_path($path))",
+        "            static fn (string $path): bool => true",
         GEN, 'test_generation_is_idempotent_and_does_not_rewrite_what_is_there',
     ),
     Mutation(

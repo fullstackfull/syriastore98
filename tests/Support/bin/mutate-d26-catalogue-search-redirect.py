@@ -105,7 +105,9 @@ MUTATIONS = [
 ]
 
 if __name__ == '__main__':
+    # `sys.exit`: the registered-roster gate reads this status, and a bare `check(...)`
+    # threw it away -- a dead anchor printed "proves NOTHING" into a gate that read 0.
     if len(sys.argv) > 1 and sys.argv[1] in ('check', '--check'):
-        check(MUTATIONS)
-    else:
-        run(MUTATIONS, command=['vendor/bin/phpunit'])
+        sys.exit(check(MUTATIONS))
+
+    sys.exit(run(MUTATIONS, command=['vendor/bin/phpunit']))
