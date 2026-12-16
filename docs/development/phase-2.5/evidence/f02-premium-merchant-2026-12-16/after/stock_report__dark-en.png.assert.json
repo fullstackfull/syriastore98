@@ -1,0 +1,29 @@
+{
+  "capture": "stock_report__dark-en.png",
+  "capturedAt": "2026-12-16T17:13:34.138Z",
+  "claimed": {
+    "surface": "/stock-report",
+    "theme": "dark",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/stock-report",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Stock Reports",
+    "h1": "Stock Reports",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 1655,
+    "contentInnerTextLen": 545,
+    "contentHead": "Low In Stock Out Of Stock Most Stocked Low in Stock Products Tracked products at or below their low-stock threshold, falling back to the store threshold when a ",
+    "dataSsTheme": "dark",
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8941/assets/css/style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "36b68c3c703faab8a45e4216264cab97"
+  }
+}

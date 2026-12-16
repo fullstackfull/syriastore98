@@ -1,0 +1,29 @@
+{
+  "capture": "product_list__dark-en.png",
+  "capturedAt": "2026-12-16T17:18:58.972Z",
+  "claimed": {
+    "surface": "/product-list",
+    "theme": "dark",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/product-list",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - Product",
+    "h1": "Product",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 1176,
+    "contentInnerTextLen": 1099,
+    "contentHead": "Woven Panel No. 27 Soaps In stock Price $39.00 Stock Quantity 24 Variants no variant Edit Woven Panel No. 26 Textiles In stock Price $38.00 Stock Quantity 20 Va",
+    "dataSsTheme": "dark",
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8941/assets/css/style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "17ae671e7287d6a11d75cb0e9b110858"
+  }
+}
