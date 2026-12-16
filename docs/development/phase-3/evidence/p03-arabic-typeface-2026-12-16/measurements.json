@@ -1,0 +1,983 @@
+{
+  "what": "Which font family the renderer ACTUALLY used for each glyph run on the storefront, before and after the Arabic typeface repair. Measured with CDP CSS.getPlatformFontsForNode, the only instrument that distinguishes a declared face from a fallback one: getComputedStyle().fontFamily returns the declared stack and reads identically either way.",
+  "date": "2026-12-16",
+  "branch": "lane/premium-storefront",
+  "instrument": "docs/development/phase-3/tools/verify-storefront-typeface.cjs",
+  "appDebug": false,
+  "phpdebugbarPresentInAnyCapture": false,
+  "viewport": {
+    "width": 1440,
+    "height": 1100,
+    "deviceScaleFactor": 2
+  },
+  "censusMatrix": {
+    "stores": 4,
+    "locales": 2,
+    "routes": [
+      "/home",
+      "/product-list",
+      "/cart",
+      "/login"
+    ],
+    "loads": 32,
+    "failedLoads": 0,
+    "premiseFails": 0
+  },
+  "totals": {
+    "before": {
+      "loads": 32,
+      "failedLoads": 0,
+      "premiseFails": 0,
+      "rows": 32,
+      "declaredArabic": 168,
+      "undeclaredArabic": 3048,
+      "declaredLatin": 15730,
+      "undeclaredLatin": 17703
+    },
+    "after": {
+      "loads": 32,
+      "failedLoads": 0,
+      "premiseFails": 0,
+      "rows": 32,
+      "declaredArabic": 3086,
+      "undeclaredArabic": 0,
+      "declaredLatin": 33434,
+      "undeclaredLatin": 0
+    }
+  },
+  "capturedRoutes": [
+    "/home",
+    "/product-list",
+    "/login"
+  ],
+  "notCaptured": {
+    "/cart": "measured by the census (8 of its 32 rows) and NOT photographed, so the pixel-diff population is the 48 captured pairs and not the census rows."
+  },
+  "captureNaming": "Renamed 2026-12-16 to the coverage matrix's declared storefront convention {store}_{surface}__{locale}_{appearance}_{viewport}; the theme is recorded per surface below because each fixture store renders exactly one theme.",
+  "surfaces": [
+    {
+      "surface": "damascus-textiles_home",
+      "store": "damascus-textiles",
+      "theme": "stylique",
+      "route": "/home",
+      "captures": [
+        "after-shots/damascus-textiles_home__ar_dark_desktop.png",
+        "after-shots/damascus-textiles_home__ar_light_desktop.png",
+        "after-shots/damascus-textiles_home__en_dark_desktop.png",
+        "after-shots/damascus-textiles_home__en_light_desktop.png",
+        "before-shots/damascus-textiles_home__ar_dark_desktop.png",
+        "before-shots/damascus-textiles_home__ar_light_desktop.png",
+        "before-shots/damascus-textiles_home__en_dark_desktop.png",
+        "before-shots/damascus-textiles_home__en_light_desktop.png"
+      ],
+      "glyphs": {
+        "en": {
+          "before": {
+            "arabicDeclared": 0,
+            "arabicUndeclared": 0,
+            "latinDeclared": 0,
+            "latinUndeclared": 2733,
+            "families": {
+              "latin|Liberation Sans": 2733
+            }
+          },
+          "after": {
+            "arabicDeclared": 0,
+            "arabicUndeclared": 0,
+            "latinDeclared": 2735,
+            "latinUndeclared": 0,
+            "families": {
+              "latin|IBM Plex Sans Arabic SemiBold": 116,
+              "latin|IBM Plex Sans Arabic": 2117,
+              "latin|IBM Plex Sans Arabic Medium": 502
+            }
+          }
+        },
+        "ar": {
+          "before": {
+            "arabicDeclared": 0,
+            "arabicUndeclared": 432,
+            "latinDeclared": 0,
+            "latinUndeclared": 2392,
+            "families": {
+              "arabic|DejaVu Sans": 378,
+              "arabic|Liberation Sans": 54,
+              "latin|Liberation Sans": 2392
+            }
+          },
+          "after": {
+            "arabicDeclared": 410,
+            "arabicUndeclared": 0,
+            "latinDeclared": 2394,
+            "latinUndeclared": 0,
+            "families": {
+              "arabic|IBM Plex Sans Arabic SemiBold": 25,
+              "arabic|IBM Plex Sans Arabic": 298,
+              "arabic|IBM Plex Sans Arabic Medium": 87,
+              "latin|IBM Plex Sans Arabic": 1871,
+              "latin|IBM Plex Sans Arabic Medium": 427,
+              "latin|IBM Plex Sans Arabic SemiBold": 96
+            }
+          }
+        }
+      },
+      "pixelDiffPercent": {
+        "en_light": 1.08,
+        "en_dark": 1.05,
+        "ar_light": 0.93,
+        "ar_dark": 0.91
+      }
+    },
+    {
+      "surface": "damascus-textiles_login",
+      "store": "damascus-textiles",
+      "theme": "stylique",
+      "route": "/login",
+      "captures": [
+        "after-shots/damascus-textiles_login__ar_dark_desktop.png",
+        "after-shots/damascus-textiles_login__ar_light_desktop.png",
+        "after-shots/damascus-textiles_login__en_dark_desktop.png",
+        "after-shots/damascus-textiles_login__en_light_desktop.png",
+        "before-shots/damascus-textiles_login__ar_dark_desktop.png",
+        "before-shots/damascus-textiles_login__ar_light_desktop.png",
+        "before-shots/damascus-textiles_login__en_dark_desktop.png",
+        "before-shots/damascus-textiles_login__en_light_desktop.png"
+      ],
+      "glyphs": {
+        "en": {
+          "before": {
+            "arabicDeclared": 0,
+            "arabicUndeclared": 0,
+            "latinDeclared": 0,
+            "latinUndeclared": 497,
+            "families": {
+              "latin|Liberation Sans": 497
+            }
+          },
+          "after": {
+            "arabicDeclared": 0,
+            "arabicUndeclared": 0,
+            "latinDeclared": 497,
+            "latinUndeclared": 0,
+            "families": {
+              "latin|IBM Plex Sans Arabic SemiBold": 66,
+              "latin|IBM Plex Sans Arabic": 356,
+              "latin|IBM Plex Sans Arabic Medium": 75
+            }
+          }
+        },
+        "ar": {
+          "before": {
+            "arabicDeclared": 0,
+            "arabicUndeclared": 61,
+            "latinDeclared": 0,
+            "latinUndeclared": 430,
+            "families": {
+              "arabic|DejaVu Sans": 53,
+              "arabic|Liberation Sans": 8,
+              "latin|Liberation Sans": 430
+            }
+          },
+          "after": {
+            "arabicDeclared": 59,
+            "arabicUndeclared": 0,
+            "latinDeclared": 430,
+            "latinUndeclared": 0,
+            "families": {
+              "arabic|IBM Plex Sans Arabic SemiBold": 25,
+              "arabic|IBM Plex Sans Arabic": 18,
+              "arabic|IBM Plex Sans Arabic Medium": 16,
+              "latin|IBM Plex Sans Arabic": 330,
+              "latin|IBM Plex Sans Arabic Medium": 54,
+              "latin|IBM Plex Sans Arabic SemiBold": 46
+            }
+          }
+        }
+      },
+      "pixelDiffPercent": {
+        "en_light": 1.1,
+        "en_dark": 1.09,
+        "ar_light": 1.06,
+        "ar_dark": 1.05
+      }
+    },
+    {
+      "surface": "damascus-textiles_product_list",
+      "store": "damascus-textiles",
+      "theme": "stylique",
+      "route": "/product-list",
+      "captures": [
+        "after-shots/damascus-textiles_product_list__ar_dark_desktop.png",
+        "after-shots/damascus-textiles_product_list__ar_light_desktop.png",
+        "after-shots/damascus-textiles_product_list__en_dark_desktop.png",
+        "after-shots/damascus-textiles_product_list__en_light_desktop.png",
+        "before-shots/damascus-textiles_product_list__ar_dark_desktop.png",
+        "before-shots/damascus-textiles_product_list__ar_light_desktop.png",
+        "before-shots/damascus-textiles_product_list__en_dark_desktop.png",
+        "before-shots/damascus-textiles_product_list__en_light_desktop.png"
+      ],
+      "glyphs": {
+        "en": {
+          "before": {
+            "arabicDeclared": 0,
+            "arabicUndeclared": 0,
+            "latinDeclared": 0,
+            "latinUndeclared": 1517,
+            "families": {
+              "latin|Liberation Sans": 1517
+            }
+          },
+          "after": {
+            "arabicDeclared": 0,
+            "arabicUndeclared": 0,
+            "latinDeclared": 1516,
+            "latinUndeclared": 0,
+            "families": {
+              "latin|IBM Plex Sans Arabic SemiBold": 122,
+              "latin|IBM Plex Sans Arabic": 1100,
+              "latin|IBM Plex Sans Arabic Medium": 294
+            }
+          }
+        },
+        "ar": {
+          "before": {
+            "arabicDeclared": 0,
+            "arabicUndeclared": 433,
+            "latinDeclared": 0,
+            "latinUndeclared": 1137,
+            "families": {
+              "arabic|DejaVu Sans": 372,
+              "arabic|Liberation Sans": 61,
+              "latin|Liberation Sans": 1137
+            }
+          },
+          "after": {
+            "arabicDeclared": 416,
+            "arabicUndeclared": 0,
+            "latinDeclared": 1137,
+            "latinUndeclared": 0,
+            "families": {
+              "arabic|IBM Plex Sans Arabic SemiBold": 75,
+              "arabic|IBM Plex Sans Arabic": 277,
+              "arabic|IBM Plex Sans Arabic Medium": 64,
+              "latin|IBM Plex Sans Arabic": 855,
+              "latin|IBM Plex Sans Arabic SemiBold": 56,
+              "latin|IBM Plex Sans Arabic Medium": 226
+            }
+          }
+        }
+      },
+      "pixelDiffPercent": {
+        "en_light": 1.91,
+        "en_dark": 1.92,
+        "ar_light": 1.99,
+        "ar_dark": 2.04
+      }
+    },
+    {
+      "surface": "p3fixt-homs-tech_home",
+      "store": "p3fixt-homs-tech",
+      "theme": "techzonix",
+      "route": "/home",
+      "captures": [
+        "after-shots/p3fixt-homs-tech_home__ar_dark_desktop.png",
+        "after-shots/p3fixt-homs-tech_home__ar_light_desktop.png",
+        "after-shots/p3fixt-homs-tech_home__en_dark_desktop.png",
+        "after-shots/p3fixt-homs-tech_home__en_light_desktop.png",
+        "before-shots/p3fixt-homs-tech_home__ar_dark_desktop.png",
+        "before-shots/p3fixt-homs-tech_home__ar_light_desktop.png",
+        "before-shots/p3fixt-homs-tech_home__en_dark_desktop.png",
+        "before-shots/p3fixt-homs-tech_home__en_light_desktop.png"
+      ],
+      "glyphs": {
+        "en": {
+          "before": {
+            "arabicDeclared": 0,
+            "arabicUndeclared": 0,
+            "latinDeclared": 2307,
+            "latinUndeclared": 0,
+            "families": {
+              "latin|Inter SemiBold": 57,
+              "latin|Inter": 1520,
+              "latin|Inter Medium": 730
+            }
+          },
+          "after": {
+            "arabicDeclared": 0,
+            "arabicUndeclared": 0,
+            "latinDeclared": 2307,
+            "latinUndeclared": 0,
+            "families": {
+              "latin|Inter SemiBold": 57,
+              "latin|Inter": 1520,
+              "latin|Inter Medium": 730
+            }
+          }
+        },
+        "ar": {
+          "before": {
+            "arabicDeclared": 41,
+            "arabicUndeclared": 274,
+            "latinDeclared": 2059,
+            "latinUndeclared": 0,
+            "families": {
+              "arabic|Inter SemiBold": 3,
+              "arabic|DejaVu Sans": 274,
+              "latin|Inter": 1495,
+              "arabic|Inter": 3,
+              "latin|Inter Medium": 527,
+              "arabic|Inter Medium": 35,
+              "latin|Inter SemiBold": 37
+            }
+          },
+          "after": {
+            "arabicDeclared": 297,
+            "arabicUndeclared": 0,
+            "latinDeclared": 2062,
+            "latinUndeclared": 0,
+            "families": {
+              "arabic|Inter SemiBold": 3,
+              "arabic|IBM Plex Sans Arabic SemiBold": 22,
+              "latin|Inter": 1495,
+              "arabic|IBM Plex Sans Arabic": 15,
+              "arabic|Inter": 3,
+              "latin|Inter Medium": 530,
+              "arabic|Inter Medium": 35,
+              "arabic|IBM Plex Sans Arabic Medium": 219,
+              "latin|Inter SemiBold": 37
+            }
+          }
+        }
+      },
+      "pixelDiffPercent": {
+        "en_light": 0.0,
+        "en_dark": 0.0,
+        "ar_light": 0.04,
+        "ar_dark": 0.04
+      }
+    },
+    {
+      "surface": "p3fixt-homs-tech_login",
+      "store": "p3fixt-homs-tech",
+      "theme": "techzonix",
+      "route": "/login",
+      "captures": [
+        "after-shots/p3fixt-homs-tech_login__ar_dark_desktop.png",
+        "after-shots/p3fixt-homs-tech_login__ar_light_desktop.png",
+        "after-shots/p3fixt-homs-tech_login__en_dark_desktop.png",
+        "after-shots/p3fixt-homs-tech_login__en_light_desktop.png",
+        "before-shots/p3fixt-homs-tech_login__ar_dark_desktop.png",
+        "before-shots/p3fixt-homs-tech_login__ar_light_desktop.png",
+        "before-shots/p3fixt-homs-tech_login__en_dark_desktop.png",
+        "before-shots/p3fixt-homs-tech_login__en_light_desktop.png"
+      ],
+      "glyphs": {
+        "en": {
+          "before": {
+            "arabicDeclared": 0,
+            "arabicUndeclared": 0,
+            "latinDeclared": 558,
+            "latinUndeclared": 0,
+            "families": {
+              "latin|Inter SemiBold": 57,
+              "latin|Inter": 447,
+              "latin|Inter Medium": 54
+            }
+          },
+          "after": {
+            "arabicDeclared": 0,
+            "arabicUndeclared": 0,
+            "latinDeclared": 558,
+            "latinUndeclared": 0,
+            "families": {
+              "latin|Inter SemiBold": 57,
+              "latin|Inter": 447,
+              "latin|Inter Medium": 54
+            }
+          }
+        },
+        "ar": {
+          "before": {
+            "arabicDeclared": 6,
+            "arabicUndeclared": 39,
+            "latinDeclared": 513,
+            "latinUndeclared": 0,
+            "families": {
+              "arabic|Inter SemiBold": 3,
+              "arabic|DejaVu Sans": 39,
+              "latin|Inter": 422,
+              "arabic|Inter": 3,
+              "latin|Inter Medium": 54,
+              "latin|Inter SemiBold": 37
+            }
+          },
+          "after": {
+            "arabicDeclared": 43,
+            "arabicUndeclared": 0,
+            "latinDeclared": 513,
+            "latinUndeclared": 0,
+            "families": {
+              "arabic|Inter SemiBold": 3,
+              "arabic|IBM Plex Sans Arabic SemiBold": 22,
+              "latin|Inter": 422,
+              "arabic|IBM Plex Sans Arabic": 15,
+              "arabic|Inter": 3,
+              "latin|Inter Medium": 54,
+              "latin|Inter SemiBold": 37
+            }
+          }
+        }
+      },
+      "pixelDiffPercent": {
+        "en_light": 0.0,
+        "en_dark": 0.0,
+        "ar_light": 0.04,
+        "ar_dark": 0.04
+      }
+    },
+    {
+      "surface": "p3fixt-homs-tech_product_list",
+      "store": "p3fixt-homs-tech",
+      "theme": "techzonix",
+      "route": "/product-list",
+      "captures": [
+        "after-shots/p3fixt-homs-tech_product_list__ar_dark_desktop.png",
+        "after-shots/p3fixt-homs-tech_product_list__ar_light_desktop.png",
+        "after-shots/p3fixt-homs-tech_product_list__en_dark_desktop.png",
+        "after-shots/p3fixt-homs-tech_product_list__en_light_desktop.png",
+        "before-shots/p3fixt-homs-tech_product_list__ar_dark_desktop.png",
+        "before-shots/p3fixt-homs-tech_product_list__ar_light_desktop.png",
+        "before-shots/p3fixt-homs-tech_product_list__en_dark_desktop.png",
+        "before-shots/p3fixt-homs-tech_product_list__en_light_desktop.png"
+      ],
+      "glyphs": {
+        "en": {
+          "before": {
+            "arabicDeclared": 0,
+            "arabicUndeclared": 0,
+            "latinDeclared": 771,
+            "latinUndeclared": 0,
+            "families": {
+              "latin|Inter SemiBold": 103,
+              "latin|Inter": 447,
+              "latin|Inter Medium": 221
+            }
+          },
+          "after": {
+            "arabicDeclared": 0,
+            "arabicUndeclared": 0,
+            "latinDeclared": 771,
+            "latinUndeclared": 0,
+            "families": {
+              "latin|Inter SemiBold": 103,
+              "latin|Inter": 447,
+              "latin|Inter Medium": 221
+            }
+          }
+        },
+        "ar": {
+          "before": {
+            "arabicDeclared": 49,
+            "arabicUndeclared": 298,
+            "latinDeclared": 468,
+            "latinUndeclared": 0,
+            "families": {
+              "arabic|Inter SemiBold": 6,
+              "arabic|DejaVu Sans": 298,
+              "latin|Inter": 345,
+              "arabic|Inter": 20,
+              "arabic|Inter Medium": 23,
+              "latin|Inter Medium": 86,
+              "latin|Inter SemiBold": 37
+            }
+          },
+          "after": {
+            "arabicDeclared": 335,
+            "arabicUndeclared": 0,
+            "latinDeclared": 468,
+            "latinUndeclared": 0,
+            "families": {
+              "arabic|Inter SemiBold": 6,
+              "arabic|IBM Plex Sans Arabic SemiBold": 69,
+              "latin|Inter": 345,
+              "arabic|IBM Plex Sans Arabic": 80,
+              "arabic|Inter": 20,
+              "arabic|Inter Medium": 23,
+              "arabic|IBM Plex Sans Arabic Medium": 137,
+              "latin|Inter Medium": 86,
+              "latin|Inter SemiBold": 37
+            }
+          }
+        }
+      },
+      "pixelDiffPercent": {
+        "en_light": 0.0,
+        "en_dark": 0.0,
+        "ar_light": 0.66,
+        "ar_dark": 0.71
+      }
+    },
+    {
+      "surface": "p3fixt-latakia-green_home",
+      "store": "p3fixt-latakia-green",
+      "theme": "greentic",
+      "route": "/home",
+      "captures": [
+        "after-shots/p3fixt-latakia-green_home__ar_dark_desktop.png",
+        "after-shots/p3fixt-latakia-green_home__ar_light_desktop.png",
+        "after-shots/p3fixt-latakia-green_home__en_dark_desktop.png",
+        "after-shots/p3fixt-latakia-green_home__en_light_desktop.png",
+        "before-shots/p3fixt-latakia-green_home__ar_dark_desktop.png",
+        "before-shots/p3fixt-latakia-green_home__ar_light_desktop.png",
+        "before-shots/p3fixt-latakia-green_home__en_dark_desktop.png",
+        "before-shots/p3fixt-latakia-green_home__en_light_desktop.png"
+      ],
+      "glyphs": {
+        "en": {
+          "before": {
+            "arabicDeclared": 0,
+            "arabicUndeclared": 0,
+            "latinDeclared": 2344,
+            "latinUndeclared": 0,
+            "families": {
+              "latin|Poppins SemiBold": 430,
+              "latin|Poppins": 1816,
+              "latin|Poppins Medium": 98
+            }
+          },
+          "after": {
+            "arabicDeclared": 0,
+            "arabicUndeclared": 0,
+            "latinDeclared": 2344,
+            "latinUndeclared": 0,
+            "families": {
+              "latin|Poppins SemiBold": 430,
+              "latin|Poppins": 1816,
+              "latin|Poppins Medium": 98
+            }
+          }
+        },
+        "ar": {
+          "before": {
+            "arabicDeclared": 7,
+            "arabicUndeclared": 56,
+            "latinDeclared": 2277,
+            "latinUndeclared": 0,
+            "families": {
+              "arabic|DejaVu Sans": 56,
+              "arabic|Poppins SemiBold": 3,
+              "latin|Poppins": 1790,
+              "latin|Poppins Medium": 86,
+              "arabic|Poppins": 3,
+              "latin|Poppins SemiBold": 401,
+              "arabic|Poppins Medium": 1
+            }
+          },
+          "after": {
+            "arabicDeclared": 60,
+            "arabicUndeclared": 0,
+            "latinDeclared": 2277,
+            "latinUndeclared": 0,
+            "families": {
+              "arabic|Poppins SemiBold": 3,
+              "arabic|IBM Plex Sans Arabic SemiBold": 26,
+              "latin|Poppins": 1790,
+              "latin|Poppins Medium": 86,
+              "arabic|IBM Plex Sans Arabic": 15,
+              "arabic|Poppins": 3,
+              "latin|Poppins SemiBold": 401,
+              "arabic|Poppins Medium": 1,
+              "arabic|IBM Plex Sans Arabic Medium": 12
+            }
+          }
+        }
+      },
+      "pixelDiffPercent": {
+        "en_light": 0.0,
+        "en_dark": 0.0,
+        "ar_light": 0.01,
+        "ar_dark": 0.01
+      }
+    },
+    {
+      "surface": "p3fixt-latakia-green_login",
+      "store": "p3fixt-latakia-green",
+      "theme": "greentic",
+      "route": "/login",
+      "captures": [
+        "after-shots/p3fixt-latakia-green_login__ar_dark_desktop.png",
+        "after-shots/p3fixt-latakia-green_login__ar_light_desktop.png",
+        "after-shots/p3fixt-latakia-green_login__en_dark_desktop.png",
+        "after-shots/p3fixt-latakia-green_login__en_light_desktop.png",
+        "before-shots/p3fixt-latakia-green_login__ar_dark_desktop.png",
+        "before-shots/p3fixt-latakia-green_login__ar_light_desktop.png",
+        "before-shots/p3fixt-latakia-green_login__en_dark_desktop.png",
+        "before-shots/p3fixt-latakia-green_login__en_light_desktop.png"
+      ],
+      "glyphs": {
+        "en": {
+          "before": {
+            "arabicDeclared": 0,
+            "arabicUndeclared": 0,
+            "latinDeclared": 435,
+            "latinUndeclared": 0,
+            "families": {
+              "latin|Poppins SemiBold": 64,
+              "latin|Poppins": 316,
+              "latin|Poppins Medium": 55
+            }
+          },
+          "after": {
+            "arabicDeclared": 0,
+            "arabicUndeclared": 0,
+            "latinDeclared": 435,
+            "latinUndeclared": 0,
+            "families": {
+              "latin|Poppins SemiBold": 64,
+              "latin|Poppins": 316,
+              "latin|Poppins Medium": 55
+            }
+          }
+        },
+        "ar": {
+          "before": {
+            "arabicDeclared": 6,
+            "arabicUndeclared": 39,
+            "latinDeclared": 389,
+            "latinUndeclared": 0,
+            "families": {
+              "arabic|DejaVu Sans": 39,
+              "arabic|Poppins SemiBold": 3,
+              "latin|Poppins": 290,
+              "latin|Poppins Medium": 55,
+              "arabic|Poppins": 3,
+              "latin|Poppins SemiBold": 44
+            }
+          },
+          "after": {
+            "arabicDeclared": 43,
+            "arabicUndeclared": 0,
+            "latinDeclared": 389,
+            "latinUndeclared": 0,
+            "families": {
+              "arabic|Poppins SemiBold": 3,
+              "arabic|IBM Plex Sans Arabic SemiBold": 22,
+              "latin|Poppins": 290,
+              "latin|Poppins Medium": 55,
+              "arabic|IBM Plex Sans Arabic": 15,
+              "arabic|Poppins": 3,
+              "latin|Poppins SemiBold": 44
+            }
+          }
+        }
+      },
+      "pixelDiffPercent": {
+        "en_light": 0.0,
+        "en_dark": 0.0,
+        "ar_light": 0.01,
+        "ar_dark": 0.01
+      }
+    },
+    {
+      "surface": "p3fixt-latakia-green_product_list",
+      "store": "p3fixt-latakia-green",
+      "theme": "greentic",
+      "route": "/product-list",
+      "captures": [
+        "after-shots/p3fixt-latakia-green_product_list__ar_dark_desktop.png",
+        "after-shots/p3fixt-latakia-green_product_list__ar_light_desktop.png",
+        "after-shots/p3fixt-latakia-green_product_list__en_dark_desktop.png",
+        "after-shots/p3fixt-latakia-green_product_list__en_light_desktop.png",
+        "before-shots/p3fixt-latakia-green_product_list__ar_dark_desktop.png",
+        "before-shots/p3fixt-latakia-green_product_list__ar_light_desktop.png",
+        "before-shots/p3fixt-latakia-green_product_list__en_dark_desktop.png",
+        "before-shots/p3fixt-latakia-green_product_list__en_light_desktop.png"
+      ],
+      "glyphs": {
+        "en": {
+          "before": {
+            "arabicDeclared": 0,
+            "arabicUndeclared": 0,
+            "latinDeclared": 1113,
+            "latinUndeclared": 0,
+            "families": {
+              "latin|Poppins SemiBold": 204,
+              "latin|Poppins": 869,
+              "latin|Poppins Medium": 40
+            }
+          },
+          "after": {
+            "arabicDeclared": 0,
+            "arabicUndeclared": 0,
+            "latinDeclared": 1113,
+            "latinUndeclared": 0,
+            "families": {
+              "latin|Poppins SemiBold": 204,
+              "latin|Poppins": 869,
+              "latin|Poppins Medium": 40
+            }
+          }
+        },
+        "ar": {
+          "before": {
+            "arabicDeclared": 33,
+            "arabicUndeclared": 194,
+            "latinDeclared": 897,
+            "latinUndeclared": 0,
+            "families": {
+              "arabic|DejaVu Sans": 194,
+              "arabic|Poppins SemiBold": 7,
+              "latin|Poppins": 766,
+              "latin|Poppins Medium": 6,
+              "arabic|Poppins": 20,
+              "arabic|Poppins Medium": 6,
+              "latin|Poppins SemiBold": 125
+            }
+          },
+          "after": {
+            "arabicDeclared": 223,
+            "arabicUndeclared": 0,
+            "latinDeclared": 897,
+            "latinUndeclared": 0,
+            "families": {
+              "arabic|Poppins SemiBold": 7,
+              "arabic|IBM Plex Sans Arabic SemiBold": 82,
+              "latin|Poppins": 766,
+              "latin|Poppins Medium": 6,
+              "arabic|IBM Plex Sans Arabic": 80,
+              "arabic|Poppins": 20,
+              "arabic|Poppins Medium": 6,
+              "arabic|IBM Plex Sans Arabic Medium": 28,
+              "latin|Poppins SemiBold": 125
+            }
+          }
+        }
+      },
+      "pixelDiffPercent": {
+        "en_light": 0.0,
+        "en_dark": 0.0,
+        "ar_light": 0.67,
+        "ar_dark": 0.72
+      }
+    },
+    {
+      "surface": "p3fixt-no-theme_home",
+      "store": "p3fixt-no-theme",
+      "theme": "fallback(no theme_id)",
+      "route": "/home",
+      "captures": [
+        "after-shots/p3fixt-no-theme_home__ar_dark_desktop.png",
+        "after-shots/p3fixt-no-theme_home__ar_light_desktop.png",
+        "after-shots/p3fixt-no-theme_home__en_dark_desktop.png",
+        "after-shots/p3fixt-no-theme_home__en_light_desktop.png",
+        "before-shots/p3fixt-no-theme_home__ar_dark_desktop.png",
+        "before-shots/p3fixt-no-theme_home__ar_light_desktop.png",
+        "before-shots/p3fixt-no-theme_home__en_dark_desktop.png",
+        "before-shots/p3fixt-no-theme_home__en_light_desktop.png"
+      ],
+      "glyphs": {
+        "en": {
+          "before": {
+            "arabicDeclared": 0,
+            "arabicUndeclared": 0,
+            "latinDeclared": 0,
+            "latinUndeclared": 2425,
+            "families": {
+              "latin|Liberation Sans": 2425
+            }
+          },
+          "after": {
+            "arabicDeclared": 0,
+            "arabicUndeclared": 0,
+            "latinDeclared": 2423,
+            "latinUndeclared": 0,
+            "families": {
+              "latin|IBM Plex Sans Arabic SemiBold": 116,
+              "latin|IBM Plex Sans Arabic": 2009,
+              "latin|IBM Plex Sans Arabic Medium": 298
+            }
+          }
+        },
+        "ar": {
+          "before": {
+            "arabicDeclared": 0,
+            "arabicUndeclared": 372,
+            "latinDeclared": 0,
+            "latinUndeclared": 2116,
+            "families": {
+              "arabic|DejaVu Sans": 326,
+              "arabic|Liberation Sans": 46,
+              "latin|Liberation Sans": 2116
+            }
+          },
+          "after": {
+            "arabicDeclared": 354,
+            "arabicUndeclared": 0,
+            "latinDeclared": 2114,
+            "latinUndeclared": 0,
+            "families": {
+              "arabic|IBM Plex Sans Arabic SemiBold": 25,
+              "arabic|IBM Plex Sans Arabic": 242,
+              "arabic|IBM Plex Sans Arabic Medium": 87,
+              "latin|IBM Plex Sans Arabic": 1807,
+              "latin|IBM Plex Sans Arabic Medium": 211,
+              "latin|IBM Plex Sans Arabic SemiBold": 96
+            }
+          }
+        }
+      },
+      "pixelDiffPercent": {
+        "en_light": 1.07,
+        "en_dark": 1.05,
+        "ar_light": 0.94,
+        "ar_dark": 0.91
+      }
+    },
+    {
+      "surface": "p3fixt-no-theme_login",
+      "store": "p3fixt-no-theme",
+      "theme": "fallback(no theme_id)",
+      "route": "/login",
+      "captures": [
+        "after-shots/p3fixt-no-theme_login__ar_dark_desktop.png",
+        "after-shots/p3fixt-no-theme_login__ar_light_desktop.png",
+        "after-shots/p3fixt-no-theme_login__en_dark_desktop.png",
+        "after-shots/p3fixt-no-theme_login__en_light_desktop.png",
+        "before-shots/p3fixt-no-theme_login__ar_dark_desktop.png",
+        "before-shots/p3fixt-no-theme_login__ar_light_desktop.png",
+        "before-shots/p3fixt-no-theme_login__en_dark_desktop.png",
+        "before-shots/p3fixt-no-theme_login__en_light_desktop.png"
+      ],
+      "glyphs": {
+        "en": {
+          "before": {
+            "arabicDeclared": 0,
+            "arabicUndeclared": 0,
+            "latinDeclared": 0,
+            "latinUndeclared": 497,
+            "families": {
+              "latin|Liberation Sans": 497
+            }
+          },
+          "after": {
+            "arabicDeclared": 0,
+            "arabicUndeclared": 0,
+            "latinDeclared": 497,
+            "latinUndeclared": 0,
+            "families": {
+              "latin|IBM Plex Sans Arabic SemiBold": 66,
+              "latin|IBM Plex Sans Arabic": 356,
+              "latin|IBM Plex Sans Arabic Medium": 75
+            }
+          }
+        },
+        "ar": {
+          "before": {
+            "arabicDeclared": 0,
+            "arabicUndeclared": 61,
+            "latinDeclared": 0,
+            "latinUndeclared": 430,
+            "families": {
+              "arabic|DejaVu Sans": 53,
+              "arabic|Liberation Sans": 8,
+              "latin|Liberation Sans": 430
+            }
+          },
+          "after": {
+            "arabicDeclared": 59,
+            "arabicUndeclared": 0,
+            "latinDeclared": 430,
+            "latinUndeclared": 0,
+            "families": {
+              "arabic|IBM Plex Sans Arabic SemiBold": 25,
+              "arabic|IBM Plex Sans Arabic": 18,
+              "arabic|IBM Plex Sans Arabic Medium": 16,
+              "latin|IBM Plex Sans Arabic": 330,
+              "latin|IBM Plex Sans Arabic Medium": 54,
+              "latin|IBM Plex Sans Arabic SemiBold": 46
+            }
+          }
+        }
+      },
+      "pixelDiffPercent": {
+        "en_light": 1.09,
+        "en_dark": 1.08,
+        "ar_light": 1.07,
+        "ar_dark": 1.06
+      }
+    },
+    {
+      "surface": "p3fixt-no-theme_product_list",
+      "store": "p3fixt-no-theme",
+      "theme": "fallback(no theme_id)",
+      "route": "/product-list",
+      "captures": [
+        "after-shots/p3fixt-no-theme_product_list__ar_dark_desktop.png",
+        "after-shots/p3fixt-no-theme_product_list__ar_light_desktop.png",
+        "after-shots/p3fixt-no-theme_product_list__en_dark_desktop.png",
+        "after-shots/p3fixt-no-theme_product_list__en_light_desktop.png",
+        "before-shots/p3fixt-no-theme_product_list__ar_dark_desktop.png",
+        "before-shots/p3fixt-no-theme_product_list__ar_light_desktop.png",
+        "before-shots/p3fixt-no-theme_product_list__en_dark_desktop.png",
+        "before-shots/p3fixt-no-theme_product_list__en_light_desktop.png"
+      ],
+      "glyphs": {
+        "en": {
+          "before": {
+            "arabicDeclared": 0,
+            "arabicUndeclared": 0,
+            "latinDeclared": 0,
+            "latinUndeclared": 1156,
+            "families": {
+              "latin|Liberation Sans": 1156
+            }
+          },
+          "after": {
+            "arabicDeclared": 0,
+            "arabicUndeclared": 0,
+            "latinDeclared": 1155,
+            "latinUndeclared": 0,
+            "families": {
+              "latin|IBM Plex Sans Arabic SemiBold": 112,
+              "latin|IBM Plex Sans Arabic": 885,
+              "latin|IBM Plex Sans Arabic Medium": 158
+            }
+          }
+        },
+        "ar": {
+          "before": {
+            "arabicDeclared": 0,
+            "arabicUndeclared": 363,
+            "latinDeclared": 0,
+            "latinUndeclared": 831,
+            "families": {
+              "arabic|DejaVu Sans": 312,
+              "arabic|Liberation Sans": 51,
+              "latin|Liberation Sans": 831
+            }
+          },
+          "after": {
+            "arabicDeclared": 351,
+            "arabicUndeclared": 0,
+            "latinDeclared": 831,
+            "latinUndeclared": 0,
+            "families": {
+              "arabic|IBM Plex Sans Arabic SemiBold": 75,
+              "arabic|IBM Plex Sans Arabic": 212,
+              "arabic|IBM Plex Sans Arabic Medium": 64,
+              "latin|IBM Plex Sans Arabic": 695,
+              "latin|IBM Plex Sans Arabic Medium": 90,
+              "latin|IBM Plex Sans Arabic SemiBold": 46
+            }
+          }
+        }
+      },
+      "pixelDiffPercent": {
+        "en_light": 1.99,
+        "en_dark": 2.0,
+        "ar_light": 2.14,
+        "ar_dark": 2.18
+      }
+    }
+  ]
+}

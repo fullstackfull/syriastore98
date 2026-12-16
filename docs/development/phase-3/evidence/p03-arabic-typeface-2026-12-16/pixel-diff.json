@@ -1,0 +1,194 @@
+[
+ {
+  "file": "p3fixt-no-theme_home__ar_dark_desktop.png",
+  "pct": 0.91
+ },
+ {
+  "file": "p3fixt-no-theme_home__ar_light_desktop.png",
+  "pct": 0.94
+ },
+ {
+  "file": "p3fixt-no-theme_home__en_dark_desktop.png",
+  "pct": 1.05
+ },
+ {
+  "file": "p3fixt-no-theme_home__en_light_desktop.png",
+  "pct": 1.07
+ },
+ {
+  "file": "p3fixt-no-theme_product_list__ar_dark_desktop.png",
+  "pct": 2.18
+ },
+ {
+  "file": "p3fixt-no-theme_product_list__ar_light_desktop.png",
+  "pct": 2.14
+ },
+ {
+  "file": "p3fixt-no-theme_product_list__en_dark_desktop.png",
+  "pct": 2.0
+ },
+ {
+  "file": "p3fixt-no-theme_product_list__en_light_desktop.png",
+  "pct": 1.99
+ },
+ {
+  "file": "p3fixt-no-theme_login__ar_dark_desktop.png",
+  "pct": 1.06
+ },
+ {
+  "file": "p3fixt-no-theme_login__ar_light_desktop.png",
+  "pct": 1.07
+ },
+ {
+  "file": "p3fixt-no-theme_login__en_dark_desktop.png",
+  "pct": 1.08
+ },
+ {
+  "file": "p3fixt-no-theme_login__en_light_desktop.png",
+  "pct": 1.09
+ },
+ {
+  "file": "p3fixt-latakia-green_home__ar_dark_desktop.png",
+  "pct": 0.01
+ },
+ {
+  "file": "p3fixt-latakia-green_home__ar_light_desktop.png",
+  "pct": 0.01
+ },
+ {
+  "file": "p3fixt-latakia-green_home__en_dark_desktop.png",
+  "pct": 0.0
+ },
+ {
+  "file": "p3fixt-latakia-green_home__en_light_desktop.png",
+  "pct": 0.0
+ },
+ {
+  "file": "p3fixt-latakia-green_product_list__ar_dark_desktop.png",
+  "pct": 0.72
+ },
+ {
+  "file": "p3fixt-latakia-green_product_list__ar_light_desktop.png",
+  "pct": 0.67
+ },
+ {
+  "file": "p3fixt-latakia-green_product_list__en_dark_desktop.png",
+  "pct": 0.0
+ },
+ {
+  "file": "p3fixt-latakia-green_product_list__en_light_desktop.png",
+  "pct": 0.0
+ },
+ {
+  "file": "p3fixt-latakia-green_login__ar_dark_desktop.png",
+  "pct": 0.01
+ },
+ {
+  "file": "p3fixt-latakia-green_login__ar_light_desktop.png",
+  "pct": 0.01
+ },
+ {
+  "file": "p3fixt-latakia-green_login__en_dark_desktop.png",
+  "pct": 0.0
+ },
+ {
+  "file": "p3fixt-latakia-green_login__en_light_desktop.png",
+  "pct": 0.0
+ },
+ {
+  "file": "damascus-textiles_home__ar_dark_desktop.png",
+  "pct": 0.91
+ },
+ {
+  "file": "damascus-textiles_home__ar_light_desktop.png",
+  "pct": 0.93
+ },
+ {
+  "file": "damascus-textiles_home__en_dark_desktop.png",
+  "pct": 1.05
+ },
+ {
+  "file": "damascus-textiles_home__en_light_desktop.png",
+  "pct": 1.08
+ },
+ {
+  "file": "damascus-textiles_product_list__ar_dark_desktop.png",
+  "pct": 2.04
+ },
+ {
+  "file": "damascus-textiles_product_list__ar_light_desktop.png",
+  "pct": 1.99
+ },
+ {
+  "file": "damascus-textiles_product_list__en_dark_desktop.png",
+  "pct": 1.92
+ },
+ {
+  "file": "damascus-textiles_product_list__en_light_desktop.png",
+  "pct": 1.91
+ },
+ {
+  "file": "damascus-textiles_login__ar_dark_desktop.png",
+  "pct": 1.05
+ },
+ {
+  "file": "damascus-textiles_login__ar_light_desktop.png",
+  "pct": 1.06
+ },
+ {
+  "file": "damascus-textiles_login__en_dark_desktop.png",
+  "pct": 1.09
+ },
+ {
+  "file": "damascus-textiles_login__en_light_desktop.png",
+  "pct": 1.1
+ },
+ {
+  "file": "p3fixt-homs-tech_home__ar_dark_desktop.png",
+  "pct": 0.04
+ },
+ {
+  "file": "p3fixt-homs-tech_home__ar_light_desktop.png",
+  "pct": 0.04
+ },
+ {
+  "file": "p3fixt-homs-tech_home__en_dark_desktop.png",
+  "pct": 0.0
+ },
+ {
+  "file": "p3fixt-homs-tech_home__en_light_desktop.png",
+  "pct": 0.0
+ },
+ {
+  "file": "p3fixt-homs-tech_product_list__ar_dark_desktop.png",
+  "pct": 0.71
+ },
+ {
+  "file": "p3fixt-homs-tech_product_list__ar_light_desktop.png",
+  "pct": 0.66
+ },
+ {
+  "file": "p3fixt-homs-tech_product_list__en_dark_desktop.png",
+  "pct": 0.0
+ },
+ {
+  "file": "p3fixt-homs-tech_product_list__en_light_desktop.png",
+  "pct": 0.0
+ },
+ {
+  "file": "p3fixt-homs-tech_login__ar_dark_desktop.png",
+  "pct": 0.04
+ },
+ {
+  "file": "p3fixt-homs-tech_login__ar_light_desktop.png",
+  "pct": 0.04
+ },
+ {
+  "file": "p3fixt-homs-tech_login__en_dark_desktop.png",
+  "pct": 0.0
+ },
+ {
+  "file": "p3fixt-homs-tech_login__en_light_desktop.png",
+  "pct": 0.0
+ }
+]
