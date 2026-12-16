@@ -8,6 +8,98 @@
 > - **NEXT EXECUTABLE ACTION:** a human must (1) add the standalone PR-body line `SECURITY-DIFF-REVIEW: completed` on #144 and (2) perform the independent financial review (pricing engine, midtrans rail, loyalty spend); then execute the authorized **merge-commit of #144 → `main`** (CI green + both human gates). Fix-forward any required check that regresses — never force-push, never self-attest a human gate. After the main merge, apply the requirement-matrix promotions the merge supports (the matrix records **218 of 394 verified** as of 2026-12-13, test-asserted — this line said **209 of 406** until then, stale in BOTH figures and in the first sentence a transferred session reads; do NOT bump without per-row evidence) and deliver the final closure. Production-only items (midtrans go-live J261, SUPPORT-004 enforcement flip, `price_lists` production migration, APP_KEY rotation / incident #120) stay owner/production. **The 2026-12-13 block immediately below supersedes this bullet's
 > description of WHAT IS MERGED: #144's head is not the delivered work.**
 >
+> ### NEXT EXECUTABLE ACTION (2026-12-16, THE TWO FINAL LANES ARE IN — read THIS block first)
+>
+> **Integration head: `claude/admiring-goldberg-74e7u4` @ `aa909d24a`, pushed, local == remote.**
+> Flutter: `claude/admiring-goldberg-74e7u4` **== `main` == `861085b`**, clean, nothing outstanding
+> — the Flutter side is fully integrated and this block does not ask for anything there.
+> **This supersedes the `395c06a68` head in the block below**; that block's reasoning about #153 and
+> the two human gates still stands unchanged, and those gates are still the whole of what holds the
+> Laravel `main` merge.
+>
+> **0. WHAT THE LAST TWO LANES LANDED, and the four findings they produced between them.**
+>
+> | item | what landed | commit |
+> |---|---|---|
+> | `P01-C1` limb 1 | the four reachable order-total writers derive through the one seam, warn-only; `COVERED` 3 → 7 | `f8879ea2f` |
+> | `GAP-1425` | the till recorded the basket PLUS the discount as merchandise — fixed forward-only | `7f7177bb7` |
+> | `GAP-1426` | the posted till discount `store()` never clamps — pinned, documented, NOT changed, routed to H2 | `7f7177bb7` |
+> | `S39-3` / `P1-INV-16` | the auction return's product limb contained at the door; its latency ASSERTED | `8c720c8ae` |
+> | integration | the merged observability counter, and S39-3's five review findings | `aa909d24a` |
+>
+> **`GAP-1425` IS THE ONE TO READ FIRST, BECAUSE OF HOW IT WAS FOUND.** Nobody read the POS code
+> looking for it. `P01-C1`'s warn-only `OrderTotalReconciler` seam was installed one commit earlier,
+> and on its first day it reported a live disagreement of exactly the discount on every discounted
+> till sale: `PosController::store()` passed `$loopPrice`, the GROSS basket, where
+> `OrderPriceComponents::productPriceFor()` documents *"THE TOTAL OWED FOR THE WHOLE BASKET"*, so the
+> discount was added back to a figure it had never been taken off. Measured on the real row the real
+> handler writes — `product_price` **250.00** beside a 220.00 gross basket and a 170.00 payable.
+> `orders.product_price` is read as merchandise by the merchant reports, the reward accrual and the
+> Flutter client, so a discounted till sale accrued points on an inflated base too. All fourteen
+> other writers pass the payable. **The instrument earned its keep in one day; that is the argument
+> for the rest of `P01-C1`, not this row.**
+>
+> **1. MEASURED ON THIS HEAD, one worktree, nothing merging into it.**
+>
+> | gate | result |
+> |---|---|
+> | `--testsuite=Unit` | **10,673 passed / 1 skipped / 0 failed / 404,209 assertions / 829s, exit 0** |
+> | `--testsuite=Contract` | **206 passed / 1,696 assertions / 32s, exit 0** — the Flutter admin contract, unchanged |
+> | `tests/Feature/Commerce` + `Operations` + `Tenancy` | 5,266 passed / 99,153 assertions / 1,153s, exit 0 (at `7f7177bb7`; the merge after it touches none of those three) |
+> | `tests/Feature/Security` + `Unit/Governance` + `Unit/Security` | 9,939 passed / 1 skipped / 150,633 assertions at `bd45501c7` with ONE red, diagnosed and fixed in `aa909d24a` — see 2 |
+> | `tests/Unit/Governance` + `Unit/Security` + four `Feature/Security` files | 711 passed / 1 skipped / 50,995 assertions, exit 0 |
+> | six repository guards | all exit 0 |
+>
+> **2. THE ONE RED, AND WHY IT IS WORTH THE PARAGRAPH.** `AuctionStatusChangeWebhookPayloadTest::test_outside_a_request_nothing_is_suppressed`
+> asserted the exception CLASS of `app('request')` with nothing bound. Three outcomes were measured
+> on one tree in one afternoon: `BindingResolutionException` for the file alone, a bare `\Error`
+> after `AdminLayoutColourStoredXssTest`, and an actual RESOLUTION inside `tests/Feature/Security`
+> entire. `AnonymousAdministrativeModuleRoutesTest` is a second, independent polluter; both pre-date
+> the test and neither is a product defect. **What an unbound resolve does is a property of the
+> PROCESS, not of the application** — which is exactly why `ForeignOrderWebhookSuppression::currentRequest()`
+> asks `bound()` rather than catching something. The case now asserts the INVARIANT: whatever the
+> container does, the suppression answers `false`. Removing the `bound()` guard still turns it red,
+> so nothing was weakened. **No run of the file alone can show this class of fragility.**
+>
+> **3. AND A COUNTER THAT A CLEAN MERGE GOT WRONG, WHICH NO DIFF COULD HAVE SHOWN.** `8b905e08d` and
+> `8c720c8ae` each added one `warning` row to `docs/security/P01-OBSERVABILITY-INVENTORY.md` and each
+> wrote the heading `458 -> 459`. Both were right on their own branch. `git merge-tree` reported **no
+> conflict** — identical replacements of identical text are not a conflict — so the merge produced a
+> heading of 459 above 460 rows. `SecurityLogInventoryTest` caught it. Re-derived from the rows
+> rather than from the two deltas (they agree here; they would not if one branch had removed a row).
+> **A COUNTER IN A DOCUMENT IS SAFE FROM A MERGE ONLY IF SOMETHING RE-COUNTS IT AFTERWARDS**, and
+> the lane that predicted this one said so in its hand-back before the merge was taken.
+>
+> **4. THE INDEPENDENT REVIEW OF S39-3's GUARD was run at integration**, because that lane had no
+> Task tool. Verdict: sound — no false denial, no bypass of the one route reaching the vendored
+> handler, no request-derived tenant predicate, no scope reliance, every docblock mechanism true.
+> Five findings, all applied in `aa909d24a` and written out in
+> `docs/security/P01-SECURITY-WORK-QUEUE.md` under *The independent review of the S39-3 guard*: the
+> guard read `input()` where the handler reads `all()` (input bag PLUS file bag — a divergence, not a
+> hole); nothing asserted the target uri was the ONLY one reaching the action (now asserted on
+> `getActionName()`); the "no variant limb" justification rests on the `product_variants.product_id`
+> cascade rather than on the lookup's key, which the neighbouring no-row paragraph could have
+> removed; one weak test given a second discriminator; and two stale `bootstrap/app.php` line
+> citations CONVERTED to class citations rather than re-pointed.
+>
+> **5. WHAT HOLDS THE LARAVEL `main` MERGE — UNCHANGED, AND NOT FOR AN ASSISTANT TO MOVE.**
+> `H1` the security-diff review (`.github/SECURITY-DIFF-REVIEW.md`, and the standalone PR-body line
+> `SECURITY-DIFF-REVIEW: completed`) and `H2` an INDEPENDENT financial review
+> (`docs/development/FINAL-FINANCIAL-REVIEW-EVIDENCE.md`, now **19 unticked** after `GAP-1425` and
+> `GAP-1426` were added to it). Verified on this head: the file's only
+> `SECURITY-DIFF-REVIEW: completed` string sits inside a fenced block documenting the format, and
+> the four ticked financial boxes are the OWNER's own rulings (`GAP-261`, `P04-P2-03`, `GAP-485`,
+> `D-28`), not an assistant's attestation. **No assistant may tick either, record either, or merge
+> past either.** Everything else named in `REMAINING-ACTION-REGISTER.md` §2 is outside this container
+> by the owner's own boundaries and must not be re-dispatched to a lane.
+>
+> **6. THE REGISTER AND MATRIX FIGURES ON THIS HEAD**, all re-derived from the rows rather than
+> adjusted by a difference: gap register **185 status + 429 measured = 614 rows**; requirement matrix
+> unchanged at **218 of 394 verified** (no requirement's status moved — `GAP-1425` is a defect fix,
+> not a requirement promotion, and `GAP-1426` is an open owner/H2 question).
+>
+> ---
+>
 > ### NEXT EXECUTABLE ACTION (2026-12-14, THE FIVE OWNER-DECISION LANES ARE IN — read THIS block first)
 >
 > **Integration head: `claude/admiring-goldberg-74e7u4` @ `395c06a68`, pushed, local == remote.**
