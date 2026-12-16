@@ -127,12 +127,12 @@ states as *a duplicated figure is only safe if something checks it*.
 | 02 Merchant Experience | 114 | 103 | **11** |
 | 2.5 Premium Merchant Experience | 52 | 34 | **18** |
 | 03 Storefront, Themes, Official Website and Documentation | 38 | 22 | **16** |
-| 04 Commerce | 55 | 27 | **28** |
+| 04 Commerce | 55 | 28 | **27** |
 | 05 Marketing & Analytics **and** 06 SaaS & Premium Super Admin | 65 | 7 | **58** |
 
-**Totals: 394 recovered · 219 verified complete · 175 not complete.** A further **0 recovered
+**Totals: 394 recovered · 220 verified complete · 174 not complete.** A further **0 recovered
 requirements were never tracked at all** (`GAP-182`…`GAP-199`, `GAP-231`, `GAP-232`), so the open
-population is **175**. **That adder was 20 until 2026-12-13 and the smaller figure is a DOUBLE COUNT
+population is **174**. **That adder was 20 until 2026-12-13 and the smaller figure is a DOUBLE COUNT
 REMOVED, not a reduction in scope** — all twenty are inside the 394 above, nineteen measured into it
 id by id and the twentieth (`GAP-198` / `IAM-003`) arriving with the `IAM-001` … `IAM-004` family
 group. The matrix's *Totals* section carries the measurement.

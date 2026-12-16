@@ -325,6 +325,33 @@ class ShippedClientResponseKeysContractTest extends SecurityTestCase
         ];
     }
 
+    /**
+     * A personalisation on one order line, shaped as `CartCustomisationLine` writes it.
+     *
+     * `PRICE-003`. Four keys were the pre-surcharge shape and the fifth is the money: the amount
+     * is recorded PER UNIT as a 2-decimal string on the answer row and copied onto the basket line,
+     * so what the merchant's screen reads is a snapshot of what was quoted rather than whatever the
+     * merchant charges today. A fixture that omitted it would still put `customisation` on the wire
+     * -- `Order::order_detail()` copies the line's value when `isset()` -- so this gate would pass
+     * over an entry with no charge in it, which is precisely the shape an order placed before the
+     * column existed has. The charge is therefore part of the premise: the published list says this
+     * client reads the key, and PRICE-003 is why losing it costs money rather than an instruction.
+     *
+     * @return array{customisation: list<array<string, mixed>>}
+     */
+    private function customisationLineFor(): array
+    {
+        return [
+            \App\Support\Catalogue\CustomisationOrderLine::KEY => [[
+                'label' => 'Engraving',
+                'type' => 'text',
+                'value' => 'keys-' . $this->uniqueFixtureRef(),
+                'file_path' => '',
+                \App\Support\Catalogue\CustomisationSurcharge::KEY => '7.50',
+            ]],
+        ];
+    }
+
     private function notificationIn($store, string $type = 'order_created'): StoreNotification
     {
         return StoreNotification::forceCreate([
@@ -420,14 +447,27 @@ class ShippedClientResponseKeysContractTest extends SecurityTestCase
                 ), 'data', 'data');
             },
             'vieworder' => function (User $merchant, $store): array {
-                /* TWO OF THIS SURFACE'S KEYS ARE PER-ROW AND CONDITIONAL, so a bare order carries
-                   neither and the gate would blame the handler. `author_name` is a key of a mapped
-                   `notes` row; `bundle` is a key of an order LINE, set only when the line has one
-                   (`Order::order_detail()` is explicit that an unconditional `=> null` would widen
-                   every line of every order, including the storefront's). Both fixtures below are
-                   therefore part of the premise rather than extra colour. */
+                /* THREE OF THIS SURFACE'S KEYS ARE PER-ROW AND CONDITIONAL, so a bare order carries
+                   none of them and the gate would blame the handler. `author_name` is a key of a
+                   mapped `notes` row; `bundle` and `customisation` are keys of an order LINE, set
+                   only when the line has one (`Order::order_detail()` is explicit that an
+                   unconditional `=> null` would widen every line of every order, including the
+                   storefront's). All three fixtures below are therefore part of the premise rather
+                   than extra colour.
+
+                   `customisation` JOINED THE PUBLISHED LIST ON 2026-12-16 AND HAD BEEN ON THE WIRE
+                   SINCE `PRD-003`, which makes it the first entry this gate gained for a key that
+                   was already shipped rather than for a new one. Until then a server-side
+                   projection could have dropped it with every test in both repositories green --
+                   and `availability`, its sibling in the very same `foreach`, really was dropped
+                   that way for the whole life of its feature. `PRICE-003` put a charge inside each
+                   entry, so the cost of losing it is now a merchant reading a smaller figure than
+                   the customer was billed. */
                 $product = $this->productIn($store);
-                $order = $this->orderIn($store, 0, $this->bundleLineFor((int) $product->id));
+                $order = $this->orderIn($store, 0, array_merge(
+                    $this->bundleLineFor((int) $product->id),
+                    $this->customisationLineFor()
+                ));
                 $this->noteOn($order, $store, $merchant);
 
                 return $this->sliceOf('vieworder', $this->getJsonAs(

@@ -260,7 +260,26 @@ class RowsDoNotNameCompletedRequirementsTest extends TestCase
            with it -- not kept. */
         'P02-K8' => ['P04-P1-05' => 'cites it as the PRECEDENT for who owns a re-terming, quoting this document\'s own ruling — "re-terming the row and re-deriving the counts belongs to the integrator in one place". Nothing is owed from `P04-P1-05`; `P02-K8`\'s engineering is closed and the row says so'],
 
-        'PRD-005' => ['PRD-002' => 'a plain reference to the HISTORICAL shape `PRD-005` avoided — "it is not the `PRD-002` shape of a delivered feature with no way in". Nothing is owed from `PRD-002`; its other mention in the same row was stale and was corrected in the document instead'],
+        /*
+         * `PRD-005` AND `PRICE-003` GAIN PAIRS ON 2026-12-16, when `PRICE-003` was promoted by
+         * the priced customisation being built. Both sentences were read first, and both are
+         * plain references rather than claims that work is owed:
+         *
+         *  - `PRD-005`'s `Owner decisions` bullet says `PRICE-003` is *"a separate recovered id
+         *    with no recovered detail"* -- i.e. it routes the bundle-PRICING question away from
+         *    this row to the row that owns it, which is the `P01-G8` shape above.
+         *  - `PRICE-003`'s `Evidence` bullet names `Price002TierPriceBasisTest` and the
+         *    two-armed falsification *"`PRICE-002` left behind"*. It cites a completed row's
+         *    TEST METHOD as the pattern its own tests copy; nothing is owed from `PRICE-002`.
+         *  - `PRICE-002`'s own Status line lists `PRICE-003` among the siblings that HAD a
+         *    section while `PRICE-002` had none (`GAP-186`) -- a historical enumeration.
+         *
+         * The three are mutually naming because they are one plan clause split across ids, so
+         * promoting any of them fires the census on the other two at once. That is the census
+         * working: each sentence had to be read before the pair was declared.
+         */
+        'PRD-005' => ['PRD-002' => 'a plain reference to the HISTORICAL shape `PRD-005` avoided — "it is not the `PRD-002` shape of a delivered feature with no way in". Nothing is owed from `PRD-002`; its other mention in the same row was stale and was corrected in the document instead',
+            'PRICE-003' => 'routes the bundle-pricing detail to the row that owns it — "`PRICE-003` («أسعار للمتغيرات والتخصيصات والباقات») is a separate recovered id with no recovered detail". Nothing is owed from the named row: it is `VERIFIED COMPLETE` as of 2026-12-16'],
         /* ADDED 2026-12-06 WITH THE `support/edit` COMPOSITION REDESIGN, and the sentence was
            read before the entry was written rather than after. F-02's new paragraph names
            `P2.5-A-05` to record that one of its FOUR candidate contrast defects was WITHDRAWN
@@ -724,7 +743,11 @@ class RowsDoNotNameCompletedRequirementsTest extends TestCase
         'P01-LEDGER-MIG-04' => ['PRD-002' => 'cites it as the PRECEDENT for what `VERIFIED COMPLETE` means in this matrix — that it claims no human acceptance, which §4.1 keeps as a separate state — and not as a claim about `PRD-002`\'s own work'],
 
         'PRICE-001' => ['PRICE-005' => 'routes the stacking regime to the row that owns it — "Owner Decision 4 … then settled the stacking regime (see `PRICE-005`)". A pointer, not a claim about `PRICE-005`\'s state; `PRICE-001`\'s own subject is the engine, not the stacking rule'],
-        'PRICE-003' => ['PRICE-005' => 'a plain cross-reference routing how the three priced axes INTERACT to the two rows that carry the interaction rules — "`J18` and Owner Decision 4 bear on how these prices interact (see `PRICE-001`, `PRICE-005`)"'],
+        'PRICE-003' => [
+            'PRICE-005' => 'a plain cross-reference routing how the three priced axes INTERACT to the two rows that carry the interaction rules — "`J18` and Owner Decision 4 bear on how these prices interact (see `PRICE-001`, `PRICE-005`)"',
+            'PRICE-002' => 'names a completed row\'s TEST METHOD as the pattern its own evidence copies — "the two-armed precedence pair … so *\"the larger wins\"* cannot explain a pass, which is the falsification `PRICE-002` left behind". Nothing is owed from `PRICE-002`; the citation is to `Price002TierPriceBasisTest`, which this row also runs',
+        ],
+        'PRICE-002' => ['PRICE-003' => 'a historical enumeration of the siblings that HAD a requirement section while this row had none — "**this requirement had NO SECTION IN THIS DOCUMENT AT ALL** while `PRICE-001` and `PRICE-003`…`PRICE-007` each had one — `GAP-186`". It records `GAP-186`, not an obligation on the named row'],
         'PRICE-005' => ['PRICE-004' => 'records the SHARED merchant screen, so one human acceptance covers both rows — "schedule human acceptance with `PRICE-004`\'s screen". Promotion of `PRICE-004` made this MORE accurate, not stale: the screen it names is the one that was verified'],
         'PRICE-006' => ['PRICE-004' => 'cites Owner Decision 4\'s "make the selected policy visible and understandable" clause at the row that carries it — "bears on it (see `PRICE-004`)" — because the preview and the policy screen are the same obligation seen from two requirements'],
 

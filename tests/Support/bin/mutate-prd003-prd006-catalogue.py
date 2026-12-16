@@ -335,12 +335,18 @@ MUTATIONS = [
         filter='test_the_platform_operator_is_refused_and_the_reason_says_permission',
     ),
     Mutation(
-        name='PRD-004 a price column appears on a customisation table',
+        # STILL A LIVE MUTATION AFTER `PRICE-003`, AND THAT IS THE INTERESTING PART. The census
+        # it drives used to assert that NO customisation table could hold a price; it now asserts
+        # that exactly TWO columns do, named exactly `surcharge`. So this mutation -- which adds a
+        # THIRD, called `price` -- is caught by the inverted assertion just as it was by the
+        # original one, and the only thing that had to change is the method's name. A roster entry
+        # that had been deleted along with the old claim would have taken the proof with it.
+        name='PRD-004 a THIRD price column appears on a customisation table',
         path='database/migrations/2026_12_05_000200_create_product_customisation_tables.php',
         old="            $table->unsignedInteger('max_length')->nullable();",
         new="            $table->unsignedInteger('max_length')->nullable();\n            $table->decimal('price', 10, 2)->nullable();",
         test_file=DISPOSITION,
-        filter='test_no_customisation_table_can_hold_a_price',
+        filter='test_only_the_two_prd003_tables_carry_the_price_prd004_asked_for',
     ),
     Mutation(
         name='a user-visible string loses its Arabic entry, so the Arabic page renders English',

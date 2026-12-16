@@ -939,6 +939,76 @@ class Cart extends Model
 
                 $discount_price += $product_discount_price;
                 $cart_total_qty += $cart_value->qty;
+
+                /*
+                 * `PRICE-003` / `PRD-004` — THE SURCHARGE JOINS THE LINE, HERE AND IN THE TWIN.
+                 * =========================================================================
+                 *
+                 * The recorded per-UNIT amounts on this line, summed and multiplied by the line's
+                 * quantity by {@see \App\Support\Catalogue\CustomisationSurcharge}, which is the
+                 * one place that arithmetic lives. `'0.00'` for an ordinary line, for a line whose
+                 * fields carry no charge, and for every basket on a tree where the column does not
+                 * exist -- so a basket that carried no surcharge charges exactly what it charged
+                 * before this slice, which is the guarantee the migration's header makes.
+                 *
+                 * ---------------------------------------------------------------------------
+                 * WHY HERE, AFTER THE PRODUCT-PRICING BLOCK AND IMMEDIATELY BEFORE THE ACCUMULATOR
+                 * ---------------------------------------------------------------------------
+                 *
+                 * A SURCHARGE IS NOT A DISCOUNT LAYER. `DiscountStackPolicy::LAYERS` holds five
+                 * DISCOUNTS that COMPETE -- exactly one decides the unit price -- and this is an
+                 * ADDITION that applies after whichever won. Putting it above the ProductPricing
+                 * block would let that module's `productPricingApply()` REPLACE `$final_price` and
+                 * silently discard the extra; putting it below is what makes "engraving costs the
+                 * same on a sale item as on a full-price one" true -- a sale decides the unit price and the
+                 * extra is added to whatever that price turned out to be.
+                 *
+                 * A COUPON IS NOT A SALE HERE, AND THIS COMMENT CLAIMED OTHERWISE UNTIL 2026-12-16. The
+                 * coupon is allocated across the basket AFTER this loop, over
+                 * `$coupon_lines[]['final_price']`, which carries the extra -- so a personalisation IS
+                 * inside the discountable subtotal and inside the `minimum_spend` gate. That is the
+                 * conventional reading, and it is also the one the ORDER path already takes:
+                 * `PaymentController::processCoupon()` is handed `$cart_array['final_price']`, which this
+                 * loop builds. The claim that the extra "cannot be gamed by stacking a coupon onto a
+                 * made-to-order extra" was aspirational prose about code that did the opposite, found by
+                 * the independent review of this slice. It is CORRECTED here, and in
+                 * {@see \App\Support\Catalogue\CustomisationSurcharge}'s header, rather than
+                 * implemented: excluding it would need a second definition of the basket and would leave
+                 * the order path disagreeing with the basket it priced.
+                 *
+                 * ---------------------------------------------------------------------------
+                 * TWO WRITES, AND THE LINE KEY IS INCREMENTED RATHER THAN RECOMPUTED
+                 * ---------------------------------------------------------------------------
+                 *
+                 * The accumulator gets the amount, and so does the line's own `final_price` key --
+                 * otherwise the basket total and the row a shopper reads would disagree by exactly the
+                 * surcharge. INCREMENTED, because that key was written EARLIER in this loop and
+                 * `productPricingApply()` may have changed `$final_price` since without updating
+                 * it. That divergence is pre-existing and is NOT this slice's to resolve; adding to
+                 * both leaves it exactly as it was and puts the surcharge in both.
+                 *
+                 * `number_format()` AND NOT `SetNumber()`, WHICH IS A MEASURED TRAP RATHER THAN A
+                 * PREFERENCE. `SetNumber()`'s string branch is `preg_match('/\d+/', $number)`, so
+                 * handed the 2-dp STRING this key already holds it reads `"57.50"` as `57` and
+                 * returns `"57.00"` -- it would eat the cents of every line it re-formatted. The
+                 * float cast here is safe because the key holds a plain `number_format(x, 2)`
+                 * string with its separators already stripped.
+                 */
+                $ssLineSurcharge = \App\Support\Catalogue\CustomisationSurcharge::forEntries(
+                    $cart_array['product_list'][$key]['customisation'] ?? [],
+                    (int) $cart_value->qty
+                );
+
+                if (\App\Support\Catalogue\CustomisationSurcharge::isCharged($ssLineSurcharge)) {
+                    $final_price += (float) $ssLineSurcharge;
+                    $cart_array['product_list'][$key]['final_price'] = number_format(
+                        (float) ($cart_array['product_list'][$key]['final_price'] ?? 0) + (float) $ssLineSurcharge,
+                        2,
+                        '.',
+                        ''
+                    );
+                }
+
                 $cart_final_price += $final_price;
                 $original_price += $total_product_orignal_price;
                 $shipping_original_price += $shipping_price;
@@ -959,6 +1029,13 @@ class Cart extends Model
                  */
                 $coupon_lines[] = [
                     'final_price' => $final_price,
+                    /*
+                     * `PRICE-003`: the extra is recorded SEPARATELY as well, because the decomposition
+                     * below needs this line's figure WITHOUT it. `final_price` above carries it, which
+                     * is what the shopper is charged; see the note at the tax pass for the measured
+                     * reason the two figures are not the same one.
+                     */
+                    'surcharge' => (float) $ssLineSurcharge,
                     'product_id' => $cart_product_data->id,
                     'category_id' => $cart_product_data->category_id,
                     'tax_id' => $cart_product_data->tax_id ?? null,
@@ -1168,16 +1245,64 @@ class Cart extends Model
                allocation block above for the measured reason it is carried this way. */
             $ssLineBogo = max(0.0, (float) ($line['bogo_discount'] ?? 0));
 
+            /*
+             * `PRICE-003` -- THE EXTRA LEAVES THE FIGURE THE DECOMPOSITION CHECKS, AND GOES BACK
+             * ONTO THE CHARGE ONCE THE BAND HAS BEEN TAKEN OUT. Found by the independent review of
+             * this slice on 2026-12-16 and pinned by
+             * `PersonalisedPurchaseJourneyTest::test_the_surcharge_does_not_turn_an_embedded_band_into_an_added_one`.
+             *
+             * `SingleTaxApplication::lineComponents()` decides whether this line already contains
+             * the merchant's band by ASKING `Product::ProductPrice()` what IT answers for the line
+             * and comparing that with the `pre_discount` it was handed -- the self-check that keeps
+             * it from inverting a price another engine produced. A surcharge inside that figure
+             * makes the comparison fail by EXACTLY the surcharge, so the line is reported as
+             * carrying no band at all and the applicable tax is ADDED on top of a base that already
+             * includes the extra. MEASURED on this codebase's own journey, 2026-12-16, by
+             * `PersonalisedPurchaseJourneyTest`: a 40.00 mug, one universal 10% band, a 5.00
+             * engraving. `Product::ProductPrice()` answers 44.00 -- THE BAND IS ALREADY IN THE
+             * PRICE THE ENGINE RETURNS, which is why this class extracts rather than adds -- so the
+             * honest bill is 44.00 + 5.00 = 49.00 with 4.00 of tax inside it. The cart handed 49.00,
+             * the engine answered 44.00, 10% of 49.00 was added on top, and the shopper was billed
+             * 53.90 with 4.90 recorded as tax. A 5.00 extra raising the bill by 9.90.
+             *
+             * It is GAP-143 (a) arriving through a new door: the same defect MKT-003's BOGO
+             * allocation hit from the other side, and the note above that allocation carries its
+             * own measurement. BOGO's remedy was to keep the engine-comparable figure and add the
+             * promotion back into `pre_discount` while adding it to `discount`. A surcharge is an
+             * ADDITION rather than a discount, so the mirror of that is to take it OUT of
+             * `pre_discount` and add it to the charge after the split.
+             *
+             * THE COUPON IS APPORTIONED BETWEEN THE TWO PARTS, WHICH IS NOT DECORATION: a flat
+             * coupon can exceed the merchandise. 40.00 of mug, 5.00 of engraving and a flat 42.00
+             * coupon -- the shopper pays 3.00, and taking the whole 42.00 off the merchandise alone
+             * clamps `grossAfterDiscount` at zero and charges 5.00. Splitting it in proportion to
+             * the two parts makes the line's charge exactly `final_price - discount` whatever the
+             * coupon's shape, which is the figure the shopper was shown.
+             *
+             * THE EXTRA IS CHARGED UNTAXED, deliberately and conservatively. No basket's tax can
+             * rise because of a personalisation, and taxing it would mean deciding whether the
+             * merchant's typed amount is band-inclusive -- a question their screen does not ask,
+             * so either answer would be a guess that moves money.
+             */
+            $ssLineSurcharge = max(0.0, (float) ($line['surcharge'] ?? 0));
+            $ssLineGross = $linePrice + $ssLineBogo;
+            $ssSurchargeShare = $ssLineGross > 0.0
+                ? min($ssLineSurcharge, $discount * ($ssLineSurcharge / $ssLineGross))
+                : 0.0;
+
             $taxSplit = \App\Support\Commerce\SingleTaxApplication::lineComponents([
-                'pre_discount' => $linePrice + $ssLineBogo,
-                'discount' => $discount + $ssLineBogo,
+                'pre_discount' => max(0.0, $ssLineGross - $ssLineSurcharge),
+                'discount' => max(0.0, $discount - $ssSurchargeShare) + $ssLineBogo,
                 'product_id' => $line['product_id'],
                 'variant_id' => $line['variant_id'] ?? 0,
                 'qty' => $line['qty'] ?? 0,
                 'tax_id' => $line['tax_id'] ?? null,
             ], $store->slug, $store->id, $country, $state_id, $city_id);
 
-            $merchandise_charge += $taxSplit['charge'];
+            /* The extra, net of its apportioned share of the coupon, is added to the line's
+               charge AFTER the band has been decomposed out of the merchandise. See above. */
+            $merchandise_charge += $taxSplit['charge']
+                + max(0.0, $ssLineSurcharge - $ssSurchargeShare);
             $tax_price += $taxSplit['tax'];
         }
 

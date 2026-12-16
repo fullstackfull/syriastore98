@@ -43,6 +43,7 @@
                                 <tr>
                                     <th scope="col">{{ __('Label') }}</th>
                                     <th scope="col">{{ __('Type') }}</th>
+                                    <th scope="col">{{ __('Extra charge') }}</th>
                                     <th scope="col">{{ __('Required') }}</th>
                                     <th scope="col">{{ __('Status') }}</th>
                                     <th scope="col">{{ __('Action') }}</th>
@@ -81,6 +82,22 @@
                                             @endif
                                         </td>
                                         <td>
+                                            {{-- `PRICE-003`. TWO KINDS OF CHARGE AND THEY ARE NOT
+                                                 THE SAME SENTENCE: a flat amount on the field
+                                                 itself is charged whatever the shopper answers; an
+                                                 amount on an OPTION is charged only when that
+                                                 option is the one chosen. A merchant reading this
+                                                 column has to be able to tell which they set. --}}
+                                            @if ($field->hasFlatCharge())
+                                                <span class="ss-amount">{{ SetNumberFormat($field->flatCharge()) }}</span>
+                                                <span class="d-block ss-muted">{{ __('per item') }}</span>
+                                            @elseif ($field->hasPricedOption())
+                                                <span class="ss-muted">{{ __('Depends on the option') }}</span>
+                                            @else
+                                                <span class="ss-muted">{{ __('No charge') }}</span>
+                                            @endif
+                                        </td>
+                                        <td>
                                             {{ $field->isRequired() ? __('Yes') : __('No') }}
                                         </td>
                                         <td>
@@ -113,6 +130,111 @@
                                             @endpermission
                                         </td>
                                     </tr>
+                                    @permission('Edit Products')
+                                        <tr>
+                                            {{-- SIX columns, matching the header. A `colspan` that
+                                                 disagrees with the header count is not a cosmetic
+                                                 fault: it re-associates every cell below it for a
+                                                 screen reader walking the table. --}}
+                                            <td colspan="6" class="ss-table__subcell">
+                                                <x-ss.advanced-fields
+                                                    :title="__('Edit :name', ['name' => $field->label])"
+                                                    :fields="[]">
+                                                    <form method="POST"
+                                                        action="{{ route('product-customisation.update', [$product->id, $field->id]) }}">
+                                                        @csrf
+                                                        @method('PUT')
+
+                                                        <div class="ss-field">
+                                                            <label class="ss-label" for="edit-label-{{ $field->id }}">{{ __('Label') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
+                                                            <input type="text" name="label" id="edit-label-{{ $field->id }}"
+                                                                class="ss-input" maxlength="191" value="{{ $field->label }}">
+                                                        </div>
+
+                                                        <div class="ss-field">
+                                                            <label class="ss-label" for="edit-type-{{ $field->id }}">{{ __('Type') }}</label>
+                                                            <select name="type" id="edit-type-{{ $field->id }}" class="ss-select">
+                                                                @foreach ($types as $typeValue => $typeLabel)
+                                                                    <option value="{{ $typeValue }}" @selected($field->type === $typeValue)>{{ $typeLabel }}</option>
+                                                                @endforeach
+                                                            </select>
+                                                        </div>
+
+                                                        <div class="ss-field">
+                                                            <label class="ss-label" for="edit-help-{{ $field->id }}">{{ __('Hint for the shopper') }}</label>
+                                                            <input type="text" name="help_text" id="edit-help-{{ $field->id }}"
+                                                                class="ss-input" maxlength="255" value="{{ $field->help_text }}">
+                                                        </div>
+
+                                                        <div class="ss-field">
+                                                            <label class="ss-label" for="edit-maxlength-{{ $field->id }}">{{ __('Longest answer (characters)') }}</label>
+                                                            <input type="number" name="max_length" id="edit-maxlength-{{ $field->id }}"
+                                                                class="ss-input" min="1" max="65535" value="{{ $field->max_length }}">
+                                                        </div>
+
+                                                        <div class="ss-field">
+                                                            <label class="ss-label" for="edit-surcharge-{{ $field->id }}">{{ __('Charge for this customisation') }}</label>
+                                                            <input type="number" name="surcharge" id="edit-surcharge-{{ $field->id }}"
+                                                                class="ss-input" min="0" step="0.01"
+                                                                value="{{ $field->hasFlatCharge() ? $field->flatCharge() : '' }}"
+                                                                aria-describedby="edit-surcharge-help-{{ $field->id }}">
+                                                            <x-ss.field-help for="edit-surcharge-{{ $field->id }}">
+                                                                {{ __('Charged once for each item in the basket. Leave empty for no charge.') }}
+                                                            </x-ss.field-help>
+                                                        </div>
+
+                                                        <fieldset class="ss-choicegroup">
+                                                            <legend class="ss-form-legend">{{ __('Options') }}</legend>
+                                                            @php $ssOptions = $field->optionList(); @endphp
+                                                            @for ($o = 0; $o < max(4, count($ssOptions)); $o++)
+                                                                @php $ssOption = $ssOptions[$o] ?? ['value' => '', 'label' => '', 'surcharge' => null]; @endphp
+                                                                <div class="ss-choice">
+                                                                    <label class="ss-visually-hidden" for="edit-option-value-{{ $field->id }}-{{ $o }}">
+                                                                        {{ __('Option :n value', ['n' => $o + 1]) }}
+                                                                    </label>
+                                                                    <input type="text" class="ss-input"
+                                                                        id="edit-option-value-{{ $field->id }}-{{ $o }}"
+                                                                        name="options[{{ $o }}][value]" maxlength="64"
+                                                                        value="{{ $ssOption['value'] ?? '' }}">
+                                                                    <label class="ss-visually-hidden" for="edit-option-label-{{ $field->id }}-{{ $o }}">
+                                                                        {{ __('Option :n name', ['n' => $o + 1]) }}
+                                                                    </label>
+                                                                    <input type="text" class="ss-input"
+                                                                        id="edit-option-label-{{ $field->id }}-{{ $o }}"
+                                                                        name="options[{{ $o }}][label]" maxlength="191"
+                                                                        value="{{ $ssOption['label'] ?? '' }}">
+                                                                    <label class="ss-visually-hidden" for="edit-option-surcharge-{{ $field->id }}-{{ $o }}">
+                                                                        {{ __('Option :n charge', ['n' => $o + 1]) }}
+                                                                    </label>
+                                                                    <input type="number" class="ss-input"
+                                                                        id="edit-option-surcharge-{{ $field->id }}-{{ $o }}"
+                                                                        name="options[{{ $o }}][surcharge]" min="0" step="0.01"
+                                                                        value="{{ $ssOption['surcharge'] ?? '' }}"
+                                                                        placeholder="{{ __('Extra charge') }}">
+                                                                </div>
+                                                            @endfor
+                                                        </fieldset>
+
+                                                        <div class="ss-field">
+                                                            {{-- The hidden `0` companions, for the reason recorded on the
+                                                                 create form below: an unticked checkbox posts nothing, so
+                                                                 without them neither switch could ever be turned off. --}}
+                                                            <input type="hidden" name="required" value="0">
+                                                            <x-ss.switch name="required" :id="'edit-required-' . $field->id"
+                                                                :label="__('A shopper must fill this in')" :checked="$field->isRequired()" />
+                                                            <input type="hidden" name="status" value="0">
+                                                            <x-ss.switch name="status" :id="'edit-status-' . $field->id"
+                                                                :label="__('Active')" :checked="(bool) $field->status" />
+                                                        </div>
+
+                                                        <div class="ss-actionbar mt-3">
+                                                            <button type="submit" class="ss-btn ss-btn--primary">{{ __('Save') }}</button>
+                                                        </div>
+                                                    </form>
+                                                </x-ss.advanced-fields>
+                                            </td>
+                                        </tr>
+                                    @endpermission
                                 @endforeach
                             </tbody>
                         </table>
@@ -168,6 +290,22 @@
                             </x-ss.field-help>
                         </div>
 
+                        <div class="ss-field">
+                            {!! Form::label('surcharge', __('Charge for this customisation'), ['class' => 'ss-label']) !!}
+                            {{-- `PRICE-003`. PER ITEM, NOT PER ORDER LINE -- two of the same
+                                 engraved mug are charged twice. `step="0.01"` so a browser's own
+                                 number control does not round a merchant's 2.50 to 3, and `min="0"`
+                                 because a customisation that gives money back is a discount and
+                                 belongs in the discount stack, not here. The server refuses a
+                                 negative regardless; the attribute is the courtesy, not the
+                                 control. --}}
+                            <input type="number" name="surcharge" id="surcharge" class="ss-input"
+                                min="0" step="0.01" aria-describedby="surcharge-help">
+                            <x-ss.field-help for="surcharge">
+                                {{ __('Charged once for each item in the basket. Leave empty for no charge.') }}
+                            </x-ss.field-help>
+                        </div>
+
                         <fieldset class="ss-choicegroup">
                             <legend class="ss-form-legend">{{ __('Options') }}</legend>
                             <p class="ss-help">
@@ -187,6 +325,15 @@
                                     <input type="text" class="ss-input" id="option-label-{{ $i }}"
                                         name="options[{{ $i }}][label]" maxlength="191"
                                         placeholder="{{ __('Name the shopper reads') }}">
+                                    <label class="ss-visually-hidden" for="option-surcharge-{{ $i }}">
+                                        {{ __('Option :n charge', ['n' => $i + 1]) }}
+                                    </label>
+                                    {{-- An amount HERE is charged only when this option is the one
+                                         chosen, and it overrides the field's flat amount rather
+                                         than adding to it -- see `CustomisationSurcharge`. --}}
+                                    <input type="number" class="ss-input" id="option-surcharge-{{ $i }}"
+                                        name="options[{{ $i }}][surcharge]" min="0" step="0.01"
+                                        placeholder="{{ __('Extra charge') }}">
                                 </div>
                             @endfor
                         </fieldset>

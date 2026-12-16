@@ -162,6 +162,159 @@ class ProductCustomisationScreenTest extends SecurityTestCase
         $this->assertSame(0, DB::table('product_customisations')->count());
     }
 
+    /**
+     * A NEGATIVE PER-OPTION AMOUNT IS REFUSED, AND THE REASON NAMES THE OPTION BOX.
+     *
+     * THE SECOND PLACE THIS SCREEN TAKES AN AMOUNT, and it had no door at all until the independent
+     * review of this slice found it on 2026-12-16. `CustomisationFieldType::cleanOptions()` calls
+     * `CustomisationSurcharge::cleanAmount()` and, on a refusal, OMITS the key and keeps the option
+     * -- so a mistyped charge was accepted, the option silently became free, and the merchant was
+     * told *"Customisation added."*. That is exactly the failure `cleanAmount()`'s own docblock
+     * refuses for the per-FIELD box: *"A clamp would store the merchant's `-5` as `0.00` and tell
+     * them it saved."*
+     *
+     * THE REASON, NOT THE STATUS. Both doors answer with a `back()` redirect, and so does the
+     * handler's own "product not found" branch, so a status assertion here would pass for three
+     * different facts. The messages are deliberately DIFFERENT between the two boxes: the rule is
+     * one rule, but the merchant has to be told which field to fix.
+     */
+    public function test_a_negative_option_charge_is_refused_and_the_reason_names_the_option(): void
+    {
+        [$merchant, $storeId] = $this->merchant();
+        $productId = $this->product($storeId, 'Tile');
+
+        $this->actingAs($merchant);
+
+        (new ProductCustomisationController)->store($this->request([
+            'label' => 'Glaze',
+            'type' => 'select',
+            'options' => [
+                ['value' => 'Gold', 'label' => 'Gold', 'surcharge' => '-1'],
+                ['value' => 'Plain', 'label' => 'Plain'],
+            ],
+        ]), (string) $productId);
+
+        $this->assertSame(
+            __('An option charge must be a positive amount, or empty for no charge.'),
+            $this->flash(),
+            'a negative option charge was not refused by its own reason'
+        );
+
+        $this->assertSame(0, DB::table('product_customisations')->count(),
+            'the field was stored anyway, so the option is live and free');
+    }
+
+    /**
+     * A MALFORMED PER-OPTION AMOUNT IS REFUSED TOO -- the shape a merchant actually types.
+     *
+     * `12,00` is how a great deal of the world writes twelve, and `cleanAmount()` answers null for
+     * it exactly as it does for `-1`. Asserted separately from the negative because the two reach
+     * the refusal through different clauses and a guard that caught only the minus sign would read
+     * as complete.
+     */
+    public function test_a_malformed_option_charge_is_refused_rather_than_dropped(): void
+    {
+        [$merchant, $storeId] = $this->merchant();
+        $productId = $this->product($storeId, 'Bowl');
+
+        $this->actingAs($merchant);
+
+        (new ProductCustomisationController)->store($this->request([
+            'label' => 'Rim',
+            'type' => 'select',
+            'options' => [['value' => 'Gilt', 'label' => 'Gilt', 'surcharge' => '12,00']],
+        ]), (string) $productId);
+
+        $this->assertSame(
+            __('An option charge must be a positive amount, or empty for no charge.'),
+            $this->flash()
+        );
+        $this->assertSame(0, DB::table('product_customisations')->count());
+    }
+
+    /**
+     * THE EDIT DOOR REFUSES IT AS WELL, AND THE STORED AMOUNT IS LEFT ALONE.
+     *
+     * `product-customisation.update` is the door this slice made reachable, so its guards are new
+     * code rather than inherited. The falsification that matters is the SECOND assertion: a guard
+     * that refused the request but had already written would leave the merchant looking at an error
+     * beside a field whose price had changed.
+     */
+    public function test_the_edit_door_refuses_a_bad_option_charge_and_keeps_the_stored_amount(): void
+    {
+        [$merchant, $storeId] = $this->merchant();
+        $productId = $this->product($storeId, 'Mug');
+
+        $field = ProductCustomisation::forceCreate([
+            'store_id' => $storeId,
+            'product_id' => $productId,
+            'type' => CustomisationFieldType::SELECT,
+            'label' => 'Glaze',
+            'required' => 0,
+            'position' => 1,
+            'status' => 1,
+            'options' => [['value' => 'Gold', 'label' => 'Gold', 'surcharge' => '12.00']],
+        ]);
+
+        $this->actingAs($merchant);
+
+        (new ProductCustomisationController)->update($this->request([
+            'label' => 'Glaze',
+            'type' => 'select',
+            'status' => '1',
+            'options' => [['value' => 'Gold', 'label' => 'Gold', 'surcharge' => '-3']],
+        ]), (string) $productId, (string) $field->id);
+
+        $this->assertSame(
+            __('An option charge must be a positive amount, or empty for no charge.'),
+            $this->flash()
+        );
+
+        $stored = ProductCustomisation::withoutGlobalScopes()->findOrFail($field->id);
+        $options = is_array($stored->options) ? $stored->options : json_decode((string) $stored->options, true);
+
+        $this->assertSame('12.00', (string) ($options[0]['surcharge'] ?? ''),
+            'the refused request still rewrote the stored amount: ' . json_encode($options));
+    }
+
+    /**
+     * AND THE GUARD IS NOT "REFUSE EVERY OPTION WITH A CHARGE" -- the control, in both directions.
+     *
+     * A valid amount is stored, and an explicit zero is accepted as "free" rather than refused,
+     * which is the three-way reading the per-field box already takes. Without this case the two
+     * refusals above are satisfied by a guard that rejects the whole feature.
+     */
+    public function test_a_valid_option_charge_is_stored_and_an_explicit_zero_means_free(): void
+    {
+        [$merchant, $storeId] = $this->merchant();
+        $productId = $this->product($storeId, 'Plate');
+
+        $this->actingAs($merchant);
+
+        (new ProductCustomisationController)->store($this->request([
+            'label' => 'Glaze',
+            'type' => 'select',
+            'options' => [
+                ['value' => 'Gold', 'label' => 'Gold', 'surcharge' => '12.50'],
+                ['value' => 'Plain', 'label' => 'Plain', 'surcharge' => '0'],
+            ],
+        ]), (string) $productId);
+
+        $this->assertSame(__('Customisation added.'), $this->flash(),
+            'a valid priced option was refused');
+
+        $stored = ProductCustomisation::withoutGlobalScopes()
+            ->where('product_id', $productId)->firstOrFail();
+        $options = is_array($stored->options) ? $stored->options : json_decode((string) $stored->options, true);
+
+        $this->assertSame('12.50', (string) ($options[0]['surcharge'] ?? ''),
+            'the valid amount did not reach the stored option: ' . json_encode($options));
+
+        $this->assertArrayNotHasKey('surcharge', $options[1],
+            'an explicit zero was stored rather than omitted, so an option list written before this '
+            . 'feature would no longer serialise identically: ' . json_encode($options));
+    }
+
     /** AN UNKNOWN TYPE IS REFUSED RATHER THAN DEFAULTED, so a typo does not silently become text. */
     public function test_an_unknown_type_is_refused_rather_than_defaulted(): void
     {

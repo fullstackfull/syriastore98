@@ -10,10 +10,20 @@ namespace App\Support\Catalogue;
  *     PRD-004  حفظ خيارات التخصيص والسعر في سجل الطلب.
  *              Store the customisation choice and its price in the order record
  *
- * `PRD-004` asks for TWO things and this class is the first. The PRICE is `PRICE-003`'s object and
- * is owned by the pricing lane: not one of the eleven customisation and option tables carries a
- * price column, `PrdCustomisationAndCollectionsTest` asserts that absence deliberately, and nothing
- * here reads or computes an amount.
+ * `PRD-004` ASKS FOR TWO THINGS AND THIS CLASS NOW CARRIES BOTH. It said until 2026-12-15 that
+ * *"the PRICE is `PRICE-003`'s object and is owned by the pricing lane: not one of the eleven
+ * customisation and option tables carries a price column, `PrdCustomisationAndCollectionsTest`
+ * asserts that absence deliberately, and nothing here reads or computes an amount"*. `PRICE-003`
+ * built the price and that census now asserts the opposite in a stricter form — exactly two columns,
+ * named exactly `surcharge`, and still none on the other seven tables.
+ *
+ * What is true of this class is narrower and worth stating precisely, because it is the property
+ * that keeps a receipt honest: it READS the recorded amount and NEVER re-derives one.
+ * {@see surchargeOn()} multiplies the snapshot by the line's quantity and
+ * {@see \App\Support\Catalogue\CustomisationSurcharge} owns every other arithmetic step. The two
+ * cart readers had already added the amount into the line's `final_price` before an order was
+ * written, so a surface that added it again would double-charge the DISPLAY on every personalised
+ * order while the bill stayed right — which is the harder half of that defect to notice.
  *
  * -------------------------------------------------------------------------------------------------
  * NOTHING WAS ADDED TO ANY ORDER WRITER, AND THAT IS THE POINT
@@ -111,10 +121,40 @@ final class CustomisationOrderLine
                 'type' => trim((string) (self::read($entry, 'type') ?? '')),
                 'value' => $value,
                 'file_path' => $path,
+                /* `PRICE-003`. The recorded per-UNIT amount, defaulted to `'0.00'` for a line
+                   answered before the column existed. A missing key is "nothing extra" and never
+                   an error -- the same rule this class applies to every other absence. */
+                CustomisationSurcharge::KEY => CustomisationSurcharge::cleanAmount(
+                    self::read($entry, CustomisationSurcharge::KEY)
+                ) ?? CustomisationSurcharge::NONE,
             ];
         }
 
         return $entries;
+    }
+
+    /**
+     * WHAT THE PERSONALISATION ADDED TO THIS LINE, as a 2-dp string.
+     *
+     * READ, NOT RE-DERIVED, AND NOT ADDED TO ANYTHING. The two cart readers already added this into
+     * the line's `final_price` before the order was written, so a surface that added it again would
+     * double-charge the display on every personalised order. This answers *"which part of the line
+     * total is the extra"* for a merchant reading a receipt, and nothing else.
+     *
+     * The quantity comes from the line, because the recorded amount is per UNIT and two engraved
+     * mugs cost two engravings.
+     */
+    public static function surchargeOn(mixed $line): string
+    {
+        $qty = self::read($line, 'qty') ?? self::read($line, 'quantity') ?? 1;
+
+        return CustomisationSurcharge::forEntries(self::on($line), max(1, (int) $qty));
+    }
+
+    /** The per-UNIT extra on this line, for a surface that prints it beside the unit price. */
+    public static function surchargePerUnitOn(mixed $line): string
+    {
+        return CustomisationSurcharge::perUnitForEntries(self::on($line));
     }
 
     /** Does this line record any personalisation at all? */
@@ -141,9 +181,43 @@ final class CustomisationOrderLine
         $parts = [];
 
         foreach (self::on($line) as $entry) {
-            $parts[] = $entry['value'] !== ''
+            $said = $entry['value'] !== ''
                 ? $entry['label'] . ': ' . $entry['value']
                 : $entry['label'] . ': ' . __('a file you uploaded');
+
+            /*
+             * `PRICE-003`. THE CHARGE IS SAID BESIDE THE ANSWER IT BELONGS TO, not totalled at the
+             * end of the sentence. A shopper with three personalisations, one of which costs money,
+             * has to be able to tell WHICH -- a trailing total is a figure they then have to
+             * attribute themselves, and on a basket line that already shows a price it reads as a
+             * second, contradictory line total.
+             *
+             * `currency_format_with_sym()` with the STORE and no product id: the third argument
+             * makes that helper re-read the product's own price and DISCARD the amount handed to
+             * it, which would print the product's price in place of every surcharge on the page.
+             * THE `store_id` READ IS A HOOK AND NOT A FACT, and this comment said it was a fact
+             * until the independent review of this slice measured it, 2026-12-16. NO line carries
+             * `store_id`: neither cart reader writes that key onto a `product_list` entry and
+             * `Order::order_detail()`'s fixed key list does not either, so the argument is ALWAYS
+             * null and the amount is formatted by `getAdminAllSetting()`'s ambient resolution --
+             * which on a storefront route is `getRouteStoreId()`, i.e. the right store for the
+             * shopper whose basket it is. The read is kept because adding `store_id` to a line
+             * would be a change to a PUBLISHED payload (the Flutter manifest pins this surface's
+             * keys), and because a line that one day carries one should win over the ambient
+             * answer. Both of this sentence's live callers are storefront views; no panel screen
+             * calls it, which is why the merchant case the old wording worried about does not
+             * arise -- `order/view.blade.php` prints the pairs itself.
+             */
+            if (CustomisationSurcharge::isCharged((string) ($entry[CustomisationSurcharge::KEY] ?? '0'))) {
+                $said .= ' ' . __('(+:amount)', [
+                    'amount' => currency_format_with_sym(
+                        $entry[CustomisationSurcharge::KEY],
+                        self::read($line, 'store_id') ?: null
+                    ),
+                ]);
+            }
+
+            $parts[] = $said;
         }
 
         return implode($separator, $parts);

@@ -188,6 +188,17 @@ final class ArabicInventoryRatchetTest extends TestCase
         // multiplication sign. It was added by the `J62`/`PRD-005` (ii) slice, which did not notice
         // that an identity row moves two of the three numbers below -- found by running this suite
         // beside an unrelated change, which is how the seventh line-keyed inventory was found too.
+        // AND A THIRD OF THE SAME SHAPE ON 2026-12-16: `(+:amount)`, the extra a personalisation
+        // adds, printed after the answer on every basket and order surface
+        // (`Support\Catalogue\CustomisationOrderLine::sentence()`). `:amount` is substituted with
+        // a string `currency_format_with_sym()` has ALREADY localised -- symbol, separators and
+        // position all chosen for the store's own currency and the reader's locale -- so the row
+        // itself contributes a parenthesis and a plus sign and nothing a translator could act on.
+        // Translating it is not merely unnecessary: a translated bracket would have to be the
+        // bracket Arabic typography wants around an already-bidi-shaped amount, which is the
+        // LINGUISTIC decision the paragraph above refuses to take on a native speaker's behalf.
+        // `PRICE-003` added it, and -- unlike the `J62` slice recorded above -- noticed on the same
+        // day that it moves two of the three numbers below, because the slice ran this suite.
         // A numeric notation that is already language-neutral (`24/7`, `5.0`).
         'NOTATION' => 'a language-neutral numeric notation',
 
@@ -210,11 +221,12 @@ final class ArabicInventoryRatchetTest extends TestCase
     /**
      * GROUPS 2 AND 3 — every value with no Arabic script, and why each is correct as it stands.
      *
-     * 29 rows. The 27 of them that are BYTE-IDENTICAL to their key are group 2; the two listed in
+     * 30 rows. The 28 of them that are BYTE-IDENTICAL to their key are group 2; the two listed in
      * `WHITESPACE_ONLY` differ from their key by whitespace alone and are group 3's only extras.
      */
     private const DISPOSITION = [
         ' : ' => 'PUNCTUATION',
+        '(+:amount)' => 'NOTATION',
         '(555) 123-4567' => 'DEMO_DATA',
         '.myshopify.com' => 'MACHINE_VALUE',
         '18761234567' => 'DEMO_DATA',
@@ -330,12 +342,20 @@ final class ArabicInventoryRatchetTest extends TestCase
     private const EXPECTED_COUNTS = [
         'missing Arabic row' => 35,
         /* 26 at closure (2026-11-25), 27 after a Phase 04 slice, 28 after `J62`/`PRD-005` (ii)
-           added `:count × :name` -- each addition a dispositioned NOTATION template, never an
-           untranslated sentence. The GAP-096 register row quotes the CLOSURE figures in its
-           narrative and this constant is the live one; that is the shape of drift the row itself
-           was named for, so the row now carries the current triple as a dated line. */
-        'value identical to its key' => 28,
-        'value with no Arabic script' => 30,
+           added `:count × :name`, 29 after `PRICE-003` added `(+:amount)` on 2026-12-16 -- each
+           addition a dispositioned NOTATION template, never an untranslated sentence. The GAP-096
+           register row quotes the CLOSURE figures in its narrative and this constant is the live
+           one; that is the shape of drift the row itself was named for, so the row now carries the
+           current triple as a dated line.
+
+           MEASURED AND NOT INCREMENTED. Both figures below were read off the two language files
+           directly before this edit was written -- 8,404 English keys, 8,369 Arabic, 35 missing,
+           29 identical, 31 without Arabic script -- rather than obtained by adding one to the
+           quoted base. CLAUDE.md §3 records six consecutive steps that inherited a base nobody
+           re-measured and one that was an undercount of the tree it was written for; arithmetic
+           over a quoted figure passes an error straight through and arrives looking confirmed. */
+        'value identical to its key' => 29,
+        'value with no Arabic script' => 31,
     ];
 
     private static function root(): string
@@ -513,12 +533,26 @@ final class ArabicInventoryRatchetTest extends TestCase
             implode("\n  ", $unknown)
         ));
 
-        /* 30 since 2026-12-06: one row per value with no Arabic script, and that figure is
-           EXPECTED_COUNTS' third number -- the two move together or one of them is wrong. */
-        $this->assertCount(30, self::DISPOSITION,
+        /*
+         * DERIVED, NOT RESTATED, AND THIS LITERAL IS WHY IT HAD TO BE.
+         *
+         * It read `30` and its own comment already said the figure "is EXPECTED_COUNTS' third
+         * number -- the two move together or one of them is wrong". It was therefore a FOURTH copy
+         * of that number, sitting three cases above the set assertions whose message would have
+         * named the row -- so when `PRICE-003` added `(+:amount)` this premise went red first, with
+         * a message about a row having been REMOVED, which is the opposite of what happened.
+         *
+         * That is CLAUDE.md §4's duplicated-figure hazard arriving inside a premise written to
+         * guard against drift, and §3's rule for it is *delete the copy, do not update it*. Keyed
+         * on the constant now: the two cannot disagree, and the only edit a new row needs is the
+         * one in `EXPECTED_COUNTS`, beside the measurement note that says how it was taken.
+         */
+        $this->assertCount(self::EXPECTED_COUNTS['value with no Arabic script'], self::DISPOSITION,
             'premise: DISPOSITION should hold one row per value with no Arabic script; it holds '
-            . count(self::DISPOSITION) . '. A row removed here without the translation that '
-            . 'justifies it makes the set assertions below fail with a less useful message.');
+            . count(self::DISPOSITION) . ' against a declared '
+            . self::EXPECTED_COUNTS['value with no Arabic script'] . '. A row removed here without '
+            . 'the translation that justifies it makes the set assertions below fail with a less '
+            . 'useful message.');
 
         foreach (self::WHITESPACE_ONLY as $key) {
             $this->assertArrayHasKey($key, self::DISPOSITION,

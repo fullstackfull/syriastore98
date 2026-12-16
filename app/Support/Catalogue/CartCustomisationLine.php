@@ -110,6 +110,22 @@ final class CartCustomisationLine
                 'type' => trim((string) $row->type_snapshot),
                 'value' => $value,
                 'file_path' => $path,
+                /*
+                 * `PRICE-003` / `PRD-004` — THE PRICE HALF, WHICH THIS CLASS'S HEADER USED TO SAY
+                 * WAS ABSENT. It is the amount `ProductCustomisations::put()` recorded when the
+                 * shopper answered, copied verbatim: the THIRD snapshot, read exactly as `label`
+                 * and `type` are, and for the same reason.
+                 *
+                 * ALWAYS PRESENT AND `'0.00'` WHEN NOTHING WAS CHARGED, unlike the conditional
+                 * keys elsewhere on the line. The reason is the opposite of theirs: this key sits
+                 * INSIDE the `customisation` array, which is itself conditional and is `[]` on
+                 * every ordinary line, so no pre-feature order line gains a key. Inside an array
+                 * that only a personalised line has, a stable shape is worth more than a byte —
+                 * `CustomisationOrderLine` and the Flutter reader both treat a missing key as zero
+                 * anyway, which is what keeps an order answered before this column byte-compatible.
+                 */
+                CustomisationSurcharge::KEY => CustomisationSurcharge::cleanAmount($row->surcharge ?? null)
+                    ?? CustomisationSurcharge::NONE,
             ];
         }
 

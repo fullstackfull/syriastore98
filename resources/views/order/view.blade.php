@@ -648,6 +648,27 @@
                                                             @foreach ($ssLineCustomisations as $ssAnswer)
                                                                 <br><span class="text-sm ss-text-strong">{{ $ssAnswer['label'] }}:</span>
                                                                 <span class="text-sm">{{ $ssAnswer['value'] !== '' ? $ssAnswer['value'] : __('an uploaded file') }}</span>
+                                                                {{-- `PRICE-003`. WHAT THE CUSTOMER PAID FOR IT, beside what to make.
+                                                                     The independent review of that slice found this screen printing
+                                                                     the label and the value and NOT the amount, while the Flutter
+                                                                     admin app prints all three from the same recorded key -- so a
+                                                                     merchant reading the web screen could not tell which answers
+                                                                     carried a charge, which is the one question the shared reader
+                                                                     says it exists to answer.
+
+                                                                     THE ORDER'S OWN STORE, EXPLICITLY. `currency_format_with_sym()`
+                                                                     falls back to the ambient resolution with no store, which on a
+                                                                     panel route is the MERCHANT's current store -- the same store
+                                                                     here, but only by coincidence of who is looking. The third
+                                                                     argument is deliberately absent: it makes that helper re-read
+                                                                     the product's own price and discard the amount handed to it.
+
+                                                                     A line from before this feature has no key and renders
+                                                                     nothing; `isCharged()` is false for '0.00' as well as for an
+                                                                     absence, so a free answer is not annotated either. --}}
+                                                                @if (\App\Support\Catalogue\CustomisationSurcharge::isCharged((string) ($ssAnswer[\App\Support\Catalogue\CustomisationSurcharge::KEY] ?? '0')))
+                                                                    <span class="text-sm ss-muted" data-ss-line-customisation-charge="1">{{ __('(+:amount)', ['amount' => currency_format_with_sym($ssAnswer[\App\Support\Catalogue\CustomisationSurcharge::KEY], $order['store_id'] ?? null)]) }}</span>
+                                                                @endif
                                                             @endforeach
                                                         </span>
                                                     @endif

@@ -168,12 +168,45 @@ class CartCustomisationLineTest extends TestCase
         ProductCustomisations::record($this->storeA->id, $this->mugA->id, $this->cartA,
             [$this->engraving->id => 'For Dad']);
 
+        /*
+         * `PRICE-003` added `surcharge`, ALWAYS PRESENT AND `'0.00'` HERE. `assertSame` on the
+         * whole array is deliberate and is what made the new key show up as a failure rather than
+         * passing unseen: a `assertArraySubset`-shaped check would have let a key arrive on a
+         * basket line with nothing to say so. The sibling case below is the other direction.
+         */
         $this->assertSame([[
             'label' => 'Engraving',
             'type' => CustomisationFieldType::TEXT,
             'value' => 'For Dad',
             'file_path' => '',
+            'surcharge' => '0.00',
         ]], CartCustomisationLine::forLine($this->row($this->cartA)));
+    }
+
+    /**
+     * `PRICE-003` — AND A RECORDED AMOUNT REACHES THE LINE, which is what the basket then charges.
+     *
+     * The amount is written straight onto the answer row here rather than through
+     * `ProductCustomisations::record()`, so this case measures the READER alone: `forLine()` is the
+     * only thing between the stored snapshot and the money the two cart readers add. A reader that
+     * dropped the key would leave every priced personalisation free, and the basket would look
+     * exactly right while charging the base price.
+     */
+    #[Test]
+    public function test_a_recorded_amount_reaches_the_line(): void
+    {
+        ProductCustomisations::record($this->storeA->id, $this->mugA->id, $this->cartA,
+            [$this->engraving->id => 'For Dad']);
+
+        DB::table('product_customisation_values')
+            ->where('cart_id', $this->cartA)
+            ->update(['surcharge' => '7.50']);
+
+        $entries = CartCustomisationLine::forLine($this->row($this->cartA));
+
+        $this->assertSame('7.50', $entries[0]['surcharge'],
+            'the recorded amount did not reach the basket line, so a priced personalisation is '
+            . 'offered, answered, recorded -- and charged nothing.');
     }
 
     #[Test]

@@ -8357,5 +8357,16 @@
     "This product belongs to another store, so this store's pricing engine refuses to price it. Nothing is charged, and none of this store's discounts, campaigns or tax bands apply to it.": "هذا المنتج يخص متجرًا آخر، لذلك يرفض محرك التسعير في هذا المتجر تسعيره. لا يتم فرض أي رسوم، ولا تنطبق عليه أي من خصومات هذا المتجر أو حملاته أو شرائحه الضريبية.",
     "This product belongs to another store. This store's pricing engine refuses to price a product it does not sell, so the charge is 0.00 and none of this store's discounts, campaigns or tax bands are applied to it. It is also left out of any basket on this store, so it cannot be ordered here.": "هذا المنتج يخص متجرًا آخر. يرفض محرك التسعير في هذا المتجر تسعير منتج لا يبيعه، لذلك تكون القيمة 0.00 ولا تنطبق عليه أي من خصومات هذا المتجر أو حملاته أو شرائحه الضريبية. كما أنه يُستبعد من أي سلة في هذا المتجر، فلا يمكن طلبه من هنا.",
     ":market (withdrawn)": ":market (مسحوب)",
-    "A withdrawn market cannot be the default one. Reopen it first, or save it without making it the default.": "لا يمكن أن يكون السوق المسحوب هو السوق الافتراضي. أعد فتحه أولاً، أو احفظه دون جعله الافتراضي."
+    "A withdrawn market cannot be the default one. Reopen it first, or save it without making it the default.": "لا يمكن أن يكون السوق المسحوب هو السوق الافتراضي. أعد فتحه أولاً، أو احفظه دون جعله الافتراضي.",
+    "Extra charge": "رسوم إضافية",
+    "per item": "لكل قطعة",
+    "Depends on the option": "يعتمد على الخيار",
+    "No charge": "بلا رسوم",
+    "Charge for this customisation": "رسوم هذا التخصيص",
+    "Charged once for each item in the basket. Leave empty for no charge.": "تُحتسب مرة واحدة عن كل قطعة في السلة. اتركه فارغًا إذا كان بلا رسوم.",
+    "Option :n charge": "رسوم الخيار :n",
+    "A customisation charge must be a positive amount, or empty for no charge.": "يجب أن تكون رسوم التخصيص مبلغًا موجبًا، أو فارغة إذا كان بلا رسوم.",
+    "An option charge must be a positive amount, or empty for no charge.": "يجب أن تكون رسوم الخيار مبلغًا موجبًا، أو فارغة إذا كان بلا رسوم.",
+    "(+:amount)": "(+:amount)",
+    "+:amount per item": "+:amount لكل قطعة"
 }

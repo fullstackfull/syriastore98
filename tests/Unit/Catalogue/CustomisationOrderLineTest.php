@@ -72,12 +72,43 @@ class CustomisationOrderLineTest extends TestCase
     {
         $entries = CustomisationOrderLine::on($this->line([$this->answer('Engraving', 'For Dad')]));
 
+        /* `PRICE-003`: the fifth key, defaulted for a line answered before the column existed --
+           which is the shape `$this->answer()` builds, so this case also covers that arm. */
         $this->assertSame([[
             'label' => 'Engraving',
             'type' => 'text',
             'value' => 'For Dad',
             'file_path' => '',
+            'surcharge' => '0.00',
         ]], $entries);
+    }
+
+    /**
+     * `PRICE-003` — A RECORDED AMOUNT IS READ BACK, AND IT IS NOT RE-DERIVED.
+     *
+     * `surchargeOn()` multiplies the per-unit snapshot by the line's quantity and nothing else: the
+     * two cart readers already added the amount into `final_price` before the order was written, so
+     * a surface that re-derived it would double-count the DISPLAY on every personalised order while
+     * the bill stayed right -- the harder half of that defect to notice.
+     */
+    #[Test]
+    public function test_a_recorded_amount_is_read_back_and_multiplied_by_the_lines_quantity(): void
+    {
+        $answer = $this->answer('Engraving', 'For Dad');
+        $answer['surcharge'] = '7.50';
+
+        $line = $this->line([$answer]);
+
+        $this->assertSame('7.50', CustomisationOrderLine::on($line)[0]['surcharge']);
+        $this->assertSame('7.50', CustomisationOrderLine::surchargePerUnitOn($line));
+
+        $line['qty'] = 3;
+
+        $this->assertSame('22.50', CustomisationOrderLine::surchargeOn($line),
+            'a line of three engravings must carry three charges: the snapshot is per UNIT.');
+
+        /* A line that was never personalised carries nothing, which is every order before today. */
+        $this->assertSame('0.00', CustomisationOrderLine::surchargeOn($this->line([])));
     }
 
     #[Test]

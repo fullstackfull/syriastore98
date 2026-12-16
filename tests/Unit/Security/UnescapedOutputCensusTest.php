@@ -78,7 +78,24 @@ use Tests\TestCase;
  * and the survivors are the same shape, so `unsafe` HELD at 397 and safe-by-shape fell by exactly
  * nine. `scannableFiles` did not move: all three files still hold a raw print.
  *
- * **1,987 of the 2,384 raw-print sites are safe by shape. 397 are named here**, out of 1,464 Blade
+ * SUPERSEDED READING [pre PRICE-003]: *"1,987 of the 2,384 raw-print sites are safe by shape. 397
+ * are named here, out of 1,464 Blade files of which 509 hold a raw print at all."*
+ *
+ * **2026-12-16 — `PRICE-003`'s PRICED PERSONALISATION: ONE new site, safe by shape, and the other
+ * four figures measured rather than assumed.** The site is
+ * `Form::label('surcharge', __('Charge for this customisation'), ['class' => 'ss-label'])` in
+ * `resources/views/product_customisation/index.blade.php` — the create form's new charge field,
+ * written in the same shape as the four `Form::label` siblings immediately above it, so
+ * `Census::safeReason()` answers *"laravelcollective/html: values and attributes through e()"* for
+ * it exactly as for them. `unsafe` therefore HELD at 397 and the whole disposition distribution
+ * with it. The slice also added a per-row inline EDIT form to the same view and a charge to the
+ * shopper's personalisation form, and NEITHER contributed a site: every value in both goes through
+ * `{{ }}`. `bladeFiles` (1,464) and `scannableFiles` (509) did not move because no view is new and
+ * `product_customisation/index` already held a raw print. All six figures were read off
+ * `Census::sites()`, `unsafeByShape()`, `bladeFiles()` and `scannableFiles()` on this tree before
+ * this paragraph was written, which is the step the note further down records being skipped.
+ *
+ * **1,988 of the 2,385 raw-print sites are safe by shape. 397 are named here**, out of 1,464 Blade
  * files of which 509 hold a raw print at all.
  *
  * **2026-12-15 — `PRICE-002`'s MARKETS AXIS: the Blade total is 1,464 and NOTHING ELSE MOVED.** Two
@@ -1846,7 +1863,7 @@ final class UnescapedOutputCensusTest extends TestCase
            predicts for a census outside the slice's own set. It went red DOWNWARD, which is the
            direction nobody watches for: a reader scanning for "did I add an unescaped print"
            would have read a falling count as nothing to answer for. */
-        $this->assertSame(2384, count($sites),
+        $this->assertSame(2385, count($sites),
             'the number of raw-print sites changed. Update the docblock figure and read the new ones');
         $this->assertSame(397, count($unsafe),
             'the number of sites needing a disposition changed. Update the docblock figure');
@@ -1862,7 +1879,7 @@ final class UnescapedOutputCensusTest extends TestCase
         // 1,996 -> 1,987 [2026-12-15, ANA-003 (c)]: the nine de-duplicated `DsBadge::render()`
         // sites named beside `sites` above. `unsafe` held at 397, so safe-by-shape falls with
         // `sites` 2,393 -> 2,384. RE-MEASURED, not summed.
-        $this->assertSame(1987, count($sites) - count($unsafe), 'safe-by-shape vs named');
+        $this->assertSame(1988, count($sites) - count($unsafe), 'safe-by-shape vs named');
 
         /*
          * And the one safe shape whose figure is quoted: `Form::`/`Html::`. It carries four fifths
@@ -1878,7 +1895,11 @@ final class UnescapedOutputCensusTest extends TestCase
             }
         }
 
-        $this->assertSame(1897, $byForm, 'the Form::/Html:: figure quoted in the docblock has drifted');
+        /* 1,897 -> 1,898 on 2026-12-16: `PRICE-003`'s one new `Form::label`. This figure is NOT in
+           the five-figure prose map below -- the docblock says it is "quoted" and no sentence
+           spells it -- so this assertion is its only reader, and it moves with `sites` by
+           construction whenever the new site is a `Form::` one. */
+        $this->assertSame(1898, $byForm, 'the Form::/Html:: figure quoted in the docblock has drifted');
         $this->assertSame(count($unsafe), count(self::INVENTORY), 'inventory size vs measured size');
 
         /*

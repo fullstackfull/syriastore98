@@ -3,6 +3,7 @@
 namespace Tests\Unit\Commerce;
 
 use PHPUnit\Framework\TestCase;
+use Tests\Support\StripsSourceComments;
 
 /**
  * `PRD-003`, `PRD-004`, `PRD-006` -- PRODUCT CUSTOMISATION AND COLLECTIONS, MEASURED PIECE BY PIECE.
@@ -142,6 +143,8 @@ use PHPUnit\Framework\TestCase;
  */
 class PrdCustomisationAndCollectionsTest extends TestCase
 {
+    use StripsSourceComments;
+
     /** Column names that would let a customisation or an option cost money. */
     private const PRICE_LIKE = '/(^|_)(price|amount|surcharge|cost|fee|extra)(_|$)/i';
 
@@ -191,32 +194,106 @@ class PrdCustomisationAndCollectionsTest extends TestCase
      *
      * @return list<string>|null
      */
+    /**
+     * Every column a migration gives `$table`, or `null` when nothing creates it.
+     *
+     * **IT READ `Schema::create` ALONE UNTIL 2026-12-15 AND THAT WAS A HOLE IN EVERY ASSERTION
+     * BUILT ON IT, NOT ONLY IN THE ONE THAT CAUGHT IT.** A column added by a later `Schema::table`
+     * ALTER was invisible here, so `test_only_the_two_prd003_tables_carry_the_price_prd004_asked_for`
+     * — which in its previous form asserted that NOT ONE customisation table could hold a price, and
+     * whose docblock called itself *"the sharpest measurement in this file"* — would have read
+     * clean against a price column added by an ALTER. The hole was found the only way a hole like
+     * this gets found: `PRICE-003` added its two columns by ALTER, the inverted assertion expected
+     * to see them, and the census answered an empty set. It would have been just as silent if the
+     * change had gone the other way.
+     *
+     * So the reader now takes the UNION of the create block and every `Schema::table` block in
+     * every migration, host and vendored. Three consequences worth stating:
+     *
+     *   * `null` still means *"no migration creates this table"*, which several cases above depend
+     *     on, and an ALTER alone does not make a table exist here;
+     *   * only a chain STARTING at `$table->` is read, so `->after('max_length')` inside an ALTER
+     *     does not report `max_length` as a second column of its own — a bug that could not arise
+     *     while only create blocks were read, because they chain no positional modifiers; and
+     *   * a `drop*` call is skipped. That is a denylist of exactly one prefix and it is about
+     *     REMOVAL rather than about recognising a column, so it is not the dangerous-spellings
+     *     hazard CLAUDE.md warns of: an unthought-of ADD spelling still over-reports, which is the
+     *     safe direction for every assertion in this file. A `down()` that drops what its `up()`
+     *     added is the common shape and would otherwise be read as an addition.
+     *
+     * @return list<string>|null
+     */
     private function columnsOf(string $table): ?array
     {
+        $created = null;
+        $altered = [];
+
         foreach ($this->migrationFiles() as $file) {
             $code = php_strip_whitespace($file);
 
-            $position = strpos($code, "Schema::create('" . $table . "'");
-            if ($position === false) {
+            if ($created === null) {
+                $created = $this->columnsInBlock($code, "Schema::create('" . $table . "'", false);
+            }
+
+            $from = 0;
+            $needle = "Schema::table('" . $table . "'";
+
+            while (($position = strpos($code, $needle, $from)) !== false) {
+                $altered = array_merge(
+                    $altered,
+                    (array) $this->columnsInBlock(substr($code, $position), $needle, true)
+                );
+                $from = $position + strlen($needle);
+            }
+        }
+
+        if ($created === null) {
+            return null;
+        }
+
+        return array_values(array_unique(array_merge($created, $altered)));
+    }
+
+    /**
+     * The column names inside one `Schema::create`/`Schema::table` closure.
+     *
+     * @param  bool  $chainStartsOnly  read only `$table->method('name'` and skip `drop*`
+     * @return list<string>|null  null when `$needle` is not in `$code` at all
+     */
+    private function columnsInBlock(string $code, string $needle, bool $chainStartsOnly): ?array
+    {
+        $position = strpos($code, $needle);
+
+        if ($position === false) {
+            return null;
+        }
+
+        $block = substr($code, $position);
+        $end = strpos($block, '});');
+
+        if ($end !== false) {
+            $block = substr($block, 0, $end);
+        }
+
+        $pattern = $chainStartsOnly
+            ? "/\\\$table\s*->\s*([a-zA-Z]+)\(\s*'([^']+)'/"
+            : "/->\s*([a-zA-Z]+)\(\s*'([^']+)'/";
+
+        if (preg_match_all($pattern, $block, $matches, PREG_SET_ORDER) < 1) {
+            return [];
+        }
+
+        $columns = [];
+
+        foreach ($matches as $match) {
+            if (str_starts_with(strtolower($match[1]), 'drop')) {
                 continue;
             }
 
-            $block = substr($code, $position);
-            $end = strpos($block, '});');
-            if ($end !== false) {
-                $block = substr($block, 0, $end);
-            }
-
-            $columns = [];
-
-            if (preg_match_all("/->\s*[a-zA-Z]+\(\s*'([^']+)'/", $block, $matches) > 0) {
-                $columns = array_values(array_unique($matches[1]));
-            }
-
-            return $columns;
+            $columns[] = $match[2];
         }
 
-        return null;
+        return array_values(array_unique($columns));
     }
 
     /** @return list<string> the quoted field-type literals a module's PHP offers */
@@ -350,13 +427,44 @@ class PrdCustomisationAndCollectionsTest extends TestCase
     }
 
     /**
-     * `PRD-004`, THE PRICE HALF: not one customisation table can hold a price.
+     * `PRD-004`, THE PRICE HALF: EXACTLY TWO PRICE COLUMNS, EXACTLY WHERE `PRICE-003` PUT THEM.
      *
-     * The sharpest measurement in this file, and the one that makes `PRD-004` unverifiable rather
-     * than merely partial.
+     * **THIS CASE USED TO ASSERT THE OPPOSITE AND THE INVERSION IS THE RECORD OF A DECISION
+     * ARRIVING, NOT OF AN ASSERTION BEING RELAXED.** Until 2026-12-15 it read *"not one
+     * customisation table can hold a price"* and its docblock called that *"the sharpest
+     * measurement in this file, and the one that makes `PRD-004` unverifiable rather than merely
+     * partial"*. `PRICE-003` built the price: a per-FIELD amount on `product_customisations`, and
+     * the RECORD of what was actually charged on `product_customisation_values`. The old
+     * assertion's own failure message named the obligation this inversion discharges --
+     * *"PRD-004 has moved from 'no implementation' to 'partially implemented' and its disposition
+     * must be updated"*.
+     *
+     * **WHAT IS ASSERTED IS STRICTLY MORE THAN BEFORE, WHICH IS THE TEST OF AN HONEST INVERSION.**
+     * The old shape said "zero price columns anywhere". This one says "exactly these two, named
+     * exactly this, and still zero in the other seven" -- so a THIRD price column, a rename of
+     * either of these, or a price column appearing on one of the seven vendored or checkout tables
+     * all fail. A lane that relaxes this to "the customisation tables may carry prices" has removed
+     * the measurement rather than updated it.
+     *
+     * The per-OPTION amount is deliberately NOT in this set: it lives as a third key inside the
+     * existing `options` JSON, which is a column this census already sees as `options` and which
+     * `PRICE_LIKE` does not match. That was the create migration's own prescription and it is why
+     * priced CHOICES need no migration at all.
      */
-    public function test_no_customisation_table_can_hold_a_price(): void
+    public function test_only_the_two_prd003_tables_carry_the_price_prd004_asked_for(): void
     {
+        /*
+         * The complete allowlist: table.column, and nothing else may match `PRICE_LIKE`.
+         * `surcharge` and not `price`, because the create migration's header prescribed that word
+         * and `ProductCustomisationController`'s docblock prescribed the other one; the migration's
+         * won, as the one that described the structure. See
+         * `2026_12_15_000300_add_surcharge_to_product_customisations`.
+         */
+        $allowed = [
+            'product_customisations.surcharge',
+            'product_customisation_values.surcharge',
+        ];
+
         $found = [];
         $missing = [];
 
@@ -375,7 +483,7 @@ class PrdCustomisationAndCollectionsTest extends TestCase
             }
         }
 
-        // The declared set must be real, or the assertion below is about nothing.
+        // The declared set must be real, or the assertions below are about nothing.
         $this->assertSame(
             [],
             $missing,
@@ -383,13 +491,31 @@ class PrdCustomisationAndCollectionsTest extends TestCase
             . 'vacuous for it: ' . implode(', ', $missing)
         );
 
+        sort($found);
+        sort($allowed);
+
         $this->assertSame(
-            [],
+            $allowed,
             $found,
-            "PRD-004 requires the customisation's PRICE to be stored in the order record. A "
-            . "customisation table can now carry a price, so PRD-004 has moved from "
-            . "'no implementation' to 'partially implemented' and its disposition must be "
-            . 'updated: ' . implode(', ', $found)
+            "PRD-004 asked for the customisation's price in the order record and PRICE-003 built "
+            . 'it as exactly two columns. The set of price-like columns across the nine '
+            . 'customisation tables has changed. If a column was ADDED, say why here and in the '
+            . "migration's header; if one was RENAMED or REMOVED, the recorded amount on every "
+            . 'order placed since 2026-12-15 is what moved with it. Found: '
+            . implode(', ', $found)
+        );
+
+        /*
+         * AND THE RECORD COLUMN IS THE ONE THAT MATTERS, ASSERTED ON ITS OWN. An offer column with
+         * no record column would charge money it could not remember charging -- the shape
+         * `label_snapshot` and `type_snapshot` exist to prevent for the answer itself.
+         */
+        $this->assertContains(
+            'surcharge',
+            (array) $this->columnsOf('product_customisation_values'),
+            'The ANSWER table has lost its recorded amount. A customisation can then be charged '
+            . 'and not remembered: the offer may change, and nothing reconstructs what a shopper '
+            . 'actually paid for the engraving on an order already placed.'
         );
     }
 
@@ -466,11 +592,39 @@ class PrdCustomisationAndCollectionsTest extends TestCase
             );
         }
 
+        /*
+         * COMMENTS STRIPPED, AND THE REASON IS THIS ASSERTION'S OWN HISTORY.
+         *
+         * It read `strtolower((string) $source)` over the RAW file until 2026-12-15 and said *"a
+         * price concept in this vocabulary would be two lanes writing one schema"*. `PRICE-003`
+         * then put the per-option amount in this very class, and the first thing that happened was
+         * not a real failure: the word `PRICE-003` in the new code's own COMMENT lowercases to
+         * `price-003`, which contains `price`, so this case would have gone red for prose
+         * explaining the change rather than for the change. That is the census-reads-comments trap
+         * this repository has now measured eight times, arriving in the assertion that was about
+         * to be edited anyway.
+         *
+         * So the check is kept and made true: the vocabulary may not name a `price` IN CODE, and
+         * `App\Support\Catalogue\CustomisationSurcharge` is where the amount's meaning lives.
+         * Prose may name `PRICE-003` freely, which is what lets the next reader find out why.
+         */
+        $code = strtolower($this->sourceWithoutComments('app/Support/Catalogue/CustomisationFieldType.php'));
+
         $this->assertStringNotContainsString(
             'price',
-            strtolower((string) $source),
-            'the customisation PRICE is PRD-004 and belongs to the pricing lane (PRICE-003). A '
-            . 'price concept in this vocabulary would be two lanes writing one schema.'
+            $code,
+            'the customisation PRICE is PRD-004 and PRICE-003 built it as a `surcharge`. A '
+            . '`price` concept in this vocabulary would be a second name for one amount, and the '
+            . 'two names would drift: the column, the option key, the recorded snapshot and the '
+            . 'Flutter reader all spell it `surcharge`.'
+        );
+
+        $this->assertStringContainsString(
+            'surcharge',
+            $code,
+            'PRICE-003 puts the per-OPTION amount in this vocabulary\'s own `cleanOptions()`, as a '
+            . 'third key beside `value` and `label`. If it has gone, a merchant\'s priced choices '
+            . 'are being dropped on save and every such option silently costs nothing.'
         );
     }
 

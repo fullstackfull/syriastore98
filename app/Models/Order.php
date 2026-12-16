@@ -536,6 +536,46 @@ public function getFormattedSubTotalAttribute()
         );
     }
 
+    /**
+     * A money figure as `orders.product_json` RECORDS it, as a float `SetNumber()` can format.
+     *
+     * THE DEFECT THIS EXISTS FOR, measured rather than reasoned. `SetNumber()`'s string branch is
+     * `preg_match('/\d+/', $number, $m); $number = (float) $m[0];` -- the FIRST RUN OF DIGITS and
+     * nothing else:
+     *
+     *     SetNumber(57.5)       -> "57.50"   a float is fine
+     *     SetNumber('57.50')    -> "57.00"   the cents are gone
+     *     SetNumber('0.99')     -> "0.00"    anything under one unit becomes nothing
+     *     SetNumber('-5.00')    -> "5.00"    the SIGN FLIPS: a credit becomes a charge
+     *     SetNumber('1,234.56') -> "1.00"    a grouped figure collapses to its first digit
+     *
+     * And every line in `product_json` carries STRINGS: both cart readers write `final_price` and
+     * `total_orignal_price` through `SetNumber()` / `number_format()` before `json_encode()` stores
+     * them, so the method below used to read a 2-decimal string back and hand it to `SetNumber()` a
+     * SECOND time. A 57.50 line was reported as 57.00 and a 0.99 line as 0.00 -- on the payload the
+     * Flutter admin app and the shopper's own order screen both read.
+     * `OrderDetailMoneyPrecisionTest` drives all four arms and the no-regression direction.
+     *
+     * WHY THE HELPER IS NOT `SetNumber()` ITSELF. That function has 210 call sites in `app/` and 45
+     * more inside vendored `packages/workdo/`, and its string branch presumably exists for some
+     * caller that hands it a currency-prefixed value. Repairing it would change money formatting
+     * everywhere at once, which is a material financial change and belongs to an owner-level review
+     * rather than to the slice that found this. What is repaired is the read path measured above.
+     *
+     * THE COMMA IS STRIPPED BEFORE THE CAST, which a bare `(float)` would not do: `(float)
+     * '1,234.56'` is `1.0` in PHP. No current writer groups a stored figure -- `SetNumber()` itself
+     * strips the separator -- so this guards a shape that is not reachable today rather than one
+     * that is, and it costs one `str_replace`.
+     */
+    private static function recordedAmount($value): float
+    {
+        if (is_string($value)) {
+            $value = str_replace(',', '', trim($value));
+        }
+
+        return is_numeric($value) ? (float) $value : 0.0;
+    }
+
     public static function order_detail($order_id = 0)
     {
         $order = Order::find($order_id);
@@ -564,8 +604,8 @@ public function getFormattedSubTotalAttribute()
                             "image" => $product['image'] ?? ($product['cover_image_url'] ?? null),
                             "name" => $product['name'] ?? null,
                             "orignal_price" => $product['orignal_price'] ?? ($product['price'] ?? 0),
-                            "total_orignal_price" => SetNumber( $product['total_orignal_price'] ?? (($product['price'] ?? 0) * $qty) ),
-                            "final_price" => SetNumber( $product['final_price'] ?? $product['sale_price'] ?? $product['price'] ?? 0 ),
+                            "total_orignal_price" => SetNumber(self::recordedAmount($product['total_orignal_price'] ?? (($product['price'] ?? 0) * $qty))),
+                            "final_price" => SetNumber(self::recordedAmount($product['final_price'] ?? $product['sale_price'] ?? $product['price'] ?? 0)),
                             "quantity" => $qty,
                             "variant_id" => $product['variant_id'] ?? null,
                             "variant_name" => $product['variant_name'] ?? null,
@@ -577,15 +617,15 @@ public function getFormattedSubTotalAttribute()
                             "image" => $product['image'] ?? ($product['cover_image_url'] ?? null),
                             "name" => $product['name'] ?? null,
                             "orignal_price" => $product['orignal_price'] ?? ($product['price'] ?? 0),
-                            "total_orignal_price" => SetNumber( $product['total_orignal_price'] ?? (($product['price'] ?? 0) * $qty) ),
-                            "final_price" => SetNumber( $product['final_price'] ?? $product['sale_price'] ?? $product['price'] ?? 0 ),
+                            "total_orignal_price" => SetNumber(self::recordedAmount($product['total_orignal_price'] ?? (($product['price'] ?? 0) * $qty))),
+                            "final_price" => SetNumber(self::recordedAmount($product['final_price'] ?? $product['sale_price'] ?? $product['price'] ?? 0)),
                             "qty" => $qty,
                             "variant_id" => $product['variant_id'] ?? null,
                             "variant_name" => $product['variant_name'] ?? null,
                             "return" => $product['return'] ?? false,
                         ];
                         if (isset($product['sale_price'])) {
-                            $products[$key]['sale_price'] = SetNumber($product["sale_price"] ?? 0);
+                            $products[$key]['sale_price'] = SetNumber(self::recordedAmount($product["sale_price"] ?? 0));
                         }
                     }
 

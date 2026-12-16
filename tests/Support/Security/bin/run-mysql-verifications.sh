@@ -1785,6 +1785,35 @@ run_one verify-prd-catalogue-migrations-on-mysql \
 
 
 # -------------------------------------------------------------------------------------------
+# PRICE-003 / PRD-004 -- what a per-product customisation COSTS, and what it cost.
+#
+# WHAT ONLY A REAL ENGINE CAN SAY. Two things, and both are load-bearing on a money path:
+#
+#   1. `decimal(15,2)` IS NOT `double`, and SQLite cannot show the difference. It stores `'5.555'`
+#      in a column declared decimal as the REAL 5.555 and hands it back unrounded, so no Feature
+#      test can see the engine's own rounding, its ceiling, or whether a money string survives a
+#      round trip byte-for-byte. `products.price` IS a `$table->float()` -- a MySQL `double` -- and
+#      these two columns deliberately are not. The harness writes 0.01, 1234.56 and the largest
+#      amount the column accepts, reads each back, and asserts the string is unchanged; it also
+#      asserts that one cent past the ceiling is an ERROR in strict mode rather than a silent clamp,
+#      which is why `CustomisationSurcharge::cleanAmount()` refuses such a value itself.
+#   2. THE SCHEMA GUARD'S SECOND ACCEPTED SHAPE. `ProductCustomisationSchema` accepts the structure
+#      with the surcharge AND the structure before it, because the create migration re-asserts above
+#      its own `hasTable()` early return. The harness builds the tables, DROPS both columns, and
+#      asserts the guard still passes -- the pre-surcharge arm compared against a real table rather
+#      than a template compared with itself -- then adds a THIRD price column and asserts it is
+#      refused BY NAME. An "accepts two shapes" guard that accepts anything is no guard.
+#
+# It shares nothing with the PRDCAT harness above: that one asserts the two tables' structure, this
+# one the column's arithmetic. Its own throwaway database, created and dropped; it refuses a name
+# that does not say so.
+run_one verify-price003-surcharge-on-mysql \
+  "PRICE003_MYSQL_SOCKET=${SOCK}" "PRICE003_MYSQL_HOST=${HOST}" "PRICE003_MYSQL_PORT=${PORT}" \
+  "PRICE003_MYSQL_DATABASE=price003_surcharge_verify" "PRICE003_MYSQL_USERNAME=${USER_NAME}" \
+  "PRICE003_MYSQL_PASSWORD=${PASS}"
+
+
+# -------------------------------------------------------------------------------------------
 # PRD-005 -- the complementary-products migration ("منتجات مكملة").
 #
 # WHAT ONLY A REAL ENGINE CAN SAY HERE. `RepositoryTableSchema::compareWhatThisDriverCanAnswer()`

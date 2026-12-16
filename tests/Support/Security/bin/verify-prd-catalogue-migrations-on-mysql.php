@@ -231,6 +231,13 @@ try {
     foreach ([
         'database/migrations/2026_12_05_000100_create_product_collection_tables.php',
         'database/migrations/2026_12_05_000200_create_product_customisation_tables.php',
+        // `PRICE-003`. LISTED HERE RATHER THAN LEFT OUT, because the DDL comparison below is
+        // against `ProductCustomisationSchema`'s CURRENT template, which carries the surcharge
+        // columns this ALTER adds. Without it the harness would build the pre-surcharge tables
+        // and report a two-column difference against a correct migration -- and the guard's
+        // second accepted shape, which exists for exactly that state, would make the create
+        // migration pass while the comparison failed, i.e. a red run with nothing wrong.
+        'database/migrations/2026_12_15_000300_add_surcharge_to_product_customisations.php',
     ] as $relative) {
         $migration = require base_path($relative);
 
@@ -472,6 +479,13 @@ try {
     foreach ([
         'database/migrations/2026_12_05_000100_create_product_collection_tables.php',
         'database/migrations/2026_12_05_000200_create_product_customisation_tables.php',
+        // `PRICE-003`. LISTED HERE RATHER THAN LEFT OUT, because the DDL comparison below is
+        // against `ProductCustomisationSchema`'s CURRENT template, which carries the surcharge
+        // columns this ALTER adds. Without it the harness would build the pre-surcharge tables
+        // and report a two-column difference against a correct migration -- and the guard's
+        // second accepted shape, which exists for exactly that state, would make the create
+        // migration pass while the comparison failed, i.e. a red run with nothing wrong.
+        'database/migrations/2026_12_15_000300_add_surcharge_to_product_customisations.php',
     ] as $relative) {
         $migration = require base_path($relative);
 

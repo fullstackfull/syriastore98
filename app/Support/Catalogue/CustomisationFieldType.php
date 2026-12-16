@@ -259,7 +259,34 @@ final class CustomisationFieldType
             }
 
             $seen[$value] = true;
-            $clean[] = ['value' => $value, 'label' => $label];
+
+            /*
+             * `PRICE-003` / `PRD-004` — THE PER-OPTION SURCHARGE, AND IT IS OMITTED WHEN THERE IS
+             * NONE. The create migration's own header prescribed this shape: *"a per-OPTION
+             * surcharge is a third key inside the existing `options` JSON (`{value, label}` ->
+             * `{value, label, surcharge}`): no migration at all"*.
+             *
+             * OMITTED RATHER THAN WRITTEN AS `'0.00'`, which is the whole reason this is additive:
+             * every option list a merchant stored before today re-serialises BYTE-IDENTICALLY, so
+             * no stored row changes, no diff appears on a screen nobody edited, and
+             * `PrdCustomisationAndCollectionsTest`'s option-shape assertion keeps holding for the
+             * options that carry no charge. `CustomisationSurcharge::cleanAmount()` is the single
+             * normaliser and answers `null` for absent, blank, non-numeric, negative and
+             * zero-after-rounding alike.
+             *
+             * A NEGATIVE IS REFUSED, NOT CLAMPED. A customisation that REDUCED a price would be a
+             * sixth `DiscountStackPolicy` layer wearing a surcharge's name, which is the one shape
+             * `CustomisationSurcharge`'s header forbids.
+             */
+            $surcharge = CustomisationSurcharge::cleanAmount($option[CustomisationSurcharge::KEY] ?? null);
+
+            $entry = ['value' => $value, 'label' => $label];
+
+            if ($surcharge !== null) {
+                $entry[CustomisationSurcharge::KEY] = $surcharge;
+            }
+
+            $clean[] = $entry;
         }
 
         return $clean;

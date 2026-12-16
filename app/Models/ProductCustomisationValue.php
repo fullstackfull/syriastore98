@@ -52,6 +52,17 @@ class ProductCustomisationValue extends Model
         'cart_id',
         'label_snapshot',
         'type_snapshot',
+        /*
+         * `PRICE-003` / `PRD-004`. THE THIRD SNAPSHOT, and the basket's only input.
+         *
+         * The per-UNIT amount in force when the shopper answered, written by the same method that
+         * writes the two snapshots beside it. The basket multiplies by the line's quantity and adds
+         * the result; it never re-reads the live offer. What that buys is that the amount SHOWN and
+         * the amount CHARGED are the same number by construction; what it costs is that raising a
+         * price does not re-price an open basket, which is the correct side to err on for a quoted
+         * extra and is what `carts.product_name_snapshot` already does for the product's own name.
+         */
+        'surcharge',
         'value',
         'file_path',
     ];
@@ -62,6 +73,8 @@ class ProductCustomisationValue extends Model
         'product_id' => 'integer',
         'order_id' => 'integer',
         'cart_id' => 'integer',
+        /* A 2-dp STRING, not a float — see the column's note above and `CustomisationSurcharge`. */
+        'surcharge' => 'decimal:2',
     ];
 
     public function customisation(): BelongsTo

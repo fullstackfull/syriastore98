@@ -6,6 +6,7 @@ use App\Models\Order;
 use App\Models\ProductCustomisation;
 use App\Models\ProductCustomisationValue;
 use App\Support\Catalogue\CustomisationFieldType;
+use App\Support\Catalogue\CustomisationSurcharge;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Schema;
 
@@ -458,6 +459,37 @@ final class ProductCustomisations
                 // back through the live definition — see ProductCustomisationValue's docblock.
                 'label_snapshot' => (string) $field->label,
                 'type_snapshot' => (string) CustomisationFieldType::normalise($field->type),
+                /*
+                 * `PRICE-003` / `PRD-004` — THE PRICE, SNAPSHOTTED HERE AND NOWHERE ELSE.
+                 *
+                 * This class's own header said the column *"belongs on ProductCustomisationValue,
+                 * beside the two snapshots this service already writes"* and that *"`record()` is
+                 * where it would be captured -- one line beside `label_snapshot`"*. This is that
+                 * line, and the resolution is delegated to `CustomisationSurcharge::offeredFor()`
+                 * so the per-option / per-field precedence exists once.
+                 *
+                 * RESOLVED FROM THE FIELD AND THE ACCEPTED VALUE, NEVER FROM REQUEST INPUT. The
+                 * shopper posts only which option they chose; the amount is looked up from the
+                 * merchant's own stored offer. A surcharge read off the request would let a shopper
+                 * name their own extra — which is `PRICE-007`'s defect exactly, on a new column.
+                 *
+                 * The value passed is `$payload['value']`, i.e. the CLEANED answer `decide()`
+                 * accepted, so a per-option amount is matched against the same token the option
+                 * list stores. A file answer has no option and takes the field's own charge.
+                 *
+                 * **NULL AND NOT `'0.00'` WHEN NOTHING IS CHARGED, WHICH A TEST CAUGHT RATHER THAN
+                 * A REVIEW.** `offeredFor()` answers `'0.00'` for a free field because it is the
+                 * PRICING question and the basket wants a number; the COLUMN is a different
+                 * question. Every answer row written before `2026_12_15_000300` carries NULL, and
+                 * the migration's own header states that *"NULL means nothing extra"* — so writing
+                 * a zero here would make two representations of one fact, and a reconciliation
+                 * counting `WHERE surcharge IS NOT NULL` would read every free personalisation
+                 * placed after today as a priced one. The read side already defaults an absent or
+                 * null amount to `'0.00'`, so nothing downstream needs to know the difference.
+                 */
+                'surcharge' => CustomisationSurcharge::isCharged(
+                    $surcharge = CustomisationSurcharge::offeredFor($field, $payload['value'])
+                ) ? $surcharge : null,
                 'value' => $payload['value'],
                 'file_path' => $payload['file_path'],
             ]

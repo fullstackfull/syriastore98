@@ -32,15 +32,30 @@
      for the sentence beside each field. Neither needs a layout edit.
 
      ---------------------------------------------------------------------------------------------
-     NO PRICE IS PRINTED, AND THAT IS THE RULING RATHER THAN AN OMISSION.
+     THE PRICE IS PRINTED NOW, AND THE RULE THAT KEPT IT OFF THIS FORM IS WHY IT IS SAFE TO.
 
-     `PRD-004` / `PRICE-003` — the customisation's price in the order record — is owned by the
-     pricing lane, and not one of the nine customisation and option tables carries a price column
-     (`PrdCustomisationAndCollectionsTest` asserts that absence, deliberately, so that building it
-     costs somebody five minutes of bookkeeping). A figure printed here would be a figure this view
-     worked out, which is the second pricing engine `J62` forbids. The product's own price prints
-     where it already printed, through the same `currency_format_with_sym()` every other storefront
-     surface uses.
+     This section used to read *"NO PRICE IS PRINTED, AND THAT IS THE RULING RATHER THAN AN
+     OMISSION"*, on the grounds that not one of the nine customisation and option tables carried a
+     price column and that *"a figure printed here would be a figure this view worked out, which is
+     the second pricing engine `J62` forbids"*. `PRICE-003` built the column, and the second half of
+     that sentence is the reason this view may now print one: every figure here is READ from the
+     offer the merchant stored -- `$ssField->flatCharge()` and the `surcharge` key inside
+     `optionList()` -- and NOTHING on this page adds, multiplies or compares them. The arithmetic
+     lives in `App\Support\Catalogue\CustomisationSurcharge` and runs in the cart readers, which
+     is the one place a line's money is decided.
+
+     So the test of a change to this file is unchanged and is worth stating as a rule: a figure may
+     be printed here only if some other file put it in a row. `currency_format_with_sym()` is called
+     with the amount and the STORE, never with a `$productId` -- the third argument makes that helper
+     re-read the product's own price and discard the amount it was handed, which would silently turn
+     every surcharge on this page into the product's price.
+
+     WHAT A SHOPPER IS TOLD, AND WHY THE TWO KINDS READ DIFFERENTLY. A flat per-field amount is a
+     sentence about the field (*"Engraving — +5.00 per item"*), so it goes beside the field's name. An
+     amount on an OPTION is a sentence about that choice (*"Gold plating (+12.00)"*), so it goes in
+     the option's own accessible name rather than in a separate element -- a shopper using a screen
+     reader hears the price as part of the choice they are selecting, which is the only placement
+     that survives a `<select>`.
 
      ---------------------------------------------------------------------------------------------
      A FILE FIELD IS NOT COLLECTED HERE, STATED SO THAT THE GAP IS VISIBLE.
@@ -146,6 +161,26 @@
                             );
                             $ssFieldType = \App\Support\Catalogue\CustomisationFieldType::normalise($ssField->type);
                             $ssFieldAnswer = (string) old('customisation.' . $ssFieldId, '');
+
+                            /*
+                             * `PRICE-003`. THE FLAT PER-FIELD AMOUNT, ALREADY FORMATTED, or `''`
+                             * when this field charges nothing flat. Worked out ONCE per field
+                             * rather than inside each of the two places it prints -- the colour
+                             * group's legend and the ordinary field's label -- because
+                             * `currency_format_with_sym()` reads the store's settings on every
+                             * call and a product with eight customisations would hit that eight
+                             * times for one figure.
+                             *
+                             * `per item`, SPELLED OUT, because the amount is multiplied by the
+                             * line's quantity: two of the same engraved mug are charged twice, and
+                             * a shopper who reads a bare `+5.00` beside a quantity box of 2 has
+                             * been told the wrong total.
+                             */
+                            $ssFieldFlatCharge = $ssField->hasFlatCharge()
+                                ? __('+:amount per item', [
+                                    'amount' => currency_format_with_sym($ssField->flatCharge(), $store->id ?? null),
+                                ])
+                                : '';
                         @endphp
 
                         @if ($ssFieldType === \App\Support\Catalogue\CustomisationFieldType::COLOUR)
@@ -157,6 +192,14 @@
                                     <span>{{ $ssField->label }}</span>
                                     @if ($ssField->isRequired())
                                         <span class="ss-label__required" aria-hidden="true">*</span>
+                                    @endif
+                                    @if ($ssFieldFlatCharge !== '')
+                                        {{-- Inside the legend, so it is part of the group's own
+                                             accessible name rather than a loose figure a screen
+                                             reader meets after the radios. `text-gray-700` is in
+                                             the mapped set `storefront-appearance.css` re-points
+                                             for dark mode; an unmapped grey would stay light. --}}
+                                        <span class="text-gray-700">{{ $ssFieldFlatCharge }}</span>
                                     @endif
                                 </legend>
                                 @if ($ssFieldHelp !== '')
@@ -179,7 +222,7 @@
                                             <span class="inline-block w-5 h-5 rounded-full border border-gray-300"
                                                   style="background-color: {{ $ssSwatch['value'] }}"
                                                   aria-hidden="true"></span>
-                                            <span>{{ $ssSwatch['label'] }}</span>
+                                            <span>{{ $ssSwatch['label'] }}{{ \App\Support\Catalogue\CustomisationSurcharge::isCharged((string) ($ssSwatch['surcharge'] ?? '0')) ? ' ' . __('(+:amount)', ['amount' => currency_format_with_sym($ssSwatch['surcharge'], $store->id ?? null)]) : '' }}</span>
                                         </label>
                                     @endforeach
                                 </div>
@@ -193,6 +236,9 @@
                                     <span>{{ $ssField->label }}</span>
                                     @if ($ssField->isRequired())
                                         <span class="ss-label__required" aria-hidden="true">*</span>
+                                    @endif
+                                    @if ($ssFieldFlatCharge !== '')
+                                        <span class="text-gray-700">{{ $ssFieldFlatCharge }}</span>
                                     @endif
                                 </label>
                                 @if ($ssFieldHelp !== '')
@@ -210,7 +256,12 @@
                                         @foreach ($ssField->optionList() as $ssOption)
                                             <option value="{{ $ssOption['value'] }}"
                                                 @if ($ssFieldAnswer === $ssOption['value']) selected @endif>
-                                                {{ $ssOption['label'] }}
+                                                {{-- The price joins the option's TEXT, which is its
+                                                     accessible name: an `<option>` takes no child
+                                                     element, so there is nowhere else for it to
+                                                     go, and a figure in a `title` or a `data-`
+                                                     attribute is read by nothing. --}}
+                                                {{ $ssOption['label'] }}{{ \App\Support\Catalogue\CustomisationSurcharge::isCharged((string) ($ssOption['surcharge'] ?? '0')) ? ' ' . __('(+:amount)', ['amount' => currency_format_with_sym($ssOption['surcharge'], $store->id ?? null)]) : '' }}
                                             </option>
                                         @endforeach
                                     </select>

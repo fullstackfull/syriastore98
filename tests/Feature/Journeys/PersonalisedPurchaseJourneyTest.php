@@ -83,6 +83,9 @@ class PersonalisedPurchaseJourneyTest extends SecurityTestCase
 
     private const PLAIN_PRICE = 12.00;
 
+    /** The one tax band `taxTheMug()` installs, as a percentage. */
+    private const BAND_RATE = 10.0;
+
     private Store $store;
 
     private User $merchant;
@@ -171,6 +174,47 @@ class PersonalisedPurchaseJourneyTest extends SecurityTestCase
         ]);
     }
 
+    /**
+     * A tax class on the mug, with ONE universal band.
+     *
+     * Three rows, because a `Tax` row and a matching `TaxMethod` are not enough on their own:
+     * `Cart::getProductTaxAmount()` is called with the PRODUCT's tax class, so `products.tax_id` is
+     * the third seeded thing. The rate lives on `tax_methods`, not on `taxes`, which carries only a
+     * name and a store -- read off the migrations rather than guessed.
+     */
+    private function taxTheMug(float $rate): void
+    {
+        $tax = \App\Models\Tax::forceCreate([
+            'name' => 'PP band ' . $this->uniqueFixtureRef(),
+            'store_id' => $this->store->id,
+        ]);
+
+        \App\Models\TaxMethod::forceCreate([
+            'name' => 'PP universal band',
+            'tax_rate' => (string) $rate,
+            'tax_id' => $tax->id,
+            'country_id' => null,
+            'state_id' => null,
+            'city_id' => null,
+            'priority' => '1',
+            'store_id' => $this->store->id,
+        ]);
+
+        (new \App\Models\Tax)->flushCache();
+        (new \App\Models\TaxMethod)->flushCache();
+
+        $this->mug->tax_id = (string) $tax->id;
+        $this->mug->save();
+        (new Product)->flushCache();
+
+        $this->assertSame(
+            (string) $tax->id,
+            (string) Product::withoutGlobalScopes()->findOrFail($this->mug->id)->tax_id,
+            'premise: the product under test carries no tax class, so the band decomposition is '
+            . 'never reached and this case measures the early return instead of the arithmetic'
+        );
+    }
+
     private function field(string $label, string $type, array $overrides = []): ProductCustomisation
     {
         return ProductCustomisation::forceCreate(array_merge([
@@ -247,14 +291,20 @@ class PersonalisedPurchaseJourneyTest extends SecurityTestCase
         ];
     }
 
-    /** The order POST, asserted on its LANDED PATH rather than its status. */
-    private function theShopperPlacesTheOrder(bool $asGuest = true): void
+    /**
+     * The order POST, asserted on its LANDED PATH rather than its status.
+     *
+     * `$extra` is merged into the posted body, which is how a coupon reaches this journey:
+     * `PaymentController::processOrder()` reads `coupon_code` from the request and hands it both to
+     * the cart reader it prices with and to its own `processCoupon()`.
+     */
+    private function theShopperPlacesTheOrder(bool $asGuest = true, array $extra = []): void
     {
         $request = $asGuest ? $this->browser() : $this;
 
         $response = $request->post(
             '/' . $this->store->slug . '/process-order',
-            ['payment_type' => 'cod'] + $this->theCheckoutFormsOwnFields()
+            $extra + ['payment_type' => 'cod'] + $this->theCheckoutFormsOwnFields()
         );
 
         $this->assertSame(
@@ -842,5 +892,451 @@ class PersonalisedPurchaseJourneyTest extends SecurityTestCase
         $this->assertSame([true], array_column($slip['lines'] ?? [], 'backorder'),
             'the packing slip does not flag the backordered line, so the person packing the box is '
             . 'not told the unit is not on the shelf.');
+    }
+
+    // =============================================================================================
+    // `PRICE-003` / `PRD-004`, THE PRICE HALF — WHAT A PERSONALISATION COSTS, THROUGH THE REAL DOORS
+    // =============================================================================================
+    //
+    // `PRD-004` asked for the customisation's choice AND ITS PRICE in the order record. The choice
+    // half was built on 2026-12-05 and the cases above measure it. These measure the price, and they
+    // drive the same doors the cases above do rather than calling the arithmetic: a surcharge that is
+    // correct in `CustomisationSurcharge` and never reaches `orders.final_price` is a feature the
+    // merchant can configure and nobody is charged for, which is the exact shape of this
+    // repository's PRICE-007 and GAP-1417 findings.
+    //
+    // `CustomisationSurchargeTest` owns the arithmetic, including the precedence pair in both
+    // directions. What is here is the WIRING: the basket total, the answer row, the order record,
+    // and the two surfaces a shopper reads it on.
+
+    /**
+     * THE FLAT CHARGE IS ADDED TO THE LINE, RECORDED ON THE ANSWER, AND BILLED ON THE ORDER.
+     *
+     * Four oracles, because each one has been wrong on its own in this codebase: the answer row (the
+     * snapshot the basket reads), the basket's own line, `orders.product_json` (what the merchant
+     * will make), and `orders.final_price` (what the shopper paid). A surcharge in three of the four
+     * is a display that disagrees with a bill.
+     */
+    #[Test]
+    public function test_a_flat_charge_is_recorded_added_to_the_line_and_billed_on_the_order(): void
+    {
+        $this->engraving->surcharge = '5.00';
+        $this->engraving->save();
+
+        $this->personalise(['' . $this->engraving->id => 'For Rashid'])
+            ->assertRedirect('/' . $this->store->slug . '/product/' . $this->mug->slug);
+
+        /* THE SNAPSHOT, which is the only input the basket's arithmetic has. */
+        $recorded = DB::table('product_customisation_values')
+            ->where('customisation_id', $this->engraving->id)
+            ->value('surcharge');
+
+        $this->assertNotNull($recorded, 'the answer row recorded no amount, so the basket has '
+            . 'nothing to charge: ProductCustomisations::put() did not resolve the live offer.');
+        $this->assertEqualsWithDelta(5.00, (float) $recorded, 0.001,
+            'the recorded amount is not the amount the merchant offered.');
+
+        $this->theShopperPlacesTheOrder();
+
+        $order = $this->theOrder();
+        $lines = $this->orderLines($order);
+
+        $this->assertCount(1, $lines, 'the journey wrote ' . count($lines) . ' lines rather than one');
+
+        $this->assertEqualsWithDelta(
+            self::MUG_PRICE + 5.00,
+            (float) $lines[0]['final_price'],
+            0.001,
+            "the order's own line does not carry the surcharge. The line was: "
+            . json_encode($lines[0])
+        );
+
+        $this->assertEqualsWithDelta(
+            self::MUG_PRICE + 5.00,
+            (float) $order->final_price,
+            0.001,
+            'the shopper was not billed the surcharge. A charge that reaches the line and not the '
+            . 'order total is the PRICE-007 shape: a display that disagrees with a bill.'
+        );
+    }
+
+    /**
+     * PER ITEM, NOT PER LINE — the sentence the merchant's own form promises.
+     *
+     * Two engraved mugs are two engravings. The form says *"Charged once for each item in the
+     * basket"*, so a quantity of two that charged one surcharge would make that text false, and it
+     * is the reading a merchant prices against.
+     */
+    #[Test]
+    public function test_the_charge_is_per_item_so_two_copies_are_charged_twice(): void
+    {
+        $this->engraving->surcharge = '5.00';
+        $this->engraving->save();
+
+        $this->personalise(['' . $this->engraving->id => 'For Rashid'], 2);
+
+        $this->theShopperPlacesTheOrder();
+
+        $order = $this->theOrder();
+
+        $this->assertEqualsWithDelta(
+            (self::MUG_PRICE * 2) + 10.00,
+            (float) $order->final_price,
+            0.001,
+            'a line of two was charged ' . $order->final_price . ' against an expected '
+            . ((self::MUG_PRICE * 2) + 10.00) . '. One surcharge on a line of two means the '
+            . "merchant's own \"per item\" wording is false."
+        );
+
+        /* AND THE RECORD IS STILL PER UNIT. One row, one unit amount: the multiplication belongs to
+           the basket, not to the snapshot, or a later quantity change would re-multiply it. */
+        $this->assertSame(
+            ['5.00'],
+            DB::table('product_customisation_values')->pluck('surcharge')->map(
+                fn ($amount) => number_format((float) $amount, 2, '.', '')
+            )->all(),
+            'the recorded amount was multiplied by the quantity. It must stay per UNIT.'
+        );
+    }
+
+    /**
+     * THE EXTRA MUST NOT TURN AN EMBEDDED TAX BAND INTO AN ADDED ONE.
+     *
+     * THE CASE THE REST OF THIS FILE COULD NOT FAIL ON, and the independent review of this slice
+     * said so: `product()` creates products with NO `tax_id`, so every money case above takes
+     * `SingleTaxApplication::lineComponents()`'s `empty($taxId)` early return and the band
+     * decomposition never runs at all. `MUG_PRICE + 5.00` was green *because* nothing was measured.
+     *
+     * `lineComponents()` decides whether a line already contains the merchant's band by ASKING
+     * `Product::ProductPrice()` what IT answers for the line and comparing that with the
+     * `pre_discount` the cart handed it. A surcharge inside that figure makes the comparison fail by
+     * exactly the surcharge, the line is reported as carrying no band, and the applicable tax is
+     * ADDED on top of a base that already includes the extra.
+     *
+     * THE FIGURES ARE MEASURED AND NOT DERIVED FROM THE TYPED PRICE, because `ProductPrice()`
+     * ANSWERS WITH THE BAND ALREADY ADDED on an exclusive store -- 44.00 for this 40.00 mug at 10%,
+     * which is the whole reason `SingleTaxApplication` extracts rather than adds. So the correct
+     * bill is 44.00 + 5.00 = 49.00 with 4.00 of tax inside it, and the defect's signature is
+     * 53.90 with 4.90: the cart hands 49.00, the engine answers 44.00, and 10% of 49.00 is added on
+     * top. A 5.00 extra raising the bill by 9.90. GAP-143 (a) through a new door.
+     *
+     * The first draft of this case expected 45.00 and 3.64 -- the typed price plus the extra -- and
+     * was red against CORRECT behaviour as well as against the defect. The numbers here come from
+     * driving the journey, which is also why both of them are stated rather than one.
+     *
+     * BOTH FIGURES ARE ASSERTED, because either one alone is satisfied by a wrong reading: a
+     * correct total with the wrong tax recorded is what `orders.tax_price` carries into every
+     * report, and a correct tax with the wrong total is what the shopper pays.
+     *
+     * THE BAND IS UNIVERSAL ON PURPOSE -- `country_id`, `state_id` and `city_id` are all null, which
+     * is `Cart::getProductTaxAmount()`'s fourth branch -- so this case cannot pass or fail on
+     * whether the checkout's posted jurisdiction happens to match a seeded one.
+     */
+    #[Test]
+    public function test_the_surcharge_does_not_turn_an_embedded_band_into_an_added_one(): void
+    {
+        $this->taxTheMug(self::BAND_RATE);
+
+        $this->engraving->surcharge = '5.00';
+        $this->engraving->save();
+        ProductCustomisations::forget();
+
+        $this->personalise(['' . $this->engraving->id => 'For Rashid']);
+        $this->theShopperPlacesTheOrder();
+
+        $order = $this->theOrder();
+
+        /* The engine's own answer for one mug (the typed price with the band on it), plus the
+           extra. Written from `BAND_RATE` rather than as a literal so the two assertions cannot
+           drift apart, and asserted against a tight delta because the defect's signature is only
+           4.90 away. */
+        $ssEngineLine = self::MUG_PRICE * (1 + self::BAND_RATE / 100);
+
+        $this->assertEqualsWithDelta(
+            $ssEngineLine + 5.00,
+            (float) $order->final_price,
+            0.01,
+            'a taxed product with a 5.00 extra billed ' . $order->final_price . ' against an '
+            . 'expected ' . ($ssEngineLine + 5.00) . '. 53.90 is the measured signature of the '
+            . 'extra sitting inside the figure the band decomposition compares with the engine.'
+        );
+
+        /* The band EXTRACTED from the merchandise: `engineLine / (1 + r/100) * r/100`, which is the
+           typed price times the rate. The broken reading is `r/100 * (engineLine + extra)` = 4.90. */
+        $this->assertEqualsWithDelta(
+            self::MUG_PRICE * (self::BAND_RATE / 100),
+            (float) $order->tax_price,
+            0.01,
+            'the order recorded ' . $order->tax_price . ' of tax. The band is contained in the '
+            . 'price the engine answers, so it is EXTRACTED from the merchandise and the extra is '
+            . 'not taxed at all; 4.90 is the additive reading of a 49.00 base.'
+        );
+    }
+
+    /**
+     * A COUPON LARGER THAN THE MERCHANDISE STILL CHARGES WHAT THE SHOPPER WAS SHOWN.
+     *
+     * This one guards the FIX rather than the defect, and it is here because the obvious
+     * simplification of that fix is wrong on exactly this input. The tax pass takes the extra out of
+     * the figure it hands the decomposition; the discount then has to be APPORTIONED between the two
+     * parts rather than taken off the merchandise alone, because `grossAfterDiscount` is clamped at
+     * zero. 40.00 of mug, 5.00 of engraving, a flat 42.00 coupon: the shopper is charged 3.00, and
+     * taking the whole 42.00 off the 40.00 of merchandise charges `max(0, -2) + 5.00` = 5.00.
+     *
+     * NO TAX CLASS HERE, DELIBERATELY, so that this case and the one above fail for different
+     * reasons: with a band the clamp and the decomposition would both be in play and a single wrong
+     * total could be either.
+     *
+     * The coupon travels on the order POST because that is how the storefront applies one --
+     * `PaymentController::processOrder()` reads `coupon_code` and hands it to the cart reader it
+     * prices with. Measured on this journey before the assertion was written: the order path applies
+     * it ONCE, `orders.coupon_price` is 42.00, and there is no second subtraction.
+     */
+    #[Test]
+    public function test_a_flat_coupon_larger_than_the_merchandise_still_charges_the_shown_total(): void
+    {
+        $code = 'PPFLAT' . $this->uniqueFixtureRef();
+
+        \App\Models\Coupon::forceCreate([
+            'coupon_name' => $code,
+            'coupon_code' => $code,
+            'coupon_type' => 'flat',
+            'discount_amount' => 42.00,
+            'coupon_limit' => 1000,
+            'coupon_limit_user' => 1000,
+            'coupon_expiry_date' => now()->addYear()->toDateString(),
+            'free_shipping_coupon' => 0,
+            'status' => 1,
+            'store_id' => $this->store->id,
+        ]);
+        (new \App\Models\Coupon)->flushCache();
+
+        $this->engraving->surcharge = '5.00';
+        $this->engraving->save();
+        ProductCustomisations::forget();
+
+        $this->personalise(['' . $this->engraving->id => 'For Rashid']);
+        $this->theShopperPlacesTheOrder(true, ['coupon_code' => $code]);
+
+        $order = $this->theOrder();
+
+        $this->assertEqualsWithDelta(42.00, (float) $order->coupon_price, 0.01,
+            'the coupon did not apply, so this case measures nothing. Recorded: '
+            . json_encode($order->coupon_price));
+
+        $this->assertEqualsWithDelta(
+            (self::MUG_PRICE + 5.00) - 42.00,
+            (float) $order->final_price,
+            0.01,
+            'the shopper was billed ' . $order->final_price . ' against the 3.00 that 45.00 less a '
+            . '42.00 coupon comes to. 5.00 is the signature of the discount being taken off the '
+            . 'merchandise alone and clamped at zero, leaving the extra uncovered.'
+        );
+    }
+
+    /**
+     * A PRICED OPTION OVERRIDES THE FIELD'S OWN CHARGE, THROUGH THE REAL DOOR, AND IT IS THE SMALLER
+     * AMOUNT SO "THE LARGER WINS" CANNOT EXPLAIN A PASS.
+     *
+     * `PRICE-002` left this warning behind, measured: inverting the price-list specificity weights so
+     * that market outranked segment left ALL EIGHT of its cases green, because a ladder containing a
+     * row specific on both axes has a unique maximum under any weighting. So the competing rows have
+     * to be the only rows, and the expected winner has to be the one a wrong rule would NOT pick.
+     * Here the field charges 12.00, the chosen glaze charges 3.00, and 3.00 is the answer.
+     */
+    #[Test]
+    public function test_a_priced_option_replaces_the_fields_own_charge_even_when_it_is_smaller(): void
+    {
+        $this->glaze->surcharge = '12.00';
+        $this->glaze->options = [
+            ['value' => 'Red', 'label' => 'Red', 'surcharge' => '3.00'],
+            ['value' => 'Blue', 'label' => 'Blue'],
+        ];
+        $this->glaze->save();
+
+        ProductCustomisations::forget();
+
+        $this->personalise([
+            '' . $this->engraving->id => 'For Rashid',
+            '' . $this->glaze->id => 'Red',
+        ]);
+
+        $this->theShopperPlacesTheOrder();
+
+        $this->assertEqualsWithDelta(
+            self::MUG_PRICE + 3.00,
+            (float) $this->theOrder()->final_price,
+            0.001,
+            'the chosen option\'s own 3.00 did not replace the field\'s 12.00. 52.00 means the '
+            . 'field\'s amount won; 55.00 means the two were ADDED, which is the other wrong rule.'
+        );
+    }
+
+    /** And the unchosen option falls back to the field's own charge, which is the other arm. */
+    #[Test]
+    public function test_an_option_with_no_amount_of_its_own_is_charged_the_fields_amount(): void
+    {
+        $this->glaze->surcharge = '12.00';
+        $this->glaze->options = [
+            ['value' => 'Red', 'label' => 'Red', 'surcharge' => '3.00'],
+            ['value' => 'Blue', 'label' => 'Blue'],
+        ];
+        $this->glaze->save();
+
+        ProductCustomisations::forget();
+
+        $this->personalise([
+            '' . $this->engraving->id => 'For Rashid',
+            '' . $this->glaze->id => 'Blue',
+        ]);
+
+        $this->theShopperPlacesTheOrder();
+
+        $this->assertEqualsWithDelta(
+            self::MUG_PRICE + 12.00,
+            (float) $this->theOrder()->final_price,
+            0.001,
+            'a chosen option carrying no amount of its own must be charged the field\'s own 12.00.'
+        );
+    }
+
+    /**
+     * THE GUARANTEE THE MIGRATION'S HEADER MAKES, ASSERTED RATHER THAN ASSERTED IN PROSE.
+     *
+     * Every field declared before `2026_12_15_000300` keeps `surcharge IS NULL` and every option
+     * keeps no `surcharge` key, so a basket holding a personalised line charges exactly what it
+     * charged the day before. This is the case that migration's docblock names.
+     */
+    #[Test]
+    public function test_a_field_with_no_surcharge_prices_exactly_as_before(): void
+    {
+        $this->assertNull($this->engraving->surcharge,
+            'premise: the fixture field already carries an amount, so this case measures nothing.');
+
+        $this->personalise(['' . $this->engraving->id => 'For Rashid'], 2);
+
+        $this->theShopperPlacesTheOrder();
+
+        $order = $this->theOrder();
+
+        $this->assertEqualsWithDelta(self::MUG_PRICE * 2, (float) $order->final_price, 0.001,
+            'an unpriced personalisation changed the price of the line it is on.');
+
+        /* AND THE RECORDED COLUMN IS NULL RATHER THAN `0.00`: a zero would be indistinguishable
+           from "the merchant priced this at nothing", and the two are different facts for anyone
+           reconciling a month of takings. */
+        $this->assertSame(
+            [null],
+            DB::table('product_customisation_values')->pluck('surcharge')->all(),
+            'an unpriced answer wrote a zero rather than nothing.'
+        );
+    }
+
+    /**
+     * THE BASKET CHARGES THE RECORDED AMOUNT, NOT THE LIVE OFFER — THE SNAPSHOT, MEASURED.
+     *
+     * A merchant who raises an engraving from 5.00 to 50.00 does not re-price a basket that is
+     * already open. The shopper pays what they were quoted when they answered, which is the correct
+     * side to err on for a quoted extra and is what `label_snapshot` already does for the field's
+     * name. Stated in the migration's header as a cost as well as a benefit; this is the half that
+     * could silently stop being true, because reading the offer live would look identical on a
+     * single-request test.
+     */
+    #[Test]
+    public function test_the_basket_charges_what_was_quoted_and_not_what_the_merchant_later_asks(): void
+    {
+        $this->engraving->surcharge = '5.00';
+        $this->engraving->save();
+
+        $this->personalise(['' . $this->engraving->id => 'For Rashid']);
+
+        /* The merchant changes their mind AFTER the shopper has answered. */
+        $this->engraving->surcharge = '50.00';
+        $this->engraving->save();
+        ProductCustomisations::forget();
+
+        $this->theShopperPlacesTheOrder();
+
+        $this->assertEqualsWithDelta(
+            self::MUG_PRICE + 5.00,
+            (float) $this->theOrder()->final_price,
+            0.001,
+            'the basket re-read the live offer and billed 90.00. The recorded amount is the only '
+            . 'input the arithmetic may have, or the figure a shopper was shown and the figure they '
+            . 'are charged are two numbers.'
+        );
+    }
+
+    /**
+     * THE SHOPPER IS TOLD, ON THE FORM AND ON THE BASKET LINE.
+     *
+     * A charge that is billed correctly and never shown is still a defect: it is a surprise at the
+     * payment step. Both surfaces, because they are different code — the form reads the live offer
+     * (`PersonalisationOffer`) and the basket reads the recorded snapshot
+     * (`CustomisationOrderLine::sentence()`), so one can be right while the other is silent.
+     */
+    #[Test]
+    public function test_the_charge_is_shown_on_the_form_and_on_the_basket_line(): void
+    {
+        $this->engraving->surcharge = '5.00';
+        $this->engraving->save();
+        ProductCustomisations::forget();
+
+        $form = $this->browser()->get('/' . $this->store->slug . '/product/' . $this->mug->slug);
+        $form->assertOk();
+
+        $this->assertStringContainsString(
+            '5.00',
+            $this->theFormsOwnMarkup((string) $form->getContent()),
+            'the personalisation form does not print the charge, so a shopper meets it first at '
+            . 'the payment step.'
+        );
+
+        $this->personalise(['' . $this->engraving->id => 'For Rashid']);
+
+        $notes = [];
+
+        foreach ($this->basketSurfaces() as $where => $html) {
+            foreach ($this->basketNotes($html) as $note) {
+                $notes[$where][] = $note;
+            }
+        }
+
+        $this->assertNotSame([], $notes, 'no basket surface rendered a personalisation note at all');
+
+        foreach ($notes as $where => $lines) {
+            $this->assertStringContainsString(
+                '5.00',
+                implode(' | ', $lines),
+                "the basket's {$where} names the personalisation without its charge, so the line "
+                . 'total and the note disagree about why.'
+            );
+        }
+    }
+
+    /**
+     * The personalisation form's own markup, isolated from the rest of the product page.
+     *
+     * SCOPED, for the reason CLAUDE.md records about a 7,000-line stylesheet: an assertion that the
+     * string `5.00` appears SOMEWHERE on a product page is satisfied by the product's own price, a
+     * related product, or a review count. The form is the subject.
+     */
+    private function theFormsOwnMarkup(string $html): string
+    {
+        $xpath = $this->document($html);
+        $forms = $xpath->query("//form[contains(@action, '/personalise/')]");
+
+        $this->assertNotFalse($forms);
+        $this->assertGreaterThan(0, $forms->length,
+            'the product page rendered no personalisation form, so this case would pass on the '
+            . "product's own price.");
+
+        $markup = '';
+
+        foreach ($forms as $form) {
+            $markup .= $form->ownerDocument->saveHTML($form);
+        }
+
+        return $markup;
     }
 }

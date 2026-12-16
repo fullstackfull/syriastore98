@@ -8392,5 +8392,16 @@
     "This product belongs to another store, so this store's pricing engine refuses to price it. Nothing is charged, and none of this store's discounts, campaigns or tax bands apply to it.": "This product belongs to another store, so this store's pricing engine refuses to price it. Nothing is charged, and none of this store's discounts, campaigns or tax bands apply to it.",
     "This product belongs to another store. This store's pricing engine refuses to price a product it does not sell, so the charge is 0.00 and none of this store's discounts, campaigns or tax bands are applied to it. It is also left out of any basket on this store, so it cannot be ordered here.": "This product belongs to another store. This store's pricing engine refuses to price a product it does not sell, so the charge is 0.00 and none of this store's discounts, campaigns or tax bands are applied to it. It is also left out of any basket on this store, so it cannot be ordered here.",
     ":market (withdrawn)": ":market (withdrawn)",
-    "A withdrawn market cannot be the default one. Reopen it first, or save it without making it the default.": "A withdrawn market cannot be the default one. Reopen it first, or save it without making it the default."
+    "A withdrawn market cannot be the default one. Reopen it first, or save it without making it the default.": "A withdrawn market cannot be the default one. Reopen it first, or save it without making it the default.",
+    "Extra charge": "Extra charge",
+    "per item": "per item",
+    "Depends on the option": "Depends on the option",
+    "No charge": "No charge",
+    "Charge for this customisation": "Charge for this customisation",
+    "Charged once for each item in the basket. Leave empty for no charge.": "Charged once for each item in the basket. Leave empty for no charge.",
+    "Option :n charge": "Option :n charge",
+    "A customisation charge must be a positive amount, or empty for no charge.": "A customisation charge must be a positive amount, or empty for no charge.",
+    "An option charge must be a positive amount, or empty for no charge.": "An option charge must be a positive amount, or empty for no charge.",
+    "(+:amount)": "(+:amount)",
+    "+:amount per item": "+:amount per item"
 }

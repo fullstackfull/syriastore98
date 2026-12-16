@@ -294,6 +294,33 @@ final class ContextualHelp
             'communication-and-marketing/campaigns-audiences-and-templates',
             'communication-and-marketing/consent-and-what-you-may-send',
         ],
+
+        /*
+         * `PRICE-002` / `PRICE-003`, 2026-12-16. THE ADVANCED-PRICING SURFACE, WRITTEN BECAUSE A
+         * GUARD IN THIS PROJECT REFUSED THE ALTERNATIVE.
+         *
+         * `price-lists` sat in `SEGMENTS_WITH_NO_MERCHANT_HELP` from the day that screen shipped,
+         * with the reason *"the merchant documentation corpus has no article covering it"*. The
+         * markets screen then arrived and a slice declared it beside its sibling, saying plainly
+         * that it was a DEFERRAL -- and `test_no_declared_exclusion_is_a_deferral` refused exactly
+         * that word. Reading the refusal honestly, the OLDER entry was the same deferral phrased so
+         * the detector missed it, which is why both are gone rather than one.
+         *
+         * `prices` AND NOT `pricing`, for the reason `overview` is not `dashboard`: `pricing` is
+         * already a route name in `routes/web.php` (the platform's own public pricing page) and a
+         * surface key is compiled into the shipped Flutter app, so it must not be a name this
+         * repository's routing table owns.
+         *
+         * TWO ARTICLES FOR TWO SCREENS, not one guide covering both, because the screens answer
+         * different questions: *who gets this price* and *where do I sell*. Both are mapped to
+         * BOTH screens all the same -- a merchant on either screen needs the other's facts, and the
+         * worst mistake available on this feature spans them (deleting a market does not delete the
+         * prices filed under it, so a regional price quietly becomes the price everywhere).
+         */
+        'prices' => [
+            'prices/price-lists-and-who-gets-them',
+            'prices/markets-and-where-you-sell',
+        ],
     ];
 
 
@@ -499,12 +526,23 @@ final class ContextualHelp
         'password' => self::WHY_SIGN_IN_PLUMBING,
         'verification' => self::WHY_SIGN_IN_PLUMBING,
         'verify-email' => self::WHY_SIGN_IN_PLUMBING,
-        /* new advanced-pricing surface, PRICE-002 — no corpus article to map to, so not mapped
-           rather than pointed at an unrelated surface */
-        'price-lists' => 'Price lists (PRICE-002 / GAP-186) is a new, off-by-default advanced '
-            . 'pricing surface added in this consolidation; the merchant documentation corpus has '
-            . 'no article covering it, so surfaceForRoute() resolves no help surface here and the '
-            . 'help panel is not pointed at one that fails to answer the screen.',
+        /*
+         * `price-lists` AND `store-markets` WERE BOTH DECLARED HERE AND BOTH ARE NOW MAPPED.
+         *
+         * Recorded in this comment rather than deleted silently, because the sequence is the useful
+         * part. `price-lists` was declared the day that screen shipped, on the reason that no
+         * corpus article covered it. `store-markets` arrived with PRICE-002's markets axis and was
+         * declared beside it -- found by `ContextualHelpPanelCoverageTest` going red on a slice
+         * that did not touch it, PRICE-002 having run a green 11,361-test batch that did not
+         * include `tests/Unit/Support`, which is CLAUDE.md §3's standing warning about a census
+         * outside a lane's per-slice set arriving exactly as written.
+         *
+         * That second entry said plainly that it was a DEFERRAL, and
+         * `ContextualHelpLynomiaCoverageTest::test_no_declared_exclusion_is_a_deferral` refuses
+         * that word by name. Taking the refusal at its word, the FIRST entry was the same deferral
+         * in better clothes -- which is why both went rather than one. The guides are written: see
+         * the `prices` surface above.
+         */
     ];
 
     /**
@@ -744,6 +782,14 @@ final class ContextualHelp
             /* `user` (SINGULAR) IS A THIRD STAFF SEGMENT: `user.list` is the staff list behind
                `Manage User`. Not covered by `users` -- the match is on the whole segment. */
             'user' => 'staff',
+
+            /* `PRICE-002` / `PRICE-003`: the two advanced-pricing screens. Both reach BOTH
+               guides -- see the `prices` surface for why one guide per screen would be worse. The
+               segments are `price-lists` and `store-markets`, the ROUTE names and not the table
+               names (`price_lists`, `store_markets`), which is the distinction
+               `every_mapped_route_segment_names_at_least_one_registered_route` exists to catch. */
+            'price-lists' => 'prices',
+            'store-markets' => 'prices',
 
             'plan' => 'plan',
             'plan-request' => 'plan',
