@@ -119,9 +119,9 @@ use Symfony\Component\HttpFoundation\Response;
  * ===========================================================================================
  *
  * It authorises the row the request NAMES. It cannot authorise a second row that the vendored
- * handler then picks out of the first one's data, and `AuctionProductOrder::product_return`
- * (packages/workdo/AuctionProduct/src/app/Models/AuctionProductOrder.php:285) does exactly that:
- * it restocks `Product::find($product_id)` / `ProductVariant::where('product_id', ...)` with NO
+ * handler then picks out of the first one's data, and `AuctionProductOrder::product_return()`
+ * (packages/workdo/AuctionProduct/src/app/Models/AuctionProductOrder.php) does exactly that: it
+ * restocks `Product::find($product_id)` / `ProductVariant::where('product_id', ...)` with NO
  * store predicate, and `Product` carries no effective global scope -- it is absent from
  * config/tenancy.php's `scoped_models`, so `StoreScope::isActiveFor()` short-circuits for it.
  * That method has three further defects, all in code this repository may not edit: no replay
@@ -131,10 +131,10 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * The LOTTERY routes are not affected by that: they call the HOST `App\Models\Order::product_return`,
  * which P1-INV-02 hardened with both a store anchor and a replay guard. The auction equivalents
- * are filed separately, because the vehicle for them is a host-side control over `Product` writes
- * and not this middleware. Closing an anonymous mutation is this guard's job and is done; the
- * residual needs an authenticated, entitled merchant whose own order already references another
- * tenant's product id.
+ * are filed separately as S39-3 / P1-INV-16 (#61) -- and the vehicle turned out to be a SECOND
+ * MIDDLEWARE, not the host-side `Product` control this line used to predict. Measured: the
+ * restocked row comes from `$request->product_id`, NOT from the order's `product_json`, whose ids
+ * are only compared -- so `AuctionReturnProductOwnershipGuard` authorises that request value.
  *
  * FOR THE HOST-ORDER ROUTES THIS PREDICATE IS DELIBERATELY EQUIVALENT TO `OrderPolicy::allow`:
  * platform operator first, then the seeded permission, then same-store. It is implemented once

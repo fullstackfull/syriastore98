@@ -5914,6 +5914,7 @@
     "This item has already been exchanged.": "This item has already been exchanged.",
     "Enter the price of the replacement item.": "Enter the price of the replacement item.",
     "That replacement item does not belong to this store.": "That replacement item does not belong to this store.",
+    "This product is not from this store.": "This product is not from this store.",
     "That replacement item could not be found.": "That replacement item could not be found.",
     "There is not enough stock of the replacement item.": "There is not enough stock of the replacement item.",
     "What this order has already paid back could not be read. Nothing was changed.": "What this order has already paid back could not be read. Nothing was changed.",

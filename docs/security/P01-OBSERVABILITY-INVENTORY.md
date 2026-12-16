@@ -115,7 +115,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 458 lines
+### `warning` — 459 lines
 
 > **[2026-12-07, INTEGRATION, p-h-saas] 445 -> 447, TWO LINES, RE-DERIVED BY THE INSTRUMENT.**
 > Lane p-h-saas documented two new `warning` rows (SaaS/operator surfaces). The heading is the
@@ -658,6 +658,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Middleware/ActiveTheme.php` | Storefront visit log failed |
 | `app/Http/Middleware/AuctionBidIdentityGuard.php` | P1-SEC-61 auction bid refused: products.slug collision across stores. |
 | `app/Http/Middleware/AuctionBidIdentityGuard.php` | P1-SEC-61 auction bid refused: bid target does not belong to this storefront. |
+| `app/Http/Middleware/AuctionReturnProductOwnershipGuard.php` | auction return product ownership refused |
 | `app/Http/Middleware/BulkDeleteTenantGuard.php` | bulk category delete refused: products would be cascade-deleted with the categories |
 | `app/Http/Middleware/BundleProductMemberOwnershipGuard.php` | bundle product member write refused |
 | `app/Http/Middleware/DisabledModuleRouteGuard.php` | Disabled-module payment return refused: no initiation record is installed and the session holds none of the vendored payment state. |
@@ -915,6 +916,31 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 <!-- counts: error=95 info=22 debug=1 -->
 
 ---
+
+### The row added 2026-12-16 (`S39-3` / `P1-INV-16`, the auction return's product limb), with its destination and reader
+
+**A refusal on a route whose handler is LATENT, which is the only unusual thing about this row.**
+`POST auction-order-return` reaches `AuctionProductOrder::product_return()`, a vendored method that
+restocks `Product::find($request->product_id)` with no store predicate — `Product` is absent from
+`config/tenancy.php`'s `scoped_models`, so there is no scope to fall back on.
+`AuctionReturnProductOwnershipGuard` authorises that request value against the caller's store. The
+path is latent today for three measured reasons (queue §S39-3), so in production this line should
+fire **never**: a merchant returning their own auction order names their own product, and the
+handler faults before any write regardless. That makes the line a **tripwire** rather than
+diagnostics — if it ever fires, someone POSTed another store's product id at this door.
+
+| | |
+|---|---|
+| **line** | `app/Http/Middleware/AuctionReturnProductOwnershipGuard.php` :: *auction return product ownership refused* |
+| **level** | `warning` |
+| **destination** | the application log, exactly as every other ownership-guard refusal in this table — same channel, same retention, no new sink. `ModuleOrderMutationGuard`'s *module order mutation refused* lands in the same place from the same route. |
+| **reader** | whoever reads refusals on this route. The caller is told only *"This product is not from this store."*, so the `reason` key is the only record of WHICH question failed — `anonymous`, `unusable product`, `unreadable table` or `product outside store`, four states a single 403 cannot distinguish and which mean four different things (defence in depth, a malformed id, a missing table, and a genuine cross-tenant attempt). The context is `reason`, `uri`, `user_id` and `current_store`: **no product id, no price, no customer field, no credential.** The product id is deliberately absent — it is the attacker-controlled value and the store pair is what identifies the attempt. |
+| **it cannot become noise** | The guard returns `$next()` without logging for every non-matching route, for an absent `product_id`, for an id with no row, and for the platform operator. Only a present-and-unusable id or a product outside the caller's store logs, and both are states the shipped UI cannot produce — the module ships no markup carrying the `order_return` class that its own view binds the handler to, so there is no legitimate caller to generate a false positive. |
+
+**Why this row exists before the defect it guards is reachable.** The queue's §S39-3 records that a
+loop-shape fix alone arms the unscoped restock: measured, another store's `product_variants.stock`
+moved 4 → 9 and committed before the money tail threw. A guard written after that revival would be
+written under time pressure; this one is in place with its refusal already named and routed.
 
 ### The row added 2026-12-14 (`GAP-214`, a reward redemption priced from a customer the order is not written for), with its destination and reader
 

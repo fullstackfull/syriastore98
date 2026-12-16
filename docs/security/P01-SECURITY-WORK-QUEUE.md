@@ -3890,38 +3890,119 @@ modules. **The server read `SELECT module, is_enable FROM add_on_managers WHERE 
 ('LotteryPrizes','AuctionProduct');` batches into #42's three read-only checks** — it tells us the
 severity that *was*, not whether the guard is needed.
 
-### S39-3 — `AuctionProductOrder::product_return`: four defects the guard cannot close — **OPEN, #61 (LATENT)**
+### S39-3 — `AuctionProductOrder::product_return`: four defects the guard cannot close — **OPEN in the vendored module; CONTAINED AT THE DOOR and ASSERTED, #61**
 
 Raised as **P1-INV-16**. The guard authorises the row the request *names*; it cannot authorise a
-second row the vendored handler picks out of the first one's data.
-`packages/workdo/AuctionProduct/src/app/Models/AuctionProductOrder.php:285`:
+second row the vendored handler picks out of the first one's data. The method is
+`AuctionProductOrder::product_return()` in
+`packages/workdo/AuctionProduct/src/app/Models/AuctionProductOrder.php` — cited by method, because
+every `:<line>` key this row used to carry was one insertion away from pointing at nothing.
 
-1. **The restock pairs to nothing.** `Product::find($product_id)` (`:306`) and
-   `ProductVariant::where('product_id', …)` (`:312`) carry no store predicate, and `Product` has
-   **no effective global scope** — absent from `config/tenancy.php`'s `scoped_models`, so
-   `StoreScope::isActiveFor()` short-circuits. The variant path does a real stock write. Bounded by
-   what an auction order's `product_json` can hold, which is the open question #61 names first.
-2. **No replay guard.** `:350` recomputes `final_price` from the already-reduced total, so each call
-   subtracts again — the defect measured on the host model in P1-INV-02, where a `continue`-style
-   guard held the stock but `final_price` went 10.00 → **−80.00**.
-3. **`$product` is shadowed** at `:306`, so `:308` reads `qty` off the `Product` *model*. There is
-   no `products.qty` column (verified against every `*products*table*` migration), so the
-   non-variant restock is `+= null` and the stock never moves while the row is still saved. **This
-   masks defect 1 on that path**, so a reproduction driving only `variant_id = 0` will report "no
-   cross-tenant write" and be wrong about the variant path.
-4. **No null guard** on the `find()`. No longer reachable from `auction-order-return` now that the
-   guard refuses an id with no row; still reachable from any other caller.
+1. **The restock pairs to nothing.** `Product::find($product_id)` and
+   `ProductVariant::where('product_id', …)->where('id', $variant_id)->first()` carry no store
+   predicate, and `Product` has **no effective global scope** — absent from `config/tenancy.php`'s
+   `scoped_models`, so `StoreScope::isActiveFor()` short-circuits. The variant path does a real
+   stock write. **LATENT behind the loop shape, and ARMED by a loop-shape fix** — measured, below.
+2. **No replay guard.** The tail recomputes `final_price` from the already-reduced total, so each
+   call subtracts again — the defect measured on the host model in P1-INV-02, where a
+   `continue`-style guard held the stock but `final_price` went 10.00 → **−80.00**. **UNREACHABLE
+   for a second, independent reason** — the column does not exist (F3, triaged below).
+3. **`$product` is shadowed**, so the non-variant branch reads `qty` off the `Product` *model*.
+   There is no `products.qty` column, so that restock is `+= null` and the stock never moves while
+   the row is still saved. **CONFIRMED by measurement, and it masks defect 1 on that path**, so a
+   reproduction driving only `variant_id = 0` reports "no cross-tenant write" and is wrong about
+   the variant path. It is a silent no-op, **not** a fault: a null attribute read raises nothing.
+4. **No null guard** on the `find()`. Closed from `auction-order-return` by
+   `ModuleOrderMutationGuard`; still reachable from any other caller. **Not re-closed here.**
 
 The **lottery** routes are unaffected: they call the host `Order::product_return`, which P1-INV-02
 hardened with both a store anchor and a replay guard.
 
-**LATENT, and the reason matters for whoever fixes it.** Defects 1 and 2 sit behind a loop that
-never runs: `product_json` on an auction order holds a single product *object*, not a list of
-lines, so `foreach ($product_json as $key => $product)` at `:301` yields scalars and
-`$product['product_id']` is an offset read on one — a 500 before any write. So the first question
-on #61 is no longer "can `product_json` reference a foreign product" but **"does fixing the loop
-shape arm the unscoped restock?"** Any fix must land the store predicate *before or with* the
-loop-shape fix, or correcting the obvious bug turns on the cross-tenant one.
+#### What `product_json` really holds — measured, not inferred
+
+Seeded through the module's **own** writer (`AuctionProduct/src/app/Console/Auction.php`, the only
+writer in either repository) and read back raw:
+
+- a single JSON **object** of the `Product` model's serialised attributes — not a list of order
+  lines. `array_is_list()` is **false**; the first key is `id`, an integer.
+- it carries **none** of the four keys `product_return()` reads off each element: no `product_id`,
+  no `variant_id`, no `qty`, no `return`. It does carry `id`, `store_id`, `product_stock` and the
+  `$appends` attribute `final_price`.
+- the module's own `order_detail()` maps `"product_id" => $products['id']` when it renders the
+  order, which is the module's own proof that the stored value is one product object.
+
+So `foreach ($product_json as $key => $product)` iterates **attributes**, and
+`$product['product_id']` is an offset read on a scalar. Measured in-application: Laravel's
+`HandleExceptions::handleError` promotes the warning on the **first** iteration (`id`, an int) to
+`ErrorException: Trying to access array offset on int`, before any write.
+
+#### The answer to #61's open question: **yes, a loop-shape fix alone arms the unscoped restock**
+
+Measured with a `product_json` in the list shape the handler expects, naming another store's
+product and variant, driven through `product_return()` directly:
+
+- another store's `product_variants.stock` went **4 → 9 and committed**. The stock write precedes
+  the money save and nothing is in a transaction.
+- the non-variant path moved nothing (defect 3 masking defect 1, as above).
+- the money tail then raised `QueryException … no such column: return_price`, and the failing SQL
+  shows defect 2 in the same breath: `"return_price" = 100.00, "final_price" = -100.00`.
+
+So the sequence is **cross-tenant stock write, committed, then a 500** — the fix order the row
+already demanded is confirmed: any loop-shape fix must land the store predicate before or with it.
+
+#### F3 is TRIAGED, its underlying fact is TRUE, and its conclusion (a) is REFUTED
+
+`P1-INV-14-17-COMPLETENESS-REVIEW-RAW.md` §F3 is correct that
+`auction_product_orders` has no `final_price`, `return_price`, `return_status_message` or
+`return_date` column — re-measured against the only migration for that table; `tax_price` is
+present, which is the control that makes the absence a measurement rather than a typo. Its
+conclusion (a), that a `product_json` fix *"would **not** … produce the live cross-tenant stock
+drain … the handler still dies on four missing columns"*, is **false**: the missing columns do not
+prevent the drain, they arrive **after** it. §F3's own closing paragraph says exactly this ("the
+restock … and the `save()` … **commit before** the … failure"), so the row contradicted itself and
+the self-contradiction is the part worth keeping — an obstacle found at the end of a handler bounds
+nothing that happens earlier in it. Its conclusion (b) is correct in substance: the arithmetic runs
+on an attribute with no column, which is why the failing SQL carries a negative `final_price`.
+
+#### Three independent bounds on the cross-tenant write, and the one residual
+
+1. the loop shape faults before any write (defect 3's sibling: an offset read on a scalar);
+2. the non-variant branch is `+= null` (defect 3), so that path moves nothing even past bound 1;
+3. **no writer in the application can put a foreign product id in `product_json`** — the command
+   selects with `Product::where('product_type','auction')->where('store_id', $setting->store_id)`,
+   stores that product object, and takes the order's own `store_id` from the same row, so the
+   stored product and the order's store are the same store by construction.
+
+Bound 3 is the one that makes the member-list question moot, and the **residual** is a row inserted
+outside the application — a restored dump, a console session, a future writer. Bounds 1 and 2 are
+in vendored code this repository may not edit, and bound 3 is one `store_id` predicate away from
+being untrue.
+
+#### What was built (S39-3 / P1-INV-16)
+
+- **`app/Http/Middleware/AuctionReturnProductOwnershipGuard.php`**, appended to the `web` group in
+  `bootstrap/app.php` after `ModuleOrderMutationGuard`. It authorises **`$request->product_id`** —
+  the row the handler actually restocks — against the caller's store, through the shared
+  `ComparesRowOwnership` predicate. **It does not decode `product_json`**, and the reason is a
+  measurement: every row the handler writes outside the order is resolved from the request, and
+  `product_json`'s ids are only ever *compared*. A decoder would authorise data the handler does
+  not use and leave the row it does use unauthorised.
+- **`tests/Feature/Security/AuctionReturnRestockLatencyTest.php`** — 7 cases. Makes the latency
+  **asserted rather than described**: each bound is a test, so the day anyone fixes the loop shape,
+  the writer's store predicate or the shadowed variable, a test goes red and names the armed
+  cross-tenant restock instead of passing quietly. Proved by mutating each bound in a throwaway
+  copy of the vendored source and confirming the red.
+- **`tests/Feature/Security/AuctionReturnProductOwnershipTest.php`** — 16 cases: the premise (both
+  guards on the route, row guard first, asserted by index), a positive control that reaches the
+  vendored handler with an own product, the hostile cases, and every deliberate admission.
+
+**Deliberately not closed, each with its cost stated in the guard's docblock:** a `product_id` with
+**no row** is admitted (closing it would refuse a legitimate return of a deleted product, and
+defect 4 already covers the null); there is **no `product_variants` limb** (the vendored query keys
+on `product_id` *and* `id`, so a variant of an own product cannot reach another store's row); and
+there is **no permission limb** (the row guard on the same uri already carries one, and a second
+copy could never disagree with it). The platform operator is waved through, matching the sibling
+guard on the same route.
 
 ### S39-4 — the "unseeded permission" premise was FALSE, and it cost a shipped gap — **CLOSED**
 
