@@ -1,0 +1,10 @@
+add-ticket (ajax) status 200
+rendered content_style:
+  @font-face{font-family:"IBM Plex Sans Arabic";font-style:normal;font-weight:400;font-display:swap;src:url("http://127.0.0.1:8319/fonts/store-syria/ibm-plex-sans-arabic-arabic-400.woff2") format("woff2");}
+  @font-face{font-family:"IBM Plex Sans Arabic";font-style:normal;font-weight:700;font-display:swap;src:url("http://127.0.0.1:8319/fonts/store-syria/ibm-plex-sans-arabic-arabic-700.woff2") format("woff2");}
+  body { font-family: "Inter", "IBM Plex Sans Arabic", "Noto Sans Arabic", Cairo, sans-serif; }
+  
+  asset /fonts/store-syria/ibm-plex-sans-arabic-arabic-400.woff2 -> HTTP 200 font/woff2
+  asset /fonts/store-syria/ibm-plex-sans-arabic-arabic-700.woff2 -> HTTP 200 font/woff2
+
+  IFRAME ARABIC RASTERISED BY: IBM Plex Sans Arabic (43 glyphs), Inter (8 glyphs)

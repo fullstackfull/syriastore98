@@ -159,7 +159,27 @@
                 input.click();
             },
             height: "400",
-            content_style: 'body { font-family: "Inter", sans-serif; }'
+            /*
+             * P03 ARABIC TYPEFACE -- AND THE ONE SURFACE WHERE APPENDING THE FAMILY IS NOT
+             * ENOUGH. TinyMCE renders into its own IFRAME, whose document inherits none of the
+             * host page's stylesheets, so the eight self-hosted `@font-face` rules that
+             * `store-syria-ds.css` already puts on every storefront page are NOT available in
+             * here. Naming the family alone would resolve to nothing and the Arabic a shopper
+             * types would keep falling through to the device's generic `sans-serif`, which is
+             * exactly the defect this change exists to close -- on the one storefront surface
+             * where the Arabic is the SHOPPER'S OWN WORDS rather than the product's.
+             *
+             * So the faces are declared inline, Arabic subsets only (400 and 700, the two the
+             * editor body can use), by absolute URL. `Inter` stays first for the same reason it
+             * does in the theme stylesheet: a machine that has it is unchanged.
+             */
+            content_style: '@font-face{font-family:"IBM Plex Sans Arabic";font-style:normal;'
+                + 'font-weight:400;font-display:swap;'
+                + 'src:url("{{ asset('fonts/store-syria/ibm-plex-sans-arabic-arabic-400.woff2') }}") format("woff2");}'
+                + '@font-face{font-family:"IBM Plex Sans Arabic";font-style:normal;'
+                + 'font-weight:700;font-display:swap;'
+                + 'src:url("{{ asset('fonts/store-syria/ibm-plex-sans-arabic-arabic-700.woff2') }}") format("woff2");}'
+                + 'body { font-family: "Inter", "IBM Plex Sans Arabic", "Noto Sans Arabic", Cairo, sans-serif; }'
         });
     }
     document.addEventListener('focusin', function(e) {

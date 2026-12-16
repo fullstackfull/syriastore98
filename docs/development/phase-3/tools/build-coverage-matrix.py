@@ -90,6 +90,12 @@ NOT_CAPTURED = '(not captured)'
 SURFACES = [
     'product_list', 'track_order', 'contact_us', 'collections', 'checkout', 'wishlist',
     'product', 'home', 'cart',
+
+    # ADDED 2026-12-16 with the typeface directory below, and purely additive: the matrix
+    # reported 0 unparsed captures before it, so no existing capture names this surface. The
+    # storefront `/login` page is where a shopper first reads the store's own type, and it is one
+    # of the four routes the typeface census drives.
+    'login',
 ]
 
 
@@ -219,6 +225,16 @@ DIRECTORIES = {
     # make one dated measurement read as the other's.
     'p03-a03-themes-product-checkout-2026-12-01': (
         'storefront', 'P03-A-03 product detail and checkout on techzonix and greentic'),
+
+    # DECLARED 2026-12-16, AND ITS CAPTURES WERE RENAMED TO THIS CONVENTION RATHER THAN GIVEN A
+    # FIFTH PARSER. They were written `{theme}_{route}_{locale}_{appearance}`, because the subject
+    # is per-THEME typeface behaviour -- but each theme maps to exactly one fixture store in that
+    # run, so a theme-keyed parser would have introduced a second taxonomy into a matrix indexed by
+    # store, and a second implementation of the same rule is a second thing to drift. Holds
+    # `before-shots/` and `after-shots/`, so each of the 48 combinations appears TWICE on purpose:
+    # the pair IS the evidence, the before half being the undeclared-typeface state.
+    'p03-arabic-typeface-2026-12-16': (
+        'storefront', 'P03-A-02 Arabic typeface, before and after, 4 stores x 3 surfaces'),
 }
 
 

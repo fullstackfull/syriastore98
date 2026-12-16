@@ -1,6 +1,23 @@
 /* Base Styles and Typography */
 body {
-  font-family: "Poppins", sans-serif;
+  /*
+   * P03 ARABIC TYPEFACE. The owner's typography decision of 2026-11-04
+   * (`docs/design-system/TYPOGRAPHY-DECISION.md`) self-hosts IBM Plex Sans Arabic; its delivery
+   * table names the storefront as the one row still outstanding. This is that row.
+   *
+   * `Poppins` IS KEPT FIRST AND IT IS GENUINELY DELIVERED HERE -- this theme's layout links it
+   * from Google Fonts and this theme is the ONLY one of the three whose stylesheet names it
+   * (measured, comments stripped: one declaration in the whole of `themes/`). So greentic's Latin
+   * identity is untouched by this change and its link is the only one of the four that is load
+   * bearing.
+   *
+   * Poppins covers no Arabic. Before this line every Arabic glyph on this theme fell through to
+   * the device's generic `sans-serif` -- 381 glyphs over 8 pages in a family the product never
+   * named. `store-syria-ds.css` is already linked by this layout, so the self-hosted faces are
+   * ALREADY on the page and this adds no request.
+   */
+  font-family: "Poppins", "IBM Plex Sans Arabic", "Noto Sans Arabic", Cairo, "Segoe UI",
+    "DejaVu Sans", sans-serif;
   background-color: var(--page-color);
   color: var(--black);
   scroll-behavior: smooth;
