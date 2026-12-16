@@ -302,8 +302,30 @@ class PosTillSingleTaxApplicationTest extends SecurityTestCase
     /**
      * A TILL DISCOUNT IS STILL TAKEN OFF, ONCE, AND THE PAYABLE CANNOT GO NEGATIVE — `J18`.
      *
-     * `PosController::store()` already clamps the discount to the subtotal; this pins that the clamp
-     * survives the correction and that the clamped row still reconciles.
+     * **THIS CASE'S DOCBLOCK AND ITS MERCHANDISE ASSERTION WERE BOTH WRONG, AND THE SECOND HID A
+     * LIVE DEFECT IN A RECORDED MONEY COLUMN FOR AS LONG AS THE FIRST STOOD.**
+     *
+     * It said *"`PosController::store()` already clamps the discount to the subtotal"*. It does not.
+     * The clamp `if ($request->discount <= $mainsubtotal)` is in `create()`, a DIFFERENT method;
+     * `store()` reads `$discount = $request->discount` with no clamp at all, and the only bound on
+     * the payable is its own `max(0.0, ...)`. The claim named a control that is not on this path —
+     * and because the claim read as settled, the assertion below was written as *"the recorded
+     * merchandise must never be negative"*, which is the floor `productPriceFor()` applies anyway
+     * and therefore could not fail for any argument this writer could pass.
+     *
+     * **WHAT IT WAS HIDING, now asserted exactly.** `store()` passed `$loopPrice` — the basket
+     * BEFORE the discount — as `OrderPriceComponents::productPriceFor()`'s first argument, whose
+     * name is `$totalOwedForBasket` and whose body is `total - tax - delivery + coupon`. So the
+     * coupon was added back to a figure it had never been taken off, and the recorded merchandise
+     * came out one whole discount too high: 220 - 20 - 0 + 50 = **250.00** beside a 220.00 basket
+     * and a 170.00 payable. 250.00 is not a merchandise value, and `orders.product_price` is read
+     * as merchandise by merchant reports, by the reward accrual and by the Flutter client — so a
+     * discounted till sale also accrued points on an inflated base. All fourteen other writers pass
+     * the PAYABLE. The row could not reconcile either: 250 + 20 + 0 - 50 = 220 against a
+     * `final_price` of 170, i.e. this writer violated owner ruling §1 Q2 on every discounted sale.
+     *
+     * Found by the independent review of `P01-C1`'s reconciler seam, which made the disagreement
+     * observable. Future sales only; nothing is backfilled.
      */
     public function test_a_till_discount_is_taken_once_and_cannot_make_the_sale_negative(): void
     {
@@ -315,8 +337,32 @@ class PosTillSingleTaxApplicationTest extends SecurityTestCase
         $this->assertSame(170.00, round((float) $row->final_price, 2),
             'a 50.00 till discount on a 220.00 single-banded sale leaves 170.00. Row: '
             . json_encode($row));
-        $this->assertGreaterThanOrEqual(0.0, round((float) $row->product_price, 2),
-            'the recorded merchandise must never be negative');
+        $this->assertSame(50.00, round((float) $row->coupon_price, 2),
+            'premise: the discount is recorded as `coupon_price`, so the assertion below is about '
+            . 'what the merchandise column does with it.');
+
+        // THE MERCHANDISE IS THE BASKET NET OF TAX -- 200.00 -- AND NOT THE BASKET PLUS THE
+        // DISCOUNT BACK. The old assertion here was `assertGreaterThanOrEqual(0.0, ...)`, which
+        // `productPriceFor()`'s own floor guarantees, so it passed on 250.00.
+        $this->assertSame(200.00, round((float) $row->product_price, 2),
+            'A DISCOUNTED TILL SALE RECORDED MERCHANDISE ABOVE ITS OWN GROSS BASKET. '
+            . '`PosController::store()` passed `$loopPrice` -- the pre-discount basket -- where '
+            . '`productPriceFor()` expects the PAYABLE, so `+ $couponPrice` added the discount to a '
+            . 'figure it was never taken off. Row: ' . json_encode($row));
+
+        // AND THE ROW RECONCILES, which is the same claim stated through the instrument the owner's
+        // ruling binds it to -- so this half fails on any future regression that keeps the columns
+        // individually plausible while they no longer add up.
+        $reconciled = (new \App\Services\OrderTotalReconciler())->reconcile([
+            'product_price' => $row->product_price,
+            'tax_price' => $row->tax_price,
+            'delivery_price' => $row->delivery_price,
+            'coupon_price' => $row->coupon_price,
+        ], $row->final_price);
+
+        $this->assertTrue($reconciled['matches'],
+            'a DISCOUNTED till row does not reconcile against its own components, so this writer '
+            . 'still violates owner ruling §1 Q2 on every discounted sale: ' . json_encode($reconciled));
     }
 
     /**

@@ -615,9 +615,16 @@ class PosController extends Controller
                  * 200.00, because the test posted no `price`. A merchant's own ledger took its
                  * merchandise value from the browser.
                  *
-                 * THE DISCOUNT IS `coupon_price`, UNCHANGED, and `PosController`'s own clamp above
-                 * (`$request->discount <= $mainsubtotal`) still bounds it, so the payable cannot go
-                 * negative -- `J18`.
+                 * THE DISCOUNT IS `coupon_price`, UNCHANGED. **AND THIS PARAGRAPH USED TO CLAIM A
+                 * CLAMP THAT IS NOT ON THIS PATH:** *"`PosController`'s own clamp above
+                 * (`$request->discount <= $mainsubtotal`) still bounds it"*. That clamp is in
+                 * `create()`, a DIFFERENT method; `store()` reads `$discount = $request->discount`
+                 * with no clamp, so the only bound on the payable is the `max(0.0, ...)` on the very
+                 * next line -- which is enough for `J18` (*"the payable amount cannot become
+                 * negative"*) and is NOT the same statement as "the discount is bounded by the
+                 * subtotal". An oversized posted discount therefore zeroes the payable rather than
+                 * being refused. Recorded for the independent financial review rather than clamped
+                 * here, because clamping it changes what the till accepts at the counter.
                  */
                 $pos->final_price = max(0.0, round($loopPrice - (float) $discount, 2));
 
@@ -637,8 +644,37 @@ class PosController extends Controller
                  */
                 $pos->delivery_price = 0;
                 $pos->tax_price = $tax_amount;
+                /*
+                 * `GAP-1425`. THE FIRST ARGUMENT IS THE PAYABLE, NOT THE PRE-DISCOUNT BASKET, AND
+                 * PASSING `$loopPrice` HERE OVERSTATED A RECORDED MONEY COLUMN BY A WHOLE DISCOUNT.
+                 * ====================================================================================
+                 *
+                 * `productPriceFor()`'s first parameter is `$totalOwedForBasket` and its body is
+                 * `total - tax - delivery + coupon`. `$loopPrice` is the basket BEFORE the discount,
+                 * so `+ $couponPrice` added the discount back to a figure it had never been taken
+                 * off. MEASURED on the real row written by the real handler, 2 x 100.00 at 10%
+                 * exclusive with a 50.00 discount: `product_price` **250.00** beside a 220.00 gross
+                 * basket and a 170.00 payable. 250.00 is not a merchandise value.
+                 *
+                 * `orders.product_price` is read as merchandise by the merchant reports, by the
+                 * reward accrual and by the Flutter client, so a discounted till sale also accrued
+                 * points on an inflated base. All FOURTEEN other writers pass the payable; this one
+                 * was the exception, and the row could not reconcile either -- 250 + 20 + 0 - 50 =
+                 * 220 against a `final_price` of 170, i.e. a violation of owner ruling §1 Q2 on
+                 * every discounted sale. `$pos->final_price` is already floored and already written
+                 * one statement above, so it is the figure the ruling's own definition names.
+                 *
+                 * FUTURE SALES ONLY. No row is backfilled and no migration is run; the correction
+                 * changes what the till records from here on. Found by the independent review of
+                 * `P01-C1`'s reconciler seam, which is what made the disagreement observable -- the
+                 * case that should have caught it asserted only that the merchandise was not
+                 * negative, which `productPriceFor()`'s own floor guarantees. Pinned now by
+                 * `PosTillSingleTaxApplicationTest::
+                 * test_a_till_discount_is_taken_once_and_cannot_make_the_sale_negative`, in the
+                 * value AND through the reconciler.
+                 */
                 $pos->product_price = \App\Support\Commerce\OrderPriceComponents::productPriceFor(
-                    $loopPrice,
+                    $pos->final_price,
                     $pos->tax_price,
                     0,
                     $pos->coupon_price

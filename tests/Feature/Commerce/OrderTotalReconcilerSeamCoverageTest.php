@@ -43,13 +43,23 @@ use Tests\Feature\Security\SecurityTestCase;
  * writer whose row reconciles leaves no trace, and a test asserting "no warning" would pass with the
  * call deleted. Each writer is therefore driven on a scenario its OWN arithmetic makes disagree, and
  * the assertion is on the `site` and the `reason` the reconciler reports, never on a status code.
+ *
+ * **ONE OF THE FIVE NO LONGER HAS SUCH A SCENARIO, BECAUSE ITS DISAGREEMENT WAS THE FINDING AND THE
+ * FINDING WAS FIXED (`GAP-1425`, the same day, by the integrator).** `PosController::store` now
+ * reconciles on EVERY till sale by construction, so its pair is two silent cases and its behavioural
+ * ratchet is gone -- deliberately, and replaced rather than dropped: the call itself is ratcheted at
+ * source by `OrderTotalReconcilerCoverageTest`, whose `COVERED` set names
+ * `Http/Controllers/PosController.php` and refuses a file in that set that stops calling
+ * `warnIfInconsistent()` outside a comment, and the corrected arithmetic is pinned in the VALUE by
+ * `PosTillSingleTaxApplicationTest`. That is a weaker instrument at this one site and this paragraph
+ * says so rather than letting a reader count four ratchets as five.
  * `CLAUDE.md` §1: *"a 302 from a missing row and a 302 from a gate are the same status and opposite
  * facts."* Where a writer has a reconciling path as well, the control case is driven too, so the
  * pair says the call is a real comparison and not a blanket warning.
  *
  * Each disagreement below is a TRUE statement about a shipped writer, not a contrivance:
  *
- *   `PosController::store`                     a till DISCOUNT -- a live finding, see that case
+ *   `PosController::store`                     FIXED THE SAME DAY -- see that case
  *   `OrderRefundController::CancelRefundStatus` a float the money column cannot represent
  *   `OrderRefundController::RefundAmonut`       the documented `max(0.0, ...)` payable floor
  *   `Order::performProductReturn`               the `SetNumber()` rounding at the write
@@ -150,26 +160,43 @@ class OrderTotalReconcilerSeamCoverageTest extends SecurityTestCase
     */
 
     /**
-     * THE TILL CONSULTS THE SEAM, AND ON A DISCOUNTED SALE THE SEAM REPORTS A LIVE DISAGREEMENT.
+     * A DISCOUNTED TILL SALE NOW RECONCILES, AND THIS CASE IS THE INVERSION ITS OWN PREDECESSOR ASKED FOR.
      *
-     * **THIS CASE RECORDS A FINDING THIS LANE WAS NOT AUTHORISED TO FIX.**
-     * `PosController::store()` passes `$loopPrice` -- the GROSS basket, before the discount -- as
-     * `OrderPriceComponents::productPriceFor()`'s first argument, which that class documents as *"THE
-     * TOTAL OWED FOR THE WHOLE BASKET"* and which every one of the other thirteen writers satisfies
-     * with `$order->final_price`. The identity therefore recovers `$loopPrice` while `final_price` is
-     * `$loopPrice - $discount`, so the row disagrees by exactly the discount and `product_price` is
-     * recorded ABOVE the gross basket. Changing that argument moves `orders.product_price`, a column
-     * merchant reports, the reward accrual and the Flutter client all read as merchandise -- a
-     * material money change and the owner's, not this limb's.
+     * **THE FINDING THIS CASE RECORDED IS FIXED. `GAP-1425`.** The previous form of this case read
+     * *"THE TILL CONSULTS THE SEAM, AND ON A DISCOUNTED SALE THE SEAM REPORTS A LIVE DISAGREEMENT"*
+     * and ended with the instruction this change is carrying out: *"IF THIS CASE EVER GOES SILENT the
+     * basis was corrected -- invert it in the same change rather than relaxing it, and move
+     * `PosTillSingleTaxApplicationTest`'s discounted case with it."* It went silent on 2026-12-16
+     * because `PosController::store()` stopped passing `$loopPrice` -- the GROSS basket -- as
+     * `OrderPriceComponents::productPriceFor()`'s first argument and now passes `$pos->final_price`,
+     * the payable, which is what that parameter is documented to be and what all fourteen other
+     * writers pass. Both halves moved in the same change, as instructed.
      *
-     * The existing suite stepped around it: `PosTillSingleTaxApplicationTest` asserts the
-     * UNDISCOUNTED till row reconciles and, for the discounted one, asserts only that
-     * `product_price` is not negative.
+     * MEASURED, BOTH DIRECTIONS, ON THE REAL ROW THE REAL HANDLER WRITES. Before: `product_price`
+     * 250.00 beside a 200.00 basket and a 150.00 payable, the seam reporting `mismatch` at
+     * `difference: -50.0000` -- exactly the discount. After: `product_price` 200.00 and the seam
+     * silent, which is what this case now asserts.
      *
-     * IF THIS CASE EVER GOES SILENT the basis was corrected -- invert it in the same change rather
-     * than relaxing it, and move `PosTillSingleTaxApplicationTest`'s discounted case with it.
+     * -----------------------------------------------------------------------------------------
+     * WHY THIS SITE CANNOT BE DRIVEN TO A DISAGREEMENT ANY MORE, STATED AS A PROOF RATHER THAN AS A
+     * HOPE, BECAUSE THE NEXT READER WILL OTHERWISE TRY TO "RESTORE" THE BEHAVIOURAL RATCHET
+     * -----------------------------------------------------------------------------------------
+     * `productPriceFor()` is `max(0, round(total - tax - delivery + coupon, 4))` and the reconciler
+     * checks `product + tax + delivery - coupon == total`, so the corrected call INVERTS the very
+     * identity the reconciler evaluates, off the `final_price` that was already written one
+     * statement earlier. The two can therefore only disagree where `productPriceFor()`'s own floor
+     * engages, which needs `final_price + coupon_price < tax_price`. At this writer
+     * `coupon_price` IS the posted discount and `final_price` is `max(0.0, round($loopPrice -
+     * $discount, 2))`, so an unclamped payable makes that `$loopPrice < tax_price` and a clamped one
+     * makes it `$discount < tax_price` while `$discount >= $loopPrice >= tax_price` -- both of which
+     * require a tax larger than the basket it was computed from. A tax band above 100% is not a
+     * scenario this suite is entitled to call a true statement about a shipped writer, which is the
+     * bar the file header sets for every other disagreement here.
+     *
+     * So this is a CONTROL, with the honest properties of one: it passes with the production call
+     * deleted. The file header says where this site's ratchets went instead.
      */
-    public function test_the_till_sale_consults_the_seam_and_reports_the_discounted_row(): void
+    public function test_a_discounted_till_sale_now_reconciles_and_the_seam_is_silent(): void
     {
         $this->seedTill(100.00);
 
@@ -179,36 +206,56 @@ class OrderTotalReconcilerSeamCoverageTest extends SecurityTestCase
         $this->assertSame(150.00, round((float) $row->final_price, 2),
             'premise: a 50.00 discount on a 2 x 100.00 untaxed basket charges 150.00. Row: '
             . json_encode($row));
+        $this->assertSame(50.00, round((float) $row->coupon_price, 2),
+            'premise: the till records the discount in `coupon_price`, which is the component the '
+            . 'reconciler subtracts. Row: ' . json_encode($row));
 
-        $warnings = $this->reconciliationWarnings(\App\Http\Controllers\PosController::class . '::store');
+        $this->assertSame(200.00, round((float) $row->product_price, 2),
+            'THE MERCHANDISE IS THE BASKET, NOT THE BASKET PLUS THE DISCOUNT. `GAP-1425`: this read '
+            . '250.00 before 2026-12-16, i.e. ABOVE the 200.00 basket it is supposed to describe, '
+            . 'because `productPriceFor()` was handed the pre-discount total and then added the '
+            . 'discount back to a figure it had never been taken off. If this is 250.00 again the '
+            . 'first argument went back to `$loopPrice`. Row: ' . json_encode($row));
 
-        $this->assertCount(1, $warnings,
-            'THE TILL DID NOT CONSULT THE RECONCILER. `PosController::store()` must call '
-            . 'warnIfInconsistent() at the statement that persists the total, so a disagreement '
-            . 'between the components it stores and the total it charges is observable. Logged: '
+        /*
+         * THE ROW IS RECONCILED HERE, NOT INFERRED FROM THE SILENCE BELOW. Silence is also what a
+         * deleted call produces, so the positive claim -- that the components this writer stored
+         * really do add up to the total it charged -- is made by running the reconciler over the
+         * PERSISTED row. This is the assertion that was `-50.0000` before the fix.
+         */
+        $reconciled = (new \App\Services\OrderTotalReconciler())->reconcile([
+            'product_price' => $row->product_price,
+            'tax_price' => $row->tax_price,
+            'delivery_price' => $row->delivery_price,
+            'coupon_price' => $row->coupon_price,
+        ], $row->final_price);
+
+        $this->assertTrue($reconciled['matches'],
+            'THE PERSISTED TILL ROW MUST ADD UP (owner ruling section 1 Q2). Reported: '
+            . json_encode($reconciled) . ' Row: ' . json_encode($row));
+        $this->assertSame('0.0000', $reconciled['difference'],
+            'and it must add up EXACTLY, not within a tolerance. A `-50.0000` here is the original '
+            . '`GAP-1425` defect returning. Reported: ' . json_encode($reconciled));
+
+        $this->assertSame([], $this->reconciliationWarnings(
+            \App\Http\Controllers\PosController::class . '::store'
+        ), 'a discounted till row now reconciles, so the warn-only call must be SILENT. A warning '
+            . 'here means the call compares something other than what it stores. Logged: '
             . $this->logDigest());
-
-        $this->assertSame('mismatch', $warnings[0]['reason'] ?? null,
-            'the till row disagrees by construction on a discounted sale, so the seam must report '
-            . '`mismatch`. Reported: ' . json_encode($warnings[0]));
-
-        $this->assertSame('-50.0000', $warnings[0]['difference'] ?? null,
-            'THE DISAGREEMENT IS EXACTLY THE DISCOUNT, which is the finding: `productPriceFor()` is '
-            . 'handed the GROSS basket instead of the amount owed, so the components recover 200.00 '
-            . 'while 150.00 is charged. If this is now 0.0000 the basis was corrected and this case '
-            . 'must be inverted, not deleted. Reported: ' . json_encode($warnings[0]));
-
-        $this->assertSame('250.0000', $warnings[0]['components']['product_price'] ?? null,
-            'and the recorded merchandise is ABOVE the 200.00 basket, which is not a merchandise '
-            . 'value at all. Reported: ' . json_encode($warnings[0]));
     }
 
     /**
-     * AND THE OTHER DIRECTION: AN UNDISCOUNTED TILL SALE RECONCILES AND THE SEAM SAYS NOTHING.
+     * AND THE UNDISCOUNTED SALE, WHICH RECONCILED BEFORE THE FIX AS WELL.
      *
-     * Without this the case above would pass against a call that warns unconditionally, which is a
-     * blanket warning rather than a comparison -- and a blanket warning is the "false disagreements
-     * for ever" outcome this limb was told to avoid.
+     * **ITS ARGUMENT CHANGED WHEN `GAP-1425` WAS FIXED AND IS KEPT RATHER THAN RESTATED.** It used to
+     * be the control for the case above: without it, that case would have passed against a call that
+     * warns unconditionally, a blanket warning rather than a comparison -- the "false disagreements
+     * for ever" outcome this limb was told to avoid. That reading is gone, because both till cases
+     * are silent now. What it still does is the opposite and narrower: the undiscounted arm is the
+     * one that RECONCILED THROUGHOUT, before the fix and after it, so a pair of silent cases that
+     * were BOTH once-mismatching would be the signature of a "fix" that simply stopped recording the
+     * discount. 2 x 100.00 with no discount charges 200.00 with `coupon_price` 0.00, and this case
+     * fails if that stops being true. The till's behavioural ratchet is named in the file header.
      */
     public function test_an_undiscounted_till_sale_reconciles_and_the_seam_is_silent(): void
     {
@@ -219,6 +266,15 @@ class OrderTotalReconcilerSeamCoverageTest extends SecurityTestCase
         $this->assertNotNull($row, 'premise: the till wrote an order row');
         $this->assertSame(200.00, round((float) $row->final_price, 2),
             'premise: 2 x 100.00 untaxed charges 200.00. Row: ' . json_encode($row));
+        $this->assertSame(0.00, round((float) $row->coupon_price, 2),
+            'NO DISCOUNT WAS RUNG UP, so none may be recorded. This is the assertion that separates '
+            . 'this case from its discounted sibling now that both are silent: a "fix" that silenced '
+            . 'the sibling by dropping the discount instead of correcting the merchandise would put '
+            . '0.00 in `coupon_price` on BOTH arms, and the discounted premise asserts 50.00 there. '
+            . 'Row: ' . json_encode($row));
+        $this->assertSame(200.00, round((float) $row->product_price, 2),
+            'and the merchandise on an undiscounted sale is the basket itself. Row: '
+            . json_encode($row));
 
         $this->assertSame([], $this->reconciliationWarnings(
             \App\Http\Controllers\PosController::class . '::store'
