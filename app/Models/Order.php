@@ -2580,10 +2580,50 @@ if ($order_status == 'cancel') {
          *
          * `tax_price` is NOT in this write list any more. See the note above.
          */
-        \Illuminate\Support\Facades\DB::transaction(function () use ($Order, $product_json, $return_price, $final_price) {
+        \Illuminate\Support\Facades\DB::transaction(function () use ($Order, $product_json, $return_price, $final_price, $original_total) {
             $Order->product_json = json_encode($product_json);
             $Order->return_price = SetNumber($return_price);
             $Order->final_price = SetNumber($final_price);
+            /*
+             * `P01-C1` limb 1 -- THIS WRITER DERIVES ITS TOTAL THROUGH THE ONE SEAM.
+             * =========================================================================================
+             *
+             * WARN-ONLY. `assertConsistent()` would throw out of this transaction and REFUSE the
+             * return, which is a material financial change reserved to the owner (`P1-ORD-02`
+             * criterion 1). Nothing below moves a figure; the only effect is a log line.
+             *
+             * THE COMPONENTS ARE THIS SITE'S OWN DERIVATION, NOT THE ORDER'S FOUR COLUMNS, AND THAT
+             * CHOICE IS THE CARE IN THIS CALL. The two statements above the invariant are
+             * `$original_total = (float) $Order->final_price + $alreadyTakenOff` and
+             * `$final_price = $original_total - $return_price`, and `tax_price`, `delivery_price`,
+             * `coupon_price` and `product_price` are DELIBERATELY not written here at all
+             * (`P1-INV-15` C: *"`tax_price` is NOT in this write list any more"*). Passing those four
+             * would compare the new total against components a return never touches and mismatch by the
+             * returned value on EVERY return -- a meaningless comparison that would log for ever.
+             * `return_price` is already in `OrderTotalReconciler::SUBTRACTIVE_COMPONENTS`, so the two
+             * figures below are the identity this writer actually asserts.
+             *
+             * SO WHAT IT REPORTS IS THE ROUNDING AT THE WRITE, which is the one thing the identity does
+             * not cover and the one thing a cutover has to decide. `SetNumber()` is
+             * `number_format($n, 2)`, so a derived total carrying a third decimal -- which the prorated
+             * applied discount (`ProratedReturnDiscount`: `R * (1 - min(D, G) / G)`) routinely
+             * produces -- is persisted half a cent away from what was derived. MEASURED 2026-12-16: an
+             * `original_total` of 100.00 less a returned 33.335 derives 66.665 and persists `66.67`,
+             * which the reconciler reports as `mismatch` with `difference` 0.0050. On the whole-cent
+             * path (147.50 less 90.00) it is silent. That is the evidence `P1-ORD-02`'s cutover needs:
+             * this writer cannot be made strict until the rounding is ruled on.
+             *
+             * The site is a literal because this write is inside the `DB::transaction()` closure --
+             * measured on PHP 8.3.6, `__METHOD__` inside a closure is the string `{closure}`.
+             */
+            (new \App\Services\OrderTotalReconciler())->warnIfInconsistent(
+                [
+                    'order_total_before_returns' => $original_total,
+                    'return_price' => $return_price,
+                ],
+                $Order->final_price,
+                self::class . '::performProductReturn'
+            );
             $Order->save();
         });
 

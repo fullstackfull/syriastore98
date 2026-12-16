@@ -644,6 +644,52 @@ class PosController extends Controller
                     $pos->coupon_price
                 );
                 /*
+                 * `P01-C1` limb 1 -- THE TILL NOW DERIVES ITS TOTAL THROUGH THE ONE SEAM, AND THE
+                 * FIRST THING IT REPORTS IS A LIVE DISAGREEMENT ON EVERY DISCOUNTED SALE.
+                 * =====================================================================================
+                 *
+                 * The block above already said this writer needed it: *"`OrderTotalReconciler` refuses
+                 * `''` as `component_not_representable:delivery_price` and answers `matches: false` for
+                 * every till sale ever written, correct or not -- so the one instrument that would have
+                 * caught the double application here was blind to this writer by construction."* The
+                 * `delivery_price = 0` fix made the instrument usable; this is the call that uses it.
+                 *
+                 * WARN-ONLY. `assertConsistent()` would REFUSE a till sale, i.e. stop a cashier taking
+                 * money at the counter; the cutover is `P1-ORD-02` criterion 1 and is the owner's.
+                 *
+                 * MEASURED 2026-12-16, AND REPORTED RATHER THAN FIXED HERE. On an UNDISCOUNTED sale the
+                 * row reconciles exactly (2 x 100.00 at 10%: product 200.00 + tax 20.00 + carriage 0.00
+                 * - coupon 0.00 = 220.00 = `final_price`). On a DISCOUNTED one it does not, by exactly
+                 * the discount: `productPriceFor()`'s first argument is documented as *"THE TOTAL OWED
+                 * FOR THE WHOLE BASKET"* and every one of the other thirteen writers passes
+                 * `$order->final_price` (or, on the reward-redemption and partial-payment arms, the
+                 * pre-reduction subtotal). This one passes `$loopPrice`, the GROSS basket BEFORE the
+                 * discount, so the identity recovers `$loopPrice` while `final_price` is
+                 * `$loopPrice - $discount`. On 2 x 100.00 at 10% with a 50.00 discount: `product_price`
+                 * 250.00 -- ABOVE the 220.00 gross basket, which is not a merchandise value -- beside a
+                 * `final_price` of 170.00, a 50.00 mismatch.
+                 *
+                 * CHANGING THAT ARGUMENT IS NOT THIS LIMB'S TO TAKE: `orders.product_price` is read as
+                 * merchandise by the merchant's reports, the reward accrual and the Flutter client, so
+                 * moving it is a material change to a recorded money column. It is recorded here, where
+                 * the next reader of this writer will see it, and in the lane report. The call below
+                 * makes the disagreement OBSERVABLE, which is this criterion's whole point, and is
+                 * inert otherwise.
+                 *
+                 * `__METHOD__` resolves here (this write is not inside a closure, unlike the four
+                 * sibling sites) and matches what the three pre-existing covered writers log.
+                 */
+                (new \App\Services\OrderTotalReconciler())->warnIfInconsistent(
+                    [
+                        'product_price' => $pos->product_price,
+                        'tax_price' => $pos->tax_price,
+                        'delivery_price' => $pos->delivery_price,
+                        'coupon_price' => $pos->coupon_price,
+                    ],
+                    $pos->final_price,
+                    __METHOD__
+                );
+                /*
                  * F146. THE LITERAL, NOT `__('POS')`.
                  *
                  * `App\Models\Order` compares `payment_type` against the literal 'POS' in three
