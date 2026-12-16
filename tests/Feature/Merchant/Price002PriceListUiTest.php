@@ -4,6 +4,7 @@ namespace Tests\Feature\Merchant;
 
 use App\Models\Product;
 use App\Models\User;
+use App\Support\Commerce\MarketDirectory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -230,5 +231,181 @@ final class Price002PriceListUiTest extends SecurityTestCase
         ]);
         $this->actingAs($this->owner)->put('price-lists/' . $id, ['unit_price' => 55, 'is_active' => 1])
             ->assertSessionHas('success', __('Price list updated.'));
+    }
+
+    /**
+     * ========================================================================================
+     * THE FOUR CASES BELOW CAME FROM AN INDEPENDENT REVIEW OF THE MARKETS AXIS (2026-12-15).
+     * ========================================================================================
+     *
+     * Each one drives a defect the review FOUND rather than a property the change claimed, so each
+     * is written to fail on the code as it was. Three of them are money writes on the same screen.
+     */
+
+    /**
+     * F1 — AN UPDATE THAT DOES NOT MENTION THE MARKET MUST LEAVE IT ALONE.
+     *
+     * The handler read the posted market with `isset()`, which is FALSE for a key that is present
+     * and null — and Laravel's global `ConvertEmptyStringsToNull` has already turned the select's
+     * `<option value="">` into null. So an ABSENT field and a CLEARED field were one value, and the
+     * handler passed `null` — *"every market"* — in both cases, defeating the `false` sentinel
+     * `PriceListDirectory::update()` was given for exactly that distinction.
+     *
+     * THE CONSEQUENCE IS A PRICE, NOT A FLAG: the row falls to specificity 0, ties with the real
+     * store-wide row and wins on the newer id, so a REGIONAL rate is charged to every shopper of
+     * that store.
+     *
+     * THREE DIRECTIONS IN ONE CASE, because any two of them pass under some wrong implementation:
+     * absent leaves it, an explicit empty string clears it, and a named market re-points it.
+     */
+    public function test_an_update_that_does_not_mention_the_market_leaves_it_alone(): void
+    {
+        $product = $this->product();
+        $gulf = MarketDirectory::create($this->store->id, 'Gulf', 'gulf', true, true);
+        $levant = MarketDirectory::create($this->store->id, 'Levant', 'levant', false, true);
+        $this->assertGreaterThan(0, $gulf);
+        $this->assertGreaterThan(0, $levant);
+
+        $id = DB::table('price_lists')->insertGetId([
+            'store_id' => $this->store->id, 'product_id' => $product->id, 'variant_id' => 0,
+            'customer_group_id' => null, 'market_id' => $gulf, 'unit_price' => 52, 'is_active' => 1,
+            'priority' => 0, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        // (1) The field is not mentioned at all. The row's market must survive.
+        $this->actingAs($this->owner)->put('price-lists/' . $id, ['unit_price' => 51, 'is_active' => 1])
+            ->assertSessionHas('success', __('Price list updated.'));
+
+        $this->assertSame(
+            $gulf,
+            (int) DB::table('price_lists')->where('id', $id)->value('market_id'),
+            'an update that never mentioned the market CLEARED it, so a Gulf-only rate became the '
+            . 'store-wide rate and is now charged to every shopper of this store.'
+        );
+        $this->assertSame(51.0, (float) DB::table('price_lists')->where('id', $id)->value('unit_price'),
+            'premise: the update did not take effect at all, so the assertion above proves nothing.');
+
+        // (2) The field IS mentioned, as the empty string the "All markets" option posts. Cleared.
+        $this->actingAs($this->owner)->put('price-lists/' . $id, [
+            'unit_price' => 51, 'is_active' => 1, 'market_id' => '',
+        ])->assertSessionHas('success', __('Price list updated.'));
+
+        $this->assertNull(
+            DB::table('price_lists')->where('id', $id)->value('market_id'),
+            'choosing "All markets" no longer clears the market, so the merchant cannot widen a row.'
+        );
+
+        // (3) And a named market re-points it, which is what keeps (1) from passing for the wrong
+        //     reason — a handler that ignored the field entirely would satisfy (1) and fail here.
+        $this->actingAs($this->owner)->put('price-lists/' . $id, [
+            'unit_price' => 51, 'is_active' => 1, 'market_id' => $levant,
+        ])->assertSessionHas('success', __('Price list updated.'));
+
+        $this->assertSame($levant, (int) DB::table('price_lists')->where('id', $id)->value('market_id'));
+    }
+
+    /**
+     * F1, THE VIEW HALF — A WITHDRAWN MARKET IS STILL AN OPTION ON ITS OWN ROW.
+     *
+     * `$markets` is `MarketDirectory::activeForStore()`, so a row pointing at a market the merchant
+     * had since unticked matched NO rendered `<option>`. A non-multiple `<select>` submits its first
+     * option when none is selected, and the first option is "All markets" — so saving the row's
+     * PRICE silently widened it to every region. The controller sentinel is the control; this is
+     * what keeps the merchant able to SEE and re-point the row.
+     */
+    public function test_the_row_form_offers_a_withdrawn_market_so_it_is_not_silently_cleared(): void
+    {
+        $product = $this->product();
+        $gulf = MarketDirectory::create($this->store->id, 'Gulf', 'gulf', false, true);
+        DB::table('price_lists')->insert([
+            'store_id' => $this->store->id, 'product_id' => $product->id, 'variant_id' => 0,
+            'customer_group_id' => null, 'market_id' => $gulf, 'unit_price' => 52, 'is_active' => 1,
+            'priority' => 0, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        // Withdraw it: `activeForStore()` is now empty, which is the state that rendered no select.
+        MarketDirectory::update($this->store->id, $gulf, 'Gulf', false);
+        $this->assertSame(0, MarketDirectory::activeForStore($this->store->id)->count(), 'premise');
+
+        $html = $this->actingAs($this->owner)->get('price-lists')->assertOk()->getContent();
+
+        $this->assertStringContainsString('name="market_id"', (string) $html,
+            'the row form renders no market select at all once every market is withdrawn, so saving '
+            . "the row's price posts no market and the handler cannot tell that from \"All markets\".");
+        $this->assertStringContainsString('value="' . $gulf . '" selected', (string) $html,
+            "the row's own market is not offered as a selected option, so the browser submits the "
+            . 'first option instead and the row is silently widened to every market.');
+    }
+
+    /**
+     * F1, THE PREDICATE HALF — A WITHDRAWN MARKET CAN STILL BE SAVED ON ITS OWN ROW.
+     *
+     * The update door used `MarketDirectory::knows()`, which requires `is_active`. With it, a
+     * merchant whose market had since been withdrawn could not save their own row AT ALL — not even
+     * to change its price — and was told *"that market is not in this store"*, which was false.
+     * `belongsTo()` names the same `store_id`, so the cross-tenant property is unchanged, and the
+     * second half of this case is what proves that rather than the sentence.
+     */
+    public function test_a_withdrawn_market_can_still_be_saved_on_its_own_row_but_a_foreign_one_cannot(): void
+    {
+        $product = $this->product();
+        $gulf = MarketDirectory::create($this->store->id, 'Gulf', 'gulf', false, true);
+        $id = DB::table('price_lists')->insertGetId([
+            'store_id' => $this->store->id, 'product_id' => $product->id, 'variant_id' => 0,
+            'customer_group_id' => null, 'market_id' => $gulf, 'unit_price' => 52, 'is_active' => 1,
+            'priority' => 0, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        MarketDirectory::update($this->store->id, $gulf, 'Gulf', false);
+
+        $this->actingAs($this->owner)->put('price-lists/' . $id, [
+            'unit_price' => 49, 'is_active' => 1, 'market_id' => $gulf,
+        ])->assertSessionHas('success', __('Price list updated.'));
+
+        $this->assertSame(49.0, (float) DB::table('price_lists')->where('id', $id)->value('unit_price'));
+        $this->assertSame($gulf, (int) DB::table('price_lists')->where('id', $id)->value('market_id'));
+
+        // THE CONTROL. Another store's market is refused, active or not — the property `belongsTo()`
+        // must keep, and the reason the relaxation above is about `is_active` and nothing else.
+        [, $storeB] = $this->makeTenant();
+        $foreign = MarketDirectory::create($storeB->id, 'Gulf', 'gulf', false, true);
+
+        $refusal = $this->actingAs($this->owner)->put('price-lists/' . $id, [
+            'unit_price' => 48, 'is_active' => 1, 'market_id' => $foreign,
+        ]);
+        $refusal->assertSessionHas('error', __('That market is not in this store.'));
+        $this->assertSame($gulf, (int) DB::table('price_lists')->where('id', $id)->value('market_id'),
+            "another store's market was written onto this store's price row.");
+        $this->assertSame(49.0, (float) DB::table('price_lists')->where('id', $id)->value('unit_price'),
+            'the refusal happened AFTER the price was written, so the row was half-updated.');
+    }
+
+    /**
+     * AN UNTICKED CHECKBOX POSTS NOTHING, so `$data['is_active'] ?? true` read an absent key as
+     * "active" and UNTICKING "Active" ON THE ROW FORM DID NOTHING. Pre-existing, on the same screen
+     * and in the same class of defect as F1, which is why it is fixed and pinned here.
+     *
+     * THE FIX IS IN THE VIEW, so the assertion is over the RENDERED FORM. A test that only posted
+     * `is_active => 0` would pass on the broken page: the handler was always able to honour an
+     * explicit zero — nothing ever sent it one.
+     */
+    public function test_the_active_checkbox_posts_a_zero_when_it_is_unticked(): void
+    {
+        $product = $this->product();
+        DB::table('price_lists')->insert([
+            'store_id' => $this->store->id, 'product_id' => $product->id, 'variant_id' => 0,
+            'customer_group_id' => null, 'unit_price' => 60, 'is_active' => 1, 'priority' => 0,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $html = (string) $this->actingAs($this->owner)->get('price-lists')->assertOk()->getContent();
+
+        // One companion in the single row's form, one in the create form. Counted rather than merely
+        // found, because finding it once would pass with only the create form repaired.
+        $this->assertSame(
+            2,
+            substr_count($html, '<input type="hidden" name="is_active" value="0">'),
+            'an "Active" checkbox has no companion hidden input, so unticking it posts nothing and '
+            . "the handler's `?? true` default silently keeps the row active."
+        );
     }
 }

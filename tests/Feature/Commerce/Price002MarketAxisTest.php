@@ -452,6 +452,74 @@ final class Price002MarketAxisTest extends SecurityTestCase
             'clearing the choice did not return the shopper to the every-market rate.');
     }
 
+    /**
+     * THE TRAP CLAUDE.MD NAMES BY NAME: A SHOPPER WHO ALSO HOLDS A PANEL LOGIN.
+     *
+     * An independent review of this axis observed that the switcher case above drives the door as a
+     * GUEST, so swapping `getRouteStoreId()` for `getCurrentStore()` would resolve 0 and pin nothing
+     * — the assertion fails, but for the wrong reason, and the case the project's own notes warn
+     * about is not driven anywhere.
+     *
+     * THAT CASE IS THIS ONE. Registration is open and the `web` and `customers` guards are separate
+     * sessions, so one person holds both: a merchant of store A browsing store B's storefront.
+     * `getCurrentStore()` reads the DEFAULT guard (`web`), which for that person answers **store
+     * A** — so a handler that took its store from the principal would validate store B's market
+     * against store A's list and write the pin under store A's session key. The shopper would then
+     * be priced in a region they never chose, on a store they are not looking at.
+     *
+     * FOUR ASSERTIONS, because each one fails under a different wrong implementation: the pin lands
+     * under B (not A), A's pin is untouched, B's price moves, and A's price does not.
+     */
+    public function test_a_shopper_who_also_holds_a_panel_login_pins_the_store_in_the_route(): void
+    {
+        [$merchantA, $storeA] = $this->tenant();
+        [, $storeB] = $this->tenant();
+
+        $productA = $this->product($storeA);
+        $productB = $this->product($storeB);
+
+        $gulfA = MarketDirectory::create($storeA->id, 'Gulf', 'gulf');
+        $gulfB = MarketDirectory::create($storeB->id, 'Gulf', 'gulf');
+
+        $this->priceRow($storeA, $productA, self::EVERYWHERE);
+        $this->priceRow($storeA, $productA, self::IN_GULF, $gulfA);
+        $this->priceRow($storeB, $productB, self::EVERYWHERE);
+        $this->priceRow($storeB, $productB, self::IN_GULF, $gulfB);
+
+        /*
+         * The same browser holds store A's PANEL session. `actingAs(..., 'web')` is the shape that
+         * makes `getCurrentStore()` answer for store A — which is precisely the wrong answer for a
+         * request whose route names store B.
+         */
+        $this->actingAs($merchantA, 'web')
+            ->post('/' . $storeB->slug . '/market', ['market_id' => $gulfB])
+            ->assertRedirect();
+
+        $this->assertSame($gulfB, ShopperMarket::pinnedFor((int) $storeB->id),
+            "the door did not pin store B's market, so it took its store from the panel session "
+            . 'rather than from the route.');
+        $this->assertNull(ShopperMarket::pinnedFor((int) $storeA->id),
+            "the door wrote the pin under store A's key — the store of the PANEL login — so a "
+            . "merchant browsing someone else's shop re-prices their own.");
+
+        $this->assertSame(self::IN_GULF, $this->catalogueUnit($storeB, $productB),
+            "store B's catalogue does not price in the market the shopper just chose.");
+        $this->assertSame(self::EVERYWHERE, $this->catalogueUnit($storeA, $productA),
+            "store A's catalogue moved to the Gulf rate because of a choice made on store B.");
+
+        /*
+         * AND THE FOREIGN MARKET IS STILL REFUSED FOR THIS PRINCIPAL. Store A's own market id,
+         * posted to store B's door: the id belongs to a store this person actually owns, which is
+         * the most favourable case an attacker has, and it is still not store B's.
+         */
+        $this->actingAs($merchantA, 'web')
+            ->post('/' . $storeB->slug . '/market', ['market_id' => $gulfA])
+            ->assertRedirect();
+
+        $this->assertSame($gulfB, ShopperMarket::pinnedFor((int) $storeB->id),
+            "a market of the panel session's OWN store was accepted on another store's door.");
+    }
+
     /* ========================= (6) a deactivated or deleted market stops pricing immediately */
 
     public function test_a_withdrawn_market_stops_pricing_and_its_rows_fall_back(): void

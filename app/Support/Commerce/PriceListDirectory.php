@@ -9,10 +9,17 @@ use Illuminate\Support\Facades\DB;
  * `PRICE-002` — THE MERCHANT-FACING CRUD OVER `price_lists`, IN ONE PLACE.
  * =================================================================================================
  *
- * Every `price_lists` write a merchant surface performs lives here, so the table's raw-SQL footprint
- * is confined to two files (this and `PriceListReader`) and its tenant predicate is auditable in one
- * place rather than copied across controller actions. `DB::table()` and not an Eloquent model, for
- * the reason `PriceListReader` gives (the `Cachable` stale-read hazard and the model-caching census).
+ * Every `price_lists` WRITE a merchant surface performs lives here, so its tenant predicate is
+ * auditable in one place rather than copied across controller actions. `DB::table()` and not an
+ * Eloquent model, for the reason `PriceListReader` gives (the `Cachable` stale-read hazard and the
+ * model-caching census).
+ *
+ * THE TABLE'S RAW FOOTPRINT IS FOUR FILES, NOT TWO, and this sentence said two until an independent
+ * review counted them: this one and `PriceListReader` (the read), plus `MarketDirectory::delete()`
+ * (the market-withdrawal fallback, a WRITE) and `StoreMarketController::index()` (a per-market count
+ * for the screen, a read). `RawQueryTenancyInventoryTest`'s `'price_lists' => [7, 0]` is the figure
+ * that is actually asserted; a count written in prose is the duplicated-figure hazard this project
+ * keeps measuring, so trust that row and not this paragraph.
  *
  * TENANCY — every statement names `store_id`, taken from the resolved store (never request input):
  * `price_lists` is not covered by any global scope, and `store_id` is both the read filter and part

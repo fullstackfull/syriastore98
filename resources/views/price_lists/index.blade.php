@@ -87,12 +87,37 @@
                                                   class="d-inline-flex align-items-center gap-2">
                                                 @csrf
                                                 @method('PUT')
-                                                @if (count($markets) > 0)
+                                                @php
+                                                    /*
+                                                     * THE ROW'S OWN MARKET IS ALWAYS AN OPTION, EVEN WHEN IT IS WITHDRAWN,
+                                                     * and this is a money repair rather than a nicety. `$markets` is
+                                                     * `MarketDirectory::activeForStore()`, so a row pointing at a market the
+                                                     * merchant has unticked matched NO rendered option; a non-multiple
+                                                     * `<select>` then submits its first one, "All markets", and saving the
+                                                     * row's PRICE silently turned a regional rate into the store-wide rate.
+                                                     * Found by an independent review of the markets axis; the controller's
+                                                     * `has()` sentinel is the control and this is the usability half, so the
+                                                     * merchant can still SEE and re-point the row.
+                                                     */
+                                                    $ssRowMarketId = (int) ($row->market_id ?? 0);
+                                                    $ssRowMarketListed = $ssRowMarketId > 0 && $markets->contains(
+                                                        fn ($market): bool => (int) $market->id === $ssRowMarketId
+                                                    );
+                                                @endphp
+                                                @if (count($markets) > 0 || $ssRowMarketId > 0)
                                                     <label class="ss-visually-hidden" for="market_{{ $row->id }}">{{ __('Market') }}</label>
                                                     <select class="form-control" style="max-width:10rem" id="market_{{ $row->id }}" name="market_id">
                                                         <option value="">{{ __('All markets') }}</option>
+                                                        @if ($ssRowMarketId > 0 && ! $ssRowMarketListed)
+                                                            {{-- Withdrawn, so it is not in the active list. Named as withdrawn
+                                                                 rather than shown as an ordinary choice: the merchant is
+                                                                 looking at a row whose market no longer prices anything. --}}
+                                                            <option value="{{ $ssRowMarketId }}" selected>
+                                                                {{ __(':market (withdrawn)', ['market' => $marketNames[$ssRowMarketId] ?? __('Unknown market')]) }}
+                                                            </option>
+                                                        @endif
                                                         @foreach ($markets as $market)
-                                                            <option value="{{ $market->id }}" {{ (int) ($row->market_id ?? 0) === (int) $market->id ? 'selected' : '' }}>{{ $market->name }}</option>
+                                                            <option value="{{ $market->id }}" {{ $ssRowMarketId === (int) $market->id ? 'selected' : '' }}>{{ $market->name }}</option>
                                                         @endforeach
                                                     </select>
                                                 @endif
@@ -104,6 +129,14 @@
                                                 <input class="form-control ss-num" style="max-width:5rem" type="number"
                                                        id="priority_{{ $row->id }}" name="priority" value="{{ (int) $row->priority }}">
                                                 <span class="form-check">
+                                                    {{-- AN UNTICKED CHECKBOX POSTS NOTHING, so without this companion the
+                                                         handler's `$data['is_active'] ?? true` read an absent key as "active"
+                                                         and UNTICKING THIS BOX DID NOTHING — the row stayed active and the
+                                                         merchant had no way to pause a price from this screen. The hidden
+                                                         field posts `0`; a ticked box posts `1` after it and wins. Fixes the
+                                                         defect without moving the handler's documented default, which still
+                                                         governs a request that mentions the field not at all. --}}
+                                                    <input type="hidden" name="is_active" value="0">
                                                     <input class="form-check-input" type="checkbox" value="1"
                                                            id="active_{{ $row->id }}" name="is_active" {{ (int) $row->is_active === 1 ? 'checked' : '' }}>
                                                     <label class="form-check-label ss-visually-hidden" for="active_{{ $row->id }}">{{ __('Active') }}</label>
@@ -193,6 +226,8 @@
                         </div>
 
                         <div class="form-check mt-2">
+                            {{-- The same companion as the row form above, for the same measured reason. --}}
+                            <input type="hidden" name="is_active" value="0">
                             <input class="form-check-input" type="checkbox" value="1" id="pl_active" name="is_active" checked>
                             <label class="form-check-label" for="pl_active">{{ __('Active') }}</label>
                         </div>

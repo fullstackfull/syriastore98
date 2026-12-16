@@ -1840,7 +1840,13 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            about the instrument. */
         /* 576 -> 577 in app/ [2026-12-15, `INV-003`]: `Api\StocktakeApiController::variantLines()`,
            dispositioned in full against `product_variants` below. MEASURED, not summed. */
-        $this->assertSame(['app' => 588, 'packages' => 45], $perDir,
+        /* 588 -> 589 on 2026-12-15 [`PRICE-002` review fix]: `MarketDirectory::belongsTo()`, the
+           ASSIGNMENT predicate an independent review's F1 required -- a merchant whose market had
+           since been withdrawn could not save their own price row, because the door asked
+           `knows()`, which additionally requires `is_active`. The new statement names `store_id`
+           like its nine siblings, so the unscoped figures do not move; itemised in the
+           `store_markets` row below. MEASURED, not summed. */
+        $this->assertSame(['app' => 589, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -2187,7 +2193,8 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            cross-check. */
         /* 622 -> 633 on 2026-12-15 [`PRICE-002`'s MARKETS axis]: app 588 + packages 45, the eleven
            statements itemised above carried into the cross-check. */
-        $this->assertSame(633, array_sum($perDir));
+        /* 633 -> 634 on 2026-12-15 [`PRICE-002` review fix]: `MarketDirectory::belongsTo()`. */
+        $this->assertSame(634, array_sum($perDir));
     }
 
     /**
@@ -2905,7 +2912,13 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
                Eloquent for `PriceListDirectory`'s two stated reasons: no model means no stale model
                cache on a table a merchant edits in place, and the tenant predicate is then visible
                at every call site to a census like this one. */
-            'store_markets' => [9, 0],
+            /* 9 -> 10 on 2026-12-15 [`PRICE-002` review fix]: `belongsTo()`, which asks whether a
+               market is THIS STORE'S AT ALL -- withdrawn ones included -- and is the predicate the
+               price-list assignment door uses. `knows()` beside it keeps the `is_active` limb and
+               stays the PRICING predicate (the reader and a shopper's pin). Both name `store_id`,
+               so the unscoped half of this pair is still 0; the relaxation is about `is_active`
+               and nothing else, which `Price002PriceListUiTest` drives in both directions. */
+            'store_markets' => [10, 0],
             'store_order_financials' => [18, 5],
             // 18 -> 19 AND 17 -> 18 with P1-INV-20: LotteryRefundOwnershipGuard's slug lookup,
             // `DB::table('stores')->where('slug', $slug)->value('id')`.
@@ -3447,7 +3460,9 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
               assertion further down does NOT move with this one: all eleven statements name
               `store_id`, which is the pair this census asks a reader to compare rather than the
               total on its own. */
-        $this->assertSame(388, array_sum(array_map(fn ($r) => $r[0], $actual)),
+        /* 388 -> 389 on 2026-12-15 [`PRICE-002` review fix]: the `store_markets` row's 9 -> 10,
+           itemised in that row. The unscoped-sum assertion further down does NOT move with it. */
+        $this->assertSame(389, array_sum(array_map(fn ($r) => $r[0], $actual)),
             'THE FIGURES INSIDE THIS MESSAGE ARE THE 2026-11-02 MEASUREMENT AND ARE NOT RATCHETED; '
             . 'the current totals are the ones ASSERTED above and in the dated notes beside them. '
             . 'That split is itself one of this file\'s findings, recorded rather than tidied away '

@@ -31,9 +31,17 @@ use Illuminate\Http\Request;
  * so a posted `product_id` / `customer_group_id` is verified to belong to the resolved store with an
  * explicit predicate before it is stored; a posted row `{id}` is made safe by the directory's own
  * `where('store_id', …)` on update/delete. A posted `market_id` is checked the same way, through
- * {@see \App\Support\Commerce\MarketDirectory::knows()} — `store_markets` carries no global scope
- * either, so without that predicate a merchant could point their own price row at another store's
- * market and the two stores' price screens would read each other's region names.
+ * {@see \App\Support\Commerce\MarketDirectory::belongsTo()} — `store_markets` carries no global
+ * scope either, so without that predicate a merchant could point their own price row at another
+ * store's market and the two stores' price screens would read each other's region names.
+ *
+ * ASSIGNMENT USES `belongsTo()` AND PRICING USES `knows()`, WHICH IS A SPLIT WORTH READING ONCE.
+ * `knows()` additionally requires `is_active`, which is right for the reader and for a shopper's
+ * pin and WRONG here: with it on this door, a merchant whose market had since been withdrawn could
+ * not save their own price row at all — not even to change its price — and was told the market was
+ * not in their store, which was false. `belongsTo()` names the same `store_id`, so the cross-tenant
+ * property is identical; a row pointing at a withdrawn market simply prices nothing until the
+ * market is reopened, because `ShopperMarket::current()` can only ever return an active id.
  *
  * THE MARKET AXIS (`PRICE-002`): a row may name one of this store's markets, or none — and none
  * means EVERY market, which is what every row written before this axis existed is. The form's
@@ -151,7 +159,7 @@ class PriceListController extends Controller
 
         $marketId = isset($data['market_id']) ? (int) $data['market_id'] : null;
 
-        if ($marketId !== null && ! MarketDirectory::knows($resolved, $marketId)) {
+        if ($marketId !== null && ! MarketDirectory::belongsTo($resolved, $marketId)) {
             return redirect()->route('price-lists.index')->with('error', __('That market is not in this store.'));
         }
 
@@ -190,9 +198,37 @@ class PriceListController extends Controller
 
         $marketId = isset($data['market_id']) ? (int) $data['market_id'] : null;
 
-        if ($marketId !== null && ! MarketDirectory::knows($resolved, $marketId)) {
+        if ($marketId !== null && ! MarketDirectory::belongsTo($resolved, $marketId)) {
             return redirect()->route('price-lists.index')->with('error', __('That market is not in this store.'));
         }
+
+        /*
+         * `has()`, NOT `isset()`, AND THE DIFFERENCE IS A MONEY WRITE. An independent review of the
+         * markets axis found this, and the comment that used to sit here asserted the premise that
+         * made it safe -- *"the screen's row form ALWAYS submits this field"* -- which was FALSE.
+         *
+         * `isset()` answers false for a key that is PRESENT and null, and Laravel's global
+         * `ConvertEmptyStringsToNull` has already turned the select's `<option value="">` into
+         * null, so `isset()` collapses two opposite facts into one value: *"the merchant chose All
+         * markets"* and *"this request never mentioned the market"*. `PriceListDirectory::update()`
+         * was given a `false` sentinel for exactly that distinction and this, its only caller, never
+         * used it -- so an absent field wrote `market_id = NULL`, which means EVERY market.
+         *
+         * Two one-click merchant paths reached it, both measured against the view: with no ACTIVE
+         * market the row form renders no select at all (the `@if (count($markets) > 0)` below), and
+         * a row whose own market is INACTIVE matches no rendered option, so the browser submits the
+         * first one -- "All markets". Either way a Gulf-only rate became the store-wide rate, tied
+         * at specificity 0 with the real store-wide row and won on the newer id, i.e. the regional
+         * price was charged to every shopper of that store.
+         *
+         * `$request->has()` is true for a present-but-null key, so "All markets" still clears the
+         * market and a request that does not mention it leaves the row's market alone. The same
+         * rule this repository already recorded on `ProductTaxonomyOwnership`.
+         *
+         * `Price002PriceListUiTest::test_an_update_that_does_not_mention_the_market_leaves_it_alone`
+         * drives both directions; the view's own repair is below.
+         */
+        $mentionsMarket = $request->has('market_id');
 
         // The directory's own `where('store_id', $resolved)` is the control: a posted id that is not
         // this store's updates NOTHING and returns false. Branch the flash on that bool so a no-op
@@ -204,10 +240,7 @@ class PriceListController extends Controller
             round((float) $data['unit_price'], 2),
             (int) ($data['priority'] ?? 0),
             (bool) ($data['is_active'] ?? true),
-            // The screen's row form ALWAYS submits this field, so a null here is the merchant
-            // choosing "All markets" rather than a caller that forgot to mention the market —
-            // which is the distinction `PriceListDirectory::update()`'s `false` default preserves.
-            $marketId,
+            $mentionsMarket ? $marketId : false,
         );
 
         return $ok

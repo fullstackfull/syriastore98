@@ -2,6 +2,7 @@
 
 namespace App\Support\Commerce;
 
+use App\Support\Database\PriceListSchema;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -88,6 +89,46 @@ final class MarketDirectory
                 ->where('is_active', 1)
                 ->exists();
         } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /**
+     * IS THIS MARKET THIS STORE'S AT ALL — WITHDRAWN ONES INCLUDED. The ASSIGNMENT predicate.
+     *
+     * TWO PREDICATES, NOT ONE, AND THE SPLIT IS THE WHOLE POINT:
+     *
+     *   {@see knows()}      may this market PRICE a line or be PINNED by a shopper? Requires
+     *                       `is_active = 1`, because a withdrawn market must stop pricing — that is
+     *                       what withdrawing one means.
+     *   {@see belongsTo()}  is this market one of this store's rows? Used where a merchant ASSIGNS a
+     *                       market to a price row, which is a different question.
+     *
+     * COLLAPSING THEM LOCKED A MERCHANT OUT OF THEIR OWN PRICE ROW. With `knows()` on the update
+     * door, a row whose market had since been withdrawn could not be saved AT ALL — not even to
+     * change its price — because the market it already carried failed the active test and the
+     * handler refused with *"that market is not in this store"*, which was not true either.
+     *
+     * THE TENANT PROPERTY IS IDENTICAL. Both name `store_id`, so neither admits another store's
+     * market; the only thing dropped here is `is_active`, and a price row pointing at a withdrawn
+     * market prices NOTHING until the market is reopened — `ShopperMarket::current()` can only ever
+     * return an active id, so the reader never matches such a row. Assigning one is therefore a
+     * merchant preparing a region they have closed, and it is inert until they reopen it.
+     */
+    public static function belongsTo(int $storeId, int $marketId): bool
+    {
+        if ($storeId <= 0 || $marketId <= 0) {
+            return false;
+        }
+
+        try {
+            return DB::table('store_markets')
+                ->where('store_id', $storeId)
+                ->where('id', $marketId)
+                ->exists();
+        } catch (\Throwable) {
+            /* The table is absent, so this store has no markets and nothing belongs to it. Refusing
+               is the safe direction: the caller then leaves the row's market alone. */
             return false;
         }
     }
@@ -258,7 +299,20 @@ final class MarketDirectory
                 ->where('id', $id)
                 ->delete();
 
-            if ($deleted > 0) {
+            /*
+             * THE SCHEMA PROBE IS LOAD-BEARING AND WAS MISSING, which an independent review of this
+             * axis found. On a tree that carries `store_markets` but not `price_lists.market_id` —
+             * the one-migration-apart state, which `2026_12_15_000100` and `_000200` make reachable
+             * — this statement threw AFTER the delete above had already committed, the method
+             * returned false, and `StoreMarketController::destroy()` flashed *"That market was not
+             * found in this store"* about a market it had just removed. Every other site in this
+             * class asks first; this one did not.
+             *
+             * The failure was inert rather than dangerous — `ShopperMarket::current()` can never
+             * return a deleted id, so a price row left pointing at one simply stops matching — but
+             * it told the merchant the opposite of what happened, which is its own defect.
+             */
+            if ($deleted > 0 && PriceListSchema::marketColumnExists()) {
                 DB::table('price_lists')
                     ->where('store_id', $storeId)
                     ->where('market_id', $id)

@@ -125,12 +125,28 @@ class StoreMarketController extends Controller
             'is_active' => 'nullable|boolean',
         ]);
 
+        $wantsDefault = (bool) ($data['is_default'] ?? false);
+        $wantsActive = (bool) ($data['is_active'] ?? true);
+
+        /*
+         * REFUSED RATHER THAN SILENTLY IGNORED. `makeDefault()` requires `is_active = 1` — the
+         * default has to be a market a shopper can actually be priced in — so asking for a market
+         * that is both the default and withdrawn produced a market that was NOT the default while
+         * the screen said "Market saved." An independent review of this axis found it; the shipped
+         * form cannot reach it (its own default for an unticked Active box is `true`), so this is a
+         * hand-made POST, and naming the contradiction is cheaper than leaving a flash that lies.
+         */
+        if ($wantsDefault && ! $wantsActive) {
+            return redirect()->route('store-markets.index')
+                ->with('error', __('A withdrawn market cannot be the default one. Reopen it first, or save it without making it the default.'));
+        }
+
         $id = MarketDirectory::create(
             $resolved,
             (string) $data['name'],
             (string) $data['code'],
-            (bool) ($data['is_default'] ?? false),
-            (bool) ($data['is_active'] ?? true),
+            $wantsDefault,
+            $wantsActive,
         );
 
         return $id > 0

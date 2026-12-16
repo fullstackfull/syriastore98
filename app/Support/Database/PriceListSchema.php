@@ -153,6 +153,23 @@ SQL;
      * read would add a query per product on a catalogue page. A schema does not change under a running
      * process, so one answer is the right answer. On any error the answer is "no", which prices every
      * basket store-wide — the behaviour before the market axis existed, not an outage.
+     *
+     * **RELOAD THE WORKERS AFTER RUNNING `2026_12_15_000200`, AND THIS IS THE REASON RATHER THAN
+     * TIDINESS.** "A schema does not change under a running process" is true of a schema and false of
+     * a DEPLOY: a long-lived FPM or Octane worker that answered `false` before the migration ran keeps
+     * answering `false` afterwards, for its whole life. An independent review of this axis traced
+     * what that costs and it is not inert in either direction:
+     *
+     *   * READ — `rateFor()` omits the market closure, but `get()` still selects the column, so a
+     *     Gulf-only row is read, scores 1 in `specificity()` and BEATS the store-wide row for every
+     *     shopper of that store, whichever region they are pinned to.
+     *   * WRITE — `PriceListDirectory` omits `market_id` from the insert, so a merchant saving a
+     *     Gulf price in that window stores NULL, i.e. a rate that applies everywhere.
+     *
+     * Same store in both cases — no tenant crosses — and it ends when the worker recycles. The fix is
+     * operational, not code: reload PHP-FPM / restart the queue and Octane workers after migrating.
+     * Re-probing per request would cost a query per product on every catalogue page to protect a
+     * window that a reload closes, so the memo stays and the deploy step is written down instead.
      */
     public static function marketColumnExists(?string $connection = null): bool
     {
