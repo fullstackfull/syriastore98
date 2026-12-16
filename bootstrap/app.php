@@ -458,6 +458,20 @@ return Application::configure(basePath: dirname(__DIR__))
         // counts toward max('bid_amount'), which has no store predicate in the vendored reads. A
         // reconciliation pass belongs with the P1-OWN-07 data-residue work, not here.
         $middleware->appendToGroup('web', \App\Http\Middleware\AuctionBidIdentityGuard::class);
+        // S39-3 / P1-INV-16 (#61): `AuctionProductOrder::product_return()` restocks
+        // `Product::find($request->product_id)` and `ProductVariant::where('product_id', $request->product_id)`
+        // -- the row comes from the REQUEST, not from the order -- and `Product` is absent from
+        // config/tenancy.php's `scoped_models`, so `StoreScope::isActiveFor()` short-circuits and the lookup
+        // carries no predicate for any principal. `ModuleOrderMutationGuard` above authorises the auction ORDER
+        // the request names and its own docblock says it cannot authorise this second row; that is what this
+        // guard adds, for that one uri. REGISTERED AFTER IT ON PURPOSE: the order and permission questions are
+        // then answered first, so this guard's refusal reason is only ever reached by a caller already
+        // authorised for the order -- which is what lets a test tell the two 403s apart. The path is LATENT
+        // today for three measured reasons (the loop shape faults, the non-variant restock is `+= null`, and
+        // `auction_product_orders` has no `final_price`/`return_price` column), every one of them asserted in
+        // tests/Feature/Security/AuctionReturnRestockLatencyTest -- and the stock write LANDS AND COMMITS
+        // before the money save fails, so a loop-shape fix alone arms the cross-tenant variant restock.
+        $middleware->appendToGroup('web', \App\Http\Middleware\AuctionReturnProductOwnershipGuard::class);
         // P1-SEC-70: the two vendored sign-in settings handlers (SignInWithFacebook, SignInWithLinkedIn) delete the file named by the
         // OLDEST `<provider>_sign_in_image` row -- `Setting::where(['name' => ...])->first()`, no store predicate, `Setting` is not in
         // config/tenancy.php's scoped_models -- so every later tenant's save deleted the first tenant's image, and a merchant who writes their
