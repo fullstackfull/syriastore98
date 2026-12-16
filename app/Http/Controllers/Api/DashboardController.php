@@ -11626,10 +11626,24 @@ private function buildStoreUrlLikeWeb($store, $settings)
         ], 422);
     }
 
-    $products = Product::where('store_id', $store->id)
-        ->where('name', 'LIKE', '%' . $request->name . '%')
+    /*
+     * GAP-374 / CUST-003 -- THE FOLDED NAME LIMB, AND THIS IS THE DOOR THE SHIPPED FLUTTER APP
+     * CALLS. `CUST-003`'s Arabic fold stopped at the storefront by design (`GAP-351`), so a
+     * merchant searching their own Arabic catalogue from the phone got the unfolded behaviour a
+     * shopper no longer gets -- a parity gap, measured rather than inferred.
+     *
+     * `ProductNameIndex::applyNameFilter()` wraps its limbs in a `where(Closure)`, so the
+     * `store_id` predicate above survives the folded `orWhere`. Without that group an `orWhere`
+     * escapes every predicate the caller applied, because AND binds tighter than OR; `GAP-341` is
+     * the measured precedent, and `Product` is in no `scoped_models` list, so no global scope
+     * would catch the leak. `MerchantArabicProductSearchTest` drives a foreign store holding the
+     * same name on this door for exactly that reason.
+     */
+    $products = \App\Support\Search\ProductNameIndex::applyNameFilter(
+        Product::where('store_id', $store->id),
+        $request->name
+    )
         ->with(['ProductData', 'brand', 'label'])
-       
         ->paginate(15);
 
     if ($products->isNotEmpty()) {

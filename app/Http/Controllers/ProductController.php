@@ -5424,10 +5424,23 @@ class ProductController extends Controller
                     $products = Product::where('category_id', $request->cat_id)->where('store_id', getCurrentStore())->get();
                 }
             } else {
+                /*
+                 * GAP-374 / CUST-003 -- the folded name limb on BOTH category branches of the
+                 * till. Two sites, and fixing one only would leave a merchant who has filtered by
+                 * category exactly where they were. The store predicate is applied FIRST here and
+                 * the fold's own `where(Closure)` group keeps it in force over the folded
+                 * `orWhere` (GAP-341).
+                 */
                 if ($request->cat_id == '0') {
-                    $products = Product::where('name', 'LIKE', "%{$request->search}%")->where('store_id', getCurrentStore())->get();
+                    $products = \App\Support\Search\ProductNameIndex::applyNameFilter(
+                        Product::where('store_id', getCurrentStore()),
+                        $request->search
+                    )->get();
                 } else {
-                    $products = Product::where('name', 'LIKE', "%{$request->search}%")->where('store_id', getCurrentStore())->Where('category_id', $request->cat_id)->get();
+                    $products = \App\Support\Search\ProductNameIndex::applyNameFilter(
+                        Product::where('store_id', getCurrentStore()),
+                        $request->search
+                    )->Where('category_id', $request->cat_id)->get();
                 }
             }
             $productId = null;

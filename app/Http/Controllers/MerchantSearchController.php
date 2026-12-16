@@ -213,9 +213,22 @@ class MerchantSearchController extends Controller
 
     private function products(string $term, $storeId, bool $isOperator, bool $mayEdit): array
     {
-        $query = Product::query()
-            ->whereNull('product_type')
-            ->where('name', 'LIKE', $this->like($term));
+        /*
+         * GAP-374 / CUST-003 -- the folded name limb on the global search palette.
+         *
+         * THE STRIPPED TERM, NOT THE RAW ONE. `applyNameFilter()` builds its own
+         * `'%' . $term . '%'`, so handing it an unstripped term would reinstate the wildcard dump
+         * `strip()` exists to prevent -- `%%` is two characters that pass the length gate and then
+         * match every row the caller's predicate admits. `like()` stripped on the way in; this
+         * strips on the way in too, and `MerchantArabicProductSearchTest` keeps the wildcard case.
+         *
+         * The store predicate is applied BELOW this one; the fold's `where(Closure)` group is what
+         * keeps it in force over the folded `orWhere` (GAP-341).
+         */
+        $query = \App\Support\Search\ProductNameIndex::applyNameFilter(
+            Product::query()->whereNull('product_type'),
+            $this->strip($term)
+        );
 
         if (! $isOperator) {
             $query->where('store_id', $storeId);
