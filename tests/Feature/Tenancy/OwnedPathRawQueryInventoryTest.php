@@ -413,8 +413,9 @@ class OwnedPathRawQueryInventoryTest extends TestCase
             // asserted to still match a real site, and any SECOND raw query added to this trait
             // must carry a store_id predicate or be declared on its own.
             'app/Http/Controllers/Concerns/AppliesCartStockChanges.php' => 'tenant',
-            // WEBHOOK INGEST, which is a third category and not a loophole. The two sites in
-            // routes/web.php are inside the Zid webhook closure: there is NO AUTHENTICATED
+            // WEBHOOK INGEST, which is a third category and not a loophole. The three sites in
+            // routes/web.php are inside the Zid webhook closure (two until `GAP-925` added the
+            // delivery claim on 2026-12-17): there is NO AUTHENTICATED
             // TENANT on that request at all (it is a server-to-server POST from Zid,
             // authenticated by a shared secret with hash_equals, abort(401) otherwise -- pinned
             // by tests/Feature/Security/ZidWebhookSecretTest), and the `store_id` they carry is
@@ -691,6 +692,15 @@ class OwnedPathRawQueryInventoryTest extends TestCase
            `ModuleIdLookupLeadsAreClosedTest`, fifteen cases, with all seven cross-tenant cases red when the
            25 manifest lines are deleted. The count is raised because the site is real and accounted for, not
            to make this pass. */
+        /* 53 -> 54 on 2026-12-17, INTEGRATION: BOTH NOTES BELOW ARE RIGHT ABOUT THEIR OWN TREE AND
+           BOTH SAY `52 -> 53`. `GAP-322` and `GAP-925` were built in separate worktrees off the same
+           base, each measured ONE new owned-path statement, and each raised the count by one from 52.
+           Merging them is a CONFLICT in this line by construction, and the arithmetic a reader would
+           do from either note alone gives 53 against a real 54. Resolved by keeping both notes
+           verbatim and RE-MEASURING on the merged tree rather than by adding one to a quoted figure:
+           the two statements are independent and in different files, so the sum is the measurement.
+           This is CLAUDE.md §3's cross-check rule arriving at a per-lane count instead of a document
+           figure -- measure the BASE on the tree you are asserting about, never inherit it. */
         /* 52 -> 53 on 2026-12-17, `GAP-322`: ONE read, the shared trait's new `readRowColumn()`, the
            sibling of `readRowStore()` at the top of this list for a guard whose question is not
            ownership. `AuctionOrderStatusTransitionGuard` needs the auction order's RAW
@@ -706,11 +716,28 @@ class OwnedPathRawQueryInventoryTest extends TestCase
            inventory keeps seeing it**: a `DB::table()` of the guard's own would add a site to this
            census for no reason but where the line was typed, which is the rule
            `AuctionReturnProductOwnershipGuard` already records. Driven by
-           `AuctionOrderStatusTransitionTest`, ten cases, with three independent revert checks --
-           de-registering the guard reds four, removing the transition limb reds exactly three, and
-           removing the non-string limb reds exactly one -- so neither limb is an equivalent mutant.
+           `AuctionOrderStatusTransitionTest`, ELEVEN cases (this note said ten before an independent
+           review of the change added the operator case), with FIVE independent revert arms --
+           de-registering the guard reds four, removing the transition limb reds exactly three,
+           removing the non-string limb reds exactly one, passing an unusable id through again reds
+           exactly one (`6 is identical to 2`, a terminal row shipped by an id this guard declined to
+           read, reachable because `ModuleOrderMutationGuard` exempts the platform operator above its
+           own `no id` limb), and swapping the two registrations reds exactly one (`200 is identical
+           to 403`) -- so no limb is an equivalent mutant.
            The count is raised because the site is real and accounted for, not to make this pass. */
-        $this->assertCount(53, $sites, "The owned-path raw query inventory changed:\n  "
+        /* 52 -> 53 on 2026-12-17, `GAP-925`: ONE `insertOrIgnore`, in the Zid webhook closure in
+           `routes/web.php`, claiming the DELIVERY before the `zid_events` row it gates is written.
+           The file is already classified 'webhook' above and this statement earns that category for
+           the same reason its two siblings do: there is no authenticated tenant on the request at
+           all, and the `channel_code`/`delivery_key` pair it keys on is the PROVIDER's namespace,
+           not a tenant's -- `channel_webhook_deliveries` has no `store_id` column to scope, the
+           same reading `channel_order_imports` has. The key is read from a declared header and is
+           NULL until Zid's own delivery header is established; the body is never hashed. Driven by
+           `tests/Feature/Commerce/ZidWebhookDeliveryIdempotencyTest`, thirteen cases, six of them
+           red with the handler change reverted and a one-statement mutation removing only the
+           transaction reddening exactly one. The count is raised because the site is real and
+           accounted for, not to make this pass. */
+        $this->assertCount(54, $sites, "The owned-path raw query inventory changed:\n  "
             . implode("\n  ", array_keys($sites)));
 
         // Why `$relatedColumn` counts as a tenant predicate: every DERIVED_OWNERSHIP entry
