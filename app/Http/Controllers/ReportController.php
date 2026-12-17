@@ -4327,13 +4327,18 @@ class ReportController extends Controller
             \App\Http\Controllers\HomeController::ORDER_STATUS_PRE_ORDER      => __('Pre Order'),
         ];
 
-        $byStatus = Order::where('store_id', OperatorStoreSelection::reportStoreId())
-            // The window JOINS the store predicate, it does not replace it. `Order` is not in
-            // `config/tenancy.php`'s `scoped_models`, so nothing else would confine this.
-            ->when($period !== null, fn ($query) => $query->whereBetween('order_date', [$period->from(), $period->to()]))
-            ->selectRaw('delivered_status, COUNT(*) as aggregate')
-            ->groupBy('delivered_status')
-            ->pluck('aggregate', 'delivered_status');
+        /*
+         * THE AGGREGATION LIVES IN ONE PLACE (`ANA-002`). This screen and the admin-API door
+         * ({@see \App\Http\Controllers\Api\OrderStatusAnalyticsApiController}) both read
+         * `OrderStatusAnalytics::countsFor()`, so the panel and the admin app cannot disagree
+         * about how many orders a store has in each status. The store predicate and the optional
+         * window are the reader's; `Order` is in no `config/tenancy.php` `scoped_models` list, so
+         * that predicate is the whole tenancy control.
+         */
+        $aggregate = \App\Support\Analytics\OrderStatusAnalytics::countsFor(
+            (int) OperatorStoreSelection::reportStoreId(), $period
+        );
+        $byStatus = $aggregate['counts'];
 
         $orderStatusCounts = [];
         foreach ($labels as $value => $label) {
@@ -4343,7 +4348,7 @@ class ReportController extends Controller
         /* Anything outside 0-8. Shown only when it is non-zero, so a healthy store does not
            carry an empty bucket, but never silently dropped. */
         $accounted = array_sum($orderStatusCounts);
-        $total = (int) $byStatus->sum();
+        $total = $aggregate['total'];
         if ($total > $accounted) {
             $orderStatusCounts[__('Other')] = $total - $accounted;
         }

@@ -1099,6 +1099,21 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
     Route::post('order-return-inspection', [\App\Http\Controllers\Api\OrderReturnQueueApiController::class, 'recordInspection'])
         ->middleware(['custom.auth', 'AdminApiLog']);
 
+    /*
+     * `ANA-002` — ORDER COUNT BY STATUS, FROM THE ADMIN APP.
+     *
+     * The web twin is `ReportController::showOrderStatusReport`, gated by `ReportPermission`'s
+     * `Manage Order Reports`. This mirrors it and reuses the SAME aggregation reader
+     * ({@see \App\Support\Analytics\OrderStatusAnalytics::countsFor()}), so the panel and the phone
+     * cannot disagree about the count. Operator-first, then `Manage Order Reports`, then the store
+     * from the principal (`Order` is in no `scoped_models` list, so the reader's `store_id` predicate
+     * is the whole tenancy control). READ ONLY; the period is opt-in; no money travels on it — a
+     * status is an operational fact, not a figure. See
+     * {@see \App\Http\Controllers\Api\OrderStatusAnalyticsApiController::index()}.
+     */
+    Route::get('order-status-report', [\App\Http\Controllers\Api\OrderStatusAnalyticsApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
 });
 
 

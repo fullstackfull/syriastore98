@@ -876,6 +876,39 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . '403. The only write is `ReturnInspection::record()`; it invents no stock or refund '
                 . 'semantics. Never a 401 on any path.',
         ],
+        'order-status-report' => [
+            'file' => 'tests/Feature/Commerce/OrderStatusAnalyticsApiDoorTest.php',
+            'class' => \Tests\Feature\Commerce\OrderStatusAnalyticsApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_the_permission_is_refused',
+            'owner' => 'test_the_owning_merchant_reads_status_counts',
+            'tenancy' => 'test_a_foreign_merchant_sees_only_their_own_counts',
+            'reason' => '2026-12-17. `ANA-002`\'s READ -- the order count by `delivered_status` for '
+                . 'one store, the admin-API door onto `OrderStatusAnalytics::countsFor()`, the SAME '
+                . 'aggregation reader the web order-status report '
+                . '(`ReportController::showOrderStatusReport`) now delegates to, so the panel and the '
+                . 'phone cannot disagree about the count. Added long after the four censuses were '
+                . 'written, which is why it lands here. STORE-anchored: the store is resolved from the '
+                . 'PRINCIPAL by `AdminApiStore::forPrincipal()` and never from request input, and the '
+                . 'reader\'s `store_id` predicate is the whole tenancy control because `Order` is in no '
+                . '`scoped_models` list. The gate is operator-first then `Manage Order Reports`, the '
+                . 'SAME permission the web twin requires (`ReportPermission`\'s `ORDERS` action, not '
+                . 'the general `Manage Reports`). The verdict leg is an unpermissioned staff member of '
+                . 'the owning store, so the report permission is a question that can be asked of them '
+                . 'and the answer is no; the owner leg reads the counts and finds the store\'s own '
+                . 'orders bucketed by status, so the read is proved to return figures and not merely '
+                . 'to be unrefused; the tenancy leg is another tenant\'s merchant holding a valid '
+                . '`web` token and the permission, who reads THEIR OWN zero total and never this '
+                . 'store\'s orders, because the store comes from the principal. Beyond the three: an '
+                . 'operator who has selected no store is refused `no_store` (a different fact from '
+                . '`not_authorised`, and never store 1 by a literal), a shopper\'s and a driver\'s '
+                . 'token each pass `custom.auth` and are refused by `instanceof User` on the named '
+                . '`web` guard, the period is OPT-IN (absent means all time, not a 30-day default) and '
+                . 'narrows the count when a key is given, an out-of-range status lands in the `-1` '
+                . '"other" bucket and never silently drops, and NO money key travels -- a status is an '
+                . 'operational fact, not a figure, asserted both at the door and over the encoded body '
+                . 'by the contract suite. READ ONLY; every refusal is `status: 0` at HTTP 200 and '
+                . 'anything but 401.',
+        ],
     ];
 
     /* --------------------------------------------------------------------------------------- */
