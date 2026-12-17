@@ -47,8 +47,8 @@ outside the count. Figures are the 2026-12-17 baseline; re-measure against
 | T07 | Phase 04 commerce residuals | both | IN_PROGRESS (scoped: PRICE-006 price-explanation door, agent) |
 | T08 | Phase 05 marketing | both | DONE (MKT-007 recovery-queue full-stack) |
 | T09 | Phase 05 analytics | both | **DONE** (ANA-002 order-status full-stack) |
-| T10 | Phase 06 SaaS | both | TODO (scoped: SAAS-001 invoice-history door) |
-| T11 | Phase 06 premium super admin | web | TODO (scoped: P06-06 operator register recompose) |
+| T10 | Phase 06 SaaS | both | DONE (SAAS-001 subscription-invoices full-stack) |
+| T11 | Phase 06 premium super admin | web | DONE (P06-06 verification-queue register recompose) |
 | T12 | Laravel–Flutter parity | both | TODO |
 | T13 | Automated verification residuals | both | TODO |
 | T14 | Integration + final engineering closure | both | TODO (do not start prematurely) |
@@ -110,7 +110,7 @@ T02 are complete — do not pre-expand the whole plan (that is the broad audit t
 | T08 | 05 | Marketing — recovered Marketing decision IDs, loyalty/VIP/referral/segmentation/recovery/campaign | **DONE** | **MKT-007** recovery-queue full-stack — Laravel `978f4341f` + manifest-sync `d5e91bd00`, Flutter `3971959`. Next T08 slice: another Marketing read surface (loyalty/segmentation) or a Flutter half |
 | T09 | 05 | Analytics — merchant-facing reports/filters/exports/mobile; not internal counters | **DONE** | ANA-002 order-status full-stack (see §T09 above). Next: ANA report-export or filter-preset parity |
 | T10 | 06 | SaaS subscription/billing/entitlement/plan/platform ops | **DONE** | **SAAS-001** subscription-invoices full-stack (list + single read doors) — Laravel `d7754f06e`, Flutter `6f6b5c8`. Next T10 slice: a SaaS read surface (entitlement/usage) or its Flutter half |
-| T11 | 06 | Premium super admin — Store 360, platform dashboard, monitoring, marketplace, KYC, support, permissions, feature flags | TODO | **P06-06** next operator-screen recompose (`/platform/verification` KYC roster) — reuse `store-syria-premium-operator.css`; extend `OperatorRegisterCompositionTest::VIEWS` + `RAIL_HEADING` |
+| T11 | 06 | Premium super admin — Store 360, platform dashboard, monitoring, marketplace, KYC, support, permissions, feature flags | **DONE** | **P06-06** verification-queue (`/platform/verification`) recomposed onto `store-syria-premium-operator.css` — Laravel `51172374f`; registered in `OperatorRegisterCompositionTest::VIEWS` + `RAIL_HEADING`, nine new strings added to `ar.json`. Web-only operator surface (no Flutter half). Next T11 slice: another operator register screen (support-access queue / decisions / operations) |
 | T12 | all | Laravel–Flutter parity — additive backward-compatible contracts; shared Laravel logic | ONGOING | run alongside each full-stack slice (T08/T10 carry a Flutter half); manifest sync + client-endpoints census each time |
 | T13 | all | Automated verification residuals — safe fixtures, isolated processes, smaller batches | TODO | — |
 | T14 | all | Integration + final engineering closure — real GitHub CI; reconcile queue + matrix | TODO | **do not start until no other unblocked task remains** |
