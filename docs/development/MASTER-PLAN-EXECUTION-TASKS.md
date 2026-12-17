@@ -109,7 +109,7 @@ T02 are complete — do not pre-expand the whole plan (that is the broad audit t
 | T07 | 04 | Commerce residuals — gap register RET/INV/PRICE families; 28/55 verified | **DONE** | **PRICE-006** `GET api/admin/product-price-explanation` read door — merged `5407023c5`, tenant-authz-reviewer CLEAN, re-verified on merged tree. Next T07 slice: another INV/PRICE read-door or its Flutter half |
 | T08 | 05 | Marketing — recovered Marketing decision IDs, loyalty/VIP/referral/segmentation/recovery/campaign | **DONE** | **MKT-007** recovery-queue full-stack — Laravel `978f4341f` + manifest-sync `d5e91bd00`, Flutter `3971959`. Next T08 slice: another Marketing read surface (loyalty/segmentation) or a Flutter half |
 | T09 | 05 | Analytics — merchant-facing reports/filters/exports/mobile; not internal counters | **DONE** | ANA-002 order-status full-stack (see §T09 above). Next: ANA report-export or filter-preset parity |
-| T10 | 06 | SaaS subscription/billing/entitlement/plan/platform ops | TODO | **SAAS-001** `GET api/admin/subscription-invoices` (+ `/{number}`) read door — reuse `SubscriptionInvoices::forMerchant($ownerId, issueMissing:false)`/`find`; no write on GET; + Flutter screen |
+| T10 | 06 | SaaS subscription/billing/entitlement/plan/platform ops | **DONE** | **SAAS-001** subscription-invoices full-stack (list + single read doors) — Laravel `d7754f06e`, Flutter `6f6b5c8`. Next T10 slice: a SaaS read surface (entitlement/usage) or its Flutter half |
 | T11 | 06 | Premium super admin — Store 360, platform dashboard, monitoring, marketplace, KYC, support, permissions, feature flags | TODO | **P06-06** next operator-screen recompose (`/platform/verification` KYC roster) — reuse `store-syria-premium-operator.css`; extend `OperatorRegisterCompositionTest::VIEWS` + `RAIL_HEADING` |
 | T12 | all | Laravel–Flutter parity — additive backward-compatible contracts; shared Laravel logic | ONGOING | run alongside each full-stack slice (T08/T10 carry a Flutter half); manifest sync + client-endpoints census each time |
 | T13 | all | Automated verification residuals — safe fixtures, isolated processes, smaller batches | TODO | — |
@@ -119,6 +119,24 @@ T02 are complete — do not pre-expand the whole plan (that is the broad audit t
 
 ## Completed (newest first)
 
+- **T10 (SAAS-001) — subscription invoices read-only (full-stack).** Laravel `d7754f06e`, Flutter
+  `6f6b5c8`. `GET api/admin/subscription-invoices` (list) and `GET api/admin/subscription-invoice?number=`
+  (one in full) are the admin-API twin of the web billing screen (`SubscriptionController::index`/
+  `invoice`), onto the SAME immutable `SubscriptionInvoices` repository. USER/OWNER-anchored (subject
+  is the tenant root via `User::creatorId()`; the owner `user_id` predicate inside the service is the
+  whole tenancy control, `plan_invoices` having no global scope); operator-first then the seeded
+  `Manage Plan` (no new name). A GET writes NOTHING — `issueMissing:false`, asserted by seeding an
+  uninvoiced `plan_orders` row and proving `plan_invoices` stays empty, because a read must not mint a
+  financial document. The single door refuses the operator (`operator_use_store_360`) as the web
+  `invoice()` does, and reports `not_found` for a number outside the caller's account rather than
+  leaking it. Money IS present (an invoice is a statement), quoted to two exact places as a string,
+  reaching only the owner. Never-401. Door 15 + contract 4 + verdict/route/never-401/state-GET
+  censuses + manifest + parity = 52 passed / 20733 assertions; **tenant-authz-reviewer CLEAN** (one
+  theoretical inherited `tenantRoot()` property recorded in the docblock for shared-path hardening).
+  Flutter: list + full-invoice sheet (loading/error-retry/empty), `Permissions.managePlan` entry
+  gated in settings; `flutter analyze` clean, 101 affected tests pass (models + contract 116→118 +
+  screen-state 46→47 + semantics-covered + tr-key census unchanged). Manifests: server 240→242,
+  flutter 117→119, parity doc §2 117→119 declared / 116→118 called.
 - **T08 (MKT-007) — recovery-queue read-only panel (full-stack).** Laravel `978f4341f` + Flutter
   endpoint-manifest sync `d5e91bd00`; Flutter `3971959`. `GET api/admin/recovery-queue` is the
   admin-API twin of the web `RecoveryQueueController::index` abandoned-cart panel: operator-first →
@@ -174,15 +192,18 @@ T02 are complete — do not pre-expand the whole plan (that is the broad audit t
 
 **DONE and pushed:** T01 (RET-002 full-stack read+write), T02a (safe Flutter rename), **T09
 (ANA-002 order-status full-stack)**, **T07 (PRICE-006 price-explanation read door, `5407023c5`)**,
-**T08 (MKT-007 recovery-queue full-stack, Laravel `978f4341f`+`d5e91bd00`, Flutter `3971959`)**.
-Both repos are pushed to `claude/admiring-goldberg-74e7u4`; the Flutter manifest is synced (117
-endpoints, server 240).
+**T08 (MKT-007 recovery-queue full-stack, Laravel `978f4341f`+`d5e91bd00`, Flutter `3971959`)**,
+**T10 (SAAS-001 subscription-invoices full-stack, Laravel `d7754f06e`, Flutter `6f6b5c8`)**.
+Both repos are pushed to `claude/admiring-goldberg-74e7u4`; the Flutter manifest is synced (119
+endpoints, server 242).
 
 **Then the next unblocked slices, each scoped in the T03–T11 table above** (pick by lowest risk /
-readiness, do not pre-expand all): the next read-door is **T10** subscription-invoices
-(`SubscriptionInvoices::forMerchant`, same RET/ANA/MKT shape) with its Flutter half (T12 parity);
-the UI recompositions **T04** (merchant) / **T11** (operator KYC roster) need no API; **T05**
-CUST-005 and **T06** P03-D-02 are storefront/docs. (T03's E14 stock-restore census was PIVOTED OFF —
+readiness, do not pre-expand all): the read-door family (T07/T08/T09/T10) is worked through, so the
+next slices are the UI recompositions **T04** (merchant surface) / **T11** (operator KYC roster),
+which need no API, and **T06** P03-D-02 (bilingual docs article pair) / **T05** CUST-005 (no-script
+storefront review submission), which are storefront/docs. Further read doors remain (a second
+Marketing/SaaS/Analytics surface, each with a Flutter half via T12 parity). (T03's E14 stock-restore
+census was PIVOTED OFF —
 low product value against the documented method-brace-walk census trap; money path already pinned by
 `MerchantCancelRestockTest`/`CancellationLedgerSemanticsTest`. Next T03 effort → a surface-bearing
 merchant residual from the Phase-02 audit's 31 missing rows.)
