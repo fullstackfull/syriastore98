@@ -577,6 +577,11 @@
             "field": "orderReturnInspectionUrl",
             "path": "/order-return-inspection",
             "commented": false
+        },
+        {
+            "field": "orderStatusReportUrl",
+            "path": "/order-status-report",
+            "commented": false
         }
     ],
     "fragments": [

@@ -38,7 +38,7 @@ it is better than the web panel.
 
 ## 2. The shared API surface
 
-**115 endpoint fields** are declared in `lib/utils/base_api.dart` — **114 the app calls and 1
+**116 endpoint fields** are declared in `lib/utils/base_api.dart` — **115 the app calls and 1
 commented out** — all under `routes/api.php`'s single `Route::prefix('admin')->as('admin.')->group(...)`
 declaration. The storefront API (`api/{slug}/...`)
 is called by **no client in either repository**.

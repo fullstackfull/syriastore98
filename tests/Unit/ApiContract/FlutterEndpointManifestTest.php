@@ -108,7 +108,7 @@ class FlutterEndpointManifestTest extends TestCase
     public function test_the_endpoint_count_is_the_measured_one(): void
     {
         $this->assertCount(
-            115,
+            116,
             $this->manifest()['endpoints'],
             /*
              * 92 -> 94 on 2026-11-27 [SUPPORT-002], and it was a REGENERATION rather than an
@@ -420,6 +420,23 @@ class FlutterEndpointManifestTest extends TestCase
              * the order/line/verdict travel in the POST BODY, which `ContractChecker::resolve()`
              * never sees -- the recorded-verdict envelope, the no-money guarantee and the never-401
              * refusal are pinned by `OrderReturnQueueApiContractTest` instead.
+             *
+             * 115 -> 116 on 2026-12-17 [`ANA-002`], and a REGENERATION rather than an edit:
+             * `php tests/Support/ApiContract/bin/generate-manifests.php --app-repo=<repo B>`
+             * against repo B on `claude/admiring-goldberg-74e7u4`.
+             *
+             * THE DELTA, one addition, a GET:
+             *     orderStatusReportUrl   /order-status-report   (order count by status)
+             *
+             * `server-api-routes.json` DID NOT MOVE for this -- it went 237 -> 238 in the PAIRED
+             * repo-A commit (`ANA-002` read door) that landed before this Flutter constant, so the
+             * server route already existed when this caller was added. A new SURFACE, the admin-API
+             * twin of the web order-status report, not a new caller of an old route.
+             *
+             * NOT PARAMETERISED, so the parameterised count stays at FOUR. `lang` and the opt-in
+             * `ss_period` ride the query, which `ContractChecker::resolve()` never sees -- the
+             * counts/total/period envelope, the no-money guarantee and the never-401 refusal are
+             * pinned by `OrderStatusAnalyticsApiContractTest` instead.
              */
             'flutter-endpoints.json no longer holds the expected number of endpoints. That is not automatically '
             . 'wrong -- repo B may legitimately have added or removed one -- but it must be a '
@@ -440,7 +457,7 @@ class FlutterEndpointManifestTest extends TestCase
         $hash = hash('sha256', json_encode($actual, JSON_UNESCAPED_SLASHES));
 
         $this->assertSame(
-            '9d9fbad8580c77164e4208a36b5c251321410a7a32a87d4be6b7b5a443e4c0db',
+            'f04bbc02688b136f568f562b2af684c45f1ebf9ae3f254340c2752452777dd14',
             $hash,
             "The committed field-to-path map has changed.\n\n"
             . "If you regenerated from repo B, this is expected: recompute the hash with\n"
