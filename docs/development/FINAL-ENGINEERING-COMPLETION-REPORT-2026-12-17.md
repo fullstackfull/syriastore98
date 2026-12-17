@@ -806,9 +806,15 @@ first time, and the capture pass that followed produced:
 
 ## 6. Integration state and commit hashes
 
-Measured on `84d152ee7`, before the commit that carries this report. **That commit makes every
-"behind" figure in this table one larger, and it is named rather than folded in** — a table that
-silently counts its own publication is the shape this project calls an unguarded copy.
+Measured on `84d152ee7`, before the commits that carry this report. **TWO commits sit above that
+head, not one, so every "behind" figure in this table is two larger than it reads — 86 becomes
+**88** — and they are named rather than folded in:** `893c89ff1` (the architecture generator, the
+§3 gate entry, the §5 figure deletion and four register rows) and `e8d98f959` (this report and the
+three closure documents). **The first draft of this very paragraph said *one*, because it was
+written when only the report commit was foreseen and the generator work was then published ahead
+of it** — which is the self-counting-table hazard the sentence was warning about, arriving in the
+sentence that warns about it. A table that silently counts its own publication is what this
+project calls an unguarded copy; so is one that counts it once when it happened twice.
 
 | | |
 |---|---|
