@@ -1438,6 +1438,22 @@ run_one verify-cod-collection-events-migration-on-mysql \
   "CODEV_MYSQL_SOCKET=${SOCK}" "CODEV_MYSQL_HOST=${HOST}" "CODEV_MYSQL_PORT=${PORT}" \
   "CODEV_MYSQL_DATABASE=codev_verify" "CODEV_MYSQL_USERNAME=${USER_NAME}" "CODEV_MYSQL_PASSWORD=${PASS}"
 
+# GAP-367 -- THE SESSIONS TABLE THE SHIPPED DEFAULTS ALREADY POINTED AT, ADDED 2026-12-17. Sibling of
+# the COD script above and the same argument for being a script, plus one of its own: three of its six
+# sections are INVISIBLE to the suite because SQLite has type affinity, so `MeasuredTableGuard`
+# compares no types there -- and the whole hazard this table carries is a TYPE. A `text` rather than
+# `longtext` `payload` truncates a session at 64 KiB with no exception raised on the non-strict
+# connection `config/database.php` ships, so the person is signed out at an unpredictable moment with
+# nothing in any log naming a column. This script DRIVES that (65,535 of 70,000 bytes back, no
+# throw) rather than asserting it in a docblock, refuses both likely hand-made shapes by name, and
+# round-trips a real session through Laravel's own `DatabaseSessionHandler` on the engine.
+#
+# It changes no default and reads no deployment configuration: which driver the live site runs is the
+# operator's question and stays open in `GAP-367`.
+run_one verify-gap367-sessions-table-on-mysql \
+  "SESSTBL_MYSQL_SOCKET=${SOCK}" "SESSTBL_MYSQL_HOST=${HOST}" "SESSTBL_MYSQL_PORT=${PORT}" \
+  "SESSTBL_MYSQL_DATABASE=sesstbl_verify" "SESSTBL_MYSQL_USERNAME=${USER_NAME}" "SESSTBL_MYSQL_PASSWORD=${PASS}"
+
 # J330 -- THE EXCHANGE-DIFFERENCE PAYMENT-REQUEST TABLE, ADDED 2026-12-05. SIBLING OF THE COD
 # SCRIPT ABOVE, AND THE SAME ARGUMENT FOR BEING A SCRIPT: the suite never runs this migration
 # against a server whose table already exists, and SQLite cannot observe a type at all.
