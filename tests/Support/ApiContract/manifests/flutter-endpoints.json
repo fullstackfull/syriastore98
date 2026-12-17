@@ -547,6 +547,16 @@
             "field": "orderPickListUrl",
             "path": "/orders/pick-list",
             "commented": false
+        },
+        {
+            "field": "merchantReleaseNotesUrl",
+            "path": "/merchant-release-notes",
+            "commented": false
+        },
+        {
+            "field": "myFeaturesUrl",
+            "path": "/my-features",
+            "commented": false
         }
     ],
     "fragments": [

@@ -38,7 +38,7 @@ it is better than the web panel.
 
 ## 2. The shared API surface
 
-**109 endpoint fields** are declared in `lib/utils/base_api.dart` — **108 the app calls and 1
+**111 endpoint fields** are declared in `lib/utils/base_api.dart` — **110 the app calls and 1
 commented out** — all under `routes/api.php`'s single `Route::prefix('admin')->as('admin.')->group(...)`
 declaration. The storefront API (`api/{slug}/...`)
 is called by **no client in either repository**.
@@ -140,6 +140,35 @@ paragraph named as missing already existed.*
 MariaDB 10.11.14 before the write doors were declared: **18 checks / 0 failures** and **16 checks /
 0 failed**, exit 0, with the row lock observed blocking, the conditional decrement affecting zero
 rows behind a committed writer, and the derived default never rising.
+
+**109 -> 111 on 2026-12-16 (`GAP-1045`), AND THE SERVER ROUTE COUNT MOVES WITH IT —
+`server-api-routes.json` 231 -> 233**, so by the rule this section established, these are new
+SURFACES rather than new callers. The two constants are `merchantReleaseNotesUrl`
+(`GET /merchant-release-notes`, ruling `J46`) and `myFeaturesUrl` (`GET /my-features`, ruling
+`J47`), each spelled exactly as its web twin. `routes/api.php` held **zero** release-note and
+**zero** feature-availability routes before this change — measured by grep over the whole file —
+while `routes/web.php` has shipped `merchant.release_notes` and `merchant.features` since the
+`J46`/`J47` work of 2026-12-02, so an operator could publish what the product now does and every
+app-only merchant would read nothing at all.
+
+**`GAP-1045` NAMES THREE SURFACES AND THIS DELTA IS TWO, WHICH IS WORTH SAYING HERE RATHER THAN
+LEAVING A READER TO WONDER WHICH ONE WAS DROPPED.** The third — the audience-targeted maintenance
+announcements of ruling `J45` — was already closed on BOTH halves: `announcementsUrl` entered this
+manifest with `SUPPORT-002`, the app has carried `announcement_screen` since, and
+`MerchantAnnouncements::feed()` has matched the audience through `AnnouncementAudience::reaches()`
+since the `GAP-1300` fix. Measured and left alone rather than built twice; the gap row is corrected
+in `MASTER-PLAN-GAP-REGISTER.md` in the same change.
+
+**BOTH ARE READ-ONLY GETS AND THAT IS NOT A DEFERRAL.** Neither surface has a write on the web
+either: a merchant cannot dismiss, acknowledge or hide a release note, because what the platform
+told its merchants and when is the record somebody asks for afterwards; and availability is the
+operator's decision, so a control implying a merchant could opt in would be a worse answer than
+none. **Neither constant is parameterised** — both take `?lang=` as a query value, which
+`ContractChecker::resolve()` never sees, so the paths resolve exactly and the payloads are pinned by
+`Gap1045ReleaseNotesAndFeaturesContractTest`. **Neither sends a store id**, and for `my-features`
+that is a security property rather than a convenience: availability IS per store and the server
+resolves it from the authenticated principal, so a store id the phone could pass would be another
+tenant's availability — a tenant breach and the targeting disclosure `J47` forbids, in one request.
 
 **WHAT IS STILL NOT PUBLISHED, and this one IS a scope decision:** no stocktake and no adjustment.
 Both change `products.product_stock` — HOW MANY units there are rather than WHERE they are — which

@@ -717,6 +717,60 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . 'refused rather than served store 1 with a decoy tenant burning id 1, and no money '
                 . 'travels on the wave -- pinned as an ABSENCE by the contract suite.',
         ],
+        'merchant-release-notes' => [
+            'file' => 'tests/Feature/Support/Gap1045MerchantSurfaceApiTest.php',
+            'class' => \Tests\Feature\Support\Gap1045MerchantSurfaceApiTest::class,
+            'verdict' => 'test_an_unpermissioned_staff_member_of_the_store_is_admitted_to_both_new_doors',
+            'owner' => 'test_the_owning_merchant_is_served_the_published_release_note',
+            'tenancy' => 'test_two_merchants_of_two_stores_receive_identical_release_notes',
+            'reason' => '2026-12-16. `GAP-1045` / `J46` -- the merchant-readable release notes, which '
+                . 'shipped on the web and had no `api/admin` door, so an operator could publish what '
+                . 'the product now does and every app-only merchant would read nothing. Added long '
+                . 'after the four censuses were written, which is why it lands here. THE VERDICT IS '
+                . 'UNGATED AND THAT IS THE DECISION, not an oversight: the handler gates on '
+                . '`instanceof User` alone because `MerchantReleaseNotesController` does, so a '
+                . 'merchant\'s STAFF read what changed in the product too -- a Laratrust permission '
+                . 'would be a DIFFERENT gate rather than a safer one, since a merchant mints their '
+                . 'own roles through the product and `isAbleTo()` alone refuses the platform '
+                . 'operator. The tenancy leg is an EQUALITY rather than a refusal: '
+                . '`platform_release_notes` has no `store_id` and no audience at all (that is '
+                . '`ReleaseNotes`\' reading of `J47`, and `J345` is the owner question about '
+                . 'changing it), so there is no per-tenant channel for a refusal to protect and a '
+                . 'DIFFERENCE between two principals would be the finding. Its non-empty premise is '
+                . 'load-bearing for the reason `help-topics` records: two refusals are identical '
+                . 'too. Beyond the three: a draft and a withdrawn note never travel (asserted '
+                . 'against a published control, so an empty answer cannot satisfy it), a shopper\'s '
+                . 'and a driver\'s token are both refused -- both pass `custom.auth` while '
+                . '`auth(\'web\')` stays null -- and every refusal is a 200 with `status: 0`, '
+                . 'pinned by the contract suite because the shipped app force-logs-out on any 401.',
+        ],
+        'my-features' => [
+            'file' => 'tests/Feature/Support/Gap1045MerchantSurfaceApiTest.php',
+            'class' => \Tests\Feature\Support\Gap1045MerchantSurfaceApiTest::class,
+            'verdict' => 'test_an_unpermissioned_staff_member_of_the_store_is_admitted_to_both_new_doors',
+            'owner' => 'test_the_owning_merchant_is_served_their_own_availability',
+            'tenancy' => 'test_each_tenant_reads_its_own_availability_and_cannot_ask_for_anothers',
+            'reason' => '2026-12-16. `GAP-1045` / `J47` -- the merchant\'s accurate feature '
+                . 'explanation, the second surface of the same gap and the same slice as '
+                . '`merchant-release-notes` above. THE VERDICT IS UNGATED for the identical reason '
+                . 'and is shared with that entry: one case drives both doors with one unpermissioned '
+                . 'staff principal, because they have one gate. **THE TENANCY LEG IS THE OPPOSITE '
+                . 'SHAPE TO ITS SIBLING\'S AND THAT IS THE WHOLE DIFFERENCE BETWEEN THE TWO DOORS**: '
+                . 'availability IS per store, so what honesty demands here is a DIFFERENCE -- the '
+                . 'targeted store is told it has the feature and an untargeted one is told it does '
+                . 'not, with the feature DISCLOSED to both so the two answers are comparable -- and '
+                . 'then that the difference is driven by the PRINCIPAL. The same request carrying '
+                . 'the other tenant\'s id in `?store_id=` and in `?store=` answers identically; the '
+                . 'store comes from `MerchantFeatureAvailabilityController::availabilityStoreIdFor()'
+                . '`, the web twin\'s own predicate promoted to `public static` in this change so '
+                . 'its three limbs are not restated beside it. Beyond the three: an operator with no '
+                . '`current_store` reads the EMPTY list rather than store 1\'s (`getCurrentStore()` '
+                . 'answers the literal 1 for such a principal, and the case asserts a store 1 exists '
+                . 'so it cannot pass for the wrong reason), an undisclosed flag is invisible, and '
+                . 'the payload carries no `key`, `label`, bucket or percentage -- asserted over the '
+                . 'ENCODED body by the contract suite, because a nested key hides from '
+                . '`array_keys()`.',
+        ],
     ];
 
     /* --------------------------------------------------------------------------------------- */

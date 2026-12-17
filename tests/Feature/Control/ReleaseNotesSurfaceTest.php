@@ -629,6 +629,24 @@ class ReleaseNotesSurfaceTest extends SecurityTestCase
             'ReleaseNotes',
             'ReleaseNotes::published',
         ],
+
+        /*
+         * THE MERCHANT'S SECOND DOOR, ADDED 2026-12-16 FOR `GAP-1045`: the Flutter admin app.
+         *
+         * `GAP-1045` recorded this surface as web-only — *"`routes/api.php`'s `admin` group is
+         * untouched by that work"* — so an operator could publish what the product now does and
+         * every app-only merchant would read nothing. `GET api/admin/merchant-release-notes` is the
+         * door, and it is declared here with the SAME single entry point the web door has, which is
+         * the whole reason this census exists: `J45` cost a commit because an audience was built
+         * into one of three readers of its table and the other two leaked.
+         *
+         * `MERCHANT_FACING` below carries it too, so the `published()`-only property is asserted
+         * for this door as well and not merely declared here.
+         */
+        'app/Http/Controllers/Api/MerchantReleaseNotesApiController.php' => [
+            'ReleaseNotes',
+            'ReleaseNotes::published',
+        ],
     ];
 
     /** The names by which this store can be reached, including the one a future model would use. */
@@ -641,8 +659,11 @@ class ReleaseNotesSurfaceTest extends SecurityTestCase
     /** The only entry point a merchant-facing file may call: it excludes drafts. */
     private const MERCHANT_READABLE = ['ReleaseNotes::published'];
 
-    /** The declared files that serve a MERCHANT. */
-    private const MERCHANT_FACING = ['app/Http/Controllers/MerchantReleaseNotesController.php'];
+    /** The declared files that serve a MERCHANT — the panel screen and, since `GAP-1045`, the app. */
+    private const MERCHANT_FACING = [
+        'app/Http/Controllers/MerchantReleaseNotesController.php',
+        'app/Http/Controllers/Api/MerchantReleaseNotesApiController.php',
+    ];
 
     #[Test]
     public function test_only_declared_files_reach_the_release_note_store(): void
