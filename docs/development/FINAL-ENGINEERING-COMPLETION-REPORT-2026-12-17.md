@@ -888,8 +888,13 @@ verifications |` row had become false. It had not: the row is true of `a5e864f02
 action is to add the later reading beside it rather than to edit a measurement out from under its
 own anchor.
 
-Read on 2026-12-17 against `614e9c235`: **13 check runs — 7 success, 2 failure, 3 in_progress
-(both REQUIRED `Tests` jobs and the Merge-base regression gate), 1 queued (Browser checks)**.
+Read on 2026-12-17 against `614e9c235`, then re-read once the queue drained: **13 check runs —
+8 success, 2 failure, 3 still in_progress** (both REQUIRED `Tests` jobs and the Merge-base
+regression gate, which carry the 89-minute Feature suite). The first reading of this line said
+*7 success … 1 queued (Browser checks)*; Browser checks then completed **success**, so the
+figure is quoted from the later read and the earlier one is kept here because the difference is
+a queue draining, not a result changing. **Of the ten that completed, exactly one is a genuine
+automated failure, and this commit fixes it.**
 
 | conclusion | check | disposition |
 |---|---|---|
