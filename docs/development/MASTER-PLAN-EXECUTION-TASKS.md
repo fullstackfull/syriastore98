@@ -102,11 +102,11 @@ T02 are complete — do not pre-expand the whole plan (that is the broad audit t
 
 | ID | Phase | Family / where to read | Status | Scoped next slice / blocker |
 |----|-------|------------------------|--------|----------------|
-| T03 | 02→04 | Merchant/commerce residuals — `PHASE-02-COVERAGE-AUDIT-2026-10-25.md`, gap register RET/INV | TODO | **E14 cancel-door stock-restore SET-drift census** — new `tests/Unit/Commerce/CancelDoorStockRestoreCensusTest.php` pinning the set of `delivered_status=2` stock-restore writers = {6 `RestoresCancelledOrderStock` trait users} ∪ {`OrderReplacement::cancelAndReplace`}. No app change; comment-stripped source census. Lowest risk |
+| T03 | 02→04 | Merchant/commerce residuals — `PHASE-02-COVERAGE-AUDIT-2026-10-25.md`, gap register RET/INV | TODO | ~~E14 stock-restore census~~ **PIVOTED OFF** — measured 2026-12-17: the cancel path routes most handlers through `Order::order_status_change()` (one `delivered_status=2` write at `Order.php:1112`) with two direct-write branches in `DashboardController` (`:9262`/`:9280`, each paired with a restore call `:9264`/`:9282`); a robust set-census would need method-level brace-walking (the documented census trap) for low value, and the money path is already pinned by `MerchantCancelRestockTest`, `CancellationLedgerSemanticsTest`, the trait's marker design and `OrderReplacementTest` (`LINE_STOCK_CARRIED` sole producer). **Next T03 slice: pick a surface-bearing merchant residual from the audit's 31 missing rows** |
 | T04 | 2.5 | Premium UI — `docs/development/phase-2.5/` (34/52 verified); automated visual verification only | TODO | **P2.5-F-02** next merchant-surface composition redesign (shipping/shipping-zone twin or warehouses/stock) — Laravel only; reuse `resources/views/components/ss/*`, `store-syria-premium-merchant.css`; composition+render+mutation-roster tests. (human visual acceptance deferred — automated checks in scope) |
 | T05 | 03 | Storefront themes/editor/checkout — `PHASE-03-M2-PREMIUM-STOREFRONTS.md`; 23/38 verified | TODO | **CUST-005** no-script storefront review/question submission — copy `FavouriteController::toggle()` forwarding-door + flash; reuse `ApiController::add_review()`/`ProductQuestionController`; server-rendered `<form>` + en/ar; Feature test mirroring `ShopperFavouritesWithoutJavascriptTest` |
 | T06 | 03 | Official website + bilingual docs center — `DocumentationCorpusLinkTest`, CMS/WorkDo | TODO | **P03-D-02** bilingual (AR+EN) article pair in a non-money docs category (`resources/docs/{en,ar}/15-other-sales-channels`); 2 Markdown files only, gated by existing `DocumentationLibraryTest`/`DocumentationCorpusLinkTest` |
-| T07 | 04 | Commerce residuals — gap register RET/INV/PRICE families; 28/55 verified | TESTING | **PRICE-006** `GET api/admin/product-price-explanation` read door — DONE in worktree agent `a7e425fb503c32822`, commit `cbf274409` (unpushed), 24+163 green, self-reviewed clean. Integrating onto main branch |
+| T07 | 04 | Commerce residuals — gap register RET/INV/PRICE families; 28/55 verified | **DONE** | **PRICE-006** `GET api/admin/product-price-explanation` read door — merged `5407023c5`, tenant-authz-reviewer CLEAN, re-verified on merged tree. Next T07 slice: another INV/PRICE read-door or its Flutter half |
 | T08 | 05 | Marketing — recovered Marketing decision IDs, loyalty/VIP/referral/segmentation/recovery/campaign | TODO | **MKT-007** `GET api/admin/recovery-queue` read door — reuse `MarketingRecoveryCandidate::forStore()` + `RecoveryCandidates`; NO send control; + Flutter screen |
 | T09 | 05 | Analytics — merchant-facing reports/filters/exports/mobile; not internal counters | **DONE** | ANA-002 order-status full-stack (see §T09 above). Next: ANA report-export or filter-preset parity |
 | T10 | 06 | SaaS subscription/billing/entitlement/plan/platform ops | TODO | **SAAS-001** `GET api/admin/subscription-invoices` (+ `/{number}`) read door — reuse `SubscriptionInvoices::forMerchant($ownerId, issueMissing:false)`/`find`; no write on GET; + Flutter screen |
@@ -119,6 +119,15 @@ T02 are complete — do not pre-expand the whole plan (that is the broad audit t
 
 ## Completed (newest first)
 
+- **T07 (PRICE-006) — price-explanation preview admin-API read door.** Laravel `5407023c5`
+  (integrated from worktree agent `a7e425fb503c32822`'s `cbf274409`): `GET
+  api/admin/product-price-explanation` mirroring the web `product-price-explanation/{id}` preview,
+  reusing `PriceExplanation::forProduct()` verbatim — operator-first → `Manage Products` → store
+  from principal → the product's own `store_id` predicate (Product/ProductVariant carry no scope),
+  strict `filter_var` id, variant-belongs-to-product check, never-401, no money written. Read door
+  10 + contract 4 + verdict-coverage census + 50 route/behavioural/never-401 censuses green on the
+  merged tree; manifests regenerated (server 238→239, flutter stays 116 — no Flutter constant this
+  slice). **tenant-authz-reviewer CLEAN point-by-point.** No Flutter half yet (API-only slice).
 - **T09 (ANA-002) — order-status analytics admin journey (full-stack).** Laravel `dab0bd196`
   (shared reader `OrderStatusAnalytics::countsFor()` that the web `showOrderStatusReport` now
   delegates to — one engine — plus `GET api/admin/order-status-report` authorising with the web
