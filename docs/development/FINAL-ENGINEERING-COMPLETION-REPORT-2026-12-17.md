@@ -3,6 +3,17 @@
 **Date:** 2026-12-17 · **Laravel head:** `84d152ee7` (`claude/admiring-goldberg-74e7u4`) ·
 **Flutter head:** `f307771` (`claude/admiring-goldberg-74e7u4`)
 
+> **PUBLICATION STATE IN THIS REPORT IS SUPERSEDED (account transfer, 2026-12-17, later the same day).**
+> §6's table still reads *"Laravel remote tip `a5e864f02` — 86 commits behind"* and *"Flutter … four
+> commits unpushed"*, and §10's risk table still carries **P1 — *"Both repositories refuse `git push`
+> with HTTP 403"***. Those were true of the heads and the hour they name, and they are kept for that
+> reason — but **every one of them is now false**: GitHub was reconnected, the owner authorised the
+> push, and **both repositories are fully published with zero unpushed commits** (Laravel
+> `20afc50d3`, Flutter `f307771`, both verified by `git ls-remote`). **Nothing in this report is
+> evidence about publication state any more; read `docs/development/PROJECT-STATE.md`'s top block
+> instead.** Every ENGINEERING figure below is unaffected — each is anchored to a named head, which
+> is why the heads are named.
+
 **FOUR heads are named in this report and conflating them would make several figures wrong, so every
 figure says which one it belongs to.** In order:
 

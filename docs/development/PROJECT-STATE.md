@@ -8,7 +8,44 @@
 > - **NEXT EXECUTABLE ACTION:** a human must (1) add the standalone PR-body line `SECURITY-DIFF-REVIEW: completed` on #144 and (2) perform the independent financial review (pricing engine, midtrans rail, loyalty spend); then execute the authorized **merge-commit of #144 → `main`** (CI green + both human gates). Fix-forward any required check that regresses — never force-push, never self-attest a human gate. After the main merge, apply the requirement-matrix promotions the merge supports (**the verified figure is NOT restated here any more — read the one test-asserted sentence, `Current figures (gate-enforced): …`, and do NOT bump it without per-row evidence.** This bullet carried **218 of 394 verified** until 2026-12-16, and **209 of 406** before 2026-12-13: stale twice, in the first sentence a transferred session reads. `MatrixVerifiedFigureIsNotRestatedTest` now refuses the restatement itself rather than waiting for it to rot again) and deliver the final closure. Production-only items (midtrans go-live J261, SUPPORT-004 enforcement flip, `price_lists` production migration, APP_KEY rotation / incident #120) stay owner/production. **The 2026-12-13 block immediately below supersedes this bullet's
 > description of WHAT IS MERGED: #144's head is not the delivered work.**
 >
-> ### NEXT EXECUTABLE ACTION (2026-12-17, LATER — THE PUSH WENT THROUGH. Read THIS block first)
+> ### ACCOUNT TRANSFER — 2026-12-17, FINAL. **BOTH REPOSITORIES ARE FULLY PUSHED. READ THIS BLOCK FIRST.**
+>
+> **THE BLOCK BELOW IS STALE IN ITS TWO LOAD-BEARING CLAIMS, AND IT IS STALE BECAUSE THE OWNER
+> REVOKED THE INSTRUCTION IT RESTS ON** — *"اكمل العمل واحفظ بالجلسه لاحقا نقوم بالرفع"* was superseded
+> by an explicit **IMMEDIATE PUSH AND ACCOUNT TRANSFER** authorisation. So (a) the Laravel remote tip
+> is **no longer `614e9c235`**, and (b) *"what is local is local by the owner's own instruction"* no
+> longer describes anything — **nothing is local.** A session acting on that paragraph would look for
+> unpushed commits and find none, which is the third consecutive handoff block whose first claim about
+> publication state rotted within a day. **So do not read a publication claim here as current: measure
+> it.** `git rev-list --count origin/<branch>..HEAD` in each checkout, and `git ls-remote origin` for
+> the remote head. That is why no count or diffstat is quoted in this block either.
+>
+> **Laravel — `fullstackfull/syriastore98`.** Branch **`claude/admiring-goldberg-74e7u4`**, remote head
+> **`20afc50d3`**, equal to local HEAD; **zero unpushed**, worktree clean, verified by `git ls-remote`.
+> `origin/main` is `43489a874` and is NOT a release. PR **#154** carries the branch.
+>
+> **Flutter — `fullstackfull/StoreSyria_app98`.** Branch **`claude/admiring-goldberg-74e7u4`**, remote
+> head **`f307771`**, equal to local HEAD; **zero unpushed** on every local branch (`git log --branches
+> --not --remotes` is empty, the two `lane/*` branches included), worktree clean. `origin/main` is
+> `861085b`, five behind, fast-forward clean. PR **#13** carries the branch. **The merge is the owner's.**
+>
+> **NOTHING ENGINEERING BLOCKS EITHER MAIN MERGE, AND NOTHING HERE MAY MOVE IT.** Two human gates,
+> unchanged, and no assistant may tick, record or merge past either: **H1** the security-diff review
+> (the standalone PR-body line `SECURITY-DIFF-REVIEW: completed`, written by a human) and **H2** the
+> independent financial review (pricing engine, midtrans rail, loyalty spend). Production-only items
+> stay with the owner: midtrans go-live `J261`, the `SUPPORT-004` enforcement flip, the `price_lists`
+> production migration, the APP_KEY rotation and incident #120.
+>
+> **Where the next account starts.** Read, in order: this file; `docs/development/REMAINING-ACTION-REGISTER.md`
+> (the actionable queue); `docs/development/MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` (the gate-enforced
+> figures — do **not** restate them, `MatrixVerifiedFigureIsNotRestatedTest` refuses it);
+> `docs/development/MASTER-PLAN-GAP-REGISTER.md`; `docs/development/master-plan/` (base plan, amendments,
+> `DECISION-ID-REGISTER.md`); `docs/development/FINAL-ENGINEERING-COMPLETION-REPORT-2026-12-17.md`.
+> The four blocking gates were measured on `84d152ee7`; the commits above it change documents, tools and
+> tests only. **Re-measure rather than quoting** — one `php artisan test` per worktree, and the session's
+> bash cgroup, not `free -m`, is the ceiling that kills a long run.
+>
+> ### NEXT EXECUTABLE ACTION (2026-12-17, LATER — THE FIRST PUSH WENT THROUGH. **SUPERSEDED: its remote tip and its 'what is local is local' paragraph are both stale; read the block ABOVE first**)
 >
 > **THE BLOCK BELOW IS NOT MERELY SUPERSEDED, IT IS FALSE ON ITS FIRST CLAIM, AND THAT CLAIM IS THE
 > ONE A TRANSFERRED SESSION ACTS ON.** It opens *"Integration branch `claude/admiring-goldberg-74e7u4`,
