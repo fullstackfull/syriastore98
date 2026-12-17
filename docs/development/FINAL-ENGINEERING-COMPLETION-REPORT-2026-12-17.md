@@ -47,7 +47,11 @@ execute, and the remainder is named row by row.** Specifically:
   without anybody telling the matrix, which is what §4.2 measures, and the capture pass is what closed
   it. The matrix's own reconciliation cells record the round trip.
 - The work this execution actually produced was **defect closure and instrument repair**, which lives
-  in a different ledger — `MASTER-PLAN-GAP-REGISTER.md`, 619 rows — and in the test suites.
+  in a different ledger — `MASTER-PLAN-GAP-REGISTER.md` — and in the test suites. **Its row count is
+  not restated here:** this line said **619** and four rows were added on the day it was published
+  (`GAP-1430`, `GAP-1435`, `GAP-1436`, `GAP-1437`). The register states its own total, and
+  `GapRegisterConsistencyTest` asserts it; a second copy here would be an unguarded duplicate, which
+  is the hazard this report spends §4.2 describing.
 - **173 of 394 requirements are still not VERIFIED COMPLETE.** Of those, **39 are explicitly deferred,
   blocked, owner-decision or out-of-scope**, and **134 are the engineering-shaped remainder** (111
   PARTIALLY IMPLEMENTED + 23 IMPLEMENTED — VERIFICATION INCOMPLETE).
