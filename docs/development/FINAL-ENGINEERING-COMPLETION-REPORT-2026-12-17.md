@@ -806,15 +806,21 @@ first time, and the capture pass that followed produced:
 
 ## 6. Integration state and commit hashes
 
-Measured on `84d152ee7`, before the commits that carry this report. **TWO commits sit above that
-head, not one, so every "behind" figure in this table is two larger than it reads — 86 becomes
-**88** — and they are named rather than folded in:** `893c89ff1` (the architecture generator, the
+Measured on `84d152ee7`, before the commits that carry this report. **The closure commits sit above that head and
+every "behind" figure in this table is correspondingly larger; THE TOTAL IS DELIBERATELY NOT GIVEN
+HERE, because a figure that counts its own publication is wrong again the moment it is committed.
+`git rev-list --count origin/claude/admiring-goldberg-74e7u4..HEAD` is the authority. The commits
+are named instead:** `893c89ff1` (the architecture generator, the
 §3 gate entry, the §5 figure deletion and four register rows) and `e8d98f959` (this report and the
-three closure documents). **The first draft of this very paragraph said *one*, because it was
-written when only the report commit was foreseen and the generator work was then published ahead
-of it** — which is the self-counting-table hazard the sentence was warning about, arriving in the
-sentence that warns about it. A table that silently counts its own publication is what this
-project calls an unguarded copy; so is one that counts it once when it happened twice.
+three closure documents). **THIS PARAGRAPH WAS WRONG TWICE BEFORE IT WAS RIGHT, AND BOTH
+FAILURES ARE THE SAME ONE.** Its first draft said *one* commit, written when only the report commit
+was foreseen; the generator work was then published ahead of it, making the true figure **two**. The
+correction to *two* named the right commits and quoted **88** — and the commit that CARRIED that
+correction made it **89**. So the figure was wrong, then wrong again by exactly the act of fixing it.
+That is the self-counting-table hazard the sentence was warning about, arriving twice inside the
+sentence that warns about it, and the resolution is this project’s own standing rule for a duplicated
+figure: **delete the copy, do not update it.** Nothing restates the count now, so nothing can go stale
+when the next commit lands.
 
 | | |
 |---|---|
