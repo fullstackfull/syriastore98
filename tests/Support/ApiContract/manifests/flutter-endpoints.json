@@ -567,6 +567,11 @@
             "field": "recordOrderExchangeUrl",
             "path": "/order-exchange",
             "commented": false
+        },
+        {
+            "field": "orderReturnsUrl",
+            "path": "/order-returns",
+            "commented": false
         }
     ],
     "fragments": [

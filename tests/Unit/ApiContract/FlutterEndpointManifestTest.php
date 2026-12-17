@@ -108,7 +108,7 @@ class FlutterEndpointManifestTest extends TestCase
     public function test_the_endpoint_count_is_the_measured_one(): void
     {
         $this->assertCount(
-            113,
+            114,
             $this->manifest()['endpoints'],
             /*
              * 92 -> 94 on 2026-11-27 [SUPPORT-002], and it was a REGENERATION rather than an
@@ -384,6 +384,24 @@ class FlutterEndpointManifestTest extends TestCase
              * id travels as `?order_id=` on the GET and in the POST BODY on the write, and
              * `ContractChecker::resolve()` sees neither -- which is why the row shape and the
              * never-401 refusal envelope are pinned by `OrderExchangeApiContractTest` instead.
+             *
+             * 113 -> 114 on 2026-12-17 [`RET-002`], and a REGENERATION rather than an edit:
+             * `php tests/Support/ApiContract/bin/generate-manifests.php --app-repo=<repo B>`
+             * against repo B on `claude/admiring-goldberg-74e7u4`.
+             *
+             * THE DELTA, one addition, a GET:
+             *     orderReturnsUrl   /order-returns   (the return-inspection worklist for the store)
+             *
+             * `server-api-routes.json` MOVES WITH THIS ONE -- 235 -> 236 -- so by the rule the deltas
+             * above wrote down, this is a new SURFACE rather than a new caller: `routes/api.php` held
+             * ZERO return-queue routes before this change, while `OrderReturnQueueController` and its
+             * web route have shown the return-inspection worklist since `RET-002`. A merchant holding
+             * only repo B could not work the return worklist from the counter.
+             *
+             * NOT PARAMETERISED, so the parameterised count stays at FOUR. The state, page and
+             * per-page travel as QUERY values (`?return_state=`, `&page=`, `&per_page=`), which
+             * `ContractChecker::resolve()` never sees -- the path resolves exactly, and the envelope
+             * and the no-money guarantee are pinned by `OrderReturnQueueApiContractTest` instead.
              */
             'flutter-endpoints.json no longer holds the expected number of endpoints. That is not automatically '
             . 'wrong -- repo B may legitimately have added or removed one -- but it must be a '
@@ -404,7 +422,7 @@ class FlutterEndpointManifestTest extends TestCase
         $hash = hash('sha256', json_encode($actual, JSON_UNESCAPED_SLASHES));
 
         $this->assertSame(
-            'cdee5aa29549be2afde63c011b9430df1a182962ad03ed9111c977876f942cfe',
+            '1bdbd2b744ad8680778ba5ebcb6868e6eaffeb5dd43a84bc3627a8c06709d9bb',
             $hash,
             "The committed field-to-path map has changed.\n\n"
             . "If you regenerated from repo B, this is expected: recompute the hash with\n"
