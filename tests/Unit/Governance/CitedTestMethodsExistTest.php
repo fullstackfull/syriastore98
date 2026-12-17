@@ -178,15 +178,27 @@ final class CitedTestMethodsExistTest extends TestCase
          * discharged by REWORDING rather than by renaming, because the sentence was about a method's
          * ABSENCE and a citation cannot say that. Eight sites in this corpus already read that way.
          */
-        [
-            'file' => 'docs/development/MASTER-PLAN-GAP-REGISTER.md',
-            'class' => 'CustomerJourneyTest',
-            'method' => 'test_premise_the_admin_layout_name_is_shadowed_by_the_stylique_theme',
-            'why' => 'SENSE INVERTED. GAP-265 says the pin "asserts 500 without the reset and 200 '
-                . 'with it"; the live case is named `..._is_no_longer_shadowed_by_a_theme` and '
-                . 'asserts the collision is FIXED, so the row may no longer be OPEN. Phase 03 / '
-                . 'theme work owns it, as the row itself says.',
-        ],
+        /*
+         * DELETED 2026-12-17, by the integrator who amended `GAP-265`. The entry read "SENSE
+         * INVERTED" and named the class `CustomerJourneyTest` and, separately, a premise about the
+         * admin layout name being shadowed by the stylique theme -- a method that was renamed on
+         * 2026-11-26 by `ec7fc5d12`, which also INVERTED its sense. The live case asserts the
+         * closure and is named for no longer being shadowed.
+         *
+         * The deletion is this gate's own prescribed remedy, taken in the same change as the
+         * correction: the register row was rewritten to record the closure, so the citation left
+         * the corpus and the declaration ABOUT that citation stopped being true. The both-directions
+         * assertion below then required it to go, and said so in a red run before this comment
+         * existed -- which is the cheapest demonstration that the second direction works. It is the
+         * THIRD entry discharged this way, and all three were discharged by correcting the cited
+         * document rather than by renaming anything here.
+         *
+         * Worth carrying: the entry's `why` was a useful finding and not merely a stale key. It
+         * said the row "may no longer be OPEN", eleven days before anyone acted on it, and it was
+         * right -- the row had been stale for twenty-one days. A declaration that records WHY a
+         * citation is stale can outlive the citation as a lead; this one dispatched the amendment
+         * that deleted it.
+         */
         [
             'file' => 'docs/development/MASTER-PLAN-GAP-REGISTER.md',
             'class' => 'MerchantJourneyTest',
