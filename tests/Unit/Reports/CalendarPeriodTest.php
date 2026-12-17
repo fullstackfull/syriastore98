@@ -222,4 +222,143 @@ class CalendarPeriodTest extends TestCase
             'the production call passes no timestamp, so the default must be the real clock');
         $this->assertSame(CalendarPeriod::lastMonthLabel(time()), CalendarPeriod::lastMonthLabel());
     }
+
+    // ---------------------------------------------------------------- the picked-day arm
+
+    /**
+     * A FIXED REFERENCE DAY, so every expectation below is a literal rather than a re-derivation
+     * of the thing under test. 17 December 2026, 12:00 UTC.
+     */
+    private const REF = 1797508800;   // 2026-12-17T12:00:00Z -- MEASURED with date(), not computed:
+                                      // the first value written here was 1797854400, which is 21 December, and the
+                                      // premise case below caught it on the first run. Four days, and every
+                                      // REF-dependent expectation would have agreed with itself.
+
+    /**
+     * EVERY PARSEABLE INPUT RESOLVES TO WHAT THE OLD EXPRESSIONS PRODUCED. This is the
+     * behaviour-preservation half, and it is first because the fix is only safe if this holds:
+     * `date('Y-m-d', strtotime($x))` for a real date is exactly what `pickedDays()` returns.
+     *
+     * @dataProvider parseableInputs
+     */
+    public function test_a_parseable_date_resolves_exactly_as_the_bare_expression_did(
+        string $raw, string $from, string $to, bool $isRange
+    ): void {
+        $picked = CalendarPeriod::pickedDays($raw, self::REF);
+
+        $this->assertSame(
+            ['from' => $from, 'to' => $to, 'isRange' => $isRange],
+            ['from' => $picked['from'], 'to' => $picked['to'], 'isRange' => $picked['isRange']],
+            "pickedDays('{$raw}') does not resolve to the window the bare strtotime() pair gave."
+        );
+        $this->assertFalse($picked['fellBack'],
+            "pickedDays('{$raw}') reported a fall-back for an input that names a real day.");
+    }
+
+    public static function parseableInputs(): array
+    {
+        return [
+            'a single date' => ['2026-03-15', '2026-03-15', '2026-03-15', false],
+            'a two-part range' => ['2026-03-01 to 2026-03-10', '2026-03-01', '2026-03-10', true],
+            'a one-day range' => ['2026-03-04 to 2026-03-04', '2026-03-04', '2026-03-04', true],
+            'a range across a year' => ['2025-12-31 to 2026-01-01', '2025-12-31', '2026-01-01', true],
+            'a padded single date' => ['  2026-03-15  ', '2026-03-15', '2026-03-15', false],
+            'a leap day' => ['2028-02-29', '2028-02-29', '2028-02-29', false],
+        ];
+    }
+
+    /**
+     * THE THREE SHAPES THAT WERE A 500 OR A 1970 WINDOW. Each must now resolve to the reference
+     * day, which is the day the label names -- see `pickedDaysLabel()`.
+     *
+     * @dataProvider degradingInputs
+     */
+    public function test_an_input_that_names_no_day_degrades_to_today_and_says_so(mixed $raw): void
+    {
+        $picked = CalendarPeriod::pickedDays($raw, self::REF);
+
+        $this->assertSame(['2026-12-17', '2026-12-17'], [$picked['from'], $picked['to']],
+            'an input naming no parseable day must resolve to the reference day, not to 1 January '
+            .'1970 -- which is what `date(\'Y-m-d\', false)` gives and what the handlers used.');
+
+        $this->assertTrue($picked['fellBack'],
+            'the resolver must REPORT the fall-back, or the label cannot tell "no day was asked '
+            .'for" from "today was asked for" and the two will drift apart again.');
+    }
+
+    public static function degradingInputs(): array
+    {
+        return [
+            'absent' => [null],
+            'an empty string' => [''],
+            'whitespace' => ['   '],
+            'an array' => [['x']],
+            'a nested array' => [['from' => 'x', 'to' => 'y']],
+            'an integer' => [20260315],
+            'a bare word' => ['rubbish'],
+            'a bool' => [true],
+        ];
+    }
+
+    /**
+     * THE MALFORMED RANGE, whose variable-name mismatch was the 500 on three of five routes. Its
+     * START is taken for both ends -- the behaviour the two routes that never crashed already
+     * had, so this restores agreement rather than inventing a rule.
+     */
+    public function test_a_range_with_more_than_two_parts_takes_its_start_for_both_ends(): void
+    {
+        $picked = CalendarPeriod::pickedDays('2026-03-01 to 2026-03-02 to 2026-03-03', self::REF);
+
+        $this->assertSame(['2026-03-01', '2026-03-01'], [$picked['from'], $picked['to']]);
+        $this->assertFalse($picked['fellBack'], 'the start parsed, so this is not a fall-back.');
+    }
+
+    /** An unparseable END keeps the window on the day the caller did type, not out to today. */
+    public function test_an_unparseable_end_falls_back_to_the_start_and_not_to_today(): void
+    {
+        $picked = CalendarPeriod::pickedDays('2026-03-01 to ', self::REF);
+
+        $this->assertSame(['2026-03-01', '2026-03-01'], [$picked['from'], $picked['to']],
+            'a half-typed range must not silently widen to every day between the start and today.');
+    }
+
+    /**
+     * THE LABEL AND THE BOUNDS NAME THE SAME DAY, FOR EVERY SHAPE. This is the case that would
+     * have caught the original defect, and the one that catches an inverted fix: making the
+     * bounds honest while the label still read `date('d M Y', strtotime('rubbish'))` would put
+     * "01 Jan 1970" over today's figures.
+     *
+     * @dataProvider labelledInputs
+     */
+    public function test_the_label_names_the_window_the_bounds_cover(mixed $raw, string $expected): void
+    {
+        $picked = CalendarPeriod::pickedDays($raw, self::REF);
+
+        $this->assertSame($expected, CalendarPeriod::pickedDaysLabel($picked, 'Today'),
+            'the label and the bounds must come from the same call.');
+    }
+
+    public static function labelledInputs(): array
+    {
+        return [
+            'absent' => [null, 'Today (17 Dec 2026)'],
+            'an array' => [['x'], 'Today (17 Dec 2026)'],
+            'a bare word' => ['rubbish', 'Today (17 Dec 2026)'],
+            'a single date' => ['2026-03-15', '15 Mar 2026'],
+            'a range' => ['2026-03-01 to 2026-03-10', '01 Mar 2026 – 10 Mar 2026'],
+            'a one-day range' => ['2026-03-04 to 2026-03-04', '04 Mar 2026'],
+            'a malformed range' => ['2026-03-01 to 2026-03-02 to 2026-03-03', '01 Mar 2026'],
+        ];
+    }
+
+    /**
+     * THE PREMISE FOR THE REFERENCE DAY. `CalendarPeriod` takes a timestamp precisely because
+     * `Carbon::setTestNow()` does not move `date()` or `strtotime()` -- stated in this class's
+     * own docblock. If REF ever stops meaning 17 December 2026 every expectation above is wrong
+     * in the same direction and would still agree with itself.
+     */
+    public function test_the_reference_timestamp_is_the_day_the_expectations_assume(): void
+    {
+        $this->assertSame('2026-12-17', date('Y-m-d', self::REF));
+    }
 }

@@ -53,6 +53,27 @@ class ChartReportsSuiteReachabilityTest extends SecurityTestCase
         'reports.order.chart.data' => '/order-reports-chart-data',
     ];
 
+    /**
+     * EVERY HANDLER THAT READS `Date` ITSELF, which is a LARGER set than CHARTS above and is why
+     * the two lists are separate rather than one being extended. `CHARTS` is the three handlers
+     * whose `chart_data` period vocabulary this file bucket-tests; these five are the handlers
+     * whose fall-through arm parses `Date`, found by census rather than by memory -- twelve
+     * `strtotime($request->Date)` sites across `ReportController` (10) and `HomeController` (2).
+     *
+     * The twelfth pair belongs to `HomeController::best_selling_brand_chart()`, which NO route
+     * declares, so it is unreachable and is deliberately absent here rather than driven through a
+     * route that does not exist. Said out loud because an unrouted handler is exactly the kind of
+     * thing a later reader adds a route to without knowing it was left out of this list.
+     */
+    private const DATE_WINDOW_CHARTS = [
+        'reports.chart' => '/reports-chart',
+        'reports.order.chart' => '/order-reports-chart',
+        'reports.order.chart.data' => '/order-reports-chart-data',
+        'reports.category.order.chart' => '/category-order-reports',
+        'reports.brand.order.chart' => '/brand-order-reports',
+        'reports.product.order.chart' => '/product-order-reports',
+    ];
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -129,6 +150,125 @@ class ChartReportsSuiteReachabilityTest extends SecurityTestCase
                     .'a MySQL-only construct has probably come back into the handler.');
                 $this->assertIsArray($response->json(), $label.' did not answer JSON');
             }
+        }
+    }
+
+
+    // ------------------------------------------------------------- the `Date` arm's own inputs
+
+    /**
+     * `?Date[]=x` ANSWERED HTTP 500 ON ALL FIVE OF THESE ROUTES, and the reason it survived a
+     * review that was looking straight at it is worth stating: the F2 review guarded
+     * `ReportController::chartPeriodLabels()`, whose comment records that six handlers "stop
+     * answering 500 to this" -- and that is true of the LABEL helper and false of the ROUTE,
+     * because each handler's own data arm still did a bare `strtotime($request->Date)`.
+     * `strtotime(array)` is a TypeError in PHP 8, which `HandleExceptions` turns into a 500.
+     *
+     * So a fix can be real, its comment accurate about what it changed, and the route still
+     * broken -- which is why this case drives the ROUTE and asserts a STATUS, rather than
+     * calling the helper.
+     *
+     * Measured before the fix, 2026-12-17: 500 on all five. The three `CHARTS` routes are also
+     * covered by the period-vocabulary case above, which sends no `Date` key at all and so could
+     * never have caught this.
+     */
+    public function test_no_chart_handler_answers_500_to_a_date_that_is_not_a_string(): void
+    {
+        [$merchant, $store] = $this->merchantWhoMayRead();
+        $this->orderOn($store, now()->toDateTimeString(), 100);
+
+        $hostile = [
+            'an array' => ['Date' => ['x']],
+            'a nested array' => ['Date' => ['from' => 'x', 'to' => 'y']],
+            'an unparseable string' => ['Date' => 'rubbish'],
+            'an empty string' => ['Date' => ''],
+            'a range with three parts' => ['Date' => '2026-03-01 to 2026-03-02 to 2026-03-03'],
+        ];
+
+        foreach (self::DATE_WINDOW_CHARTS as $name => $path) {
+            foreach ($hostile as $what => $query) {
+                $response = $this->open($merchant, $path, $query);
+
+                $this->assertSame(200, $response->status(),
+                    $name.' answered '.$response->status().' to a Date that is '.$what
+                    .'. A report window the caller typed must degrade to a window, not to a '
+                    .'stack trace.');
+                $this->assertIsArray($response->json(), $name.' did not answer JSON for '.$what);
+            }
+        }
+    }
+
+    /**
+     * THE LABEL AND THE BOUNDS MUST NAME THE SAME DAY. With no `chart_data` and no `Date`,
+     * `chartPeriodLabels()` returns "Today (<d M Y>)" while the data arm computed
+     * `date('Y-m-d', strtotime(null))` -- which is `date('Y-m-d', false)`, i.e. **1 January
+     * 1970**. The card therefore said "Today", showed the four tiles, and rendered the empty
+     * state over a store with orders placed today.
+     *
+     * Measured 2026-12-17 before the fix: three orders dated today, `/reports-chart` with no
+     * query answered 200 with ZERO `<table>` elements and "No data for this period yet", while
+     * the same route with `Date=<today>` answered with two tables holding them. Same day, same
+     * data, opposite answers -- the difference being only whether the caller spelled the day out.
+     *
+     * This is the same class as GAP-223(a) in `ReportController` ("the card cannot name a month
+     * its figures do not cover"), one arm further down.
+     */
+    public function test_the_default_window_queries_the_day_its_label_names(): void
+    {
+        [$merchant, $store] = $this->merchantWhoMayRead();
+        $this->orderOn($store, now()->setTime(12, 0)->toDateTimeString(), 100);
+        $today = now()->toDateString();
+
+        /*
+         * EVERY arm, not just `reports_chart`. All six handlers take their LABEL from the one
+         * shared `chartPeriodLabels()`, so all six say "Today" for the default window; whether
+         * each one QUERIES that day is per-arm, and the sixth did not. See the class docblock's
+         * note on why a five-route list was itself a dangerous-spellings list.
+         */
+        foreach (self::DATE_WINDOW_CHARTS as $name => $path) {
+            $spelledJson = $this->open($merchant, $path, ['Date' => $today])->assertOk()->json();
+            $defaultJson = $this->open($merchant, $path)->assertOk()->json();
+            $spelled = (string) ($spelledJson['html'] ?? '');
+            $default = (string) ($defaultJson['html'] ?? '');
+
+            /* PREMISE: spelling today out reaches the order, so the comparison below is between two
+               answers about the same day and not between two empty ones. */
+            $this->assertGreaterThan(0, substr_count($spelled, '<table'),
+                $name.' PREMISE: even with today spelled out the card rendered no table, so this '
+                .'case cannot distinguish a window that disagrees with its label from one that has '
+                .'no data.');
+
+            $this->assertStringContainsString('Today', $default,
+                $name.' PREMISE: the default card no longer labels itself "Today"; re-point this '
+                .'case at whatever label the fall-through arm now claims.');
+
+            /*
+             * THE BUCKET LIST IS THE WINDOW, AND THE TABLE COUNT IS NOT -- measured, which is why
+             * both are asserted. `order_product_reports` answered `monthList` `["1-jan"]` with no
+             * query and `["17-dec"]` with today spelled out while rendering ONE table either way,
+             * so the table-count assertion below passed over a live 1970 window. The key is
+             * asserted PRESENT first because an absent key agrees with itself on both sides.
+             */
+            foreach (['spelled' => $spelledJson, 'default' => $defaultJson] as $which => $json) {
+                $this->assertArrayHasKey('monthList', $json,
+                    $name.' ('.$which.') returned no `monthList`, so this case cannot read the '
+                    .'window the arm actually queried. Name whatever key now carries the buckets.');
+                $this->assertNotSame([], $json['monthList'],
+                    $name.' ('.$which.') returned an EMPTY `monthList`; two empty bucket lists '
+                    .'agree with each other and prove nothing.');
+            }
+
+            $this->assertSame($spelledJson['monthList'], $defaultJson['monthList'],
+                $name.': the card labelled "Today" bucketed a DIFFERENT day than the same day asked '
+                .'for by name. The label and the query bounds are deriving the day from different '
+                .'places -- `strtotime(null)` and `strtotime(\'\')` are both 1 January 1970.');
+
+            $this->assertSame(
+                substr_count($spelled, '<table'),
+                substr_count($default, '<table'),
+                $name.': the card labelled "Today" rendered a different number of chart tables than '
+                .'the same day asked for by name.'
+            );
         }
     }
 

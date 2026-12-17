@@ -341,20 +341,21 @@ class ReportController extends Controller
             }
             $monthList = $month = $this->yearMonth();
         } else {
-            if (str_contains($request->Date, ' to ')) {
-                $date_range = explode(' to ', $request->Date);
-                if (count($date_range) === 2) {
-                    $form_date = date('Y-m-d', strtotime($date_range[0]));
-                    $to_date = date('Y-m-d', strtotime($date_range[1]));
-                } else {
-                    $start_date = date('Y-m-d', strtotime($date_range[0]));
-                    $end_date = date('Y-m-d', strtotime($date_range[0]));
-                }
-            } else {
-
-                $form_date = date('Y-m-d', strtotime($request->Date));
-                $to_date = date('Y-m-d', strtotime($request->Date));
-            }
+            /*
+             * GAP-1431. ONE CALL FOR THE BOUNDS AND THE LABEL. This arm used to be a bare
+             * `date('Y-m-d', strtotime($request->Date))` pair, which carried three defects:
+             * `strtotime(array)` is a PHP 8 TypeError (HTTP 500 on all five routes that read
+             * `Date`), a range of more than two parts assigned variable names the query below
+             * does not read (HTTP 500 on three of the five -- the 3-versus-2 split is what
+             * proved the cause), and an absent or unparseable value gave `date('Y-m-d', false)`,
+             * a window on 1 January 1970, under a card labelled "Today". All three measured
+             * 2026-12-17 against the live routes. `CalendarPeriod::pickedDays()` carries the
+             * full account and is the same expression `chartPeriodLabels()` names the window
+             * with, so the two cannot disagree again.
+             */
+            $pickedWindow = CalendarPeriod::pickedDays($request->input('Date'));
+            $form_date = $pickedWindow['from'];
+            $to_date = $pickedWindow['to'];
             $guest = Order::whereDate('order_date', '>=', $form_date)->whereDate('order_date', '<=', $to_date)->where('is_guest', '=', 1)->where('store_id', OperatorStoreSelection::reportStoreId())->count();
             $customer = Order::whereDate('order_date', '>=', $form_date)->whereDate('order_date', '<=', $to_date)->where('is_guest', '=', 0)->where('store_id', OperatorStoreSelection::reportStoreId())->count();
 
@@ -597,22 +598,21 @@ class ReportController extends Controller
          * and it is behaviour-preserving for every caller that sends a string, which is every
          * legitimate one. Shared by six handlers, so all six stop answering 500 to this.
          */
-        $rawInput = $request->input('Date');
-        $raw = is_string($rawInput) ? $rawInput : '';
-
-        if ($raw === '') {
-            return [__('Today') . ' (' . date('d M Y') . ')', __('Day')];
-        }
-
-        if (str_contains($raw, ' to ')) {
-            $parts = explode(' to ', $raw);
-            $from = date('d M Y', strtotime($parts[0]));
-            $to = date('d M Y', strtotime($parts[count($parts) > 1 ? 1 : 0]));
-
-            return [$from === $to ? $from : $from . ' – ' . $to, __('Day')];
-        }
-
-        return [date('d M Y', strtotime($raw)), __('Day')];
+        /*
+         * GAP-1431, THE OTHER HALF. Guarding this helper alone was not enough and the comment
+         * above says why it looked like it was: the five handlers' own data arms still parsed
+         * `Date` themselves, so the ROUTE kept answering 500 while this function was correct.
+         * Worse, fixing only the arms would have INVERTED the disagreement -- `strtotime('rubbish')`
+         * is also `false`, so a label computed separately would have read "01 Jan 1970" over
+         * today's figures. Both now come from one call.
+         */
+        return [
+            CalendarPeriod::pickedDaysLabel(
+                CalendarPeriod::pickedDays($request->input('Date')),
+                __('Today')
+            ),
+            __('Day'),
+        ];
     }
 
     /**
@@ -631,13 +631,23 @@ class ReportController extends Controller
      *
      * TWO DEGENERATE INPUTS, both of which must not become an exception:
      *
-     *   * an unparseable `Date` -- `strtotime('')` is `false` and `date('Y-m-d', false)` is
-     *     `1970-01-01`, so the handler queries a single day in 1970 while its label says "Today".
-     *     That is a real inconsistency, and it is NOT reachable through the shipped UI: the period
-     *     bar defaults to `selected => 'year'` and its date field defaults to `date('Y-m-d')`
-     *     (`components/ss/report-filter.blade.php`), so a preset always wins and the field is never
-     *     empty. Mirrored rather than corrected, because the ledger figure then REFUSES the 1970
-     *     window with its reason -- which surfaces the inconsistency instead of printing a zero.
+     *   * an unparseable or absent `Date`. THIS BULLET RECORDED THE DEFECT AND CHOSE TO MIRROR IT,
+     *     AND GAP-1431 CORRECTED IT AT SOURCE, SO THE MIRROR FOLLOWED. It read: `strtotime('')` is
+     *     `false` and `date('Y-m-d', false)` is `1970-01-01`, so the handler queries a single day
+     *     in 1970 while its label says "Today" -- *"a real inconsistency"*, mirrored rather than
+     *     corrected so that the ledger figure would REFUSE the 1970 window with its reason instead
+     *     of printing a zero. That was the right call while the handler kept the defect, and it is
+     *     the wrong one now: the handlers resolve through `CalendarPeriod::pickedDays()`, which
+     *     answers the day the label names, so there is no 1970 window left to surface and refusing
+     *     one would withhold a tile beside a chart that is showing the figures happily.
+     *
+     *     **THE RULE AT THE TOP OF THIS DOCBLOCK IS WHAT DECIDED IT** -- *"this mirrors the
+     *     handler's SQL"* -- so when the SQL was corrected the mirror had to move with it or
+     *     become the disagreement it exists to avoid. The mitigation this bullet relied on still
+     *     holds and is still worth knowing: the shipped period bar defaults to
+     *     `selected => 'year'` with a date field defaulting to `date('Y-m-d')`
+     *     (`components/ss/report-filter.blade.php`), so a preset always wins and the field is
+     *     never empty -- which is why the defect was route-reachable rather than user-reachable.
      *   * a range the picker sends backwards. `MetricWindow` throws when `from` is after `to`, so
      *     this returns null and the caller omits the tile. Swapping the bounds would invent a window
      *     the six tiles beside it are not answering.
@@ -677,16 +687,22 @@ class ReportController extends Controller
                 );
         }
 
-        $raw = (string) $request->Date;
+        /*
+         * GAP-1431. `(string) $request->Date` WAS THE SPELLING THAT ESCAPED THE CENSUS: the sweep
+         * that rewired the five data arms searched for `strtotime($request->Date)` and this site
+         * casts first, so it matched nothing and kept both defects -- "Array to string conversion"
+         * on `?Date[]=x` (measured: HTTP 500 on the two routes that reach this helper) and
+         * `count($parts) > 1` reading `$parts[1]` out of a three-part range, i.e. honouring a
+         * window the caller never asked for. One derivation now, for the bounds, the label and
+         * this mirror alike.
+         */
+        $picked = CalendarPeriod::pickedDays($request->input('Date'), $now);
+        $from = $picked['from'];
+        $to = $picked['to'];
 
-        if (str_contains($raw, ' to ')) {
-            $parts = explode(' to ', $raw);
-            $from = date('Y-m-d', strtotime($parts[0]));
-            $to = date('Y-m-d', strtotime($parts[count($parts) > 1 ? 1 : 0]));
-        } else {
-            $from = $to = date('Y-m-d', strtotime($raw));
-        }
-
+        /* UNCHANGED: a backwards range still yields no tile rather than a swapped window -- see
+           the second degenerate input above. `pickedDays()` preserves the order it was given
+           precisely so this decision stays here, where its reason is written down. */
         if ($from > $to) {
             return null;
         }
@@ -1455,20 +1471,21 @@ class ReportController extends Controller
             }
             $monthList = $month = $this->yearMonth();
         } else {
-            if (str_contains($request->Date, ' to ')) {
-                $date_range = explode(' to ', $request->Date);
-                if (count($date_range) === 2) {
-                    $form_date = date('Y-m-d', strtotime($date_range[0]));
-                    $to_date = date('Y-m-d', strtotime($date_range[1]));
-                } else {
-                    $start_date = date('Y-m-d', strtotime($date_range[0]));
-                    $end_date = date('Y-m-d', strtotime($date_range[0]));
-                }
-            } else {
-
-                $form_date = date('Y-m-d', strtotime($request->Date));
-                $to_date = date('Y-m-d', strtotime($request->Date));
-            }
+            /*
+             * GAP-1431. ONE CALL FOR THE BOUNDS AND THE LABEL. This arm used to be a bare
+             * `date('Y-m-d', strtotime($request->Date))` pair, which carried three defects:
+             * `strtotime(array)` is a PHP 8 TypeError (HTTP 500 on all five routes that read
+             * `Date`), a range of more than two parts assigned variable names the query below
+             * does not read (HTTP 500 on three of the five -- the 3-versus-2 split is what
+             * proved the cause), and an absent or unparseable value gave `date('Y-m-d', false)`,
+             * a window on 1 January 1970, under a card labelled "Today". All three measured
+             * 2026-12-17 against the live routes. `CalendarPeriod::pickedDays()` carries the
+             * full account and is the same expression `chartPeriodLabels()` names the window
+             * with, so the two cannot disagree again.
+             */
+            $pickedWindow = CalendarPeriod::pickedDays($request->input('Date'));
+            $form_date = $pickedWindow['from'];
+            $to_date = $pickedWindow['to'];
             $orders = Order::newSales();
             $orders->whereDate('order_date', '>=', $form_date)->whereDate('order_date', '<=', $to_date)->where('store_id', OperatorStoreSelection::reportStoreId());
             $orders = $orders->get();
@@ -2213,20 +2230,21 @@ class ReportController extends Controller
             }
             $monthList = $month = $this->yearMonth();
         } else {
-            if (str_contains($request->Date, ' to ')) {
-                $date_range = explode(' to ', $request->Date);
-                if (count($date_range) === 2) {
-                    $form_date = date('Y-m-d', strtotime($date_range[0]));
-                    $to_date = date('Y-m-d', strtotime($date_range[1]));
-                } else {
-                    $start_date = date('Y-m-d', strtotime($date_range[0]));
-                    $end_date = date('Y-m-d', strtotime($date_range[0]));
-                }
-            } else {
-
-                $form_date = date('Y-m-d', strtotime($request->Date));
-                $to_date = date('Y-m-d', strtotime($request->Date));
-            }
+            /*
+             * GAP-1431. ONE CALL FOR THE BOUNDS AND THE LABEL. This arm used to be a bare
+             * `date('Y-m-d', strtotime($request->Date))` pair, which carried three defects:
+             * `strtotime(array)` is a PHP 8 TypeError (HTTP 500 on all five routes that read
+             * `Date`), a range of more than two parts assigned variable names the query below
+             * does not read (HTTP 500 on three of the five -- the 3-versus-2 split is what
+             * proved the cause), and an absent or unparseable value gave `date('Y-m-d', false)`,
+             * a window on 1 January 1970, under a card labelled "Today". All three measured
+             * 2026-12-17 against the live routes. `CalendarPeriod::pickedDays()` carries the
+             * full account and is the same expression `chartPeriodLabels()` names the window
+             * with, so the two cannot disagree again.
+             */
+            $pickedWindow = CalendarPeriod::pickedDays($request->input('Date'));
+            $form_date = $pickedWindow['from'];
+            $to_date = $pickedWindow['to'];
 
             $orders = Order::newSales();
             $orders->whereDate('order_date', '>=', $form_date)->whereDate('order_date', '<=', $to_date)->where('store_id', OperatorStoreSelection::reportStoreId());
@@ -2617,26 +2635,31 @@ class ReportController extends Controller
             $monthList = $month = $this->yearMonth();
         } else {
             /*
-             * F2 (independent review). THE CAST LOOKED LIKE A GUARD AND WAS NOT ONE.
+             * GAP-1431. F2's NOTE IS KEPT BELOW BECAUSE ITS FIX IS WHAT HID THIS ARM FROM THE
+             * SWEEP THAT REPAIRED THE OTHER FIVE.
              *
-             * `Date[]=x` makes `$request->Date` an ARRAY. `(string) $array` is a PHP 8 warning,
-             * which Laravel's `HandleExceptions` promotes to an `ErrorException` -- so the route
-             * answered 500, authenticated, by a different exception class than the siblings'
-             * `TypeError` but with the same outcome. Reading through `input()` and accepting only
-             * a string is the guard the cast was mistaken for. Deliberately scoped to this arm:
-             * the category and brand arms have the same shape and are not this slice's to change.
+             * F2 (independent review) correctly replaced `(string) $request->Date` here with
+             * `input()` plus an `is_string()` test, which closes the array-shaped 500. What it
+             * could not close -- because it was not the defect under review -- is the empty
+             * string that guard produces: `strtotime('')` is `false`, `date('Y-m-d', false)` is
+             * **1 January 1970**, and `chartPeriodLabels()` meanwhile labels the same card
+             * "Today (<d M Y>)". So this arm answered 200 with a card named for today over a
+             * window in 1970.
+             *
+             * AND IT SURVIVED GAP-1431's FIRST PASS FOR THE SAME REASON THE CAST SURVIVED THE
+             * CENSUS BEFORE IT: that pass searched for `strtotime($request->Date)` and rewired
+             * the five arms that spelled it that way. This one had already been rewritten to
+             * `$request->input('Date')`, so it matched nothing and kept the half of the defect
+             * F2 had not been asked about -- a five-route list being a dangerous-spellings list
+             * wearing a safe-set costume, one layer deeper than the citation it replaced.
+             * Measured 2026-12-17 on the live route: `monthList` was `["1-jan"]` with no query
+             * and `["17-dec"]` with today spelled out, while the TABLE COUNT was 1 in both -- so
+             * the instrument that caught the other five is blind here, and the census below
+             * (`CalendarPeriodIsTheOnlyDateReaderTest`) is keyed on the SAFE set for that reason.
              */
-            $rawDate = $request->input('Date');
-            $rawDate = is_string($rawDate) ? $rawDate : '';
-
-            if (str_contains($rawDate, ' to ')) {
-                $date_range = explode(' to ', $rawDate);
-                $from_date = date('Y-m-d', strtotime($date_range[0]));
-                $to_date = date('Y-m-d', strtotime($date_range[count($date_range) === 2 ? 1 : 0]));
-            } else {
-                $from_date = date('Y-m-d', strtotime($rawDate));
-                $to_date = $from_date;
-            }
+            $pickedWindow = CalendarPeriod::pickedDays($request->input('Date'));
+            $from_date = $pickedWindow['from'];
+            $to_date = $pickedWindow['to'];
 
             $monthList = [];
             $dayKeys = [];
@@ -3126,19 +3149,21 @@ class ReportController extends Controller
             $figureCurrency = $revenue->primaryCurrency();
             $figureCurrencyIsConfigured = $revenue->primaryCurrencyIsConfigured();
         } else {
-            if (str_contains($request->Date, ' to ')) {
-                $date_range = explode(' to ', $request->Date);
-                if (count($date_range) === 2) {
-                    $from_date = date('Y-m-d', strtotime($date_range[0]));
-                    $to_date = date('Y-m-d', strtotime($date_range[1]));
-                } else {
-                    $from_date = date('Y-m-d', strtotime($date_range[0]));
-                    $to_date = date('Y-m-d', strtotime($date_range[0]));
-                }
-            } else {
-                $from_date = date('Y-m-d', strtotime($request->Date));
-                $to_date = date('Y-m-d', strtotime($request->Date));
-            }
+            /*
+             * GAP-1431. ONE CALL FOR THE BOUNDS AND THE LABEL. This arm used to be a bare
+             * `date('Y-m-d', strtotime($request->Date))` pair, which carried three defects:
+             * `strtotime(array)` is a PHP 8 TypeError (HTTP 500 on all five routes that read
+             * `Date`), a range of more than two parts assigned variable names the query below
+             * does not read (HTTP 500 on three of the five -- the 3-versus-2 split is what
+             * proved the cause), and an absent or unparseable value gave `date('Y-m-d', false)`,
+             * a window on 1 January 1970, under a card labelled "Today". All three measured
+             * 2026-12-17 against the live routes. `CalendarPeriod::pickedDays()` carries the
+             * full account and is the same expression `chartPeriodLabels()` names the window
+             * with, so the two cannot disagree again.
+             */
+            $pickedWindow = CalendarPeriod::pickedDays($request->input('Date'));
+            $from_date = $pickedWindow['from'];
+            $to_date = $pickedWindow['to'];
 
             $selectedCategory = $this->reportSelectionWithinCurrentStore(Category::class, $request->selectedCategory);
             $year = date('Y');
@@ -3778,19 +3803,21 @@ class ReportController extends Controller
             $figureCurrencyIsConfigured = $revenue->primaryCurrencyIsConfigured();
             $monthList = $dayList; // Use dayList to represent the last 7 days
         } else {
-            if (str_contains($request->Date, ' to ')) {
-                $date_range = explode(' to ', $request->Date);
-                if (count($date_range) === 2) {
-                    $from_date = date('Y-m-d', strtotime($date_range[0]));
-                    $to_date = date('Y-m-d', strtotime($date_range[1]));
-                } else {
-                    $from_date = date('Y-m-d', strtotime($date_range[0]));
-                    $to_date = date('Y-m-d', strtotime($date_range[0]));
-                }
-            } else {
-                $from_date = date('Y-m-d', strtotime($request->Date));
-                $to_date = date('Y-m-d', strtotime($request->Date));
-            }
+            /*
+             * GAP-1431. ONE CALL FOR THE BOUNDS AND THE LABEL. This arm used to be a bare
+             * `date('Y-m-d', strtotime($request->Date))` pair, which carried three defects:
+             * `strtotime(array)` is a PHP 8 TypeError (HTTP 500 on all five routes that read
+             * `Date`), a range of more than two parts assigned variable names the query below
+             * does not read (HTTP 500 on three of the five -- the 3-versus-2 split is what
+             * proved the cause), and an absent or unparseable value gave `date('Y-m-d', false)`,
+             * a window on 1 January 1970, under a card labelled "Today". All three measured
+             * 2026-12-17 against the live routes. `CalendarPeriod::pickedDays()` carries the
+             * full account and is the same expression `chartPeriodLabels()` names the window
+             * with, so the two cannot disagree again.
+             */
+            $pickedWindow = CalendarPeriod::pickedDays($request->input('Date'));
+            $from_date = $pickedWindow['from'];
+            $to_date = $pickedWindow['to'];
 
             $selectedBrand = $this->reportSelectionWithinCurrentStore(ProductBrand::class, $request->selectedBrand);
             $NetSaleTotal = [];

@@ -2,6 +2,20 @@
   "findings": [],
   "surfaces": [
     [
+      "customer-report-body",
+      {
+        "combos": 4,
+        "chars": 1160
+      }
+    ],
+    [
+      "sales-report-body",
+      {
+        "combos": 4,
+        "chars": 2631
+      }
+    ],
+    [
       "sales-report-bar-body",
       {
         "combos": 4,
