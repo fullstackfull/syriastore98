@@ -5,8 +5,24 @@ P4-F047/F050/F052/F053 -- are the two new ratchets load-bearing?
 Neither is a fix, so there is no failing-first run to point at: both are MEASUREMENTS, and a
 measurement's only evidence is that it would notice the thing changing. That is what these are for.
 
-  M1  a fifth verification producer added (phonepe). THE change this file exists to catch -- it
-      decides when a payment is considered received, and must not arrive as an incidental edit.
+  M1  the set of verification producers CHANGED (`nmi` becomes `phonepe`). THE change this file
+      exists to catch -- it decides when a payment is considered received, and must not arrive as
+      an incidental edit.
+
+      M1'S FILTER NAMED A CASE THAT HAD BEEN RENUMBERED, AND THE CLAIM IS THE ONE THING THAT DID
+      NOT MOVE. It drove `test_exactly_four_payment_types_have_a_verification_producer`; on
+      2026-12-14 `GAP-483` enrolled `paypal` with the capture that makes it true, so the figure
+      went four -> five and the method name moved with it (the test file says so in terms). The
+      shared driver's clean-source baseline turned the stale filter into a refusal rather than a
+      silent survivor (`mutate.py`, way 6). RE-POINTED, not rewritten and not retired: the case
+      still asserts the producer SET in both directions against its own `PRODUCERS` constant, which
+      is exactly the claim this arm falsifies, so only the filter moved.
+
+      AND THE ARM'S OWN NAME WAS WRONG BEFORE THE RENAME TOUCHED IT, which is worth writing down
+      rather than quietly fixing: it said "a fifth producer ADDED" while the mutation SWAPS one
+      (`'nmi',` -> `'phonepe',` in `NMIPayController`), leaving the population at five. The case
+      catches either, because it compares the set and not its size -- but a reader reconciling the
+      arm's name against the method's figure would have been reading two different claims.
   M2  the owner's directive removed from the service that implements it. Four Phase 04 findings
       were raised by readers who could not see that decision; this is the guard against a fifth.
   M3  the amount reconciliation made unconditional, so ENFORCED_PAYMENT_TYPES stops meaning
@@ -35,12 +51,13 @@ PIN = 'tests/Unit/Payments/CinetPayNotifyIsDeadCodeTest.php'
 
 MUTATIONS = [
     Mutation(
-        name='M1 a fifth verification producer enrolled (phonepe)',
+        name='M1 the verification-producer set is changed (nmi -> phonepe), which is what deciding '
+             'when money is received looks like when it arrives as an incidental edit',
         path='app/Http/Controllers/NMIPayController.php',
         old="                'nmi',",
         new="                'phonepe',",
         test_file=POP,
-        filter='test_exactly_four_payment_types_have_a_verification_producer',
+        filter='test_exactly_five_payment_types_have_a_verification_producer',
     ),
     Mutation(
         name="M2 the owner's directive removed from the service that implements it",

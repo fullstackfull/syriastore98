@@ -6,7 +6,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 
 /**
- * EIGHTY-FIVE MUTATIONS MEASURE NOTHING, AND A FULL RUN REPORTS EVERY ONE AS "SURVIVED".
+ * MUTATIONS THAT MEASURE NOTHING, AND A FULL RUN REPORTS EVERY ONE AS "SURVIVED".
  * =================================================================================================
  *
  * A mutation whose `old` string occurs ZERO times in its target changes no bytes, so the test runs
@@ -16,11 +16,21 @@ use PHPUnit\Framework\TestCase;
  * ways a mutation run lies, and its fifth says the quiet part: nothing ever runs the harnesses, so
  * it becomes permanent and silent.
  *
- * Measured 2026-12-16 over both harness directories — 296 scripts, 3,492 arms resolved:
+ * Re-measured 2026-12-17 over both harness directories — 297 scripts, 3,493 arms resolved:
  *
  *     234  every arm this instrument can resolve lands exactly once
- *      41  carry at least one arm that does not land (82 arms in all)
- *      22  this instrument cannot read at all (see UNREADABLE below)
+ *      41  carry at least one arm that does not land (81 arms in all)
+ *      23  this instrument cannot read at all (see UNREADABLE below)
+ *
+ * THE HEADLINE USED TO CARRY A COUNT OF ITS OWN AND IT DISAGREED WITH THIS BLOCK — it said
+ * EIGHTY-FIVE while the measurement three lines below said 82, and nothing asserted either. It is
+ * deleted rather than updated, which is this project's own rule for a restated figure: the number
+ * lives in `DEAD_ARM_REGISTER` and `DEAD_ARM_CEILING`, where a test compares it against the
+ * auditor. The 2026-12-16 reading was 296 / 3,492 / 82 / 22; what moved on 2026-12-17 is one
+ * repaired arm (`mutate-cod-settlement-and-waypoint.py`, 2 -> 1, re-pointed at the claim that
+ * survived the `J410` limb-2 ruling) and one new script that is not a harness
+ * (`probe-mutate-baseline.py`, which arrived with the shared driver's clean-source baseline and
+ * carries no roster at all).
  *
  * The first two figures are what is LEFT after this lane re-pointed ten harnesses (20 arms); the
  * census that found them read 48 harnesses and 96 arms, cross-checked harness-for-harness by two
@@ -66,7 +76,7 @@ use PHPUnit\Framework\TestCase;
  *
  * THE REGISTER IS A DEBT RECORD, NOT A QUARANTINE, and the difference is that it cannot grow and
  * every entry must leave by repair. Nothing here is skipped, relaxed or marked expected-to-fail;
- * the 85 arms are named so a reader can see them, where before they were invisible. They are not
+ * every dead arm is named so a reader can see it, where before they were invisible. They are not
  * repaired here because re-pointing an anchor is a judgement about what the code now says, and 55
  * of the 96 originally measured had NO surviving line of the text they quoted — for
  * `mutate-single-tax-application.py` the config keys two arms switch (`enabled`,
@@ -101,7 +111,7 @@ final class MutationHarnessAnchorsResolveTest extends TestCase
         'tests/Support/Security/bin/mutate-single-tax-application.py' => 5,
         'tests/Support/bin/mutate-ana-001-003-004.py' => 2,
         'tests/Support/bin/mutate-cod-collection-card.py' => 1,
-        'tests/Support/bin/mutate-cod-settlement-and-waypoint.py' => 2,
+        'tests/Support/bin/mutate-cod-settlement-and-waypoint.py' => 1,
         'tests/Support/bin/mutate-ctrl001-002-003.py' => 1,
         'tests/Support/bin/mutate-d1-recovery-activation.py' => 1,
         'tests/Support/bin/mutate-downgrade-actor-census.py' => 1,
@@ -145,8 +155,11 @@ final class MutationHarnessAnchorsResolveTest extends TestCase
      * THE HONEST NUMBER. Scripts whose arms this instrument checked NOT AT ALL — a reader counting
      * any of these as clean is making the mistake this file documents.
      *
-     * Five are not mutation harnesses (the two auditors, `audit-lost-row-promotions.py`,
-     * `measure-p0518-…`, `normalise-j197-…`) and two more take their roster from `sys.argv`. The
+     * SIX are not mutation harnesses (the two auditors, `audit-lost-row-promotions.py`,
+     * `measure-p0518-…`, `normalise-j197-…`, `probe-mutate-baseline.py`) and two more take their
+     * roster from `sys.argv`. The probe is the newest and the clearest of them: it holds no
+     * `MUTATIONS` at all — it imports `mutate.run()` and drives it against a stub runner to prove
+     * the clean-source baseline still refuses a red premise — so there is no arm here to resolve. The
      * rest are genuine batteries that build their roster behind a closure, inside a helper
      * function, or in a bespoke apply/revert loop whose written file cannot be traced to one
      * element of each entry — and `verify-gap143-patch-charges-once.py` has no
@@ -181,10 +194,11 @@ final class MutationHarnessAnchorsResolveTest extends TestCase
         'tests/Support/bin/mutate-saas002-trial-end-date.py',
         'tests/Support/bin/mutate-symbol-keyed-inventories.py',
         'tests/Support/bin/normalise-j197-payment-views.py',
+        'tests/Support/bin/probe-mutate-baseline.py',
     ];
 
     /** The dead-arm total at the measurement above: a CEILING, so a partial repair stays green. */
-    private const DEAD_ARM_CEILING = 82;
+    private const DEAD_ARM_CEILING = 81;
 
     /** Computed, not `base_path()`: this is a plain TestCase and boots no container. */
     private function root(): string

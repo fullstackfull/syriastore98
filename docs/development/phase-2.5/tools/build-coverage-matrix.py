@@ -22,7 +22,28 @@ shared component's repair is NOT verification -- the whole point of the Wave 1 t
 it reaches ~100 screens, and exactly three of them have actually been looked at.
 
 usage:  python3 docs/development/phase-2.5/tools/build-coverage-matrix.py [--check]
-        --check  exit 1 if the matrix on disk is stale, for CI. Writes nothing.
+        --check  exit 1 if the GENERATED part of the matrix on disk is stale. Writes nothing.
+
+A HAND-MAINTAINED TAIL LIVES BELOW A MARKER, AND BEFORE 2026-12-17 THE GATE COULD NOT BE SATISFIED
+WITHOUT DELETING IT. On 2026-12-13 a 29-line section -- *"Inherited from Phase 02 -- the un-deferred
+partials, carried forward BY NAME (`P02-XC-07`, `P02-B4`)"* -- was appended to the matrix by hand.
+`build()` knew nothing about it, so `--check` exited 1 (`disk != text`) while the only way to make
+it exit 0 was to regenerate, which DELETED the section. Both moves were wrong: regenerating destroys
+a control whose stated purpose is to stop a false closure claim, and leaving the gate red leaves a
+control nobody can satisfy, which is the same as no control. Measured by the integrator and by lane
+`gap-doors`: `build()`'s text was a byte-exact PREFIX of the file on disk, so the difference was
+entirely that tail and not a drifted row.
+
+SO THE FILE IS NOW TWO DOCUMENTS WITH A MARKER BETWEEN THEM. `build()` emits `SENTINEL` as the last
+thing it produces; a write re-emits the generated part and carries everything after the marker over
+byte-for-byte; and `--check` compares only up to and including the marker. A human may write below
+it and the gate stays green; a generated row that drifts still turns it red. The arrangement is
+EXPLICIT rather than accidental, which is the part that matters -- the previous tail survived only
+because nobody had run the generator since it was added.
+
+READ THE REFUSAL IN `recompose()` BEFORE CHANGING ANY OF THIS: the one case this tool must never
+get wrong is destroying a hand-written section, so where it cannot locate the tail with certainty
+it refuses to write rather than guessing.
 """
 import re, sys, json, collections, os, hashlib
 
@@ -30,6 +51,27 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..',
 INV = os.path.join(ROOT, 'docs/development/phase-2.5/PHASE-2.5-SURFACE-INVENTORY.md')
 OUT = os.path.join(ROOT, 'docs/development/phase-2.5/PHASE-2.5-COVERAGE-MATRIX.md')
 EXPECTED_TOTAL = 295
+
+# THE BOUNDARY BETWEEN THE GENERATED DOCUMENT AND THE HAND-MAINTAINED ONE. Emitted as the last
+# thing `build()` produces, matched verbatim, and deliberately ugly so a search finds it and nobody
+# mistakes it for prose. Changing this string orphans every existing tail -- see `recompose()`.
+SENTINEL = '<!-- SS-MATRIX: GENERATED ABOVE / HAND-MAINTAINED BELOW -->'
+
+# THE WHOLE MARKER BLOCK: the note that says which side of the marker to write on, then the marker.
+# It is a constant rather than lines appended in `build()` because `recompose()`'s MIGRATION limb
+# has to split the generated text at the START of this block -- a file written before the block
+# existed ends where the block begins, not where the marker does. Building it in two places would
+# be the duplicated-instrument hazard, and the copy would be the one that was wrong and passing.
+MARKER_BLOCK = '\n'.join([
+    '<!--',
+    'Everything ABOVE the marker on the next line is generated from',
+    'PHASE-2.5-SURFACE-INVENTORY.md by docs/development/phase-2.5/tools/build-coverage-matrix.py.',
+    'Do not edit it by hand: a regeneration overwrites it, and `--check` compares only this far.',
+    'Everything BELOW the marker is hand-maintained, and a regeneration carries it over',
+    'byte-for-byte. Add such a section below the marker, never above it.',
+    '-->',
+    SENTINEL,
+])
 
 # ---------------------------------------------------------------------------------------------
 # VERIFIED SURFACES. One entry per surface actually driven and captured, naming the evidence.
@@ -2511,7 +2553,96 @@ def build():
             rt = r['route'].replace('|', '\\|')[:62]
             L.append(f'| {scr} | `{rt}` | {r["audit"]} | **{r["state"]}** | {r["why"]} |')
         L.append('')
+
+    # THE MARKER, AND THE NOTE THAT TELLS A HUMAN WHICH SIDE OF IT TO WRITE ON. Both are part of
+    # the generated text, so `--check` protects the instruction as well as the rows.
+    L.append(MARKER_BLOCK)
+    L.append('')
+
     return '\n'.join(L) + '\n', tally, len(rows)
+
+
+def generated_section(text):
+    """The part of `text` up to and INCLUDING the marker, or None when there is no marker.
+
+    None is a distinct answer rather than `text`, because "this file predates the marker" and "this
+    file's generated part differs" need different messages: the first is fixed by one regeneration
+    and the second by reading what drifted.
+    """
+    head, sep, _ = text.partition(SENTINEL)
+
+    return head + SENTINEL if sep else None
+
+
+def recompose(generated, disk):
+    """The full new contents of the matrix: the generated part, plus the hand-maintained tail.
+
+    THREE CASES, AND THE THIRD IS A REFUSAL BECAUSE THE COST OF GUESSING IS SOMEBODY'S WORK.
+
+      * The file carries the marker -- the ordinary case. Everything after it is carried over
+        byte-for-byte, whatever it says. A regeneration cannot touch it.
+      * The file predates the marker (the 2026-12-13 tail) -- the MIGRATION limb, and without it
+        the very first write after this change would delete those 29 lines, which is the defect
+        this whole arrangement exists to prevent. The generated body is a prefix of such a file by
+        construction, so the remainder is the tail; it is carried over and the marker is installed
+        above it. THE SPLIT IS AT `MARKER_BLOCK`, NOT AT `SENTINEL`, and the difference is the whole
+        limb: a file written before the block existed ends where the block BEGINS. Splitting at the
+        marker leaves the explanatory note in the prefix, `startswith` is then false for every
+        pre-marker file, and the refusal below fires on exactly the case the limb is for -- measured
+        on the real document before this sentence was written.
+      * Neither -- the generated body is NOT a prefix and there is no marker, so where the
+        hand-written part begins cannot be established. REFUSE. A tool that destroys a section it
+        could not parse is worse than one that stops, and the fix is a one-line paste of the marker
+        by whoever knows which lines are theirs.
+
+    `disk` is None when the file does not exist yet.
+    """
+    head = generated_section(generated)
+
+    if head is None:
+        sys.exit('REFUSING: build() emitted no marker, so the generated/hand-maintained boundary '
+                 'is undefined and a write would delete any hand-maintained section. Restore the '
+                 'SENTINEL line in build() rather than removing this guard.')
+
+    if disk is None:
+        return generated
+
+    if SENTINEL in disk:
+        tail = disk.partition(SENTINEL)[2]
+    else:
+        prefix = generated.split(MARKER_BLOCK)[0]
+        if not disk.startswith(prefix):
+            sys.exit(
+                'REFUSING TO WRITE: PHASE-2.5-COVERAGE-MATRIX.md carries no marker AND its opening '
+                'is not the text this generator produces, so the hand-maintained part cannot be '
+                'located and a write would delete it.\n\n'
+                'Paste this line into the file immediately above the first hand-written heading, '
+                'then re-run:\n\n  ' + SENTINEL + '\n\n'
+                'Everything below it is then preserved by every future regeneration.'
+            )
+        tail = disk[len(prefix):]
+
+    tail = tail.lstrip('\n')
+
+    return head + '\n' if tail == '' else head + '\n\n' + tail
+
+
+def write_matrix(generated, disk):
+    """Compose the new contents, THEN open the file. The order is the whole point of this function.
+
+    Written the obvious way -- `open(OUT, 'w').write(recompose(...))` -- Python evaluates
+    `open(OUT, 'w')` FIRST, which TRUNCATES the matrix, and only then calls `recompose()`, whose
+    entire job is to refuse rather than destroy a hand-maintained section. MEASURED 2026-12-17 on
+    the real document while this change was being written: the refusal printed, exit 1, and the file
+    was already 0 bytes. A guard that destroys the thing it guards while announcing that it will not
+    is worse than no guard, and the only reason it was caught is that the next command read the
+    file. It is a function rather than two lines in `__main__` so a test can drive it against a
+    fixture and assert the refusal leaves the bytes alone.
+    """
+    contents = recompose(generated, disk)
+    open(OUT, 'w', encoding='utf-8').write(contents)
+
+    return contents
 
 
 def assert_no_shared_capture_sets():
@@ -2555,12 +2686,19 @@ def assert_no_shared_capture_sets():
 if __name__ == '__main__':
     assert_no_shared_capture_sets()
     text, tally, total = build()
+    disk = open(OUT, encoding='utf-8').read() if os.path.exists(OUT) else None
     if '--check' in sys.argv:
-        cur = open(OUT, encoding='utf-8').read() if os.path.exists(OUT) else ''
-        if cur != text:
-            sys.exit('STALE: PHASE-2.5-COVERAGE-MATRIX.md does not match the inventory. Re-run without --check.')
+        on_disk = generated_section(disk) if disk is not None else None
+        if on_disk is None:
+            sys.exit('STALE: PHASE-2.5-COVERAGE-MATRIX.md carries no generated/hand-maintained '
+                     'marker (or does not exist). Re-run without --check once to install it; a '
+                     'hand-maintained tail is carried over.')
+        if on_disk != generated_section(text):
+            sys.exit('STALE: PHASE-2.5-COVERAGE-MATRIX.md does not match the inventory. Re-run '
+                     'without --check. Only the GENERATED part is compared, so this is a drifted '
+                     'row and not an edit below the marker.')
         print(f'coverage matrix is current: {total} surfaces, {dict(tally)}')
     else:
-        open(OUT, 'w', encoding='utf-8').write(text)
+        write_matrix(text, disk)
         print(f'wrote {OUT}')
         print(f'  {total} surfaces  ' + '  '.join(f'{k}={v}' for k, v in sorted(tally.items())))

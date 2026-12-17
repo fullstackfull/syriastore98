@@ -404,6 +404,15 @@ actually been done to it since. They are different questions and the matrix keep
 | x-ss.progress | ``partial/component`` | needs-polish | **REDESIGNED AND VERIFIED** | P2.5-DS-GALLERY; four captures under evidence/ds-gallery-2026-11-09/ |
 | Super Admin dashboard | ``GET /dashboard (type='super admin' branch)`` | unknown | **OUT OF SCOPE** | Phase 06 (SaaS & Super Admin), not Phase 2.5 Merchant Experience |
 
+<!--
+Everything ABOVE the marker on the next line is generated from
+PHASE-2.5-SURFACE-INVENTORY.md by docs/development/phase-2.5/tools/build-coverage-matrix.py.
+Do not edit it by hand: a regeneration overwrites it, and `--check` compares only this far.
+Everything BELOW the marker is hand-maintained, and a regeneration carries it over
+byte-for-byte. Add such a section below the marker, never above it.
+-->
+<!-- SS-MATRIX: GENERATED ABOVE / HAND-MAINTAINED BELOW -->
+
 ## Inherited from Phase 02 — the un-deferred partials, carried forward BY NAME (`P02-XC-07`, `P02-B4`)
 
 `P02-XC-07`'s `Next action` asked for exactly this and it had never been done: *"Carry the
