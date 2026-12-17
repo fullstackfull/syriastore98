@@ -572,6 +572,11 @@
             "field": "orderReturnsUrl",
             "path": "/order-returns",
             "commented": false
+        },
+        {
+            "field": "orderReturnInspectionUrl",
+            "path": "/order-return-inspection",
+            "commented": false
         }
     ],
     "fragments": [

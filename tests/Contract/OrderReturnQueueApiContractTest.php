@@ -37,6 +37,10 @@ class OrderReturnQueueApiContractTest extends SecurityTestCase
     private const MERCHANT_A = 7;
 
     private const URI = '/api/admin/order-returns';
+    private const INSPECT_URI = '/api/admin/order-return-inspection';
+
+    /** The keys repo B reads off a recorded-verdict envelope. A rename reddens this file. */
+    private const INSPECT_KEYS = ['order_id', 'product_id', 'variant_id', 'verdict', 'resellable', 'condition', 'message'];
 
     /** The worklist envelope keys repo B reads. A rename of any one reddens this file. */
     private const ENVELOPE_KEYS = [
@@ -138,6 +142,61 @@ class OrderReturnQueueApiContractTest extends SecurityTestCase
         ]);
 
         $response = $this->bearer($driver)->getJson(self::URI);
+
+        $response->assertOk();
+        $response->assertJsonPath('status', 0);
+        $this->assertSame('not_authorised', $response->json('data.outcome'));
+        $this->assertIsString($response->json('message'));
+        $this->assertNotSame(401, $response->status());
+    }
+
+    public function test_the_recorded_verdict_envelope_matches_the_documented_shape(): void
+    {
+        $order = $this->returnOrder();
+
+        $response = $this->bearer(User::find(self::MERCHANT_A))->postJson(self::INSPECT_URI, [
+            'order_id' => $order->id, 'product_id' => 501, 'verdict' => 'resellable',
+        ]);
+
+        $response->assertOk();
+        $response->assertJsonPath('status', 1);
+        $this->assertIsString($response->json('message'));
+
+        foreach (self::INSPECT_KEYS as $key) {
+            $this->assertTrue(
+                array_key_exists($key, $response->json('data')),
+                "the recorded-verdict envelope is missing `$key`, which the app reads"
+            );
+        }
+
+        $this->assertIsInt($response->json('data.order_id'));
+        $this->assertIsInt($response->json('data.product_id'));
+        $this->assertIsInt($response->json('data.variant_id'));
+        $this->assertSame('resellable', $response->json('data.verdict'));
+        $this->assertIsBool($response->json('data.resellable'));
+        $this->assertIsString($response->json('data.condition'));
+        $this->assertIsString($response->json('data.message'));
+
+        /* The write envelope carries no money either — a verdict is a condition, not a credit. */
+        foreach (self::FORBIDDEN_MONEY_KEYS as $forbidden) {
+            $this->assertArrayNotHasKey($forbidden, $response->json('data'), "the verdict envelope must carry no `$forbidden`");
+        }
+    }
+
+    public function test_a_write_refusal_carries_the_outcome_and_is_never_a_401(): void
+    {
+        $order = $this->returnOrder();
+
+        /* A driver's token PASSES `custom.auth` but is not a `User`: a refusal with an outcome and no
+           401, the same discriminator the read door uses, so the app branches identically. */
+        $driver = \App\Models\DeliveryBoy::create([
+            'name' => 'Driver', 'email' => 'wdriver@example.test',
+            'password' => bcrypt('secret'), 'store_id' => self::STORE_A, 'created_by' => self::MERCHANT_A,
+        ]);
+
+        $response = $this->bearer($driver)->postJson(self::INSPECT_URI, [
+            'order_id' => $order->id, 'product_id' => 501, 'verdict' => 'resellable',
+        ]);
 
         $response->assertOk();
         $response->assertJsonPath('status', 0);

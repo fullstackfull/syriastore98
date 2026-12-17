@@ -1084,6 +1084,21 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
     Route::get('order-returns', [\App\Http\Controllers\Api\OrderReturnQueueApiController::class, 'index'])
         ->middleware(['custom.auth', 'AdminApiLog']);
 
+    /*
+     * `RET-002` — RECORD ONE LINE'S INSPECTION VERDICT, FROM THE ADMIN APP.
+     *
+     * The web twin is `POST order-return-inspection` (`OrderController::order_return_inspection`),
+     * gated by `OrderPolicy::updateStatus` and recording through `ReturnInspection::record()`. This
+     * mirrors it: the order id is a request value (no route placeholder — no route-model binding
+     * exists here, and `Order` is in no `scoped_models` list), the policy is re-applied as a boolean
+     * so a refusal is the never-401 envelope rather than a thrown 403, and the verdict vocabulary and
+     * the upsert are the engine's (the line-membership check is the controller's own guard, mirroring
+     * the web twin's private method). It writes a verdict and nothing else — no stock or refund
+     * semantics are invented. See {@see \App\Http\Controllers\Api\OrderReturnQueueApiController::recordInspection()}.
+     */
+    Route::post('order-return-inspection', [\App\Http\Controllers\Api\OrderReturnQueueApiController::class, 'recordInspection'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
 });
 
 

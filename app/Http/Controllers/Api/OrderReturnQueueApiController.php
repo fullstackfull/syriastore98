@@ -4,14 +4,19 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\OrderPickListController;
+use App\Models\AuditLog;
+use App\Models\Order;
 use App\Models\User;
 use App\Policies\UserPolicy;
+use App\Services\ReturnInspection;
 use App\Support\Api\AdminApiStore;
 use App\Support\Api\StockHoldPayload;
 use App\Support\Orders\ReturnInspectionQueue;
 use App\Traits\ApiResponser;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Log;
 
 /**
  * `RET-002` — THE RETURN-INSPECTION WORKLIST ON A PHONE. EVERY RETURNED LINE OF THIS STORE.
@@ -87,6 +92,12 @@ class OrderReturnQueueApiController extends Controller
     /** An operator who has selected no store, or a principal that resolves to none. */
     private const OUTCOME_NO_STORE = 'no_store';
 
+    /** The write door's own refusals, each a fact a client branches on rather than a sentence. */
+    private const OUTCOME_ORDER_NOT_FOUND = 'order_not_found';
+    private const OUTCOME_INVALID_VERDICT = 'invalid_verdict';
+    private const OUTCOME_LINE_NOT_ON_ORDER = 'line_not_on_order';
+    private const OUTCOME_NOT_RECORDED = 'not_recorded';
+
     /**
      * `GET api/admin/order-returns` — the return-inspection worklist for the merchant's store.
      *
@@ -128,6 +139,163 @@ class OrderReturnQueueApiController extends Controller
         );
 
         return $this->success($queue, 'order_returns');
+    }
+
+    /**
+     * `POST api/admin/order-return-inspection` — record one line's inspection verdict.
+     *
+     *     order_id    required; the order (`id` accepted as the web handler's alias).
+     *     product_id  required; a line of the order.
+     *     variant_id  optional; the line's variant, or absent/0 for a simple product.
+     *     verdict     required; one of {@see ReturnInspection::VERDICTS}'s keys.
+     *     units       optional; how many units the verdict covers.
+     *     notes       optional.
+     *     lang        optional; the language the sentence comes back in.
+     *
+     * THE WEB TWIN'S OPERATION, NOT ITS URI. This mirrors {@see \App\Http\Controllers\OrderController::order_return_inspection()}
+     * exactly: the order is the anchor and {@see \App\Policies\OrderPolicy::updateStatus()} is the
+     * gate (operator-first, then `Manage Order`, then `sameStore`) — `Order` is in no `scoped_models`
+     * list, so `Order::find()` reaches every tenant and the POLICY is the control, not a scope. The
+     * verdict vocabulary, the "that item is not on this order" refusal and the upsert are
+     * {@see ReturnInspection}'s, unchanged. It INVENTS NO STOCK OR REFUND SEMANTICS: recording a
+     * verdict is the only write, and `ReturnInspection::record()` owns it.
+     *
+     * The ONE difference from the web twin is the envelope: never a 401, never a thrown
+     * `AuthorizationException` (the gate is checked with `allows()`, not `authorize()`), and every
+     * refusal is HTTP 200 + `status: 0` keyed on `data.outcome` — because the shipped app force-clears
+     * its session on a 401 and a `Customer`'s or `DeliveryBoy`'s token both pass `custom.auth` while
+     * `auth('web')` stays null.
+     */
+    public function recordInspection(Request $request): JsonResponse
+    {
+        $principal = auth('web')->user();
+
+        /* A non-`User` principal (a shopper's or driver's token through `custom.auth`) learns
+           nothing: refused before the order is resolved. */
+        if (! $principal instanceof User) {
+            return $this->refuse($request, null, self::OUTCOME_NOT_AUTHORISED, OrderPickListController::REFUSED_NOT_AUTHORISED);
+        }
+
+        $id = AdminApiStore::integer($request->input('order_id') ?? $request->input('id'));
+        $order = $id === null ? null : Order::query()->whereKey($id)->first();
+
+        if ($order === null) {
+            return $this->refuse($request, $principal, self::OUTCOME_ORDER_NOT_FOUND, 'Something was wrong.');
+        }
+
+        /* THE GATE, as the web twin authorises — but as a boolean, so a non-owner gets the refusal
+           envelope rather than a thrown 403. A foreign order (exists, not owned) is `not_authorised`;
+           a missing one was `order_not_found` above: the same two different answers the web gives. */
+        if (! Gate::forUser($principal)->allows('updateStatus', $order)) {
+            return $this->refuse($request, $principal, self::OUTCOME_NOT_AUTHORISED, OrderPickListController::REFUSED_NOT_AUTHORISED);
+        }
+
+        $verdict = (string) $request->input('verdict');
+
+        if (! array_key_exists($verdict, ReturnInspection::VERDICTS)) {
+            return $this->refuse($request, $principal, self::OUTCOME_INVALID_VERDICT, 'Choose a condition for the returned item.');
+        }
+
+        $productId = $request->input('product_id');
+        $variantId = is_numeric($request->input('variant_id')) && (int) $request->input('variant_id') > 0
+            ? (int) $request->input('variant_id')
+            : 0;
+
+        if (! $this->orderCarriesLine($order, $productId, $variantId)) {
+            return $this->refuse($request, $principal, self::OUTCOME_LINE_NOT_ON_ORDER, 'That item is not on this order.');
+        }
+
+        $recorded = app(ReturnInspection::class)->record(
+            $order->store_id,
+            $order->id,
+            $productId,
+            $variantId,
+            $verdict,
+            $principal->id,
+            $request->input('units'),
+            $request->input('notes')
+        );
+
+        if (! $recorded) {
+            /* `record()` has already logged why. The merchant is told nothing was stored rather than
+               shown a verdict that does not exist — telling them it was recorded when it was not is
+               how damaged goods reach a shopper. */
+            return $this->refuse($request, $principal, self::OUTCOME_NOT_RECORDED, 'The condition could not be recorded. Nothing was changed.');
+        }
+
+        $resellable = ReturnInspection::VERDICTS[$verdict];
+
+        try {
+            AuditLog::record('order.return_inspection', $order, [], [
+                'order_id' => (int) $order->id,
+                'product_id' => $productId,
+                'variant_id' => $variantId,
+                'verdict' => $verdict,
+                'resellable' => $resellable,
+                'via' => 'admin_api',
+            ]);
+        } catch (\Throwable $e) {
+            Log::error('A return inspection could not be attributed; the verdict itself stands', [
+                'order_id' => $order->id ?? null,
+                'error' => $e->getMessage(),
+            ]);
+        }
+
+        return $this->success([
+            'order_id' => (int) $order->id,
+            'product_id' => (int) $productId,
+            'variant_id' => $variantId,
+            'verdict' => $verdict,
+            'resellable' => $resellable,
+            'condition' => $resellable
+                ? ReturnInspectionQueue::LINE_RESELLABLE
+                : ReturnInspectionQueue::LINE_WITHHELD,
+            'message' => StockHoldPayload::phraseFor(
+                $resellable
+                    ? 'Condition recorded. This item can go back on sale.'
+                    : 'Condition recorded. This item will not be returned to sale.',
+                AdminApiStore::locale($request, $principal)
+            ),
+        ], 'order_return_inspection');
+    }
+
+    /**
+     * Whether a line is on the order. Mirrors {@see \App\Http\Controllers\OrderController::orderCarriesLine()}
+     * — a pure scan of `product_json`, replicated here rather than shared only because the web method
+     * is `private`.
+     *
+     * THIS IS THE SOLE LINE-MEMBERSHIP GUARD; do not weaken it on the belief that the service also
+     * checks. {@see ReturnInspection::record()} rejects only a non-positive/non-numeric id
+     * ({@see ReturnInspection::lineKey()}) — it does NOT verify the product is a line of THIS order.
+     * A verdict recorded against a product not on the order would still stay inside the order's own
+     * tenant (the row is keyed on `$order->store_id`) and could only ever WITHHOLD stock, never credit
+     * it, so a gap here is not a cross-tenant or oversell hazard — but it would record a verdict for
+     * a line that does not exist, which this guard exists to refuse with the precise
+     * `line_not_on_order` outcome.
+     */
+    private function orderCarriesLine(Order $order, $productId, int $variantId): bool
+    {
+        if (! is_numeric($productId) || (int) $productId <= 0) {
+            return false;
+        }
+
+        $lines = json_decode((string) $order->product_json, true);
+
+        foreach (is_array($lines) ? $lines : [] as $line) {
+            if (! is_array($line) || ! isset($line['product_id'])) {
+                continue;
+            }
+
+            $lineVariant = isset($line['variant_id']) && is_numeric($line['variant_id'])
+                ? (int) $line['variant_id']
+                : 0;
+
+            if ((int) $line['product_id'] === (int) $productId && $lineVariant === $variantId) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

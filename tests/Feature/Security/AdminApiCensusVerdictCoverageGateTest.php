@@ -850,6 +850,32 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . 'because `RefundIntegrityService` owns money and a second answer is `ARCH-002`. '
                 . 'READ ONLY; every refusal is `status: 0` at HTTP 200 and anything but 401.',
         ],
+        'order-return-inspection' => [
+            'file' => 'tests/Feature/Commerce/OrderReturnQueueApiDoorTest.php',
+            'class' => \Tests\Feature\Commerce\OrderReturnQueueApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_order_cannot_record_a_verdict',
+            'owner' => 'test_the_owning_merchant_records_a_verdict',
+            'tenancy' => 'test_a_foreign_merchant_cannot_record_a_verdict',
+            'reason' => '2026-12-17. `RET-002`\'s WRITE -- recording one returned line\'s inspection '
+                . 'verdict from the phone, the admin-API twin of '
+                . '`OrderController::order_return_inspection()`. Order-anchored, not store-anchored: '
+                . 'the order is resolved by `Order::whereKey()` (in no `scoped_models` list, so it '
+                . 'reaches every tenant) and `OrderPolicy::updateStatus` is the control, checked with '
+                . '`Gate::allows()` rather than `authorize()` so a non-owner gets the refusal envelope '
+                . 'and not a thrown 403. The verdict leg is an unpermissioned staff member of the '
+                . 'owning store, refused by the permission limb with nothing written; the owner leg '
+                . 'records `resellable` and the inspection row is counted present; the tenancy leg is '
+                . 'another tenant\'s merchant holding `Manage Order`, refused by the OWNERSHIP limb of '
+                . '`updateStatus` (not the permission one) with nothing written -- the row count '
+                . 'stays zero. Beyond the three: a shopper\'s and a driver\'s token each pass '
+                . '`custom.auth` and are refused by `instanceof User` with nothing written, an invalid '
+                . 'verdict earns `invalid_verdict` and records nothing, a product not in the order\'s '
+                . '`product_json` earns `line_not_on_order` (distinct from the invalid-verdict '
+                . 'refusal, proving the state travels through), and a missing order is '
+                . '`order_not_found` where a foreign one is `not_authorised` -- web parity, 404 vs '
+                . '403. The only write is `ReturnInspection::record()`; it invents no stock or refund '
+                . 'semantics. Never a 401 on any path.',
+        ],
     ];
 
     /* --------------------------------------------------------------------------------------- */

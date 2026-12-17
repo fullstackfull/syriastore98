@@ -47,6 +47,7 @@ class OrderReturnQueueApiDoorTest extends SecurityTestCase
     private const OPERATOR = 9;
 
     private const URI = '/api/admin/order-returns';
+    private const INSPECT_URI = '/api/admin/order-return-inspection';
 
     /** `Order::return_status` values the worklist shows: 1 = requested, 2 = approved. */
     private const RETURN_REQUESTED = 1;
@@ -219,7 +220,132 @@ class OrderReturnQueueApiDoorTest extends SecurityTestCase
         $this->assertCount(1, $response->json('data.orders'), 'one order to a page of one');
     }
 
+    // ---- the write door: recording an inspection verdict ----------------------------------------
+
+    public function test_the_owning_merchant_records_a_verdict(): void
+    {
+        $order = $this->returnOrder(self::STORE_A, self::RETURN_APPROVED);
+
+        $response = $this->bearer(User::find(self::MERCHANT_A))->postJson(self::INSPECT_URI, [
+            'order_id' => $order->id,
+            'product_id' => 501,
+            'verdict' => 'resellable',
+        ]);
+
+        $response->assertOk();
+        $response->assertJsonPath('status', 1);
+        $response->assertJsonPath('data.verdict', 'resellable');
+        $response->assertJsonPath('data.resellable', true);
+        $response->assertJsonPath('data.condition', 'resellable');
+        $this->assertSame(1, $this->inspectionRows($order));
+    }
+
+    public function test_a_staff_member_without_manage_order_cannot_record_a_verdict(): void
+    {
+        $order = $this->returnOrder(self::STORE_A, self::RETURN_APPROVED);
+
+        $response = $this->bearer(User::find(self::STAFF_A))->postJson(self::INSPECT_URI, [
+            'order_id' => $order->id, 'product_id' => 501, 'verdict' => 'resellable',
+        ]);
+
+        $response->assertOk();
+        $response->assertJsonPath('status', 0);
+        $response->assertJsonPath('data.outcome', 'not_authorised');
+        $this->assertSame(0, $this->inspectionRows($order));
+        $this->assertNotSame(401, $response->status());
+    }
+
+    public function test_a_foreign_merchant_cannot_record_a_verdict(): void
+    {
+        $order = $this->returnOrder(self::STORE_A, self::RETURN_APPROVED);
+
+        /* A real merchant of another tenant, holding `Manage Order`: refused by the OWNERSHIP limb
+           of `updateStatus`, not the permission one, and nothing is written. */
+        $response = $this->bearer(User::find(self::MERCHANT_B))->postJson(self::INSPECT_URI, [
+            'order_id' => $order->id, 'product_id' => 501, 'verdict' => 'damaged',
+        ]);
+
+        $response->assertOk();
+        $response->assertJsonPath('status', 0);
+        $response->assertJsonPath('data.outcome', 'not_authorised');
+        $this->assertSame(0, $this->inspectionRows($order));
+        $this->assertNotSame(401, $response->status());
+    }
+
+    public function test_a_shopper_and_a_driver_token_cannot_record_a_verdict(): void
+    {
+        $order = $this->returnOrder(self::STORE_A, self::RETURN_APPROVED);
+
+        $customer = Customer::create([
+            'first_name' => 'Shop', 'last_name' => 'Per', 'email' => 'shopper2@example.test',
+            'password' => bcrypt('secret'), 'store_id' => self::STORE_A,
+        ]);
+        $driver = DeliveryBoy::create([
+            'name' => 'Driver', 'email' => 'driver2@example.test',
+            'password' => bcrypt('secret'), 'store_id' => self::STORE_A, 'created_by' => self::MERCHANT_A,
+        ]);
+
+        foreach ([$customer, $driver] as $tokenHolder) {
+            $response = $this->bearer($tokenHolder)->postJson(self::INSPECT_URI, [
+                'order_id' => $order->id, 'product_id' => 501, 'verdict' => 'resellable',
+            ]);
+            $response->assertOk();
+            $response->assertJsonPath('status', 0);
+            $response->assertJsonPath('data.outcome', 'not_authorised');
+            $this->assertNotSame(401, $response->status());
+        }
+
+        $this->assertSame(0, $this->inspectionRows($order));
+    }
+
+    public function test_an_invalid_verdict_is_refused_and_records_nothing(): void
+    {
+        $order = $this->returnOrder(self::STORE_A, self::RETURN_APPROVED);
+
+        $response = $this->bearer(User::find(self::MERCHANT_A))->postJson(self::INSPECT_URI, [
+            'order_id' => $order->id, 'product_id' => 501, 'verdict' => 'not_a_real_verdict',
+        ]);
+
+        $response->assertOk();
+        $response->assertJsonPath('status', 0);
+        $response->assertJsonPath('data.outcome', 'invalid_verdict');
+        $this->assertSame(0, $this->inspectionRows($order));
+    }
+
+    public function test_a_line_not_on_the_order_is_refused_by_its_own_reason(): void
+    {
+        $order = $this->returnOrder(self::STORE_A, self::RETURN_APPROVED);
+
+        /* product 999 is not in this order's product_json: a different refusal from an invalid
+           verdict, proving the door carries the state through rather than a generic error. */
+        $response = $this->bearer(User::find(self::MERCHANT_A))->postJson(self::INSPECT_URI, [
+            'order_id' => $order->id, 'product_id' => 999, 'verdict' => 'resellable',
+        ]);
+
+        $response->assertOk();
+        $response->assertJsonPath('status', 0);
+        $response->assertJsonPath('data.outcome', 'line_not_on_order');
+        $this->assertSame(0, $this->inspectionRows($order));
+    }
+
+    public function test_a_missing_order_is_order_not_found(): void
+    {
+        $response = $this->bearer(User::find(self::MERCHANT_A))->postJson(self::INSPECT_URI, [
+            'order_id' => 99999, 'product_id' => 501, 'verdict' => 'resellable',
+        ]);
+
+        $response->assertOk();
+        $response->assertJsonPath('status', 0);
+        $response->assertJsonPath('data.outcome', 'order_not_found');
+    }
+
     // =============================================================================================
+
+    private function inspectionRows(Order $order): int
+    {
+        return (int) DB::table(\App\Services\ReturnInspection::TABLE)
+            ->where('order_id', $order->id)->count();
+    }
 
     private function bearer(object $owner)
     {
