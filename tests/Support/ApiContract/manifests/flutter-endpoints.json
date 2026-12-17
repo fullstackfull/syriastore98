@@ -582,6 +582,11 @@
             "field": "orderStatusReportUrl",
             "path": "/order-status-report",
             "commented": false
+        },
+        {
+            "field": "recoveryQueueUrl",
+            "path": "/recovery-queue",
+            "commented": false
         }
     ],
     "fragments": [

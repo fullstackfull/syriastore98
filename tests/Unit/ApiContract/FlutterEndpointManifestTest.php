@@ -108,7 +108,7 @@ class FlutterEndpointManifestTest extends TestCase
     public function test_the_endpoint_count_is_the_measured_one(): void
     {
         $this->assertCount(
-            116,
+            117,
             $this->manifest()['endpoints'],
             /*
              * 92 -> 94 on 2026-11-27 [SUPPORT-002], and it was a REGENERATION rather than an
@@ -437,6 +437,26 @@ class FlutterEndpointManifestTest extends TestCase
              * `ss_period` ride the query, which `ContractChecker::resolve()` never sees -- the
              * counts/total/period envelope, the no-money guarantee and the never-401 refusal are
              * pinned by `OrderStatusAnalyticsApiContractTest` instead.
+             *
+             * 116 -> 117 on 2026-12-17 [`MKT-007`], and a REGENERATION rather than an edit:
+             * `php tests/Support/ApiContract/bin/generate-manifests.php --app-repo=<repo B>`
+             * against repo B on `claude/admiring-goldberg-74e7u4`.
+             *
+             * THE DELTA, one addition, a GET:
+             *     recoveryQueueUrl   /recovery-queue   (held recovery candidates, read-only)
+             *
+             * `server-api-routes.json` MOVES WITH THIS ONE -- 239 -> 240 -- a new SURFACE, the
+             * admin-API twin of the web `RecoveryQueueController::index` abandoned-cart panel, not
+             * a new caller of an old route: `routes/api.php` gains its first recovery-queue route.
+             * The envelope lists held candidates and reports whether sending is enabled; it never
+             * sends and carries no money. A merchant holding only repo B could not see which
+             * baskets and payments were held for recovery.
+             *
+             * NOT PARAMETERISED, so the parameterised count stays at FOUR. `lang` rides the query
+             * and the opt-in `limit`/`offset` are plain query integers, which
+             * `ContractChecker::resolve()` never sees -- the candidates/total/sending envelope, the
+             * no-money guarantee and the never-401 refusal are pinned by
+             * `RecoveryQueueApiContractTest` instead.
              */
             'flutter-endpoints.json no longer holds the expected number of endpoints. That is not automatically '
             . 'wrong -- repo B may legitimately have added or removed one -- but it must be a '
@@ -457,7 +477,7 @@ class FlutterEndpointManifestTest extends TestCase
         $hash = hash('sha256', json_encode($actual, JSON_UNESCAPED_SLASHES));
 
         $this->assertSame(
-            'f04bbc02688b136f568f562b2af684c45f1ebf9ae3f254340c2752452777dd14',
+            '0bb7b69deeea936d6076862abb5e2c010c89aee7c269ae888e815761263be07b',
             $hash,
             "The committed field-to-path map has changed.\n\n"
             . "If you regenerated from repo B, this is expected: recompute the hash with\n"
