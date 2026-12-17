@@ -68,9 +68,9 @@ invent no financial semantics.
 
 | ID | Req | Phase | Objective | Repo | Deps | Acceptance | Status | Evidence/commit |
 |----|-----|-------|-----------|------|------|------------|--------|-----------------|
-| T01a | RET-002 | 04 | `GET api/admin/order-returns` read door — the return-inspection worklist, reusing `ReturnInspectionQueue::forStore()`; operator-first + `Manage Order` + principal-resolved store; never-401; no money per row | web | — | Feature door test drives merchant/customer/driver tokens + operator + no-store + pagination + tenant isolation; contract test pins the envelope; manifests regenerate | TESTING | `OrderReturnQueueApiController` + route added |
-| T01b | RET-002 | 04 | Flutter returns-inspection worklist screen reading T01a (list orders + returned lines + verdict/condition badges, state filter, pagination), entry from order list/detail | app | T01a | `flutter analyze` 0 errors; widget + model tests pass; contract endpoint test updated | TODO | — |
-| T01c | RET-001/002 | 04 | Return-inspection **write** door (`POST api/admin/order-return-inspection`) delegating to the existing `order.return.inspection` handler/service, re-applying `OrderPolicy::updateStatus`; + Flutter verdict control | both | T01b | door test incl. foreign-order refusal + verdict vocabulary; tenant-authz-reviewer clears it | TODO | **risk: touches refund entitlement — review required before commit** |
+| T01a | RET-002 | 04 | `GET api/admin/order-returns` read door — the return-inspection worklist, reusing `ReturnInspectionQueue::forStore()`; operator-first + `Manage Order` + principal-resolved store; never-401; no money per row | web | — | Feature door test drives merchant/customer/driver tokens + operator + no-store + pagination + tenant isolation; contract test pins the envelope; manifests regenerate | DONE | repo A `fd0dda718`. 9 door + 3 contract cases green |
+| T01b | RET-002 | 04 | Flutter returns-inspection worklist screen reading T01a (list orders + returned lines + verdict/condition badges, state filter, pagination), entry from order list/detail | app | T01a | `flutter analyze` 0 errors; widget + model tests pass; contract endpoint test updated | DONE | repo B `5c9aef3` + repo A manifest sync `8b3016b81`. analyze clean; a11y censuses extended |
+| T01c | RET-001/002 | 04 | Return-inspection **write** door (`POST api/admin/order-return-inspection`) re-applying `OrderPolicy::updateStatus` as a boolean (never-401); verdict vocabulary/upsert/money boundary stay `ReturnInspection`'s; + Flutter per-line verdict control | both | T01b | door test incl. foreign-order refusal + verdict vocabulary; tenant-authz-reviewer clears it | DONE | repo A `2c30a5596` + repo B `bd45e42`. reviewer: no exploitable finding. 16 door + 5 contract + census/route gates + Flutter ui/a11y/screens green |
 
 ### T02 — Flutter modernization (safe deprecations)
 
@@ -80,7 +80,7 @@ or runtime behaviour (visual acceptance is deferred — automated verification o
 
 | ID | Req | Phase | Objective | Repo | Deps | Acceptance | Status | Evidence/commit |
 |----|-----|-------|-----------|------|------|------------|--------|-----------------|
-| T02a | — | 2.5 | `MaterialStateProperty`→`WidgetStateProperty` and other pure type/namespace renames with identical semantics | app | — | `flutter analyze` info count falls, 0 errors/0 warnings; full `flutter test` green; ratchet updated to new measured count | TODO | dispatched to isolated-worktree agent |
+| T02a | — | 2.5 | `MaterialStateProperty`→`WidgetStateProperty` and other pure type/namespace renames with identical semantics | app | — | `flutter analyze` info count falls, 0 errors/0 warnings; full `flutter test` green; ratchet updated to new measured count | TESTING | agent pushed `claude/t02a-flutter-deprecations` (`5e5b4c98`, 1 rename, ceiling 248→247) off `ca41dbc`. **Not yet merged** into `claude/admiring-goldberg-74e7u4`: cherry-pick, then re-measure full `flutter analyze` on the merged tree (T01b/T01c added Dart) before trusting the 247 ceiling |
 
 ### T03–T14 — seeded workstreams (expand into concrete tasks on selection, from existing evidence)
 
@@ -107,6 +107,12 @@ T02 are complete — do not pre-expand the whole plan (that is the broad audit t
 
 ## Completed (newest first)
 
+- **RET-002 — return-inspection worklist admin journey (full-stack), read + write.** Laravel
+  `fd0dda718` (read door), `2c30a5596` (write door); Flutter `5c9aef3` (worklist screen),
+  `bd45e42` (verdict control); repo A manifest sync `8b3016b81`. Write door cleared by the
+  tenant-authz-reviewer (no exploitable finding). Verified green: Laravel 16 door + 5 contract +
+  verdict-coverage/route-coverage/behavioural censuses + ApiContract unit; Flutter analyze clean,
+  ui/a11y/screens/controllers/models/contract suites all pass. T01a/T01b/T01c.
 - **RET-003/004 — order-exchange admin journey (full-stack).** Laravel `a22c331ab` (door+contract),
   `e59932c95` (manifests), Flutter `ca41dbc` (screen). Accepted by owner 2026-12-17. Verified green.
 - **Shared-chrome SRI hardening (Workstream D).** Laravel `7eba47cbe`. Accepted by owner 2026-12-17.
@@ -115,7 +121,18 @@ T02 are complete — do not pre-expand the whole plan (that is the broad audit t
 
 ## Continuation point
 
-**Active task: T01a** (return-inspection read door) — controller + route written, Feature + Contract
-tests being authored and run next; then manifest regeneration, commit, push. Then **T01b** (Flutter
-screen). **T02a** dispatched in parallel to an isolated-worktree agent. `PROJECT-STATE.md`'s NEXT
-EXECUTABLE ACTION should point here as the active queue.
+**T01a/T01b/T01c are DONE and pushed** (RET-002 full-stack, read + write; see Completed). The
+tenant-authz-reviewer cleared the write door.
+
+**Next unblocked work, in order:**
+1. **T02a merge** — cherry-pick `claude/t02a-flutter-deprecations` (`5e5b4c98`) into
+   `claude/admiring-goldberg-74e7u4`, then run the FULL `flutter analyze` on the merged tree and
+   confirm the project info count is ≤ the ceiling before trusting the agent's 248→247 (T01b/T01c
+   added Dart after the agent branched off `ca41dbc`). Adjust the ceiling to the re-measured count
+   if needed — never relax it blindly.
+2. **Expand the next workstream from existing evidence** (do not pre-expand all): T03 (Phase 02
+   merchant residuals) or T07 (Phase 04 commerce residuals) are the strongest full-stack-parity
+   candidates given RET momentum. Read the phase's traceability rows first; one coherent slice at a
+   time, targeted verification, commit+push, update this queue.
+
+`PROJECT-STATE.md`'s NEXT EXECUTABLE ACTION should point here as the active queue.
