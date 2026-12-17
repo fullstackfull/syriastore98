@@ -28,11 +28,21 @@ use Symfony\Component\Console\Output\StreamOutput;
  *
  * SO THE DETECTOR IS A DANGEROUS-SPELLINGS LIST, which this project records as always being short by
  * the spelling nobody thought of -- and the runner's own comment says so, about the previous time it
- * was short (unqualified class names, missing `Illuminate\Database\QueryException`). The structural
- * fix the comment reaches for, requiring a "N checks, M failures" summary, is genuinely unavailable:
- * the roster's scripts share no output format, and matching on their prose has already misclassified
- * two complete runs. What CAN be asserted is this: whatever renderers are installed in the
- * environment that runs this suite, the shipped patterns recognise each of their outputs.
+ * was short (unqualified class names, missing `Illuminate\Database\QueryException`). What CAN be
+ * asserted here is this: whatever renderers are installed in the environment that runs this suite,
+ * the shipped patterns recognise each of their outputs.
+ *
+ * THIS DOCBLOCK ALSO SAID THE STRUCTURAL FIX WAS "GENUINELY UNAVAILABLE", AND THAT WAS WRONG --
+ * corrected 2026-12-17, hours after it was written, by measuring instead of reasoning. It argued
+ * that requiring a "N checks, M failures" summary could not be done "because the roster's scripts
+ * share no output format". The premise is true: 78 print that shape, 38 use other wording, 4 print
+ * an ALL-PASS banner, 13 print nothing. The conclusion does not follow, because the question a
+ * runner needs answered is not whether they agree with EACH OTHER -- it is whether THIS harness
+ * printed ITS OWN ending, which is per-harness and needs no agreement at all. The runner now has
+ * that criterion and `MysqlRosterCompletionDetectionTest` guards it; an explicit `exit(0)` in the
+ * roster's first harness read PASS before it and FAIL after. Kept here as written-and-corrected
+ * rather than deleted, because "the scripts share no format, so nothing can be required" is a
+ * plausible inference that someone will draw again.
  *
  * THE PATTERNS ARE READ OUT OF THE SHELL SCRIPT, NOT COPIED HERE. A second copy of a figure is this
  * repository's most-recorded hazard, and a detector test holding its own copy of the detector would

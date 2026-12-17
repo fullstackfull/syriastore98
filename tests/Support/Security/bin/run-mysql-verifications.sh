@@ -177,6 +177,68 @@ declare -a PASSED=()
 declare -a INVOKED=()
 declare -a SKIPPED=()
 
+# A SCRIPT THAT STOPS WITHOUT A RENDERER STILL READ AS PASS, AND THIS CLOSES THAT.
+# =================================================================================================
+# Criterion 3 below catches a RENDERED uncaught throwable. It cannot catch a script that stops some
+# other way -- an explicit `exit`, a `die()`, a fatal before `bootstrap()` installs the handler.
+# This runner's own comment, and MysqlRosterThrowableDetectionTest's docblock, both said the
+# structural answer was unavailable "because the roster's scripts do not share one output format".
+#
+# THE PREMISE IS TRUE AND THE CONCLUSION WAS TOO STRONG, measured 2026-12-17. Censused over source
+# with comments stripped: 78 harnesses print `N checks, M failures`, 38 use other wording, 4 print
+# an ALL-PASS banner, 13 print nothing. They do not share a format. But the question a runner needs
+# answered is not "do they share one" -- it is "did THIS harness print ITS OWN ending", which is a
+# per-harness question and needs no agreement between them:
+#
+#     a harness whose source declares a `$checks` counter must print that counter.
+#
+# Validated against the 131 per-harness logs of a full all-PASS run: 108 harnesses declare the
+# counter and 108 of their logs carry one of the markers below -- ZERO false failures. And the
+# detection is real: truncate those 108 logs and the criterion catches it 108/108 at 25% and at 50%
+# of the log, 104/108 at 75%, 95/108 at 90%. The GAP-1439 crash died at about 46% of its log.
+#
+# WHY A PATTERN THIS WIDE IS SAFE, measured rather than assumed: `[0-9]+ checks?` could be satisfied
+# by a harness ANNOUNCING its count before doing the work, which would make the criterion vacuous.
+# ZERO of the 131 logs match anywhere in their first third.
+#
+# AND WHY THIS CAN BE ADDED WHERE THE `[FAIL]` GREP COULD NOT BE WIDENED (see the comment at
+# verify-loyalty-redemption-currency): that one is a FAILURE pattern, so widening it risks failing a
+# passing script for a word in its prose. This is a POSITIVE marker -- prose can only satisfy it
+# falsely, which is a false PASS, the state the runner is already in. It can never fail a passing
+# harness. A strengthening of a weak point, not a proof of completion.
+#
+# THREE OF THESE FOUR SHAPES WERE FOUND BY RUNNING THE FIRST DRAFT AGAINST ALL 108 LOGS, not by
+# reading the sources -- this project's standing lesson about enumerating shapes, once more. The
+# structural answer is still a shared terminator; these recognise the roster AS IT STANDS.
+declare -a COMPLETION_MARKERS=(
+  '[0-9]+[[:space:]]+checks?\b'                 # 13 checks, 0 failures / 24 checks about the INSTRUMENT, 0 failed
+  'checks?[[:space:]]*:[[:space:]]*[0-9]+'      # checks: 12   failures: 0 / checks  : 12
+  'PASS[[:space:]]+[0-9]+/[0-9]+'               # verify-cost-price-migration-on-mysql: PASS 13/13
+  'ALL[[:space:]]+CHECKS[[:space:]]+PASSED'     # verify-support-access-grants-on-mysql
+)
+
+# Harnesses that count their own checks and legitimately print no count. EMPTY BY MEASUREMENT, not
+# by omission: all 108 that declare the counter print it. An empty set is not a licence to park the
+# next unrecognised harness here -- add the marker to the list above if a real new shape appears,
+# and name a harness here only when its output genuinely cannot carry one, with the reason.
+declare -a PRINTS_NO_SUMMARY=()
+
+COMPLETION_RE="$(IFS='|'; echo "${COMPLETION_MARKERS[*]}")"
+
+# Does this harness count its own checks? Read through `token_get_all` rather than by grepping raw
+# PHP -- this repository's rule, and here it is load-bearing: a comment mentioning `$checks` would
+# otherwise make a harness that counts nothing subject to the rule and fail it on a clean run.
+counts_its_own_checks() {
+  php -r 'foreach (token_get_all(file_get_contents($argv[1])) as $t) { if (! is_array($t)) { continue; } if ($t[0] === T_COMMENT || $t[0] === T_DOC_COMMENT) { continue; } if ($t[0] === T_VARIABLE && $t[1] === "\$checks") { exit(0); } } exit(1);' \
+    "tests/Support/Security/bin/${1}.php" 2>/dev/null
+}
+
+summary_exempt() {
+  local want="$1" e
+  for e in "${PRINTS_NO_SUMMARY[@]}"; do [ "${e}" = "${want}" ] && return 0; done
+  return 1
+}
+
 # THE EXIT CODE ALONE IS NOT ENOUGH, and this runner reported nine passes while one of the scripts
 # was dying halfway through. Found by reading the log of a script this runner had just called
 # "PASS": it had crashed at STEP 4 on an undefined variable, printed a rendered ErrorException, and
@@ -295,12 +357,27 @@ run_one() {
     # the whole of the committed all-PASS mysql-roster-2026-12-01.log, 1 match in the crashed log,
     # 0 in all three repaired logs.
     #
-    # KNOWN RESIDUAL, stated rather than left to be discovered: a script that stops WITHOUT the
-    # renderer -- an explicit exit, or a fatal before the handler is installed -- still reads as
-    # PASS. Requiring a "N checks, M failures" summary would catch that, and cannot be done here
-    # because the roster's scripts do not share one output format (see the skip-detection comment
-    # above, where matching on prose misclassified two complete runs).
+    # THE RESIDUAL THIS COMMENT USED TO DECLARE IS NOW CLOSED FOR MOST OF THE ROSTER -- see
+    # criterion 4 below. It read: "a script that stops WITHOUT the renderer -- an explicit exit, or
+    # a fatal before the handler is installed -- still reads as PASS. Requiring a 'N checks, M
+    # failures' summary would catch that, and cannot be done here because the roster's scripts do
+    # not share one output format." The PREMISE was true and the CONCLUSION too strong: the
+    # question is not whether they share a format, it is whether THIS harness printed ITS OWN
+    # ending, which needs no agreement between them. Measured both ways 2026-12-17 on the first
+    # harness of this roster, with an explicit `exit(0)` inserted after its second check: the
+    # runner as it stood printed PASS, and with criterion 4 it prints
+    # "the script counts its own checks and printed no count".
+    #
+    # WHAT REMAINS, stated rather than left to be discovered: the 23 harnesses that keep no check
+    # counter are outside criterion 4, so an early exit in one of those still reads as PASS. The
+    # answer for them is a counter, not a wider pattern.
     reason="an uncaught throwable was rendered (the script exited 0 without finishing)"
+  elif counts_its_own_checks "${label}" \
+       && ! summary_exempt "${label}" \
+       && ! grep -qE "${COMPLETION_RE}" "${log}"; then
+    # LAST in the chain deliberately: a crash should be reported as a crash. This arm is only
+    # reached when nothing else explains a log that has no ending in it.
+    reason="the script counts its own checks and printed no count (it stopped before finishing; print a \"N checks, M failures\" line, or name it in PRINTS_NO_SUMMARY with a reason)"
   fi
 
   if [ -z "${reason}" ]; then
