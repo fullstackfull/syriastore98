@@ -1355,6 +1355,23 @@ run_one verify-refund-entitlement-cap-on-mysql \
   "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
   "FRESH_MYSQL_DATABASE=refund_entitlement_cap_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" "FRESH_MYSQL_PASSWORD=${PASS}"
 
+# GAP-1112 / GAP-1009 -- THE PER-STORE REFUND SETTING, AND THE RECONCILIATION STATEMENT RECORDED FOR
+# THE OWNER. `order_refund_settings` was written per (store_id, user_id, name) and read per
+# (store_id, name) at MAX(id), so two staff of one store produced two rows per name and whoever
+# saved the tab FIRST owned the store's policy -- including `require_inspection`, which withholds
+# inventory. The writer is fixed; the rows it already left behind are NOT deleted by any migration,
+# because that is a destructive operation on live data and the owner's.
+#
+# THREE OF THIS SCRIPT'S FOUR QUESTIONS CANNOT BE ASKED ON SQLITE: which row an UNORDERED read
+# returns (GAP-1102 recorded that as "engine-dependent" from a SQLite measurement), whether the
+# owner's multi-table `DELETE ... JOIN` is correct (SQLite has no such statement), and whether it
+# changes any reader's answer. It also keeps the BROKEN variant as a permanent control -- the same
+# discipline as verify-coupon-redemption-cap-on-mysql -- because dropping the statement's NULL arm
+# leaves every store-less duplicate behind while reporting success.
+run_one verify-per-store-refund-setting-on-mysql \
+  "GAP1112_MYSQL_SOCKET=${SOCK}" "GAP1112_MYSQL_HOST=${HOST}" "GAP1112_MYSQL_PORT=${PORT}" \
+  "GAP1112_MYSQL_DATABASE=gap1112_per_store_refund_verify" "GAP1112_MYSQL_USERNAME=${USER_NAME}" "GAP1112_MYSQL_PASSWORD=${PASS}"
+
 # J20 / GAP-257 -- THE SETTLED-ORDER CREDIT RULE AND ITS FIGURE. The owner's ruling of 2026-11-29
 # ("terminal for credit, pay what it is now worth") refuses a wallet credit for a cancelled or
 # returned order and changes WHICH COLUMN TYPE the credit comes from: `customer_total` is

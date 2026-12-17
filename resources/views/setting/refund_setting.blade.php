@@ -27,8 +27,11 @@
 
     @php
         /* GAP-1102: ordered, so the switch shows the row `RefundPolicy::allows()` will use.
-           `updateStatus()` writes one row per (store_id, user_id, name), so two staff of one store
-           make two rows per name and an unordered read can show the other one. */
+           GAP-1112 / GAP-1009: `updateStatus()` keyed its row on (store_id, user_id, name) until
+           2026-12-16, so two staff of one store made two rows per name and an unordered read could
+           show the other one. The writer now resolves the row this read shows; rows it already left
+           behind are not deleted, so the ordering still matters. The explanation lives in
+           `OrderRefundController::updateStatus()` and is not restated here. */
         $order_refunds = App\Models\OrderRefundSetting::where('store_id', getCurrentStore())
             ->orderBy('id')
             ->pluck('is_active', 'name')->toArray();
