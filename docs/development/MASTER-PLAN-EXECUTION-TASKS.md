@@ -105,7 +105,7 @@ T02 are complete — do not pre-expand the whole plan (that is the broad audit t
 | T03 | 02→04 | Merchant/commerce residuals — `PHASE-02-COVERAGE-AUDIT-2026-10-25.md`, gap register RET/INV | TODO | ~~E14 stock-restore census~~ **PIVOTED OFF** — measured 2026-12-17: the cancel path routes most handlers through `Order::order_status_change()` (one `delivered_status=2` write at `Order.php:1112`) with two direct-write branches in `DashboardController` (`:9262`/`:9280`, each paired with a restore call `:9264`/`:9282`); a robust set-census would need method-level brace-walking (the documented census trap) for low value, and the money path is already pinned by `MerchantCancelRestockTest`, `CancellationLedgerSemanticsTest`, the trait's marker design and `OrderReplacementTest` (`LINE_STOCK_CARRIED` sole producer). **Next T03 slice: pick a surface-bearing merchant residual from the audit's 31 missing rows** |
 | T04 | 2.5 | Premium UI — `docs/development/phase-2.5/` (34/52 verified); automated visual verification only | TODO | **P2.5-F-02** next merchant-surface composition redesign (shipping/shipping-zone twin or warehouses/stock) — Laravel only; reuse `resources/views/components/ss/*`, `store-syria-premium-merchant.css`; composition+render+mutation-roster tests. (human visual acceptance deferred — automated checks in scope) |
 | T05 | 03 | Storefront themes/editor/checkout — `PHASE-03-M2-PREMIUM-STOREFRONTS.md`; 23/38 verified | TODO | **CUST-005** no-script storefront review/question submission — copy `FavouriteController::toggle()` forwarding-door + flash; reuse `ApiController::add_review()`/`ProductQuestionController`; server-rendered `<form>` + en/ar; Feature test mirroring `ShopperFavouritesWithoutJavascriptTest` |
-| T06 | 03 | Official website + bilingual docs center — `DocumentationCorpusLinkTest`, CMS/WorkDo | TODO | **P03-D-02** bilingual (AR+EN) article pair in a non-money docs category (`resources/docs/{en,ar}/15-other-sales-channels`); 2 Markdown files only, gated by existing `DocumentationLibraryTest`/`DocumentationCorpusLinkTest` |
+| T06 | 03 | Official website + bilingual docs center — `DocumentationCorpusLinkTest`, CMS/WorkDo | **DONE** | **P03-D-02** bilingual AR+EN article pair `02-keeping-your-channels-in-step` in `15-other-sales-channels` — `fe957fcad`, full docs suite green (622). Next T06 slice: another bilingual article pair in a non-money category |
 | T07 | 04 | Commerce residuals — gap register RET/INV/PRICE families; 28/55 verified | **DONE** | **PRICE-006** `GET api/admin/product-price-explanation` read door — merged `5407023c5`, tenant-authz-reviewer CLEAN, re-verified on merged tree. Next T07 slice: another INV/PRICE read-door or its Flutter half |
 | T08 | 05 | Marketing — recovered Marketing decision IDs, loyalty/VIP/referral/segmentation/recovery/campaign | **DONE** | **MKT-007** recovery-queue full-stack — Laravel `978f4341f` + manifest-sync `d5e91bd00`, Flutter `3971959`. Next T08 slice: another Marketing read surface (loyalty/segmentation) or a Flutter half |
 | T09 | 05 | Analytics — merchant-facing reports/filters/exports/mobile; not internal counters | **DONE** | ANA-002 order-status full-stack (see §T09 above). Next: ANA report-export or filter-preset parity |
@@ -119,6 +119,14 @@ T02 are complete — do not pre-expand the whole plan (that is the broad audit t
 
 ## Completed (newest first)
 
+- **T06 (P03-D-02) — bilingual docs article pair.** `fe957fcad`. A second article in the
+  `15-other-sales-channels` category (order 2), English and Arabic, same slug
+  `02-keeping-your-channels-in-step`: the reconciliation routine after connecting another shop —
+  which three things drift (stock, price, for-sale state), a rhythm to keep, which copy wins a
+  disagreement, and why to log changes. Complements article 1 via `related`; no inline links (only
+  resolving `related` ids), no new money or API. Full documentation suite green — **622 passed**,
+  including `every_related_id_names_a_real_article`, `the_two_languages_carry_the_same_articles`, the
+  audience/locale-parity census and the DOM corpus-link check.
 - **T10 (SAAS-001) — subscription invoices read-only (full-stack).** Laravel `d7754f06e`, Flutter
   `6f6b5c8`. `GET api/admin/subscription-invoices` (list) and `GET api/admin/subscription-invoice?number=`
   (one in full) are the admin-API twin of the web billing screen (`SubscriptionController::index`/
