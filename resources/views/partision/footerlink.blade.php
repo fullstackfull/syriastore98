@@ -111,8 +111,8 @@
     off once, here, costs nothing because every consumer initialises explicitly anyway.
 --}}
 <script>Dropzone.autoDiscover = false;</script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/pickadate.js/3.5.3/picker.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/pickadate.js/3.5.3/picker.date.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pickadate.js/3.5.3/picker.js" integrity="sha384-A0AHiK9OBlWXT0lBcXxZrPyqA3AgYDDY2AWjpDCHM4AwuPeHFSaXCGwnu1b9/09U" crossorigin="anonymous"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pickadate.js/3.5.3/picker.date.js" integrity="sha384-ZO+5zKbNa4mmdJ5t+STo9QaWhbC79SLdwDxzXKEu/W6IBikbAytV1NWfVDFNbxS5" crossorigin="anonymous"></script>
 {{-- select2 --}}
 
 <script src="{{ asset('assets/js/plugins/select2.min.js') }}"></script>
