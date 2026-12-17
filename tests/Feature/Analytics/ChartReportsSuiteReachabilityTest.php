@@ -6,6 +6,7 @@ use App\Models\Order;
 use App\Models\Store;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Tests\Feature\Security\SecurityTestCase;
 
 /**
@@ -476,6 +477,109 @@ class ChartReportsSuiteReachabilityTest extends SecurityTestCase
 
             $this->assertSame($before[$name], $after,
                 $name.' changed when another store gained an order; a tenant predicate is missing');
+        }
+    }
+
+    // --------------------------------------------- an order whose product list cannot be decoded
+
+    /**
+     * `verify-report-chart-bodies-on-mysql` WENT RED IN CI ON `614e9c235`, FOUR OF ITS FIFTEEN
+     * CHECKS FAILING, AND THE REASON 22,866 GREEN FEATURE TESTS COULD NOT HAVE CAUGHT IT IS THIS
+     * FILE'S OWN `orderOn()`: every fixture order it writes carries a VALID `product_json`, so the
+     * eight bare `json_decode($order['product_json'], true)` sites in the two `order_*` handlers
+     * were only ever handed a list. The roster seeds orders with the column left alone.
+     *
+     * `orders.product_json` is `->nullable()` -- NULL is a value the schema sanctions -- and
+     * `json_decode()` answers `null` for NULL, for an empty string and for malformed JSON.
+     * `foreach (null)` is an `ErrorException` that `HandleExceptions` turns into HTTP 500, so ONE
+     * order row with an unreadable product list takes the WHOLE report page down, taking every
+     * other order in the window with it. This is not a dialect fault: it was measured on MariaDB by
+     * the roster and reproduced locally on SQLite, raising at `ReportController::order_reports_chart()`
+     * and `::order_reports_chart_data()`.
+     *
+     * `reports_chart` IS THE CONTROL AND MUST STAY GREEN -- it decodes no `product_json` at all,
+     * which is exactly why three handlers share the route table here and only two ever raised. A
+     * case that drove the two broken ones alone could not tell "the guard works" from "the whole
+     * centre stopped reading product lines".
+     *
+     * The decoded value is iterated for QUANTITIES only -- `$PurchasedItemArray`, `$PurchasedItemTotal`,
+     * `$PurchasedProductItemTotal`. The money is accumulated by `OrderChartMoneySeries` BEFORE and
+     * outside these loops, so no money figure moves either way; the positive control below pins that.
+     */
+    public function test_no_chart_handler_answers_500_to_an_order_whose_product_json_cannot_be_decoded(): void
+    {
+        [$merchant, $store] = $this->merchantWhoMayRead();
+
+        /* Every shape `json_decode()` answers `null` or a non-iterable scalar for. `'null'` and
+           `'5'` are VALID JSON that decode to a non-array, which `is_iterable()` refuses and a bare
+           `foreach` raises on just the same -- so a guard keyed only on `json_last_error()` would
+           pass this case and still 500 in production. */
+        $unreadable = [
+            'SQL NULL' => null,
+            'empty string' => '',
+            'malformed JSON' => '{"id":1,',
+            'JSON null' => 'null',
+            'JSON scalar' => '5',
+            'JSON string' => '"[]"',
+            /* VALID JSON and ITERABLE, with scalar items. These are CONTROLS, not reproductions:
+               a first draft of this case claimed they were a second 500 and a mutation run refuted
+               it -- every quantity read at all eight call sites is `?? ` or `isset()`, both of which
+               suppress the array-offset-on-int warning, so a scalar line yields the default and no
+               error. They are kept because they must stay 200, and because a guard written to
+               refuse them would be the thing that broke the till's object-keyed shape. */
+            'list of scalars' => '[1,2,3]',
+            'object of scalars' => '{"7":1}',
+        ];
+
+        foreach ($unreadable as $label => $blob) {
+            $order = $this->orderOn($store, now()->toDateTimeString(), 100);
+            /* Written past the model so no cast or mutator can quietly repair the value on the way
+               in -- the column is what the handler reads. `timestamps` are untouched. */
+            DB::table('orders')->where('id', $order->id)->update(['product_json' => $blob]);
+            $this->assertSame($blob, DB::table('orders')->where('id', $order->id)->value('product_json'),
+                $label.': the fixture did not land, so this arm proves nothing.');
+
+            foreach (self::CHARTS as $name => $path) {
+                $response = $this->open($merchant, $path);
+
+                $this->assertSame(200, $response->status(),
+                    $name.' answered '.$response->status().' to an order whose product_json is '
+                    .$label.'. One unreadable product list takes the whole report page down.');
+                $this->assertIsArray($response->json(), $name.' did not answer JSON for '.$label);
+            }
+
+            DB::table('orders')->where('id', $order->id)->delete();
+        }
+    }
+
+    /**
+     * THE POSITIVE CONTROL, and it is what makes the case above mean anything: a guard that returned
+     * `[]` for EVERY order would turn all three screens green while silently zeroing the item-count
+     * series. So this drives a readable list beside an unreadable one and asserts the readable one's
+     * quantity still arrives.
+     */
+    public function test_an_unreadable_product_list_does_not_silence_the_readable_orders_beside_it(): void
+    {
+        [$merchant, $store] = $this->merchantWhoMayRead();
+
+        $good = $this->orderOn($store, now()->toDateTimeString(), 100);
+        DB::table('orders')->where('id', $good->id)
+            ->update(['product_json' => json_encode([['id' => 1, 'qty' => 7, 'price' => 100]])]);
+
+        $broken = $this->orderOn($store, now()->toDateTimeString(), 100);
+        DB::table('orders')->where('id', $broken->id)->update(['product_json' => null]);
+
+        foreach (self::CHARTS as $name => $path) {
+            $response = $this->open($merchant, $path);
+            $this->assertSame(200, $response->status(), $name.' did not answer 200');
+
+            /* 7 is not a round number and not a price, so finding it in the body is evidence the
+               readable order's quantity survived rather than a coincidence of some total. */
+            if ($name !== 'reports.chart') {
+                $this->assertStringContainsString('7', (string) json_encode($response->json()),
+                    $name.' lost the readable order\'s quantity of 7: the guard is zeroing every '
+                    .'order, not just the one whose list cannot be read.');
+            }
         }
     }
 }

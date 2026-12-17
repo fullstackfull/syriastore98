@@ -245,8 +245,38 @@ run_one() {
     reason="exit status ${status}"
   elif grep -qE '^[[:space:]]*\[FAIL\]' "${log}"; then
     reason="an assertion reported [FAIL]"
-  elif grep -qE '^[[:space:]]*[A-Za-z_\\][A-Za-z0-9_\\]*(Exception|Error)[[:space:]]*$' "${log}"; then
-    # The rendered-exception banner Laravel's handler prints: the class name alone on its own line.
+  elif grep -qE '^[[:space:]]*[A-Za-z_\\][A-Za-z0-9_\\]*(Exception|Error)[[:space:]]*$' "${log}" \
+       || grep -qE '^In [^[:space:]].* line [0-9]+:$' "${log}"; then
+    # The rendered-exception banner Laravel's handler prints -- in EITHER of the two shapes a
+    # renderer in this repository produces. Which one you get is a property of the MACHINE, not
+    # of the failure, and that is the whole reason the second line exists.
+    #
+    # THE FIRST SHAPE IS COLLISION'S: the class name alone on its own line. The second is
+    # SYMFONY'S `Application::renderThrowable()`: `In <file> line <n>:` above a padded message
+    # box, which contains NO bare class-name line anywhere. Laravel falls back to Symfony's
+    # renderer when Collision is absent, and `nunomaduro/collision` is `require-dev` -- so a
+    # developer machine with dev dependencies renders the first shape and a CI job without them
+    # renders the second.
+    #
+    # MEASURED 2026-12-17 (`GAP-1439`), AND THE MEASUREMENT IS THE SAME CRASH READ TWO WAYS ON ONE
+    # COMMIT.
+    # verify-dashboard-top-sales-scope-on-mysql died on `Unknown column 'orders.delivered_status'`
+    # at check 6 of 13. Locally, with Collision: 1 match on the first pattern -> FAIL, correctly.
+    # In CI, through Symfony: 0 matches -> this roster printed `PASS`, certifying 5 of 13 checks
+    # with no summary line in the log at all. Both renders were then reproduced through the real
+    # renderers and probed: Collision 1/0 on the two patterns, Symfony 0/2. The patterns are
+    # complementary, not redundant -- neither shape matches the other's pattern.
+    #
+    # FALSE POSITIVES CHECKED THE WAY THE FIRST PATTERN WAS, against the committed reference
+    # logs rather than by reasoning: 0 matches for the new pattern in each of
+    # mysql-roster-2026-12-01.log, MYSQL-ROSTER-2026-12-04-run5.log and REFPREC-MYSQL-2026-12-05.log.
+    # `^In ` is anchored at column 0 with no leading whitespace because Symfony prints it there
+    # and every harness's own prose is indented.
+    #
+    # tests/Unit/Ci/MysqlRosterThrowableDetectionTest asserts this in both directions by
+    # rendering a throwable through each renderer actually installed and running THESE patterns,
+    # read out of this file, against the output -- so a third renderer, or an edit that drops a
+    # pattern, goes red here instead of printing PASS for a dead script.
     #
     # THIS USED TO BE A LIST OF CLASS NAMES AND THE LIST WAS SHORT BY THE ONE THAT MATTERED.
     # It named ErrorException|Error|Exception|TypeError|ValueError|ParseError|ArgumentCountError|

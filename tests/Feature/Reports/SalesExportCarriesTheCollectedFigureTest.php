@@ -21,8 +21,13 @@ use Tests\Feature\Security\SecurityTestCase;
  *
  *     'collection' => $this->salesCollectionTile($request, $periodLabel),
  *
- * -- at `ReportController.php:1258` and `:1801`, inside the `view(...)` argument, and never put it
- * in `$return`. The exports replay the SESSION (`Session::get('order_line_chart_report')`), so the
+ * -- in `ReportController::order_reports_chart()` and `::order_reports_chart_data()`, and, WHEN THIS
+ * WAS WRITTEN, only inside the `view(...)` argument and never in `$return`. CITED BY METHOD BECAUSE
+ * THE LINES DRIFTED: this read `ReportController.php:1258` and `:1801`, and both were already wrong
+ * before the import that shifted them -- `:1258` was a comment about `OrderChartMoneySeries` and
+ * `:1801` the line `* imported history.`. Re-measured 2026-12-17: both handlers now also run
+ * `$return['collection'] = $collection;`, which is the state the cases below assert, so the
+ * paragraph above is the DEFECT THIS FILE GUARDS AGAINST RETURNING, not the behaviour today. The exports replay the SESSION (`Session::get('order_line_chart_report')`), so the
  * figure cannot reach them: a merchant reading the page sees what customers paid, and the
  * spreadsheet they download has only what customers were asked to pay. Phase 05's rule is that an
  * export carries the same caveats as the screen, and this is the largest one it drops.

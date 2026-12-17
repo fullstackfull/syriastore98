@@ -141,7 +141,9 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         // all, so nothing downstream could have scoped it either: it was a raw, unscoped read
         // of a customer's telephone number, which is exactly the shape this census exists to
         // count. Its removal is a reduction in exposure, and the surviving site on that table
-        // (ReportController.php:2952) joins `orders` and filters orders.store_id against
+        // (`ReportController::showCountryOrderReport()`, cited by method because the line drifted:
+            // this read `ReportController.php:2952`, which was `Category::find($categoryId)` even
+            // before the import that shifted it) joins `orders` and filters orders.store_id against
         // getCurrentStore(), so the table's no-store_id count is now zero -- see the per-table
         // breakdown and the discriminated-and-unscoped list below, which move for this one
         // reason and no other.
@@ -2486,7 +2488,8 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             // [1, 0], DOWN FROM [2, 1]. Commit 1bd56358 deleted
             // ChatwootOrderNotificationService, whose `DB::table('order_billing_details')
             // ->where('order_id', ...)->value('telephone')` was the single unscoped statement on
-            // this table. The one that remains (ReportController.php:2952) joins `orders` and
+            // this table. The one that remains (`ReportController::showCountryOrderReport()`,
+            // cited by method for the reason given on the other copy of this claim above) joins `orders` and
             // filters orders.store_id against getCurrentStore(), so the unscoped count is now
             // zero. The ratchet this assertion guards is a count going UP; this one went down.
             'order_billing_details' => [1, 0],

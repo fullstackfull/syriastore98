@@ -68,7 +68,7 @@ MUTATIONS = [
         name="the ORDER COUNT is narrowed too, in a collection arm -- invisible to any money assertion",
         path=CONTROLLER,
         old="""                $OrderTotalArray[$day][] = 1;
-                $products = json_decode($order['product_json'], true);
+                $products = OrderProductLines::of($order);
                 foreach ($products as $product) {
                     if (!isset($product['qty']) && isset($product['quantity'])) {
                         $product['qty'] = $product['quantity'];
@@ -90,7 +90,7 @@ MUTATIONS = [
                     $GrossSaleTotal[] = array_key_exists($month, $grossSaleTotalArray) ? array_sum($grossSaleTotalArray[$month]) : 0;""",
         new="""                if ($inStoreCurrency) {
                 $OrderTotalArray[$day][] = 1;
-                $products = json_decode($order['product_json'], true);
+                $products = OrderProductLines::of($order);
                 foreach ($products as $product) {
                     if (!isset($product['qty']) && isset($product['quantity'])) {
                         $product['qty'] = $product['quantity'];

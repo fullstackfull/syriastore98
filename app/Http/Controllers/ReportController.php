@@ -24,6 +24,7 @@ use App\Support\Tenancy\OperatorStoreSelection;
 use App\Support\Metrics\MetricWindow;
 use App\Support\Reports\DimensionPeriodRevenue;
 use App\Support\Reports\OrderChartMoneySeries;
+use App\Support\Reports\OrderProductLines;
 use App\Support\Reports\ReportCurrencyNarrowing;
 use App\Support\Reports\ReportFigureNote;
 use App\Support\Reports\TopSellersByOrderCount;
@@ -1191,7 +1192,7 @@ class ReportController extends Controller
                 $money->accumulate($order, $day);
 
                 $OrderTotalArray[$day][] = 1;
-                $products = json_decode($order['product_json'], true);
+                $products = OrderProductLines::of($order);
                 foreach ($products as $product) {
                     if (!isset($product['qty']) && isset($product['quantity'])) {
                         $product['qty'] = $product['quantity'];
@@ -1260,7 +1261,7 @@ class ReportController extends Controller
                 $money->accumulate($order, $day);
 
                 $OrderTotalArray[$day][] = 1;
-                $products = json_decode($order['product_json'], true);
+                $products = OrderProductLines::of($order);
                 foreach ($products as $product) {
                     if (!isset($product['qty']) && isset($product['quantity'])) {
                         $product['qty'] = $product['quantity'];
@@ -1439,7 +1440,7 @@ class ReportController extends Controller
                 $money->accumulate($order, self::monthOf($order->order_date));
 
                 $OrderTotalArray[self::monthOf($order->order_date)][] = 1;
-                $products = json_decode($order['product_json'], true);
+                $products = OrderProductLines::of($order);
                 foreach ($products as $product) {
                     if (!isset($product['qty']) && isset($product['quantity'])) {
                         $product['qty'] = $product['quantity'];
@@ -1538,7 +1539,7 @@ class ReportController extends Controller
                 $money->accumulate($order, $day);
 
                 $OrderTotalArray[$day][] = 1;
-                $products = json_decode($order['product_json'], true);
+                $products = OrderProductLines::of($order);
                 foreach ($products as $product) {
                     if (!isset($product['qty']) && isset($product['quantity'])) {
                         $product['qty'] = $product['quantity'];
@@ -1937,7 +1938,7 @@ class ReportController extends Controller
                 $money->accumulate($order, $day);
 
                 $OrderTotalArray[$day][] = 1;
-                $products = json_decode($order['product_json'], true);
+                $products = OrderProductLines::of($order);
                 foreach ($products as $product) {
                     $totalProductQuantity = intval($product['qty'] ?? 0);
                     $PurchasedItemArray[$day][] = $totalProductQuantity;
@@ -2020,7 +2021,7 @@ class ReportController extends Controller
                 $money->accumulate($order, $day);
 
                 $OrderTotalArray[$day][] = 1;
-                $products = json_decode($order['product_json'], true);
+                $products = OrderProductLines::of($order);
                 foreach ($products as $product) {
                     $totalProductQuantity = intval($product['qty'] ?? 0);
                     $PurchasedItemArray[$day][] = $totalProductQuantity;
@@ -2203,7 +2204,7 @@ class ReportController extends Controller
                 $money->accumulate($order, self::monthOf($order->order_date));
 
                 $OrderTotalArray[self::monthOf($order->order_date)][] = 1;
-                $products = json_decode($order['product_json'], true);
+                $products = OrderProductLines::of($order);
                 foreach ($products as $product) {
                     $totalProductQuantity = intval($product['qty'] ?? 0);
                     $PurchasedItemArray[self::monthOf($order->order_date)][] = $totalProductQuantity;
@@ -2324,7 +2325,7 @@ class ReportController extends Controller
                 $money->accumulate($order, $day);
 
                 $OrderTotalArray[$day][] = 1;
-                $products = json_decode($order['product_json'], true);
+                $products = OrderProductLines::of($order);
                 foreach ($products as $product) {
                     $totalProductQuantity = intval($product['qty'] ?? 0);
                     $PurchasedItemTotal += $totalProductQuantity;

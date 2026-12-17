@@ -876,6 +876,46 @@ head this report measures, because the push is refused (see §8, P1). PR **#154*
 | success | Security-sensitive diff: human approval |
 | success | Security-sensitive diff: push report (non-blocking) |
 
+### 7.1 The same gates on the PUSHED head `614e9c235` — and the table above is NOT stale
+
+**READ THIS BEFORE QUOTING §7's TABLE EITHER WAY.** That table is an ANCHORED measurement of
+`a5e864f02`, the remote head at the time, and it is still accurate for that head. The push then
+landed 86 commits and the gates were re-read on the new remote head `614e9c235`, where they are
+**different** — so the table is neither stale nor a standing fact, and a reader who quotes it as
+"CI is green" is quoting the wrong commit. This subsection exists because the first draft of this
+paragraph was written as a CORRECTION of §7, on the belief that its `| success | MySQL
+verifications |` row had become false. It had not: the row is true of `a5e864f02`, and the honest
+action is to add the later reading beside it rather than to edit a measurement out from under its
+own anchor.
+
+Read on 2026-12-17 against `614e9c235`: **13 check runs — 7 success, 2 failure, 3 in_progress
+(both REQUIRED `Tests` jobs and the Merge-base regression gate), 1 queued (Browser checks)**.
+
+| conclusion | check | disposition |
+|---|---|---|
+| **failure** | **Security-sensitive diff: human checklist** | **Red BY DESIGN** — the H1 gate. Its own log says to add `SECURITY-DIFF-REVIEW: completed` to the PR description, which **no assistant may do** |
+| **failure** | **MySQL verifications** | **A REAL FAILURE, now fixed.** `verify-report-chart-bodies-on-mysql`: 15 checks / 4 failed, `ErrorException: foreach() argument must be of type array\|object, null given` — `GAP-1438` |
+| success | Secret scan · Static checks · Capture-assertion gate · Dependency advisories · PayHere blocker report · Security-sensitive diff: human approval · Security-sensitive diff: push report | |
+
+**WHY THE ROSTER PASSED ON THE EARLIER HEAD AND FAILED ON THIS ONE, measured rather than assumed:**
+the harness is **byte-identical** at both heads (`git diff` reports no change) and present in both
+(added by `46143c792`, an ancestor of `a5e864f02`), and `ReportController` holds the same **8** bare
+`json_decode($order['product_json'], true)` sites at both. What moved is which rows reach those
+loops: `6a158b969` (`GAP-1431`, one date reader for every chart arm) and `d76a555ba` (`P05-02(1)`,
+the inline money accumulations) land in between. So the defect was latent on the earlier head and
+reachable on this one — which is the honest reading, and not "a new defect was introduced by the
+push".
+
+**AND THE ROSTER'S OWN `success` ON BOTH HEADS WAS PARTLY UNEARNED — `GAP-1439`.**
+`verify-dashboard-top-sales-scope-on-mysql` was dying at check **6 of 13** on both, and the roster
+printed `PASS` for it in CI while printing `FAIL` for the identical crash locally. The harness exits
+**0** (a bootstrapped exception handler renders the throwable instead of killing the process), so the
+runner's log scan is the only instrument — and the banner's shape depends on which renderer is
+installed, `nunomaduro/collision` being `require-dev`. Both halves are fixed and ratcheted; see the
+register row. **The consequence for this document is the one worth carrying: a green roster line is
+evidence that the runner found nothing it can recognise, which is not the same as evidence that
+every harness measured something.**
+
 **The directive's item 7 is discharged and the answer is that there was nothing to fix.** It cites two
 failed REQUIRED `Tests` jobs in run `49790842719`, at the blocking Feature outcome-set gate. **Both
 REQUIRED `Tests` jobs are `success` on the current head**, so that run is historical; the failures it
