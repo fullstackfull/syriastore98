@@ -98,11 +98,49 @@ use Tests\TestCase;
  */
 class DocumentationTablesReachTheReaderTest extends TestCase
 {
-    /** A row opening with a backticked id: the shape every register and matrix in `docs/` uses. */
-    private const ROW_ID = '/^\| `([A-Za-z0-9][A-Za-z0-9\-\.]*)`/m';
+    /**
+     * A row opening with a backticked id: the shape every register and matrix in `docs/` uses.
+     *
+     * **THE ANCHOR USED TO BE A BARE `^\|` AND THAT MADE THE GATE BLIND TO 151 ROWS IN 39
+     * DOCUMENTS** — measured 2026-12-17 over all 630 markdown files under `docs/`. A row whose
+     * first cell is a backticked id is still that row when the LINE is wrapped, and three wrappings
+     * occur in this corpus: **70** behind a blockquote prefix (`> | `id` |`), **72** behind emphasis
+     * (`| **`id`** |`) and **9** behind leading whitespace. The two worst documents are the two a
+     * transferred session reads first — `PROJECT-STATE.md` (**22**) and `MASTER-PLAN-GAP-REGISTER.md`
+     * (**14**) — so the rows this gate could not see were disproportionately the ones that matter.
+     *
+     * **THE INHERITED FIGURE WAS 77 ACROSS 15 DOCUMENTS AND IT WAS AN UNDERCOUNT BY 74 ROWS AND 24
+     * DOCUMENTS.** It is recorded here rather than quietly replaced because the direction is the
+     * useful part: a blind spot measured by the instrument that has it reads SMALLER than it is, and
+     * the only cure is to re-measure over the whole corpus rather than inherit a number.
+     */
+    private const ROW_ID = '/^[ \t]*(?:>[ \t]?)*\|[ \t]*\*{0,2}`([A-Za-z0-9][A-Za-z0-9\-\.]*)`/m';
 
     /** The same shape, anchored for a single line rather than multiline over a whole document. */
-    private const ROW_ID_LINE = '/^\| `([A-Za-z0-9][A-Za-z0-9\-\.]*)`/';
+    private const ROW_ID_LINE = '/^[ \t]*(?:>[ \t]?)*\|[ \t]*\*{0,2}`([A-Za-z0-9][A-Za-z0-9\-\.]*)`/';
+
+    /**
+     * The prefix a wrapped row carries, stripped before the row is rendered on its own.
+     *
+     * **WIDENING THE RECOGNISER WITHOUT THIS MANUFACTURES AT LEAST 690 DEFECTS ACROSS 10 DOCUMENTS,
+     * THE GAP REGISTER'S ENTIRE 618 ROWS AMONG THEM — measured, by reverting exactly this line.**
+     * `literalIdsIn()` renders the matched lines inside a synthetic one-column table, and the damage
+     * is not confined to the wrapped rows: a blockquote-prefixed or indented line pasted into the
+     * middle of that table **terminates the table**, so every row AFTER it in the same document also
+     * yields no `<td>` and is reported as not reaching the reader. One wrapped row in
+     * `MASTER-PLAN-GAP-REGISTER.md` is therefore enough to condemn all 618 of them.
+     *
+     * **THE ESTIMATE THIS REPLACES SAID 46, AND THE MEASUREMENT IS FIFTEEN TIMES THAT**, because the
+     * estimate counted the wrapped rows and missed the cascade entirely. That is the same error as
+     * counting a census's blind spot with the census that has it, one layer down, and it is why the
+     * figure above is a measurement with a named method rather than a reasoned number. It is a FLOOR:
+     * the failure message truncates its map, so the true total can only be larger.
+     *
+     * The prefix is removed and nothing else is touched, so the row's own cell text is byte-identical
+     * to the one the real document renders — which is what keeps the comparison honest after the
+     * widening.
+     */
+    private const ROW_PREFIX = '/^[ \t]*(?:>[ \t]?)*/';
 
     /**
      * path => how many of its row ids do NOT reach a table cell.
@@ -207,6 +245,41 @@ class DocumentationTablesReachTheReaderTest extends TestCase
         $this->assertSame(['ID-9'], $this->literalIdsIn($cunning),
             'a row whose own cell is nowhere in the document was exonerated by an unrelated cell '
             . 'that merely starts with its id — the hole the row-keyed recogniser closes.');
+
+        // ------------------------------------------------------------------ the WRAPPED row, 2026-12-17
+        //
+        // Three wrappings occur in this corpus and the recogniser was anchored past all of them, so
+        // 151 rows in 39 documents were never checked at all. Each is asserted in BOTH directions:
+        // the well-formed one must stay quiet and the delimiter-less one must still be caught.
+
+        $quoted = "> | id | note |\n> |---|---|\n> | `ID-11` | inside a blockquote |\n";
+        $this->assertSame([], $this->literalIdsIn($quoted),
+            'a blockquoted table renders as a table; reporting it is how widening the recogniser '
+            . 'without normalising the line would have invented debt.');
+        $this->assertSame(['ID-11'], $this->literalIdsIn("> Quoting one row:\n> | `ID-11` | no delimiter |\n"),
+            'a lone blockquoted row with no delimiter above it renders as literal pipe text — this '
+            . 'is the real defect found in PHASE-06-CONTEXTUAL-HELP-AND-ANNOUNCEMENTS.md.');
+
+        $bold = "| id | note |\n|---|---|\n| **`ID-12`** | emphasised first cell |\n";
+        $this->assertSame([], $this->literalIdsIn($bold),
+            'an emphasised first cell is still a table cell; 72 rows in this corpus carry one.');
+        $this->assertSame(['ID-12'], $this->literalIdsIn("Prose.\n| **`ID-12`** | no delimiter |\n"),
+            'emphasis must not exempt a row from the check it would otherwise fail.');
+
+        $indented = "| id | note |\n|---|---|\n  | `ID-13` | indented under three spaces |\n";
+        $this->assertSame([], $this->literalIdsIn($indented),
+            'up to three leading spaces still render a table row in GFM.');
+
+        // THE CASCADE, which is the half an estimate missed by a factor of fifteen. An un-normalised
+        // wrapped line pasted into the synthetic table TERMINATES it, so every row after it in the
+        // same document also yields no cell. Here the wrapped row comes FIRST and the two plain rows
+        // after it are well-formed: if normalisation were dropped, all three would be reported.
+        $cascade = "> | id | note |\n> |---|---|\n> | `ID-14` | wrapped |\n\n"
+            . "| id | note |\n|---|---|\n| `ID-15` | plain |\n| `ID-16` | plain |\n";
+        $this->assertSame([], $this->literalIdsIn($cascade),
+            'one wrapped row must not condemn the rows that follow it — dropping the prefix strip '
+            . 'reported at least 690 rows across 10 documents, the gap register\'s entire 618 '
+            . 'among them, because a blockquote line ends the synthetic table.');
     }
 
     // =============================================================================================
@@ -235,7 +308,11 @@ class DocumentationTablesReachTheReaderTest extends TestCase
     {
         $rows = [];
         foreach (explode("\n", $markdown) as $line) {
-            if (preg_match(self::ROW_ID_LINE, $line, $m)) { $rows[] = [$m[1], $line]; }
+            if (preg_match(self::ROW_ID_LINE, $line, $m)) {
+                // The row, with only its wrapping prefix removed -- see ROW_PREFIX for why the raw
+                // line cannot be used and why removing anything more would break the comparison.
+                $rows[] = [$m[1], (string) preg_replace(self::ROW_PREFIX, '', $line)];
+            }
         }
         if ($rows === []) { return []; }
 
