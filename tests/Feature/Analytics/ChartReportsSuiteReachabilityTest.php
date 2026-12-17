@@ -48,6 +48,16 @@ class ChartReportsSuiteReachabilityTest extends SecurityTestCase
 {
     use RefreshDatabase;
 
+    /**
+     * THE FOUR WINDOWS EVERY CHART HANDLER BRANCHES ON, plus the default (no parameter at all).
+     *
+     * Read from the source rather than assumed: `chart_data == '<x>'` appears for exactly
+     * `last-month`, `this-month`, `seven-day` and `year` in all six chart handlers. The default is
+     * kept as a fifth arm because a request with no parameter is what a browser sends first, and it
+     * does not necessarily land on the same branch as naming one explicitly.
+     */
+    private const WINDOWS = [null, 'last-month', 'this-month', 'seven-day', 'year'];
+
     private const CHARTS = [
         'reports.chart' => '/reports-chart',
         'reports.order.chart' => '/order-reports-chart',
@@ -529,6 +539,18 @@ class ChartReportsSuiteReachabilityTest extends SecurityTestCase
                refuse them would be the thing that broke the till's object-keyed shape. */
             'list of scalars' => '[1,2,3]',
             'object of scalars' => '{"7":1}',
+            /* A WELL-FORMED LINE WITH NO QUANTITY KEY, and this one IS a reproduction rather than a
+               control -- found by a safe-set census of every `$product['qty']` read in `app/` after
+               the decode sweep above had already landed. Seven of the 34 reads are BARE: no `??`,
+               no `isset()`, not an assignment. One of them is live on a report screen --
+               `ReportController::order_reports_chart()`'s `seven-day` arm does
+               `return $carry + intval($product['qty']);` inside its `array_reduce`, where its own
+               four sibling arms write `?? 1` -- and `Illuminate\Foundation\Bootstrap\HandleExceptions`
+               `::handleError()` throws an `ErrorException` for any `E_WARNING` inside
+               `error_reporting()`, so an undefined array key is a 500 and not a default. The decode
+               guard cannot see this: the line IS an array, so the item filter keeps it, and every
+               other blob above is refused before any key is read. */
+            'line with no quantity key' => '[{"name":"widget","price":"10"}]',
         ];
 
         foreach ($unreadable as $label => $blob) {
@@ -540,12 +562,27 @@ class ChartReportsSuiteReachabilityTest extends SecurityTestCase
                 $label.': the fixture did not land, so this arm proves nothing.');
 
             foreach (self::CHARTS as $name => $path) {
-                $response = $this->open($merchant, $path);
+                /* EVERY WINDOW, NOT JUST THE DEFAULT -- and this loop is the whole reason this case
+                   now means what it says. Each of these handlers branches four ways on
+                   `chart_data`, and the first version of this test drove only the default. It went
+                   green on a fix that had repaired three of the four branches, because the
+                   `seven-day` arm decodes the column in a DIFFERENT SPELLING -- `$order->product_json`
+                   into `array_reduce()` rather than `$order['product_json']` into `foreach` -- which
+                   both the fix and the census that found the sites had missed. `array_reduce()`
+                   raises a TypeError on null exactly as `foreach` does, so the page was still fatal
+                   on a quarter of its own surface while a passing test said otherwise. Measured
+                   2026-12-17: RED on `seven-day` for all five unreadable shapes, green on the other
+                   three arms. */
+                foreach (self::WINDOWS as $window) {
+                    $query = $window === null ? [] : ['chart_data' => $window];
+                    $response = $this->open($merchant, $path, $query);
+                    $arm = $name.' ['.($window ?? 'default').']';
 
-                $this->assertSame(200, $response->status(),
-                    $name.' answered '.$response->status().' to an order whose product_json is '
-                    .$label.'. One unreadable product list takes the whole report page down.');
-                $this->assertIsArray($response->json(), $name.' did not answer JSON for '.$label);
+                    $this->assertSame(200, $response->status(),
+                        $arm.' answered '.$response->status().' to an order whose product_json is '
+                        .$label.'. One unreadable product list takes the whole report page down.');
+                    $this->assertIsArray($response->json(), $arm.' did not answer JSON for '.$label);
+                }
             }
 
             DB::table('orders')->where('id', $order->id)->delete();

@@ -1350,13 +1350,23 @@ class ReportController extends Controller
                  * figures are pinned to the cent by `OrderChartMoneyCharacterisationTest`.
                  */
                 foreach ($ordersForDate as $order) {
-                    $products = json_decode($order->product_json, true);
+                    $products = OrderProductLines::of($order);
 
                     $totalProductQuantity = array_reduce($products, function ($carry, $product) {
                         if (!isset($product['qty']) && isset($product['quantity'])) {
                             $product['qty'] = $product['quantity'];
                         }
-                        return $carry + intval($product['qty']);
+
+                        /* `?? 1` AND NOT A BARE READ: an order line carrying neither key is an
+                           undefined array key, which `HandleExceptions::handleError()` throws as an
+                           `ErrorException` -- i.e. HTTP 500 on the whole report page, not a zero.
+                           `1` rather than `0` because the four sibling arms of THIS handler
+                           (`last-month`, `this-month`, `year` and the default) all write
+                           `intval($product['qty'] ?? 1)`, so this keeps one handler internally
+                           consistent. The disagreement with `order_reports_chart_data()`, which
+                           writes `?? 0` at all five of its arms, is older than this change, is a
+                           published figure either way, and is deliberately NOT touched here. */
+                        return $carry + intval($product['qty'] ?? 1);
                     }, 0);
                     $totalPurchasedItemsForDate += $totalProductQuantity;
                     $PurchasedProductItemTotal += $totalProductQuantity;
@@ -2119,7 +2129,7 @@ class ReportController extends Controller
                  * figures are pinned to the cent by `OrderChartMoneyCharacterisationTest`.
                  */
                 foreach ($ordersForDate as $order) {
-                    $products = json_decode($order->product_json, true);
+                    $products = OrderProductLines::of($order);
 
                     $totalProductQuantity = array_reduce($products, function ($carry, $product) {
                         return $carry + intval($product['qty'] ?? 0);

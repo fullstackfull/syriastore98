@@ -44,6 +44,21 @@ namespace App\Support\Reports;
  * list and an object an array and `foreach` walks both, so the till's shape passes through here
  * unchanged; `array_values()` is NOT applied, because the loops ignore the keys either way and
  * re-indexing would be a change with no reader.
+ *
+ * NOT FOR A READ-MODIFY-WRITE LOOP, AND THIS IS THE ONE WAY THIS HELPER CAN DESTROY DATA.
+ * Measured 2026-12-17 while sweeping the remaining decode sites. The item filter above DROPS any
+ * line that is not an array. That is correct for an accumulation loop, which only reads: a line it
+ * cannot index contributes nothing either way. It is WRONG for a loop that mutates the decoded
+ * array and saves it back, because the dropped lines never reach the re-encoded value -- so
+ * swapping this helper into such a loop silently deletes order lines.
+ *
+ * `Order::<the return/restock loops at the two `!empty($Order->product_json)` guards>` are exactly
+ * that shape: they set `$product_json[$key]['return'] = 1` and write the array back. They are
+ * deliberately LEFT on their own `json_decode`, and they are not a gap in this sweep. Their
+ * `!empty()` guard already covers the reachable input -- a NULL or empty column -- and the residue
+ * is a non-empty string that decodes to something non-iterable, which on this schema requires a
+ * write from outside the application. If that residue is ever closed, close it with a guard that
+ * PRESERVES unparseable lines, not with this helper.
  */
 final class OrderProductLines
 {

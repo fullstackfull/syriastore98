@@ -3,6 +3,7 @@
 namespace Tests\Unit\Reports;
 
 use App\Support\Reports\OrderProductLines;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -71,11 +72,10 @@ final class OrderProductLinesTest extends TestCase
     }
 
     /**
-     * @dataProvider blobs
-     *
      * @param  mixed  $blob
      * @param  array<int|string, array<string, mixed>>  $expected
      */
+    #[DataProvider('blobs')]
     public function test_it_answers_only_the_lines_that_are_lines($blob, array $expected, string $why): void
     {
         /* An array, because the call sites hand it an `Order` -- which is `ArrayAccess` -- and the
@@ -86,10 +86,9 @@ final class OrderProductLinesTest extends TestCase
     }
 
     /**
-     * @dataProvider blobs
-     *
      * @param  mixed  $blob
      */
+    #[DataProvider('blobs')]
     public function test_every_answer_is_safe_to_iterate_and_index_without_a_null_coalesce($blob): void
     {
         $lines = OrderProductLines::of(['product_json' => $blob]);
