@@ -8,6 +8,133 @@
 > - **NEXT EXECUTABLE ACTION:** a human must (1) add the standalone PR-body line `SECURITY-DIFF-REVIEW: completed` on #144 and (2) perform the independent financial review (pricing engine, midtrans rail, loyalty spend); then execute the authorized **merge-commit of #144 → `main`** (CI green + both human gates). Fix-forward any required check that regresses — never force-push, never self-attest a human gate. After the main merge, apply the requirement-matrix promotions the merge supports (**the verified figure is NOT restated here any more — read the one test-asserted sentence, `Current figures (gate-enforced): …`, and do NOT bump it without per-row evidence.** This bullet carried **218 of 394 verified** until 2026-12-16, and **209 of 406** before 2026-12-13: stale twice, in the first sentence a transferred session reads. `MatrixVerifiedFigureIsNotRestatedTest` now refuses the restatement itself rather than waiting for it to rot again) and deliver the final closure. Production-only items (midtrans go-live J261, SUPPORT-004 enforcement flip, `price_lists` production migration, APP_KEY rotation / incident #120) stay owner/production. **The 2026-12-13 block immediately below supersedes this bullet's
 > description of WHAT IS MERGED: #144's head is not the delivered work.**
 >
+> ### NEXT EXECUTABLE ACTION (2026-12-17 — EVERY LANE IS IN, AND THE PUSH IS BLOCKED BY GITHUB. Read THIS block first)
+>
+> **Integration head: `claude/admiring-goldberg-74e7u4` @ `84d152ee7`, _NOT pushed_ — the remote tip
+> is still `a5e864f02`, **85 commits** behind (604 files, +47,445 / −6,389).** `git push` is answered **HTTP 403 on both
+> repositories** while every read (`gh api`, `git fetch`, `git ls-remote`) succeeds; ten lanes hit it
+> independently and a retry at a later hour was refused the same way. **This is the first action and
+> it is NOT an engineering one** — a human reconnects GitHub for the organisation
+> (https://claude.ai/connect-github?org=c2c4f464-6c2c-4e86-bffc-262d324f9554) and verifies the Claude
+> GitHub App is installed on `fullstackfull/syriastore98` **with write permission**. Until then PR
+> #154 shows `a5e864f02` and none of the work below is visible on GitHub. **Nothing was force-pushed
+> and no history was rewritten to work around it.**
+> Flutter: `claude/admiring-goldberg-74e7u4` @ **`086be6e37`, worktree clean but ONE COMMIT UNPUSHED**
+> — `origin/claude/admiring-goldberg-74e7u4` is `7de7448b2`, and the unpushed commit is `GAP-1045`'s
+> client half (the release-notes and my-features screens). `main` is `861085b15`, **two commits
+> behind** HEAD, and the fast-forward is clean (`git merge-base --is-ancestor origin/main HEAD` = YES).
+> **Both Flutter actions — the push and the fast-forward — are left to the owner**, and the push is
+> blocked by the same 403. The branch is the integration candidate; `main` is not a release.
+> **This corrects a draft of this block that said the Flutter branch was pushed and `main` one commit
+> behind: it is one unpushed commit and two behind, re-measured 2026-12-17.**
+> **This supersedes the `aa909d24a` head in the 2026-12-16 block below.** That block's reasoning about
+> the two human gates still stands unchanged and is still the whole of what holds the Laravel `main`
+> merge.
+>
+> **0. WHAT THE LANES LANDED.** *(The table is the authority and no count is restated here — this
+> heading said "NINE" against a table of 27 rows, and the line above it said "TWENTY-TWO", which is
+> this file's own duplicated-figure rule arriving at the block that states it: delete the copy, do
+> not update it.)*
+>
+> | lane | what landed | commit |
+> |---|---|---|
+> | `GAP-374` | the merchant could not find their own Arabic catalogue — the fold on four merchant-side searches | `9be942d5a` + `44693c415` |
+> | dead instruments | ten mutation harnesses could not run anywhere, and nothing could see it | `c5d5b3510` |
+> | `lane/chart-money` (`P05-02`(1)) | the chart handlers' last thirty inline money accumulations | `d76a555ba` |
+> | `lane/premium-superadmin` (`P06-06`) | three operator registers recomposed — composition, not contrast | `759bc8858` |
+> | `lane/premium-merchant` (`P2.5-F-02`) | the catalogue and the stock report, redesigned as compositions | `c2d92fc51` |
+> | `lane/premium-storefront` (Phase 03) | all three storefront themes get an Arabic typeface | `20a7aad08` |
+> | `lane/variant-read-classification` (`P01-E1`) | 148 bare-key product reads classified; `GAP-366`'s second half fixed | `461e4645b` + `434fa1f76` |
+> | `lane/stocktake-mutants` | the INV-003 roster's twelve survivors settled — six defence-in-depth, four real suite holes now closed, four stale anchors; **no product defect** | `427564ffd` + `ccbf0304d` |
+> | `lane/premium-cards` | every hand-written premium card gets its body padding back, measured in a browser | `2b0806243` |
+> | `lane/dead-arms` | twenty mutation arms measured nothing, and **twelve rosters hid it behind a clean exit code** | `7222651e9` |
+> | `lane/mutate-baseline` | clean-source baseline in the shared mutation driver: it refuses (exit 2) rather than grading arms against an already-red premise. 265 of 266 shared-run callers had no baseline. Cross-lane sweep of 265 rosters / 3,282 mutations / 2,407 premises: **2,404 green, ZERO red on correct source — no recorded score is void**; 3 premises `NO TEST RAN` (pre-existing stale filters, now refusing, routed to `lane/doc-render-debt`). Ratchet imports and RUNS the driver against a stub. | `2c5a4c261` |
+> | `lane/gap-doors` (`GAP-267`, `GAP-318`, `GAP-523`) | a route naming a handler that does not exist and a handler returning a view that does not exist, both reachable; two merchant views that were stale copies of the coupon form | `6bfa57412` |
+> | `lane/gap-bilingual` (`GAP-642`) | first-party strings in neither `en.json` nor `ar.json`, so an Arabic page rendered English at HTTP 200 | `fb852e105` |
+> | `lane/gap-currency` (`GAP-529`) | **four calls passed arguments to a zero-parameter helper and PHP discarded them silently at every error level — one was a money formatter**, so a store's own decimal places, separator and symbol position were never read | `e3b6d9cba` |
+> | `lane/doc-render-debt` | 55 documents that do not render for the reader, and the three mutation rosters the baseline change had correctly made refuse | `4a60a7542` |
+> | `lane/gap-channel-ui` (`GAP-921`) | **four screens that had existed since 2026-12-04 — the lane refused to build them twice.** What the row genuinely still owed: no test had rendered a channel screen in dark mode, and `unavailable.blade.php` was rendered by nothing. 668 text nodes, 0 below AA | `55b0b9ee4` |
+> | `lane/gap-flutter-parity` (`GAP-1045`) | two of three web-only surfaces published on `api/admin` and the phone, each gated on exactly its web twin's predicate; **the third was already built on both halves** and was verified and left alone | `af13fbaf4`; Flutter `086be6e37` |
+> | `lane/gap-instruments` (`GAP-844`, `GAP-842`, `GAP-963`) | three instruments that could not see what they claimed to measure; `app/` builder-raw **107 → 161**, four of 18 payment markers measurably wrong, two percentage computations disagreeing on 34 of 90 pairs | `db972ce6d` |
+> | `lane/gap-perstore` (`GAP-1112`, `GAP-1009`) | **a per-store refund setting written per user**, so one store held two conflicting rows per name and the gate answered with the earlier saver's value permanently. Keyed now on the highest id — not the pair, which is the plausible wrong fix and passes every original case | `2a3410a84` |
+> | `lane/gap-stockloop` (`GAP-413` (1)) | **a refusal that could not refuse, and the stock it had already taken** — seven `$this->error(...)` calls in a controller with no such method, raising HTTP 500 *after* the loop had decremented stock. Three give-backs added | `6863226ad` |
+> | `lane/gap-auction-status` (`GAP-322`) | a vendored auction order could be driven backwards out of a terminal state; contained **host-side** with `packages/workdo/` untouched. **An independent review found a reachable hole in the fix itself** — a limb safe for a merchant and open to the operator | `c80f45fef`, `078399c36` |
+> | `lane/gap-zid` (`GAP-925`) | per-delivery idempotency for the `/zid/events` webhook. **Dormant until a provider actually sends a key**, and stated as such rather than claimed as active protection; the lane refused to put the column on a GATE F table and proved the refusal | `c3dc49bbd` |
+> | `lane/gap-exchange-ui` (`GAP-1003`) | **a merchant exchange control that has existed since 2026-12-04, called missing for twelve days.** One real AA failure on the cell shipped with the ruling: `text-danger` 3.45:1 light / 4.12:1 dark, failing both. Two residuals recorded and deliberately not taken | `91cc7c304` |
+> | `lane/gap-live` (`GAP-1143`, `GAP-1399`, `GAP-1190`) | the three rows the route classification itself had hidden. `GAP-1143` is **same-tenant**, and deleting an approved payout makes the entitlement *larger*. **`GAP-1399`'s first fix was wrong and was withdrawn** — it demanded a field the design collects one request later | `47f2e9594` |
+> | `GAP-1427`, `GAP-1400`, `GAP-367`, manifest figures (integrator) | the install and update wizards spoke English to a merchant who had chosen Arabic (118 of 129 keys); docblocks citing test classes that do not exist; the shipped session driver pointing at a table nothing creates; and three stale `ModuleRouteManifest` figures now ratcheted against the booted constant | `9ebe969a8` … `a20f4b53f` |
+> | merge repairs | the two Unit failures the four-lane merge produced, neither relaxed | `068098fe9` + `ab87d341b` |
+> | integration repairs | a refund ratchet that could pass with its predicate deleted; a three-direction ratchet whose evidence was more than half dead; two translation ceilings carrying 31 units of slack against an authority reading zero; a stale figure made by the commit about stale figures; three anchors the card lane re-indented, **and the suite hole the third was hiding** | `1fdc3f420` `64f98ed94` `ad4725080` `65ccf4523` `18990c052` |
+> | `lane/matrix-mysql-stale` (`P2.5-A-03`) | **four Phase 2.5 surfaces BLOCKED on a database-engine cause that had silently stopped existing three weeks earlier.** Corrected in the GENERATOR, not the document: BLOCKED 10 → 6, PENDING 0 → 4, and the requirement row that rested on *"PENDING is 0"* was **demoted** rather than re-worded | `b2963f62c` |
+> | `lane/p25-pending` (`P2.5-A-03`) | the four PENDING surfaces captured in all four combinations (ar/en × light/dark); PENDING 4 → **0** and the row **re-promoted** against the same Expected behaviour it was demoted against. **The capture harness had recorded browser exceptions while still reporting the rows clean** — fixed before its output was believed | `eab162c84` + `72a5e2c34` |
+> | `GAP-1430` | **eight uncaught exceptions on five merchant report pages, behind HTTP 200 and a correct body** — found only because the demotion above forced a capture pass at screens nobody had been able to render | `aaf103013` |
+> | `GAP-1431`, `GAP-1432` | one date reader (`CalendarPeriod`) for all eight chart arms, replacing per-arm arithmetic; and the evidence census that could not see a record stored under another filename — fixed in the HARNESS so it writes the record, not in the reader | `6a158b969` |
+> | `GAP-1433` | **82 harness tools named one checkout by absolute path**, three of them a worktree that no longer exists; every one now derives its repository root. Ratcheted by a SAFE-SET census, which found 7 paths in 4 files that the literal grep could not see | `ec14ea114` |
+> | `GAP-1434` | **the census that guards whether a register row reaches its reader was blind to 151 rows in 39 documents** — worst in the two a transferred session reads first (`PROJECT-STATE.md` 22, the gap register 14). Widening the recogniser ALONE would have manufactured **at least 690** false defects, this register's entire 618 among them, because an un-normalised wrapped line terminates the synthetic table; so the line is normalised too. One genuine defect found and **repaired, not declared** | `84d152ee7` |
+>
+> **THE ONE TO READ FIRST IS THE DEAD INSTRUMENTS, BECAUSE OF WHAT IT SAYS ABOUT EVERY OTHER FIGURE
+> IN THIS FILE.** Ten harnesses under `tests/Support/bin/` opened with a module-level
+> `ROOT = '/home/user/wt/<lane>'` — the absolute path of a worktree that had since been deleted. Each
+> was therefore unrunnable **anywhere**, and its last recorded score (`18/18 caught`, `35/35`, …) was
+> a measurement of a tree that no longer exists. No census could see it: every one of them parses,
+> every one is registered, and a roster that is never run reports nothing at all rather than reporting
+> red. This is the class CLAUDE.md §3 already records for the MySQL roster, where four harnesses
+> printed a skip against a **running** server and a reader concluded the container had none. All ten
+> were repaired to compute the root from `__file__`, `tests/Unit/Governance/MutationHarnessRootsAreComputedTest`
+> now refuses the regression in both directions, and `tests/Support/bin/audit-harness-roots.py` is the
+> auditor — **301 scanned, 0 offenders, exit 0** on this head. Then all ten were actually run, most of
+> them for the first time since their worktrees were deleted; that run is what produced the stocktake
+> row above.
+>
+> **1. MEASURED ON THIS HEAD, one worktree, nothing merging into it.**
+>
+> | gate | result |
+> |---|---|
+> | `--testsuite=Unit` | 1 skipped, 10854 passed (434817 assertions), 764.36s, exit 0 |
+> | `--testsuite=Contract` | 214 passed (1751 assertions), 30.84s, exit 0 — the Flutter admin contract |
+> | `--testsuite=Feature` + `assert-known-test-outcomes.php` | 22866 passed (324236 assertions), 5083.45s, exit 0 |
+> | `audit-harness-roots.py` | 301 scanned, 0 offenders, exit 0 |
+> | `audit-harness-anchors.py` (`python3 tests/Support/bin/audit-harness-anchors.py tests/Support/bin tests/Support/Security/bin --json` — BOTH directories; the auditor does not recurse and answers 0 scanned / 0 dead / exit 0 if handed `tests/Support` or `tests`) | **300 scripts · 3,523 arms · 81 dead arms across 41 HARNESSES · 55 unresolvable entries across 23 harnesses**, re-measured on this head — the previous reading (296 / 3,492 / 82 / 41 / 52 / 22) drifted on FOUR of its five figures as later lanes added harnesses, and only "41" held. Measured debt, asserted as a CEILING (`DEAD_ARM_CEILING = 81`, now exactly met) plus set equality on register membership in both directions — which is why a blocking suite is green at 81 and would have been red on a pinned pair. **NOT a place to park a new one**. Key the offender list on `file` (the harness), never `path` (the mutated target) — the latter reads 40 |
+> | the ten revived mutation rosters | all ten RUN, most for the first time since their worktrees were deleted. Nine scored; `normalise-j197-payment-views` correctly refused without its `<base-ref>` argument. Two needed anchors re-hosted after a 2026-12-15 refactor (`StockHoldApiController::locale()` → `AdminApiStore::locale()`, a move not a copy), taking `mutate-inv002-stock-hold-api` to **55 of 55 caught**; `mutate-inv003-stocktake`'s twelve survivors went to lane `stocktake-mutants` and settled at **40 mutations / 34 caught / 6 declared survivors, exit 0**, with nothing removed |
+>
+> **2. GITHUB CI, READ RATHER THAN ASSUMED.** On the pushed head `a5e864f02` every check run is
+> **success** — both `Tests (REQUIRED …)` jobs and `Merge-base regression gate (new failures only)`
+> included — **except `Security-sensitive diff: human checklist`, which is failure and is the H1 human
+> gate failing by design.** `.github/SECURITY-DIFF-REVIEW.md` holds **0** checkbox markers;
+> `docs/development/FINAL-FINANCIAL-REVIEW-EVIDENCE.md` holds **19 unticked / 4 ticked**. The two
+> failed `Tests` jobs the directive cites from run `49790842719` are **fixed and green**; that run is
+> historical. **Neither human gate may be self-attested and the merge may not go past either.**
+>
+> **3. THE REQUIREMENT MATRIX.** Re-censused on the merged tree. **The verified count is deliberately
+> absent from this block** — read the one test-asserted sentence (`Current figures (gate-enforced):
+> …`), which `MasterPlanTraceabilityCountsTest` checks against the matrix's own rows. The remaining
+> statuses, which no ratchet guards and which are useful here: **112 PARTIALLY IMPLEMENTED · 23
+> IMPLEMENTED — VERIFICATION INCOMPLETE · 18 OWNER-APPROVED DEFERRED · 10 EXTERNALLY BLOCKED · 8
+> OWNER DECISION REQUIRED · 3 ACCEPTED OUT OF SCOPE · 0 NOT IMPLEMENTED**, against a total of 394. The
+> figures the directive quotes differ in two rows that CANCEL: `P03-C-01`, promoted on its existing
+> `D-21` evidence by `69a187b8d` with no new engineering behind it.
+>
+> **AND THE DRAFT OF THIS VERY BLOCK CARRIED THE RESTATEMENT IT WARNS ABOUT, four lines above the
+> sentence saying it did not.** It opened with the bolded verified count immediately followed by the
+> words `VERIFIED COMPLETE` — written here with the number removed, because this paragraph is itself
+> scanned and reproducing the literal would re-commit the offence it describes, which is this
+> project's census-reads-prose hazard arriving inside the warning about it. That shape matches
+> `MatrixVerifiedFigureIsNotRestatedTest`'s `/\*\*(\d{2,4}) VERIFIED COMPLETE\b/` and equals today's
+> figure, so inserting it would have reddened a BLOCKING Unit test — in `PROJECT-STATE.md`, which is
+> the file that test's own failure message names as the worst place for a stale copy. It was caught by
+> running the shapes against the draft before applying it, not by the suite. **The lesson is the one
+> the test encodes: a sentence claiming a figure is not restated is not a substitute for not restating
+> it.**
+>
+> **4. WHAT REMAINS, AND WHOSE IT IS.** Everything still open is held by a human gate, a production
+> action, an owner decision, or an external dependency — the eight owner-decision rows are `P01-F7`,
+> `P01-LEDGER-OWN-{02,08,09}`, `P01-RP-{0,5,6}`, `P05-10`; the ten externally blocked are
+> `P01-LEDGER-OWN-{01,03,06,07,11}`, `P01-LEDGER-PLT-02`, `P01-LEDGER-SEC-26`, `P01-RP-{1,3,4}`.
+> `docs/development/OWNER-DECISION-PACKAGE.md` is the non-delegable register and already carries them
+> grouped by what the owner is actually being asked to decide; it was extended, not rebuilt.
+> `docs/development/REMAINING-ACTION-REGISTER.md` §3.8 records this execution's residuals, including
+> the ones deliberately **not** re-dispatched.
+
 > ### NEXT EXECUTABLE ACTION (2026-12-16, THE TWO FINAL LANES ARE IN — read THIS block first)
 >
 > **Integration head: `claude/admiring-goldberg-74e7u4` @ `aa909d24a`, pushed, local == remote.**
