@@ -40,15 +40,15 @@ outside the count. Figures are the 2026-12-17 baseline; re-measure against
 |----|-------|---------|-------------|
 | T01 | Merchant returns management | both | IN_PROGRESS |
 | T02 | Flutter modernization (safe deprecations) | app | TODO |
-| T03 | Phase 02 merchant functionality residuals | both | TODO |
-| T04 | Phase 2.5 premium experience | both | TODO |
-| T05 | Phase 03 storefront | web | TODO |
-| T06 | Official website + bilingual docs center | web | TODO |
-| T07 | Phase 04 commerce residuals | both | TODO |
-| T08 | Phase 05 marketing | both | TODO |
-| T09 | Phase 05 analytics | both | TODO |
-| T10 | Phase 06 SaaS | both | TODO |
-| T11 | Phase 06 premium super admin | web | TODO |
+| T03 | Phase 02 merchant functionality residuals | both | TODO (scoped: E14 cancel-door stock-restore census) |
+| T04 | Phase 2.5 premium experience | both | TODO (scoped: P2.5-F-02 next surface recompose) |
+| T05 | Phase 03 storefront | web | TODO (scoped: CUST-005 no-script review/question) |
+| T06 | Official website + bilingual docs center | web | TODO (scoped: P03-D-02 bilingual article pair) |
+| T07 | Phase 04 commerce residuals | both | IN_PROGRESS (scoped: PRICE-006 price-explanation door, agent) |
+| T08 | Phase 05 marketing | both | TODO (scoped: MKT-007 recovery-queue door) |
+| T09 | Phase 05 analytics | both | **DONE** (ANA-002 order-status full-stack) |
+| T10 | Phase 06 SaaS | both | TODO (scoped: SAAS-001 invoice-history door) |
+| T11 | Phase 06 premium super admin | web | TODO (scoped: P06-06 operator register recompose) |
 | T12 | Laravel–Flutter parity | both | TODO |
 | T13 | Automated verification residuals | both | TODO |
 | T14 | Integration + final engineering closure | both | TODO (do not start prematurely) |
@@ -82,24 +82,36 @@ or runtime behaviour (visual acceptance is deferred — automated verification o
 |----|-----|-------|-----------|------|------|------------|--------|-----------------|
 | T02a | — | 2.5 | `MaterialStateProperty`→`WidgetStateProperty` and other pure type/namespace renames with identical semantics | app | — | `flutter analyze` info count falls, 0 errors/0 warnings; full `flutter test` green; ratchet updated to new measured count | DONE | repo B `daf07bd` (cherry-picked the agent's `5e5b4c98`). Full `flutter analyze` on the MERGED tree = 247 issues / 0 errors / 0 warnings (matches ceiling 248→247); golden+screens 638 pass → identical rendering confirmed. Only the 1 safe rename applied; 26 remaining deprecations are visual/behavioural and parked pending acceptance |
 
+### T09 — Phase 05 analytics (DONE)
+
+Evidence: the web merchant panel has the order-status report (`ReportController::showOrderStatusReport`,
+`ANA-002`) — a count of the store's orders by `delivered_status`, with an opt-in period — but the
+admin API had no door and the Flutter app no screen. Full-stack parity gap in the RET shape. Reuse the
+web screen's own aggregation (no second engine); no money travels (a status is an operational fact).
+
+| ID | Req | Phase | Objective | Repo | Deps | Acceptance | Status | Evidence/commit |
+|----|-----|-------|-----------|------|------|------------|--------|-----------------|
+| T09a | ANA-002 | 05 | Shared reader `OrderStatusAnalytics::countsFor()` (web `showOrderStatusReport` delegates to it = one engine); `GET api/admin/order-status-report` authorising with the web report's own `ReportAccess::permits()` (operator→owner→`Manage Order Reports`); store from principal; opt-in period; never-401; no money | web | — | door test (owner, tenant-owner-without-permission parity, staff, foreign, operator no-store, shopper/driver tokens, opt-in period, other-bucket, no-money) + contract test; verdict-coverage census; manifests; tenant-authz-reviewer clears it | DONE | repo A `dab0bd196`. 16 door+contract green; reviewer CLEAN (switched to `ReportAccess::permits` for true web parity on its note) |
+| T09b | ANA-002 | 05 | Flutter order-status screen reading T09a: counts-by-status (app's own `StatusBadgeHelper` label map), total, opt-in period selector, `-1` other bucket, fails closed; app-bar entry on `Manage Order Reports` | app | T09a | model+contract+screen-state(collection,45)+a11y(semantics-breadth, fixed-header 17) censuses; `flutter analyze` clean; affected suite 2114 passed; manifest sync | DONE | repo B `385ffe6` + repo A manifest sync `451205b13`. analyze clean; 2114 affected tests pass |
+
 ### T03–T14 — seeded workstreams (expand into concrete tasks on selection, from existing evidence)
 
 Each is a `TODO` placeholder carrying its requirement family and where to read the residuals. Expand
 the next unblocked one into concrete tasks using the traceability matrix / gap register when T01 and
 T02 are complete — do not pre-expand the whole plan (that is the broad audit the directive forbids).
 
-| ID | Phase | Family / where to read | Status | Blocker if any |
+| ID | Phase | Family / where to read | Status | Scoped next slice / blocker |
 |----|-------|------------------------|--------|----------------|
-| T03 | 02 | Merchant experience residuals — `PHASE-02-COVERAGE-AUDIT-2026-10-25.md` (31 missing rows → ledger), `PHASE-02-TASK-LEDGER.md` | TODO | — |
-| T04 | 2.5 | Premium UI — `docs/development/phase-2.5/` (34/52 verified); automated visual verification only | TODO | human visual acceptance deferred (implementation + automated checks still in scope) |
-| T05 | 03 | Storefront themes/editor/checkout — `PHASE-03-M2-PREMIUM-STOREFRONTS.md`; 23/38 verified | TODO | — |
-| T06 | 03 | Official website + bilingual docs center — `DocumentationCorpusLinkTest`, CMS/WorkDo | TODO | — |
-| T07 | 04 | Commerce residuals — gap register RET/INV/PRICE families; 28/55 verified | TODO | — |
-| T08 | 05 | Marketing — recovered Marketing decision IDs, loyalty/VIP/referral/segmentation/recovery/campaign | TODO | — |
-| T09 | 05 | Analytics — merchant-facing reports/filters/exports/mobile; not internal counters | TODO | — |
-| T10 | 06 | SaaS subscription/billing/entitlement/plan/platform ops | TODO | — |
-| T11 | 06 | Premium super admin — Store 360, platform dashboard, monitoring, marketplace, KYC, support, permissions, feature flags | TODO | — |
-| T12 | all | Laravel–Flutter parity — additive backward-compatible contracts; shared Laravel logic | TODO | — |
+| T03 | 02→04 | Merchant/commerce residuals — `PHASE-02-COVERAGE-AUDIT-2026-10-25.md`, gap register RET/INV | TODO | **E14 cancel-door stock-restore SET-drift census** — new `tests/Unit/Commerce/CancelDoorStockRestoreCensusTest.php` pinning the set of `delivered_status=2` stock-restore writers = {6 `RestoresCancelledOrderStock` trait users} ∪ {`OrderReplacement::cancelAndReplace`}. No app change; comment-stripped source census. Lowest risk |
+| T04 | 2.5 | Premium UI — `docs/development/phase-2.5/` (34/52 verified); automated visual verification only | TODO | **P2.5-F-02** next merchant-surface composition redesign (shipping/shipping-zone twin or warehouses/stock) — Laravel only; reuse `resources/views/components/ss/*`, `store-syria-premium-merchant.css`; composition+render+mutation-roster tests. (human visual acceptance deferred — automated checks in scope) |
+| T05 | 03 | Storefront themes/editor/checkout — `PHASE-03-M2-PREMIUM-STOREFRONTS.md`; 23/38 verified | TODO | **CUST-005** no-script storefront review/question submission — copy `FavouriteController::toggle()` forwarding-door + flash; reuse `ApiController::add_review()`/`ProductQuestionController`; server-rendered `<form>` + en/ar; Feature test mirroring `ShopperFavouritesWithoutJavascriptTest` |
+| T06 | 03 | Official website + bilingual docs center — `DocumentationCorpusLinkTest`, CMS/WorkDo | TODO | **P03-D-02** bilingual (AR+EN) article pair in a non-money docs category (`resources/docs/{en,ar}/15-other-sales-channels`); 2 Markdown files only, gated by existing `DocumentationLibraryTest`/`DocumentationCorpusLinkTest` |
+| T07 | 04 | Commerce residuals — gap register RET/INV/PRICE families; 28/55 verified | TESTING | **PRICE-006** `GET api/admin/product-price-explanation` read door — DONE in worktree agent `a7e425fb503c32822`, commit `cbf274409` (unpushed), 24+163 green, self-reviewed clean. Integrating onto main branch |
+| T08 | 05 | Marketing — recovered Marketing decision IDs, loyalty/VIP/referral/segmentation/recovery/campaign | TODO | **MKT-007** `GET api/admin/recovery-queue` read door — reuse `MarketingRecoveryCandidate::forStore()` + `RecoveryCandidates`; NO send control; + Flutter screen |
+| T09 | 05 | Analytics — merchant-facing reports/filters/exports/mobile; not internal counters | **DONE** | ANA-002 order-status full-stack (see §T09 above). Next: ANA report-export or filter-preset parity |
+| T10 | 06 | SaaS subscription/billing/entitlement/plan/platform ops | TODO | **SAAS-001** `GET api/admin/subscription-invoices` (+ `/{number}`) read door — reuse `SubscriptionInvoices::forMerchant($ownerId, issueMissing:false)`/`find`; no write on GET; + Flutter screen |
+| T11 | 06 | Premium super admin — Store 360, platform dashboard, monitoring, marketplace, KYC, support, permissions, feature flags | TODO | **P06-06** next operator-screen recompose (`/platform/verification` KYC roster) — reuse `store-syria-premium-operator.css`; extend `OperatorRegisterCompositionTest::VIEWS` + `RAIL_HEADING` |
+| T12 | all | Laravel–Flutter parity — additive backward-compatible contracts; shared Laravel logic | ONGOING | run alongside each full-stack slice (T08/T10 carry a Flutter half); manifest sync + client-endpoints census each time |
 | T13 | all | Automated verification residuals — safe fixtures, isolated processes, smaller batches | TODO | — |
 | T14 | all | Integration + final engineering closure — real GitHub CI; reconcile queue + matrix | TODO | **do not start until no other unblocked task remains** |
 
@@ -107,6 +119,16 @@ T02 are complete — do not pre-expand the whole plan (that is the broad audit t
 
 ## Completed (newest first)
 
+- **T09 (ANA-002) — order-status analytics admin journey (full-stack).** Laravel `dab0bd196`
+  (shared reader `OrderStatusAnalytics::countsFor()` that the web `showOrderStatusReport` now
+  delegates to — one engine — plus `GET api/admin/order-status-report` authorising with the web
+  report's own `ReportAccess::permits()`, store-from-principal, opt-in period, never-401, no money);
+  Flutter `385ffe6` (order-status screen, app's own `StatusBadgeHelper` labels, `-1` other bucket,
+  fails closed, app-bar entry on `Manage Order Reports`); repo A manifest sync `451205b13`.
+  tenant-authz-reviewer CLEAN (switched the door to `ReportAccess::permits` for true web parity on
+  its note). Verified green: Laravel door 16 / contract 4 / verdict-coverage 10 + route-coverage/4
+  behavioural censuses 153 + PII-catalogue/ApiContract 47 + StateChangingGet/Never401 10; Flutter
+  analyze clean, affected suite 2114 passed; ApiContract unit 19 (count 116, hash, parity doc).
 - **T02a — safe Flutter deprecation rename.** Repo B `daf07bd` (cherry-pick of the isolated-worktree
   agent's `5e5b4c98`): the one mechanically-identical `MaterialStateProperty`→`WidgetStateProperty`
   rename. Full `flutter analyze` on the merged tree = 247 / 0 errors / 0 warnings (ceiling lowered
@@ -126,19 +148,27 @@ T02 are complete — do not pre-expand the whole plan (that is the broad audit t
 
 ## Continuation point
 
-**T01a/T01b/T01c and T02a are DONE and pushed** (see Completed). RET-002 is full-stack complete
-(read + write, both repos, reviewer-cleared); the one safe Flutter deprecation rename is merged and
-re-verified on the merged tree.
+**DONE and pushed:** T01 (RET-002 full-stack read+write), T02a (safe Flutter rename), **T09
+(ANA-002 order-status full-stack)**. **T07 (PRICE-006)** is complete in worktree agent
+`a7e425fb503c32822`'s branch `worktree-agent-a7e425fb503c32822` at `cbf274409` (unpushed, self-
+reviewed clean, 24+163 green there) — **integrating now** onto `claude/admiring-goldberg-74e7u4`:
+cherry-pick, regenerate manifests on the merged tree (its worktree branched before T09, so
+`server-api-routes.json` must be re-derived — it is already 238 here, not the 232 the worktree
+reported), re-run door+contract+verdict-coverage+route censuses, tenant-authz-reviewer, then push.
 
-**Next unblocked work: expand the next workstream from existing evidence** (do not pre-expand all).
-Strongest full-stack-parity candidates given RET momentum: **T07** (Phase 04 commerce residuals —
-28/55 verified, the web/Flutter return/exchange/fulfilment surfaces have been the productive seam)
-or **T03** (Phase 02 merchant residuals). Method, each slice: read the phase's
-`MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` rows and pick ONE coherent not-yet-verified requirement
-whose web surface exists but whose admin-API door / Flutter screen does not (the RET/exchange shape);
-implement the door reusing the existing service (no second engine), drive it with a door + contract
-test, register it in the admin-API censuses, regenerate manifests, run the tenant-authz-reviewer on
-any input-id/order/payment write BEFORE commit, then the Flutter half, then commit+push both and
-update this queue. One `php artisan test` process per worktree; watch the cgroup memory, not `free`.
+**Then the next unblocked slices, each scoped in the T03–T11 table above** (pick by lowest risk /
+readiness, do not pre-expand all): **T03** E14 stock-restore census (pure Laravel test, no app
+change — lowest risk), then the read-door family **T08** recovery-queue, **T10** subscription-
+invoices, each with its Flutter half (T12 parity), and the UI recompositions **T04** (merchant) /
+**T11** (operator) which need no API. **T05** CUST-005 and **T06** P03-D-02 are storefront/docs.
+
+Method, each slice: read the phase's `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` rows, pick ONE
+coherent not-yet-verified requirement whose web surface exists but whose admin-API door / Flutter
+screen does not (the RET/ANA shape); implement reusing the existing service (no second engine); drive
+with a door + contract test; register in the admin-API censuses; regenerate manifests; run the
+tenant-authz-reviewer on any input-id/order/payment handler BEFORE commit; then the Flutter half;
+commit+push both and update this queue. One `php artisan test` process per worktree; watch the cgroup
+memory (`memory.usage_in_bytes` vs `limit_in_bytes`), not `free`; scratchpad is shared (stdin heredoc
+for commit messages). Do not stop after each slice to ask — continue the next unblocked one.
 
 `PROJECT-STATE.md`'s NEXT EXECUTABLE ACTION should point here as the active queue.
