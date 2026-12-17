@@ -36,7 +36,7 @@ const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
-const REPO = '/home/user/syriastore98';
+const REPO = require('path').resolve(__dirname, '../../../..');
 const BASE = process.env.BASE || 'http://127.0.0.1:8899';
 const OUT = process.env.OUT || '/tmp/timeline-pills';
 const EMAIL = process.env.EMAIL || 'merchant@example.test';

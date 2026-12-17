@@ -38,7 +38,7 @@ const path = require('path');
 const OUT = process.argv[2] || 'header-contract.json';
 const BASE = process.argv[3] || 'http://127.0.0.1:8899';
 const STORE = process.argv[4] || '1';
-const REPO = '/home/user/syriastore98';
+const REPO = require('path').resolve(__dirname, '../../../..');
 const EMAIL = 'merchant@example.test';
 const PASSWORD = 'password';
 

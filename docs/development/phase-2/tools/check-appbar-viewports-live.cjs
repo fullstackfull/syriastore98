@@ -30,7 +30,7 @@
 const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
 const path = require('path');
-const REPO='/home/user/syriastore98';
+const REPO = require('path').resolve(__dirname, '../../../..');
 const ENV=Object.assign({},process.env,{DB_CONNECTION:'sqlite',DB_DATABASE:path.join(REPO,'database','p2dev.sqlite'),CACHE_STORE:'file',SESSION_DRIVER:'file'});
 const srgb = c => { c/=255; return c <= 0.03928 ? c/12.92 : Math.pow((c+0.055)/1.055, 2.4); };
 const lum = ([r,g,b]) => 0.2126*srgb(r)+0.7152*srgb(g)+0.0722*srgb(b);

@@ -30,7 +30,7 @@ const path = require('path');
 
 const BASE = process.argv[2] || 'http://127.0.0.1:8899';
 const STORE = process.argv[3] || '1';
-const REPO = '/home/user/syriastore98';
+const REPO = require('path').resolve(__dirname, '../../../..');
 const EMAIL = 'merchant@example.test';
 const PASSWORD = 'password';
 const PAGES = ['/order', '/product', '/customer', '/coupon', '/order-kanban', '/product/create'];

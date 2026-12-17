@@ -32,7 +32,7 @@ const path = require('path');
 const argv = process.argv.slice(2);
 const arg = (k, d) => { const i = argv.indexOf('--' + k); return i >= 0 ? argv[i + 1] : d; };
 
-const REPO = '/home/user/syriastore98';
+const REPO = require('path').resolve(__dirname, '../../../..');
 const BASE = arg('base', 'http://127.0.0.1:8899');
 const EMAIL = arg('email', 'merchant@example.test');
 const PASSWORD = arg('password', 'password');

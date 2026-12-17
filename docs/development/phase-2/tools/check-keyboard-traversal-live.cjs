@@ -28,7 +28,7 @@
 const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
 const path = require('path');
-const REPO='/home/user/syriastore98';
+const REPO = require('path').resolve(__dirname, '../../../..');
 const ENV=Object.assign({},process.env,{DB_CONNECTION:'sqlite',DB_DATABASE:path.join(REPO,'database','p2dev.sqlite'),CACHE_STORE:'file',SESSION_DRIVER:'file'});
 (async()=>{
   execFileSync('php',[path.join(REPO,'docs/development/phase-2/tools/set-admin-preview-state.php'),'1','light','ltr','en','merchant@example.test'],{cwd:REPO,env:ENV,stdio:'pipe'});

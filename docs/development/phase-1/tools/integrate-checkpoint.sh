@@ -14,14 +14,14 @@
 # Usage:  integrate.sh [--merge-only|--gates-only]
 set -uo pipefail
 
-LARAVEL=/home/user/syriastore98
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+LARAVEL="$(cd "$SCRIPT_DIR/../../../.." && pwd)"
 FLUTTER=/home/user/StoreSyria_app98
 INT=/home/user/wt/int
 INTF=/home/user/wtf/int
 DEV_BRANCH=feature/phase-06-saas-super-admin
 FLUTTER_DEV=claude/sleepy-goldberg-nrec0f
 MODE="${1:-}"
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STRIPPER="${STRIPPER:-$SCRIPT_DIR/strip-php-comments.php}"
 
 # Every Laravel workstream branch, in the order they are merged. GAP-140's branch keeps

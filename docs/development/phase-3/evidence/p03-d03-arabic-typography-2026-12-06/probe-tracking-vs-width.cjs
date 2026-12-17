@@ -8,8 +8,8 @@
  * claim in the README is a measurement rather than a theory about the engine. */
 const fs=require('fs'),os=require('os'),path=require('path'),http=require('http');
 const {execFileSync}=require('child_process');
-const S=require('/home/user/wt/f-return/tests/Support/bin/check-storefront-keyboard-live.cjs');
-const REPO='/home/user/wt/f-return', PORT=8998;
+const S=require(require('path').resolve(__dirname, '../../../../../tests/Support/bin/check-storefront-keyboard-live.cjs'));
+const REPO=require('path').resolve(__dirname, '../../../../..'), PORT=8998;
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'trk-'));
 execFileSync('php',['artisan','test','tests/Feature/Documentation/PlatformDocsKeyboardMeasurementTest.php','--filter','test_every_captured_docs_surface_is_the_surface_and_the_direction_it_claims'],
  {cwd:REPO,stdio:'ignore',env:Object.assign({},process.env,{SS_DOCS_HTML_DIR:dir})});

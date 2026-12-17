@@ -207,6 +207,72 @@ class StripsSourceCommentsTest extends TestCase
     }
 
     /**
+     * A HASH-COMMENTED FILE, ADDED 2026-12-17 WITH THE PATH THAT HANDLES IT.
+     *
+     * Before that path existed, a `.sh` or `.py` file handed to this trait went down the slash-star
+     * route, which recognises nothing either language uses -- so every `#` comment came back as
+     * LIVE CODE. That is the direction that breaks a census: prose ABOUT the thing being measured
+     * reads as an instance of it. `HarnessToolsDeriveTheirRepositoryRootTest` is the first consumer
+     * and would have flagged a path named only in a comment of `integrate-checkpoint.sh`.
+     *
+     * The limitation is deliberate and is pinned below: a hash is removed only at the start of a
+     * line. A trailing `# ...` survives, which keeps a URL fragment and `${#x}` intact at the cost
+     * of leaving some real comments in -- the safe direction for a census, where an un-stripped
+     * comment can only produce a flagged line a human reads, never a missed one.
+     */
+    public function test_a_hash_commented_file_has_its_comments_removed(): void
+    {
+        $path = $this->fixture('tool.sh', <<<'SH'
+            #!/usr/bin/env bash
+            # A comment mentioning FORBIDDEN_IN_HASH.
+                # An indented comment mentioning FORBIDDEN_WHEN_INDENTED.
+            LIVE=PRESENT_IN_CODE
+            SH);
+
+        $stripped = $this->sourceWithoutComments($path);
+
+        $this->assertStringNotContainsString('FORBIDDEN_IN_HASH', $stripped);
+        $this->assertStringNotContainsString('FORBIDDEN_WHEN_INDENTED', $stripped);
+        $this->assertStringContainsString('PRESENT_IN_CODE', $stripped,
+            'the hash path removed code along with the comments.');
+    }
+
+    /** The same path, and the same boundary, for Python. */
+    public function test_a_python_file_takes_the_hash_path_too(): void
+    {
+        $path = $this->fixture('probe.py', <<<'PY'
+            # A comment mentioning FORBIDDEN_IN_HASH.
+            GOLD = 'PRESENT_IN_CODE'
+            PY);
+
+        $stripped = $this->sourceWithoutComments($path);
+
+        $this->assertStringNotContainsString('FORBIDDEN_IN_HASH', $stripped);
+        $this->assertStringContainsString('PRESENT_IN_CODE', $stripped);
+    }
+
+    /**
+     * AND A HASH IS NOT A COMMENT IN JAVASCRIPT, which is why the new path is keyed on the
+     * extension rather than applied to everything the tokenizer cannot read. A `.cjs` file keeps
+     * the slash-star path: a private class field and a URL fragment both begin with a hash and are
+     * code.
+     */
+    public function test_a_hash_in_a_cjs_file_is_not_treated_as_a_comment(): void
+    {
+        $path = $this->fixture('tool.cjs', <<<'JS'
+            class T { #PRESENT_PRIVATE_FIELD = 1; }
+            const u = 'https://example.test/x#PRESENT_IN_FRAGMENT';
+            // a line comment mentioning FORBIDDEN_IN_LINE
+            JS);
+
+        $stripped = $this->sourceWithoutComments($path);
+
+        $this->assertStringContainsString('PRESENT_PRIVATE_FIELD', $stripped);
+        $this->assertStringContainsString('PRESENT_IN_FRAGMENT', $stripped);
+        $this->assertStringNotContainsString('FORBIDDEN_IN_LINE', $stripped);
+    }
+
+    /**
      * EVERY SURVIVING LINE KEEPS ITS ORIGINAL NUMBER.
      *
      * CLAUDE.md states the second-order version of this defect: a stripper that deletes a

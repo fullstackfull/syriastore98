@@ -11,7 +11,7 @@
  * Idempotent: drops and recreates its own rows on every call, so each browser configuration starts
  * from the same three variants.
  */
-$db = new PDO('sqlite:/home/user/syriastore98/database/p2dev.sqlite');
+$db = new PDO('sqlite:' . dirname(__DIR__, 4) . '/database/p2dev.sqlite');
 $db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 
 $id = 9184;

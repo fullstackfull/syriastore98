@@ -42,7 +42,7 @@ const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
 const path = require('path');
 const BASE = 'http://127.0.0.1:8899';
-const REPO = '/home/user/syriastore98';
+const REPO = require('path').resolve(__dirname, '../../../..');
 const OUT = REPO + '/docs/development/phase-2/evidence/p2-03-1';
 
 function st(theme, dir) {

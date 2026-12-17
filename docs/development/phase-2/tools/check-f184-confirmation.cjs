@@ -9,7 +9,7 @@ const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
 const path = require('path');
 const fs = require('fs');
-const REPO = '/home/user/syriastore98';
+const REPO = require('path').resolve(__dirname, '../../../..');
 /* This file's own directory: the fixture reset script lives beside it, so the harness is
    runnable from a fresh clone with `node docs/development/phase-2/tools/check-f184-confirmation.cjs`
    and nothing outside the repository. */

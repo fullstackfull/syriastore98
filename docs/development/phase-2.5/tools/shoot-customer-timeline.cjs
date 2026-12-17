@@ -9,7 +9,7 @@ const BASE = 'http://127.0.0.1:8899';
 const OUT = arg('out', '/tmp/timeline');
 const LABEL = arg('label', 'before');
 const CUST = arg('customer', '1');
-const REPO = '/home/user/syriastore98';
+const REPO = require('path').resolve(__dirname, '../../../..');
 const STATE = path.join(REPO, 'docs/development/phase-2/tools/set-admin-preview-state.php');
 
 const COMBOS = [

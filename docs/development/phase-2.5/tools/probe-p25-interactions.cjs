@@ -40,7 +40,7 @@ const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
 const path = require('path');
 
-const REPO = '/home/user/syriastore98';
+const REPO = require('path').resolve(__dirname, '../../../..');
 const BASE = process.env.BASE || 'http://127.0.0.1:8899';
 const EMAIL = 'merchant@example.test';
 const PASSWORD = 'password';

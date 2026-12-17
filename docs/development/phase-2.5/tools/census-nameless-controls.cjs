@@ -22,7 +22,7 @@ const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
 const argv = process.argv.slice(2);
 const arg = (k, d) => { const i = argv.indexOf('--' + k); return i >= 0 ? argv[i + 1] : d; };
-const REPO = '/home/user/syriastore98';
+const REPO = require('path').resolve(__dirname, '../../../..');
 const TOOL = REPO + '/docs/development/phase-2/tools/set-admin-preview-state.php';
 const env = { ...process.env, DB_CONNECTION: 'sqlite', DB_DATABASE: REPO + '/database/p2dev.sqlite', CACHE_STORE: 'file' };
 const BASE = arg('base', 'http://127.0.0.1:8899');
