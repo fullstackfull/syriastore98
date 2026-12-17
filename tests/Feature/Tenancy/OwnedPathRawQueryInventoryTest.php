@@ -413,8 +413,9 @@ class OwnedPathRawQueryInventoryTest extends TestCase
             // asserted to still match a real site, and any SECOND raw query added to this trait
             // must carry a store_id predicate or be declared on its own.
             'app/Http/Controllers/Concerns/AppliesCartStockChanges.php' => 'tenant',
-            // WEBHOOK INGEST, which is a third category and not a loophole. The two sites in
-            // routes/web.php are inside the Zid webhook closure: there is NO AUTHENTICATED
+            // WEBHOOK INGEST, which is a third category and not a loophole. The three sites in
+            // routes/web.php are inside the Zid webhook closure (two until `GAP-925` added the
+            // delivery claim on 2026-12-17): there is NO AUTHENTICATED
             // TENANT on that request at all (it is a server-to-server POST from Zid,
             // authenticated by a shared secret with hash_equals, abort(401) otherwise -- pinned
             // by tests/Feature/Security/ZidWebhookSecretTest), and the `store_id` they carry is
@@ -691,7 +692,19 @@ class OwnedPathRawQueryInventoryTest extends TestCase
            `ModuleIdLookupLeadsAreClosedTest`, fifteen cases, with all seven cross-tenant cases red when the
            25 manifest lines are deleted. The count is raised because the site is real and accounted for, not
            to make this pass. */
-        $this->assertCount(52, $sites, "The owned-path raw query inventory changed:\n  "
+        /* 52 -> 53 on 2026-12-17, `GAP-925`: ONE `insertOrIgnore`, in the Zid webhook closure in
+           `routes/web.php`, claiming the DELIVERY before the `zid_events` row it gates is written.
+           The file is already classified 'webhook' above and this statement earns that category for
+           the same reason its two siblings do: there is no authenticated tenant on the request at
+           all, and the `channel_code`/`delivery_key` pair it keys on is the PROVIDER's namespace,
+           not a tenant's -- `channel_webhook_deliveries` has no `store_id` column to scope, the
+           same reading `channel_order_imports` has. The key is read from a declared header and is
+           NULL until Zid's own delivery header is established; the body is never hashed. Driven by
+           `tests/Feature/Commerce/ZidWebhookDeliveryIdempotencyTest`, thirteen cases, six of them
+           red with the handler change reverted and a one-statement mutation removing only the
+           transaction reddening exactly one. The count is raised because the site is real and
+           accounted for, not to make this pass. */
+        $this->assertCount(53, $sites, "The owned-path raw query inventory changed:\n  "
             . implode("\n  ", array_keys($sites)));
 
         // Why `$relatedColumn` counts as a tenant predicate: every DERIVED_OWNERSHIP entry
