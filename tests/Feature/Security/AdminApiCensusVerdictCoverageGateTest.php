@@ -943,6 +943,46 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . 'authorised product. READ ONLY -- no money is written; the breakdown it reads '
                 . 'carries money because that is the feature it explains.',
         ],
+        'recovery-queue' => [
+            'file' => 'tests/Feature/Marketing/RecoveryQueueApiDoorTest.php',
+            'class' => \Tests\Feature\Marketing\RecoveryQueueApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_the_permission_is_refused',
+            'owner' => 'test_the_owning_merchant_reads_the_queue',
+            'tenancy' => 'test_a_foreign_merchant_sees_only_their_own_queue',
+            'reason' => '2026-12-17. `MKT-007`\'s READ -- the recovery queue (abandoned baskets and '
+                . 'unfinished payments worth recovering) for one store, the admin-API door onto '
+                . '`MarketingRecoveryCandidate::forStore()`, the SAME single tenant-scoped reader the '
+                . 'web screen (`RecoveryQueueController::index`) and the console sweep both use. Added '
+                . 'long after the four censuses were written, which is why it lands here. '
+                . 'STORE-anchored: the store is resolved from the PRINCIPAL by '
+                . '`AdminApiStore::forPrincipal()` and never from request input, and the reader\'s '
+                . '`store_id` predicate is the whole tenancy control because this model is in no '
+                . '`scoped_models` list and carries no `StoreScope`. The gate is operator-first, then '
+                . 'the tenant owner (`creatorId() === id`), then `Abandon Cart` -- the SAME seeded '
+                . 'name the web twin and the existing one-click recovery '
+                . '(`CartController::abandon_carts_emailsend`) require, because this is that activity '
+                . 'seen as a list; no new permission name is introduced. The verdict leg is an '
+                . 'unpermissioned staff member of the owning store, so `Abandon Cart` is a question '
+                . 'that can be asked of them and the answer is no; the owner leg reads the queue and '
+                . 'finds the store\'s own held candidates newest-first, so the read is proved to '
+                . 'return rows and not merely to be unrefused; the tenancy leg is another tenant\'s '
+                . 'merchant holding a valid `web` token who reads THEIR OWN empty queue and never '
+                . 'this store\'s candidates, because the store comes from the principal. Beyond the '
+                . 'three: a caller-supplied `?store_id=` naming another tenant\'s store resolves '
+                . 'NOTHING and is refused `no_store` fail-closed (it does not fall back to the '
+                . 'caller\'s own store), an operator who selected no store is refused `no_store` (a '
+                . 'different fact from `not_authorised`, never store 1 by a literal), a shopper\'s '
+                . 'and a driver\'s token each pass `custom.auth` and are refused by `instanceof User` '
+                . 'on the named `web` guard, the limit/offset bound and page the read (an '
+                . 'out-of-range limit clamps to the default rather than unbounding the page), and '
+                . 'the envelope STATES that nothing is sent (`sending.enabled` is a literal false) '
+                . 'because automatic promotional sending is off by owner decision -- there is no '
+                . 'send control on this door at all. NO money travels: '
+                . '`marketing_recovery_candidates` has no amount column, so a candidate is an '
+                . 'operational fact, not a figure -- asserted both at the door and over the encoded '
+                . 'body by the contract suite. READ ONLY; every refusal is `status: 0` at HTTP 200 '
+                . 'and anything but 401.',
+        ],
     ];
 
     /* --------------------------------------------------------------------------------------- */

@@ -1131,6 +1131,24 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
     Route::get('product-price-explanation', [\App\Http\Controllers\Api\ProductPriceExplanationApiController::class, 'show'])
         ->middleware(['custom.auth', 'AdminApiLog']);
 
+    /*
+     * `MKT-007` — THE RECOVERY QUEUE, FROM THE ADMIN APP. READ ONLY.
+     *
+     * The web twin is `RecoveryQueueController::index` (`routes/web.php` `GET recovery-queue`),
+     * gated by `Abandon Cart`. This mirrors it onto the SAME single tenant-scoped reader
+     * ({@see \App\Models\MarketingRecoveryCandidate::forStore()}): the held abandoned baskets and
+     * unfinished payments, each with the reason it was held, plus the two send-gate facts so the app
+     * can state in words that nothing is chased. The store comes from the PRINCIPAL
+     * ({@see \App\Support\Api\AdminApiStore}), never the request, and the model is in no
+     * `scoped_models` list so the reader's `store_id` predicate is the whole tenancy control.
+     *
+     * NO SEND CONTROL. There is no POST here: the recovery ACTION stays the web panel's per-cart
+     * click, exactly as the web screen surfaces none. `GET recovery-queue` shares neither method nor
+     * URI with any other admin route. See {@see \App\Http\Controllers\Api\RecoveryQueueApiController}.
+     */
+    Route::get('recovery-queue', [\App\Http\Controllers\Api\RecoveryQueueApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
 });
 
 
