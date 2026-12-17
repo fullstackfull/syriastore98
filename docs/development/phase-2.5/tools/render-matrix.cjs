@@ -308,8 +308,17 @@ function setState(theme, dir, lang) {
   console.log('\npath                 lang want obs  theme  HTTP  ss-theme  premise  title');
   console.log('-'.repeat(108));
   for (const r of rows) {
-    const flag = r.premiseFail.length ? 'PREMISE-FAIL' : (r.status === 200 ? 'ok' : 'HTTP ' + r.status);
-    if (r.premiseFail.length || r.status !== 200) bad++;
+    /* A CONSOLE ERROR MAKES A ROW NOT CLEAN. It did not until 2026-12-17, and that is how
+       this harness photographed five report pages as clean in all four combinations while
+       each threw an uncaught "Element not found" on every load: it collected the errors,
+       printed them, and then counted the row against `premiseFail` and `status` only. The
+       pages answered HTTP 200 with a correct body and a correct title, so every premise
+       this tool checks was genuinely satisfied -- the gap was that a thrown exception was
+       not one of them. 16 rows, 0 not clean, 20 real exceptions. */
+    const flag = r.premiseFail.length ? 'PREMISE-FAIL'
+      : (r.status !== 200 ? 'HTTP ' + r.status
+      : (r.consoleErrors.length ? 'CONSOLE-ERROR' : 'ok'));
+    if (r.premiseFail.length || r.status !== 200 || r.consoleErrors.length) bad++;
     // Every cell goes through pad(), which stringifies first: a null `dir` is a READING (the page
     // exposed no dir attribute), not a reason to lose the whole report.
     const pad = (v, n) => String(v === null || v === undefined ? '-' : v).padEnd(n);
@@ -320,6 +329,6 @@ function setState(theme, dir, lang) {
     if (r.premiseFail.length) console.log(`${' '.repeat(22)}-> ${r.premiseFail.join('; ')}`);
     if (r.consoleErrors.length) console.log(`${' '.repeat(22)}console: ${r.consoleErrors.join(' | ')}`);
   }
-  console.log(`\n${rows.length} rows, ${bad} not clean. screenshots+json in ${OUT}`);
+  console.log(`\n${rows.length} rows, ${bad} not clean (a console error counts). screenshots+json in ${OUT}`);
   process.exit(bad ? 1 : 0);
 })();
