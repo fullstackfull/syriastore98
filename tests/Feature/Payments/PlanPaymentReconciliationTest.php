@@ -1334,6 +1334,16 @@ class PlanPaymentReconciliationTest extends SecurityTestCase
      * `provider_txn_id` clause on the grounds that nothing can currently produce such a row -- which
      * is true, and is exactly why this test constructs each state with a raw UPDATE rather than
      * waiting for a writer to make one.
+     *
+     * **`unreconciled(0)` IS ONE OF THE COMMAND'S TWO REPORTS, AND SINCE `GAP-1190` DIRECTION 2 HAS
+     * A STATED EXCEPTION.** A `pending` intent older than `PlanPurchaseIntent::ANSWERABLE_AFTER_DAYS`
+     * is answerable and is NOT in this list -- it is reported by the unexamined-intent WARNING, and
+     * counted into the exit status there. So *"a row answerable but not reported is a capture that
+     * can be silenced before anybody is told about it"* holds against the union of the two reports,
+     * not against this list alone. Every row of this provider is 120 minutes old, so none of them is
+     * that case and this test is unaffected;
+     * `test_every_intent_the_exit_status_holds_against_an_operator_can_be_answered_by_one` is the
+     * one that asks the question against the exit status itself, and it covers both reports.
      */
     #[\PHPUnit\Framework\Attributes\DataProvider('acknowledgeableStates')]
     public function test_an_intent_is_answerable_by_a_person_exactly_when_it_is_reported_as_needing_one(
@@ -1369,6 +1379,209 @@ class PlanPaymentReconciliationTest extends SecurityTestCase
                 ? 'a state this command reports as needing a person could not be acknowledged, so it '
                 . 'would be reported for ever'
                 : 'a purchase nobody is being asked about could be silenced'
+        );
+    }
+
+    /**
+     * `GAP-1190` -- AN ABANDONED CHECKOUT USED TO MAKE THE RUN EXIT 1 FOR EVER, AND NOTHING COULD
+     * CLEAR IT.
+     * ==========================================================================================
+     *
+     * MEASURED BEFORE THE CHANGE, on a clean `pending` intent 31 days old (no `provider_txn_id`, no
+     * `failure_reason`), with nothing else in the table:
+     *
+     *   `outsideReconciliationWindow(30)`       1
+     *   `payments:reconcile`                    exit **1**
+     *   `--acknowledge-intent=<id> --reason=…`  exit **2**, `acknowledged_at` still NULL
+     *   `payments:reconcile` again              exit **1**  -- for ever
+     *   `payments:reconcile --days=60`          exit 0      -- the only escape was to widen the
+     *                                                          window permanently, which is the
+     *                                                          window's own purpose undone
+     *
+     * `handle()` adds `outsideReconciliationWindow($days)` straight to `$needsHuman`, and
+     * `answerableById()` deliberately excludes a clean pending intent -- so the command held
+     * something against the operator that it then refused to let them answer. That is the exact
+     * permanently-red exit status `ReconciliationOutcome::ACKNOWLEDGED`'s docblock says this whole
+     * surface exists to end: *"one definite provider NO made every later run exit 1 for ever... the
+     * next genuinely new loss would have arrived behind a status that had been red for weeks."*
+     *
+     * **WHICH SIDE WAS CHANGED, AND WHY THAT DIRECTION.** `answerableById()` was WIDENED -- a
+     * `pending` intent becomes answerable once it is older than
+     * `PlanPurchaseIntent::ANSWERABLE_AFTER_DAYS`, the age at which this application stops asking a
+     * provider about it. The counter was NOT narrowed, which was the other option the row offered,
+     * because narrowing it removes an alarm an independent financial review installed after
+     * measuring *"a verified capture that failed to settle aged past the window and the run went
+     * green with the payment still unsettled"*. Widening keeps every alarm and adds a way to answer
+     * one; narrowing would have deleted the backstop.
+     *
+     * The reason `needingAPerson()` gave for excluding a clean pending intent is about a YOUNG one
+     * -- *"a purchase whose buyer may still be on the provider's page"* -- so this refines that
+     * reason rather than reversing it, and `test_a_fresh_clean_intent_still_cannot_be_silenced`
+     * pins the half that is kept.
+     */
+    public function test_an_abandoned_checkout_outside_the_window_can_be_answered_so_the_run_stops_being_red(): void
+    {
+        \Illuminate\Support\Facades\Http::preventStrayRequests();
+        \Illuminate\Support\Facades\Http::fake();
+
+        $reference = $this->intent([], 60 * 24 * 31);
+        $id = (int) $this->row($reference)->id;
+
+        $this->assertSame(1, PlanPurchaseIntent::outsideReconciliationWindow(30),
+            'premise: the intent is not outside the default examination window, so nothing here is measured');
+        $this->assertFalse(PlanPurchaseIntent::unreconciled(0)->contains(fn ($intent) => (int) $intent->id === $id),
+            'premise: a clean pending intent is not one of unreconciled()\'s clauses -- it is reported by the unexamined WARNING, not by that list');
+
+        $this->assertSame(1, $this->artisan('payments:reconcile')->run(),
+            'premise: an unexamined pending intent is supposed to keep the run red until somebody answers it');
+
+        $this->assertSame(0, $this->artisan('payments:reconcile', ['--acknowledge-intent' => $id, '--reason' => 'abandoned checkout, no payment at the provider'])->run(),
+            'the operator cannot record what they did about an intent the exit status holds against them');
+
+        $this->assertNotNull($this->row($reference)->acknowledged_at, 'nothing was recorded');
+        $this->assertStringContainsString('abandoned checkout', (string) $this->row($reference)->acknowledged_reason);
+
+        $this->assertSame(0, $this->artisan('payments:reconcile')->run(),
+            'the run is still red after a person answered the only thing it was red about');
+    }
+
+    /**
+     * THE HALF THAT IS KEPT: a clean pending intent the command is still ASKING about cannot be
+     * silenced. Without this, the widening above would be "a person may dismiss any pending
+     * purchase", which is the capture-made-unsettleable harm `needingAPerson()` names.
+     */
+    public function test_a_fresh_clean_intent_still_cannot_be_silenced(): void
+    {
+        \Illuminate\Support\Facades\Http::preventStrayRequests();
+        \Illuminate\Support\Facades\Http::fake();
+
+        $reference = $this->intent();                       // 120 minutes old: inside every window
+        $id = (int) $this->row($reference)->id;
+
+        $this->assertNull(PlanPurchaseIntent::needingAPerson($id),
+            'a purchase whose buyer may still be at the provider became answerable');
+        $this->assertFalse(PlanPurchaseIntent::acknowledge($id, 'dealt with', null));
+        $this->assertSame(2, $this->artisan('payments:reconcile', ['--acknowledge-intent' => $id, '--reason' => 'dealt with'])->run());
+        $this->assertNull($this->row($reference)->acknowledged_at);
+
+        // and the run is GREEN on it, so it is not being held against anybody either: the outcome
+        // bucket for a provider that answers "no capture" or cannot be asked does not turn a run red.
+        $this->assertSame(0, $this->artisan('payments:reconcile')->run(),
+            'premise: a fresh clean intent is not an alarm, so "unanswerable" costs the operator nothing');
+    }
+
+    /**
+     * THE AGREEMENT, MEASURED BY RUNNING THE COMMAND: every intent whose existence the exit status
+     * holds against an operator can be answered by that operator, and nothing else can be silenced.
+     *
+     * The older equality test above asks the same question against `unreconciled(0)`, which is only
+     * ONE of the command's two reports. This one asks it against the exit status itself -- the thing
+     * an operator or a scheduler actually sees -- so it also covers the `$unexamined` contribution
+     * that `unreconciled(0)` knows nothing about, which is the gap `GAP-1190` fell into.
+     *
+     * Each case runs with exactly one intent in the table, so the exit code is that row's alone; the
+     * empty-table control proves the command exits 0 when nothing is wrong, or every "red" below
+     * would be red for free.
+     *
+     * @param int $ageMinutes how old the intent is when the command runs
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('statesTheExitStatusHoldsAgainstAnOperator')]
+    public function test_every_intent_the_exit_status_holds_against_an_operator_can_be_answered_by_one(
+        string $status,
+        ?string $reason,
+        ?string $providerTxnId,
+        int $ageMinutes,
+        bool $turnsTheRunRed
+    ): void {
+        \Illuminate\Support\Facades\Http::preventStrayRequests();
+        \Illuminate\Support\Facades\Http::fake();
+
+        $this->assertSame(0, $this->artisan('payments:reconcile')->run(), 'control: an empty table is not a red run');
+
+        $reference = $this->intent([], $ageMinutes);
+        DB::table('plan_purchase_intents')->where('reference', $reference)->update([
+            'status' => $status,
+            'failure_reason' => $reason === null ? null : 'reconciliation[' . $reason . ']: measured',
+            'provider_txn_id' => $providerTxnId,
+        ]);
+        $id = (int) $this->row($reference)->id;
+
+        $this->assertSame($turnsTheRunRed, $this->artisan('payments:reconcile')->run() === 1,
+            $turnsTheRunRed
+                ? 'premise: this state is supposed to keep the run red'
+                : 'premise: this state is not supposed to turn the run red');
+
+        $this->assertSame(
+            $turnsTheRunRed,
+            PlanPurchaseIntent::needingAPerson($id) !== null,
+            $turnsTheRunRed
+                ? 'the exit status holds this intent against the operator and refuses to let them answer it, so it is red for ever'
+                : 'an intent nobody is being asked about can be silenced before anybody is told about it'
+        );
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: ?string, 2: ?string, 3: int, 4: bool}>
+     */
+    public static function statesTheExitStatusHoldsAgainstAnOperator(): array
+    {
+        $old = 60 * 24 * 31;        // past the default --days=30
+        $fresh = 120;               // past --minutes=30, inside every --days
+
+        return [
+            'clean pending, still being asked about' => [PlanPurchaseIntent::PENDING, null, null, $fresh, false],
+            'clean pending, past the window nobody asks beyond' => [PlanPurchaseIntent::PENDING, null, null, $old, true],
+            'pending with a refusal recorded against it' => [PlanPurchaseIntent::PENDING, 'UNVERIFIABLE', null, $fresh, true],
+            'pending with a refusal, past the window' => [PlanPurchaseIntent::PENDING, 'UNVERIFIABLE', null, $old, true],
+            'refused outright' => [PlanPurchaseIntent::REFUSED, 'AMOUNT', null, $fresh, true],
+            'pending carrying a provider transaction id' => [PlanPurchaseIntent::PENDING, null, 'TXN-CAPTURED', $fresh, true],
+        ];
+    }
+
+    /**
+     * A NARROWED `--days` STILL WARNS, AND STILL DOES NOT HOLD AN UNANSWERABLE ROW AGAINST ANYBODY.
+     *
+     * This is the case the CLAMP in `handle()` exists for, and the only one that can see it: with
+     * `--days` at its default the clamp is `max(30, 30)` and changes nothing, so a test on the
+     * defaults alone would leave `$needsHuman += $unexamined` and `$needsHuman +=
+     * outsideReconciliationWindow(max(...))` indistinguishable -- CLAUDE.md's *"the test cannot tell
+     * the two readings apart"*. A 10-day-old clean intent examined with `--days=7` is outside THIS
+     * run's window (so the warning is right to name it) and still inside the age at which a person
+     * may answer for it (so the exit status must not demand that they do).
+     */
+    public function test_a_narrowed_window_warns_without_holding_an_unanswerable_row_against_the_operator(): void
+    {
+        \Illuminate\Support\Facades\Http::preventStrayRequests();
+        \Illuminate\Support\Facades\Http::fake();
+
+        $reference = $this->intent([], 60 * 24 * 10);           // 10 days: past --days=7, short of ANSWERABLE_AFTER_DAYS
+        $id = (int) $this->row($reference)->id;
+
+        $this->assertSame(1, PlanPurchaseIntent::outsideReconciliationWindow(7),
+            'premise: the intent is not outside a 7-day window, so this case measures nothing');
+        $this->assertNull(PlanPurchaseIntent::needingAPerson($id),
+            'premise: a 10-day-old pending intent is not yet answerable, which is what makes this the case the clamp is for');
+
+        $this->artisan('payments:reconcile', ['--days' => 7])
+            ->expectsOutputToContain('were NOT examined')
+            ->assertExitCode(0);
+    }
+
+    /**
+     * THE TWO NUMBERS ARE ONE NUMBER. The age at which an intent becomes answerable is the age at
+     * which this command stops asking a provider about it; if `--days`'s default and
+     * `ANSWERABLE_AFTER_DAYS` ever drift apart, a run on the defaults would again hold rows against
+     * an operator that they cannot answer. Asserted rather than commented, because a default in a
+     * signature string is invisible to every other test here.
+     */
+    public function test_the_examination_window_default_is_the_age_at_which_an_intent_becomes_answerable(): void
+    {
+        $definition = (new \App\Console\Commands\ReconcileInitiatedPayments)->getDefinition();
+
+        $this->assertSame(
+            (string) PlanPurchaseIntent::ANSWERABLE_AFTER_DAYS,
+            (string) $definition->getOption('days')->getDefault(),
+            'the default examination window and the age at which a pending intent becomes answerable have drifted apart'
         );
     }
 

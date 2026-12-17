@@ -9,7 +9,12 @@
     $paymentwall_public_key = \App\Models\Utility::GetValueByName('paymentwall_public_key', $store->id);
     $CURRENCY_NAME = \App\Models\Utility::GetValueByName('CURRENCY_NAME', $store->id);
     $encode_product = json_encode($data['cartlist']['product_list']);
-    $wts_number = $data['wts_number'];
+    // GAP-1399. The shopper's own number, and the crash site: an absent key was
+    // `Undefined array key` -- HTTP 500 on process-order with payment_type=whatsapp. No code in
+    // app/ reads this key at all, so nothing there owns the invariant; the coalesce makes the
+    // view safe whichever handler fills $data, and RelayChannel::printableRelayNumber() answers
+    // the other shape (an array, which this cannot).
+    $wts_number = $data['wts_number'] ?? '';
 @endphp
 <input type="hidden" id="return_url">
 <script src="{{ asset('public/js/jquery-3.6.0.min.js') }}"></script>

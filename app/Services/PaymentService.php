@@ -4851,9 +4851,59 @@ private function webhook(
 
 
 
+    /**
+     * THE WHATSAPP BRIDGE PAGE -- `GAP-1399`: THE VALUE IT PRINTS IS MADE PRINTABLE, NOT DEMANDED.
+     *
+     * This method does not write an order and takes no money. It renders
+     * `resources/views/payment/whatsapp.blade.php`, whose JavaScript opens a WhatsApp URL and then
+     * posts to the real relay writer, `POST {slug}/whatsapp` -> `PaymentController::whatsapp()`,
+     * which is where `App\Support\Commerce\RelayChannel` judges whether the store offers the
+     * channel at all.
+     *
+     * THE DEFECT, measured 2026-12-03 and re-measured 2026-12-16: the view reads
+     * `$data['wts_number']` unconditionally, so `POST {slug}/process-order` with
+     * `payment_type=whatsapp` and no such key answered **HTTP 500**
+     * (`Undefined array key "wts_number"`), writing no order. One line above fixes it by making the
+     * value the view prints always a string.
+     *
+     * **THE STORE'S CONFIGURATION IS NOT THE VARIABLE, AND `GAP-1399` SAID IT WAS.** The row read
+     * *"for any store with no WhatsApp number configured"*. Measured both ways in
+     * `Feature\Commerce\RelayBridgeMissingPhoneNumberTest`: with `is_whatsapp_enabled = on`
+     * AND the relay `whatsapp_number` stored -- the setting `PaymentSettingController` requires
+     * before this method can be enabled -- the page still printed no number, and with no setting at
+     * all but a `wts_number` in the body it printed that one. `wts_number` is the SHOPPER's own
+     * number, out of the request body.
+     *
+     * **IT DEFAULTS AND DOES NOT REFUSE, AND A TEST THAT ALREADY EXISTED DECIDED THAT.** Three
+     * drafts of this fix refused a missing number instead, each narrower than the last, and the one
+     * that was committed refused only an ABSENT key -- with the refusal above
+     * `Session::put('request_data', ...)`, which is where a refusal belongs, because that session
+     * entry is the checkout state `GuardsGatewayReturn`'s stored-state reader later trusts for
+     * `payment_type` and a refused checkout must not leave one behind. That is exactly what broke:
+     * NINE cases of `Feature\Commerce\RewardRedemptionCheckoutGateTest` post here through what its
+     * own helper calls *the WhatsApp arm* with no `wts_number` and then assert
+     * `session('request_data')` is an array, and all nine failed with *"Failed asserting that null
+     * is of type array"*. So this door IS reached without the key by something other than the
+     * checkout form, and it must still write the state. The full argument, and why a default costs
+     * nothing (no first-party code ever reads the value), is on
+     * {@see \App\Support\Commerce\RelayChannel::printableRelayNumber()}.
+     *
+     * THE NORMALISATION IS PLACED WHERE THE REFUSAL WAS, above everything else this method does, so
+     * `$data` is printable by the time it reaches `view('payment.whatsapp', compact('data'))`. It
+     * does NOT touch what is stored: `Session::put()` below stores `$request->except(...)`, not
+     * `$data`, so the stored checkout state is byte-for-byte what it was before this change.
+     *
+     * WHAT IS NOT CHANGED: the channel flag is still judged only on the writer door, so a caller who
+     * posts a number to a store with the channel switched OFF still gets this page and is refused by
+     * `RelayChannel` when the page's AJAX reaches the writer. No order is written either way. That
+     * residual is stated in the test's docblock and left to its own change.
+     */
     public function processWhatsapp($request, $slug, $response)
     {
         $data = $request->all();
+
+        $data['wts_number'] = \App\Support\Commerce\RelayChannel::printableRelayNumber($data['wts_number'] ?? null);
+
         if (is_array($request)) {
             // Convert the array to an Illuminate\Http\Request object
             $request = Request::create('/', 'POST', $request);
