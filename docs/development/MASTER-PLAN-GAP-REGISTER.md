@@ -35,6 +35,46 @@ and traces back to its requirement row in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.
 > does when only one of the two is asserted. That is a real limitation, not a
 > rounding: progress against the later rows cannot be counted mechanically, only read.
 
+> **FOURTEEN ROWS LEAD WITH `OPEN` AND CARRY A LATER DATED HEADLINE IN THE SAME CELL, AND READING
+> THE LEAD ALONE HAS TWICE DISPATCHED A LANE TO REBUILD WORKING SOFTWARE.** On 2026-12-17 two lanes
+> were sent against rows that engineering had already closed — `GAP-921`, built 2026-12-04 and
+> recorded in its own matrix row on 2026-12-13, and one of `GAP-1045`'s three surfaces — and only
+> each lane's own first measurement stopped it. A dispatcher must therefore read the WHOLE cell, and
+> the rows where that matters are declared here rather than left to be rediscovered. Derived and
+> asserted in both directions by `GapRegisterStaleLeadCensusTest`: an undeclared row of this shape
+> fails, and so does a declared row that no longer has the shape.
+>
+> **`do-not-dispatch`** — the engineering this row's lead asks for is DONE; dispatching against the
+> lead rebuilds it. **`read-the-cell`** — the row is genuinely still open, but its leading claim has
+> been amended or narrowed, so dispatch from the cell's latest dated headline and not from the lead.
+>
+> | row | the dated headline later in the cell | verdict |
+> |---|---|---|
+> | `GAP-264` | `BUILT 2026-12-06` | `do-not-dispatch` |
+> | `GAP-280` | `CLOSED 2026-12-14 ON THE INTEGRATION BRANCH` | `do-not-dispatch` |
+> | `GAP-293` | `CARRIED BY A SUITE SINCE 2026-11-30` | `read-the-cell` |
+> | `GAP-305` | `THIRD INSTANCE MEASURED THE SAME DAY` (about `GAP-261`) | `read-the-cell` |
+> | `GAP-311` | `AMENDED 2026-12-13 (lane E)` | `read-the-cell` |
+> | `GAP-320` | `Third guise, measured 2026-11-26` | `read-the-cell` |
+> | `GAP-361` | `CLOSED HOST-SIDE 2026-12-01` | `read-the-cell` |
+> | `GAP-379` | `CLOSED 2026-12-13` | `read-the-cell` |
+> | `GAP-400` | `DRIVEN 2026-12-01` | `read-the-cell` |
+> | `GAP-762` | `THE POPULATION WAS WRITTEN AS TWO AND IS AT LEAST THREE` | `read-the-cell` |
+> | `GAP-840` | `REPAIRED 2026-12-02 on the schema side` | `read-the-cell` |
+> | `GAP-1045` | `PART-CLOSED 2026-12-16` | `do-not-dispatch` |
+> | `GAP-1116` | `CLOSED AT THE REFUND EXECUTION PATH 2026-12-14` | `do-not-dispatch` |
+> | `GAP-1261` | `THAT CASE WAS INVERTED ON 2026-12-04` | `read-the-cell` |
+>
+> **THE DERIVATION IS VOCABULARY-FREE ON PURPOSE, AND THE FIRST TWO ATTEMPTS WERE NOT.** Asking for
+> a later `**CLOSED`/`**RESOLVED`/`**FIXED` headline found FIVE rows and missed `GAP-1045`, whose
+> lane had written `**PART-CLOSED` — a dangerous-spellings list short by the one nobody thought of,
+> produced minutes after the section recording that very hazard. Asking merely for the WORD
+> `CLOSED` anywhere in the cell found 17 and over-reported by 12, because a cell routinely says
+> another row was closed, or that this one was deliberately NOT closed. What the census asks now is
+> structural: does a bold run after the lead carry an ISO date. It still over-reports — six of the
+> fourteen are rows whose lead is accurate — and that is the intended direction, because the cost of
+> a false positive is one read and the cost of a false negative is a rebuilt feature.
+
 > **TWO OF THE FOUR (`GAP-242`, `GAP-243`) WERE FIXED IN THE SAME CHANGE THAT RAISED THEM** and
 > carry `VERIFIED COMPLETE` in their text. Recorded as rows anyway rather than fixed silently: both
 > were live, reachable, destructive defects that the suite did not cover, and the pattern that found
