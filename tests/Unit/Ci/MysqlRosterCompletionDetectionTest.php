@@ -200,8 +200,13 @@ final class MysqlRosterCompletionDetectionTest extends TestCase
             file_put_contents($patternFile, implode("\n", self::completionPatterns())."\n");
             file_put_contents($logFile, $log);
 
+            // The -i comes from the RUNNER, read at run time, never copied: if someone drops
+            // case-insensitivity there, this harness must stop being case-insensitive too, or
+            // it would keep asserting a behaviour the runner no longer has. A second copy of a
+            // flag is the same hazard as a second copy of a figure.
             exec(
-                'grep -E -q -f '.escapeshellarg($patternFile).' '.escapeshellarg($logFile),
+                'grep -E '.($this->runnerGrepsCaseInsensitively() ? '-i ' : '').'-q -f '
+                    .escapeshellarg($patternFile).' '.escapeshellarg($logFile),
                 $out,
                 $status
             );
@@ -258,9 +263,7 @@ final class MysqlRosterCompletionDetectionTest extends TestCase
      */
     public function test_no_completion_exemption_names_a_harness_that_no_longer_exists(): void
     {
-        foreach (self::arrayLines('PRINTS_NO_SUMMARY') as $line) {
-            $label = trim(preg_replace('/\s*#.*$/', '', $line), " \t'\"");
-
+        foreach (array_keys(self::exemptions()) as $label) {
             $this->assertFileExists(
                 self::repoRoot().'/'.self::BIN.'/'.$label.'.php',
                 'The runner exempts `'.$label.'` from the completion check, but no such harness is on '
@@ -268,9 +271,10 @@ final class MysqlRosterCompletionDetectionTest extends TestCase
             );
         }
 
-        /* Reached with an EMPTY array too, and that is the point: the array must EXIST. An empty one
-           is the measured state -- all 108 harnesses that count their checks print the count -- and
-           is not a licence to park the next unrecognised harness in it. */
+        /* Reached with an EMPTY array too, and that is the point: the array must EXIST. The figure
+           that used to sit in this comment -- "all 108 harnesses that count their checks print the
+           count" -- is deliberately gone: it was the gated criterion's population, the gate is gone
+           (`GAP-1442`), and a figure nothing asserts is the hazard this repository records most. */
         $this->addToAssertionCount(1);
     }
 
@@ -280,14 +284,207 @@ final class MysqlRosterCompletionDetectionTest extends TestCase
      */
     public function test_every_completion_exemption_states_a_reason(): void
     {
-        foreach (self::arrayLines('PRINTS_NO_SUMMARY') as $line) {
-            $this->assertMatchesRegularExpression(
-                '/\S\s+#\s*\S/',
-                $line,
-                'This completion exemption states no reason: '.trim($line)
+        foreach (self::exemptions() as $label => $reason) {
+            $this->assertNotSame(
+                '',
+                $reason,
+                "The exemption for {$label} states no reason. An unexplained exemption is "
+                .'indistinguishable from a harness somebody could not be bothered to fix, which is '
+                .'exactly the state this criterion exists to end.'
             );
         }
 
         $this->addToAssertionCount(1);
+    }
+    /**
+     * The completion exemptions as `name => reason`.
+     *
+     * ONE reader for all three cases that need them. The first drafts each filtered the raw lines
+     * themselves and two of the three got it wrong in the same way -- they read a comment line as a
+     * harness name, so one asserted that `tests/Support/Security/bin/.php` exists and the other
+     * demanded a reason from a line that IS one. That is this repository's second-copy hazard at
+     * its smallest scale: the bug was not in the filtering, it was in there being three of it.
+     *
+     * A reason may be written as a trailing `#` comment or on the comment lines directly above the
+     * name, and both count. The multi-line form is preferred for anything that needs a sentence:
+     * the test's job is that a reason EXISTS, not that it fits beside the name.
+     *
+     * @return array<string, string>
+     */
+    private static function exemptions(): array
+    {
+        $out = [];
+        $pending = [];
+
+        foreach (self::arrayLines('PRINTS_NO_SUMMARY') as $line) {
+            $trimmed = trim($line);
+
+            if ($trimmed === '') {
+                continue;
+            }
+
+            if (str_starts_with($trimmed, '#')) {
+                $pending[] = trim(ltrim($trimmed, '# '));
+
+                continue;
+            }
+
+            $label = trim(preg_replace('/\s*#.*$/', '', $trimmed), " \t'\"");
+            $inline = '';
+
+            if (preg_match('/#\s*(\S.*)$/', $trimmed, $m) === 1) {
+                $inline = trim($m[1]);
+            }
+
+            $out[$label] = trim(implode(' ', $pending).' '.$inline);
+            $pending = [];
+        }
+
+        return $out;
+    }
+
+    private function runnerGrepsCaseInsensitively(): bool
+    {
+        return (bool) preg_match(
+            '/grep\s+-q[a-zA-Z]*i[a-zA-Z]*\s+"\$\{COMPLETION_RE\}"/',
+            self::runner()
+        );
+    }
+
+    /**
+     * The `elif` arm of `run_one` that applies the completion criterion, source text only.
+     *
+     * Cut by its own grep rather than by a line number, so an insertion above it cannot move the
+     * key -- the convention this repository arrived at after a census found 147 hard-stale
+     * citations in test files alone.
+     */
+    private static function completionArm(): string
+    {
+        $runner = self::runner();
+
+        $start = strpos($runner, 'COMPLETION_RE}" "${log}"');
+
+        if ($start === false) {
+            self::fail(
+                'run_one no longer greps the log for COMPLETION_RE. The completion criterion has '
+                .'been removed or renamed; this whole file is then asserting nothing.'
+            );
+        }
+
+        // Back up to the `elif`/`if` that opens the arm, forward to the `then`.
+        $open = strrpos(substr($runner, 0, $start), 'elif ');
+
+        if ($open === false) {
+            self::fail('could not find the arm that holds the completion grep');
+        }
+
+        return substr($runner, $open, ($start - $open) + 64);
+    }
+
+    /**
+     * The criterion must apply to EVERY harness, not only to one that spells its counter a
+     * particular way.
+     *
+     * This is the case that would have caught the defect `GAP-1442` fixed. Criterion 4 shipped
+     * gated on `counts_its_own_checks`, a `token_get_all` probe for a variable literally named
+     * `$checks` -- so a harness counting with `$pass`/`$fail` was exempt from a rule it already
+     * satisfied, and EIGHT of them were. A name list is short by the name nobody thought of, and
+     * nothing here noticed, because every test asserted what the criterion does once it applies
+     * and none asserted to whom it applies.
+     */
+    public function test_the_completion_criterion_is_not_gated_on_a_variable_name(): void
+    {
+        $arm = self::completionArm();
+
+        $this->assertStringNotContainsString(
+            'counts_its_own_checks',
+            $arm,
+            "The completion arm of run_one is gated on a source probe again. Whatever it looks "
+            ."for, it will be short by the spelling nobody thought of -- that is why this arm was "
+            ."made unconditional. Give an unmatched harness the canonical line, or name it in "
+            .'PRINTS_NO_SUMMARY with a reason.'
+        );
+
+        $this->assertStringContainsString(
+            'summary_exempt',
+            $arm,
+            'PRINTS_NO_SUMMARY must stay the escape hatch: an exemption should be a line someone '
+            .'wrote with a reason, not an accident of how a variable was spelled.'
+        );
+    }
+
+    /**
+     * The one exemption must be a harness that genuinely has nothing to count.
+     *
+     * Presence alone is too weak an assertion: `test_every_completion_exemption_states_a_reason`
+     * would pass for any harness given any prose. This checks the REASON against the source --
+     * an exempted harness must have no accumulator and no check helper, because a harness that
+     * counts has something to print and belongs under the rule rather than beside it.
+     */
+    public function test_every_completion_exemption_really_asserts_nothing(): void
+    {
+        $exempt = array_keys(self::exemptions());
+
+        $this->assertNotSame(
+            [],
+            $exempt,
+            'The exemption list is empty, so this case is asserting nothing. If every harness now '
+            .'prints an ending, delete this test rather than leave it green and vacuous.'
+        );
+
+        foreach ($exempt as $label) {
+            $source = (string) file_get_contents(self::repoRoot().'/'.self::BIN."/{$label}.php");
+
+            foreach (['$failed', '$failures', '$fail_count', '$checks', '$pass_count'] as $accumulator) {
+                $this->assertStringNotContainsString(
+                    $accumulator.' = ',
+                    $source,
+                    "{$label} is exempt from the completion criterion, but its source declares "
+                    ."{$accumulator} -- so it does count something, and it can say how many. "
+                    .'Give it the canonical "N checks, M failure(s)" line instead of an exemption.'
+                );
+            }
+        }
+    }
+
+    /**
+     * Each harness repaired by `GAP-1442` must keep printing its ending.
+     *
+     * Keyed on the harness NAME and on the shape of the print, never on a line number -- this
+     * project's convention, and the reason is in `CLAUDE.md`: a `\Log::warning` that moved 82
+     * lines inside one file was reported as undocumented because the key rotted, not the entry.
+     */
+    public function test_the_repaired_harnesses_still_print_a_completion_line(): void
+    {
+        $repaired = [
+            'verify-host-claims-on-mysql',
+            'verify-lottery-refund-collation-on-mysql',
+            'verify-pending-partial-payment-lookup-on-mysql',
+            'verify-product-review-category-set-null-on-mysql',
+            'verify-setting-name-writer-on-mysql',
+            'verify-settings-name-collation-on-mysql',
+            'verify-store-id-coercion-on-mysql',
+            'verify-ord15-billing-geography-on-mysql',
+            'verify-cart-quantity-guard-on-mysql',
+            'verify-customer-email-uniqueness-on-mysql',
+            'verify-theme-version-concurrency-on-mysql',
+            'verify-theme-version-integrity-on-mysql',
+        ];
+
+        foreach ($repaired as $label) {
+            $path = self::repoRoot().'/'.self::BIN."/{$label}.php";
+
+            $this->assertFileExists($path, "{$label} is on the repaired list and is gone.");
+
+            $source = (string) file_get_contents($path);
+
+            $this->assertMatchesRegularExpression(
+                '/%d\s+checks?[,:]|%d\s+checks?\s/',
+                $source,
+                "{$label} no longer prints a check count. It was given one by GAP-1442 because it "
+                .'stopped silently and the roster read that as PASS; removing the line restores '
+                .'exactly that hole.'
+            );
+        }
     }
 }

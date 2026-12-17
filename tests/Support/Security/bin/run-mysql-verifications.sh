@@ -208,8 +208,14 @@ declare -a SKIPPED=()
 # harness. A strengthening of a weak point, not a proof of completion.
 #
 # THREE OF THESE FOUR SHAPES WERE FOUND BY RUNNING THE FIRST DRAFT AGAINST ALL 108 LOGS, not by
-# reading the sources -- this project's standing lesson about enumerating shapes, once more. The
-# structural answer is still a shared terminator; these recognise the roster AS IT STANDS.
+# reading the sources -- this project's standing lesson about enumerating shapes, once more.
+#
+# THE SHARED TERMINATOR THIS COMMENT ASKED FOR IS NOW REAL, which is why the list stopped growing.
+# As of 2026-12-17 every harness the roster drives prints an ending one of these four matches
+# (case-insensitively, see criterion 4), so a FIFTH pattern is almost certainly the wrong answer to
+# an unmatched harness: give that harness the canonical `N checks, M failure(s)` line instead. The
+# four stay because 116 harnesses already print these shapes and rewriting their output would throw
+# away evidence wording for no gain.
 declare -a COMPLETION_MARKERS=(
   '[0-9]+[[:space:]]+checks?\b'                 # 13 checks, 0 failures / 24 checks about the INSTRUMENT, 0 failed
   'checks?[[:space:]]*:[[:space:]]*[0-9]+'      # checks: 12   failures: 0 / checks  : 12
@@ -217,22 +223,27 @@ declare -a COMPLETION_MARKERS=(
   'ALL[[:space:]]+CHECKS[[:space:]]+PASSED'     # verify-support-access-grants-on-mysql
 )
 
-# Harnesses that count their own checks and legitimately print no count. EMPTY BY MEASUREMENT, not
-# by omission: all 108 that declare the counter print it. An empty set is not a licence to park the
-# next unrecognised harness here -- add the marker to the list above if a real new shape appears,
-# and name a harness here only when its output genuinely cannot carry one, with the reason.
-declare -a PRINTS_NO_SUMMARY=()
+# Harnesses that legitimately print no completion line. ONE ENTRY, BY MEASUREMENT: every other
+# harness the roster drives prints an ending the patterns above recognise, which is why criterion 4
+# below no longer has to detect whether a harness is capable of one.
+#
+# An entry here is a claim that the harness has nothing to count, not that nobody got round to it,
+# and the only one that holds is a harness that makes no assertion at all. Do NOT park a harness
+# here because its wording is unmatched -- add the shape above, or give the harness the canonical
+# line. Twelve were given one on 2026-12-17 rather than exempted.
+declare -a PRINTS_NO_SUMMARY=(
+  # Asserts NOTHING. It prints a FINDING narrative about what `customer_id = ''` does to guest
+  # baskets on non-strict MySQL and exits 0 unconditionally -- there is no accumulator, no check
+  # helper and no pass/fail notion in it, so "how many checks" has no answer to print. Verified by
+  # reading the source, not inferred from its silence.
+  verify-guest-cart-clear-coercion-on-mysql
+)
 
 COMPLETION_RE="$(IFS='|'; echo "${COMPLETION_MARKERS[*]}")"
 
 # Does this harness count its own checks? Read through `token_get_all` rather than by grepping raw
 # PHP -- this repository's rule, and here it is load-bearing: a comment mentioning `$checks` would
 # otherwise make a harness that counts nothing subject to the rule and fail it on a clean run.
-counts_its_own_checks() {
-  php -r 'foreach (token_get_all(file_get_contents($argv[1])) as $t) { if (! is_array($t)) { continue; } if ($t[0] === T_COMMENT || $t[0] === T_DOC_COMMENT) { continue; } if ($t[0] === T_VARIABLE && $t[1] === "\$checks") { exit(0); } } exit(1);' \
-    "tests/Support/Security/bin/${1}.php" 2>/dev/null
-}
-
 summary_exempt() {
   local want="$1" e
   for e in "${PRINTS_NO_SUMMARY[@]}"; do [ "${e}" = "${want}" ] && return 0; done
@@ -368,16 +379,43 @@ run_one() {
     # runner as it stood printed PASS, and with criterion 4 it prints
     # "the script counts its own checks and printed no count".
     #
-    # WHAT REMAINS, stated rather than left to be discovered: the 23 harnesses that keep no check
+    # THAT RESIDUAL IS NOW CLOSED TOO (2026-12-17, `GAP-1442`), AND IT CLOSED BY TAKING ITS OWN
+    # ADVICE RATHER THAN BY WIDENING ANYTHING. It read: "the 23 harnesses that keep no check
     # counter are outside criterion 4, so an early exit in one of those still reads as PASS. The
-    # answer for them is a counter, not a wider pattern.
+    # answer for them is a counter, not a wider pattern." Both halves were worth re-measuring and
+    # one was wrong. Of those 23, TWELVE already printed an ending and were exempt only because
+    # the gate looked for a variable spelled `$checks` -- so the count of genuinely silent
+    # harnesses was ELEVEN, not 23. Each of the twelve got the canonical line using the
+    # accumulator it already had, two more needed only case-insensitivity, and the one that
+    # asserts nothing at all is named in PRINTS_NO_SUMMARY with that reason. Criterion 4 below is
+    # now unconditional and covers every harness the roster drives.
     reason="an uncaught throwable was rendered (the script exited 0 without finishing)"
-  elif counts_its_own_checks "${label}" \
-       && ! summary_exempt "${label}" \
-       && ! grep -qE "${COMPLETION_RE}" "${log}"; then
+  elif ! summary_exempt "${label}" \
+       && ! grep -qiE "${COMPLETION_RE}" "${log}"; then
     # LAST in the chain deliberately: a crash should be reported as a crash. This arm is only
     # reached when nothing else explains a log that has no ending in it.
-    reason="the script counts its own checks and printed no count (it stopped before finishing; print a \"N checks, M failures\" line, or name it in PRINTS_NO_SUMMARY with a reason)"
+    #
+    # UNCONDITIONAL SINCE 2026-12-17 (`GAP-1442`), AND THE THING IT STOPPED DOING IS THE POINT.
+    # It used to be gated on `counts_its_own_checks "${label}"`, a `token_get_all` probe for a
+    # variable literally named `$checks` -- which is THIS PROJECT'S DANGEROUS-NAMES HAZARD INSIDE
+    # THE FIX FOR IT. Measured against the 131 logs of an all-PASS run: 116 carried a recognised
+    # ending while only 108 declared that variable, so EIGHT harnesses were reporting completion
+    # and exempt from the rule anyway -- `verify-price002-migration-on-mysql` prints
+    # "{$pass} checks passed, {$fail} failed" and counts with `$pass`/`$fail`. A name list is
+    # always short by the name nobody thought of, and here the names were `$pass`, `$fail`,
+    # `$failures`, `$fail_count`.
+    #
+    # The gate is gone because the premise it rested on is gone: every harness the roster drives
+    # now prints a recognised ending, so capability no longer needs detecting. Twelve were given
+    # one in the same change, each using the accumulator it already had, and two more needed only
+    # the `-i` above (`RESULT: all checks passed`, lower case, which the `ALL CHECKS PASSED`
+    # pattern could not match). Case-insensitivity is safe for the same reason the markers are:
+    # they are POSITIVE markers, so a looser match can only cause a false PASS, never a false
+    # failure -- the opposite of the `[FAIL]` grep, which cannot be widened at all.
+    #
+    # `PRINTS_NO_SUMMARY` is now the ONLY escape, which is the whole gain: an exemption is a line
+    # someone wrote with a reason, not an accident of how a variable was spelled.
+    reason="the script printed no completion line (it stopped before finishing; print a \"N checks, M failure(s)\" line, or name it in PRINTS_NO_SUMMARY with a reason)"
   fi
 
   if [ -z "${reason}" ]; then

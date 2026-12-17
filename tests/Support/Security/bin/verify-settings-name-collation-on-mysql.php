@@ -90,8 +90,12 @@ config(['database.connections.snv_bootstrap' => $bootstrap]);
 config(['database.connections.snv' => $base]);
 
 $failed = false;
-$out = function (string $label, bool $ok, string $detail = '') use (&$failed): void {
+$checks = 0;
+$failures = 0;
+$out = function (string $label, bool $ok, string $detail = '') use (&$failed, &$checks, &$failures): void {
     printf("  [%s] %s%s\n", $ok ? ' OK ' : 'FAIL', $label, $detail === '' ? '' : "\n         " . $detail);
+    $checks++;
+    $ok or $failures++;
     $failed = $failed || ! $ok;
 };
 
@@ -186,4 +190,5 @@ foreach (['Domains', 'DOMAINS', 'domains '] as $v) {
     $out("SQLite does NOT match " . json_encode($v) . ' -- the suite is blind to it', $st->fetch(PDO::FETCH_ASSOC) === false);
 }
 
+printf("\n%d checks, %d failure(s)\n", $checks, $failures);
 exit($failed ? 1 : 0);
