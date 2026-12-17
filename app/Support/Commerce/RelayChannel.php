@@ -113,6 +113,55 @@ final class RelayChannel
     public const CHANNEL_REFUSAL = 'This payment method is not the one this page submits.';
     public const DISABLED_REFUSAL = 'This payment method is not available for this store.';
 
+    /**
+     * THE VALUE THE RELAY BRIDGE PAGE PRINTS, ALWAYS PRINTABLE.  `GAP-1399`.
+     *
+     * `resources/views/payment/whatsapp.blade.php` reads `$data['wts_number']` unconditionally and
+     * interpolates it into a JavaScript string, so a MISSING key was `Undefined array key` -- HTTP
+     * 500 on `POST {slug}/process-order` with `payment_type=whatsapp` -- and a non-string (an
+     * `wts_number[]=x` array) was `Array to string conversion` in the same place. This makes both
+     * printable and changes nothing else: a present-but-null key, which is what the shopper's EMPTY
+     * field becomes under Laravel's global `ConvertEmptyStringsToNull`, already rendered as `''`.
+     *
+     * **A DEFAULT AND NOT A REFUSAL, AND THE SUITE DECIDED THAT, NOT A JUDGEMENT CALL.** Three
+     * drafts of this fix refused instead -- `trim() === ''`, then `is_string()`, then
+     * `array_key_exists()`, each narrower than the last, and all three argued about which caller the
+     * checkout form produces. The question none of them asked is whether anything ELSE drives the
+     * door that way, and `Feature\Commerce\RewardRedemptionCheckoutGateTest` answers it: NINE of its
+     * cases post to `process-order` through what its own helper calls *the WhatsApp arm*, with no
+     * `wts_number`, and then assert `session('request_data')` is an array. A refusal placed above
+     * that session write -- which is where a refusal belongs, so a refused checkout stores no
+     * checkout state -- turned all nine into *"Failed asserting that null is of type array"*. So an
+     * existing test documents that this door is reached without the key and must still write the
+     * state, which answers `GAP-1399`'s *refuse or fall through* with evidence instead of taste.
+     *
+     * AND NOTHING EVER READS THE VALUE, which is why defaulting costs nothing: the identifier occurs
+     * nowhere in `app/` outside this method and its citations,
+     * `PaymentController::getWhatsappUrl()` builds `api.whatsapp.com/send?phone=` from the STORE's
+     * `whatsapp_number` setting, and the order message it renders carries no shopper telephone
+     * number at all. The shopper sends that message from their own WhatsApp account, which is why
+     * the field is vestigial. The store's configuration is not the source either -- measured with
+     * `is_whatsapp_enabled` on and `whatsapp_number` stored, the page still prints an empty number
+     * unless the BODY carried one.
+     *
+     * NOT A FORMAT RULE: nothing in the journey validates the shape -- the bridge page posts the same
+     * key on to the writer door and `PaymentController::whatsapp()` does not read it -- so a rule
+     * here would be the only one in the whole journey, refusing a legitimate international spelling
+     * at the first door while the door that writes the order accepts anything.
+     *
+     * NOT AN ESCAPING CONTROL EITHER, and that is measured rather than assumed: the view prints the
+     * value through Blade `{{ }}` inside a single-quoted JS string, `ENT_QUOTES` turns an apostrophe
+     * into `&#039;`, and a `<script>` body is raw text in which an entity is not decoded -- so the
+     * value cannot close the literal. Saying so here stops a later reader reading a sanitiser into
+     * this method and relaxing it.
+     *
+     * @return string the value as the shopper typed it, or '' for anything the view cannot print
+     */
+    public static function printableRelayNumber($value): string
+    {
+        return is_string($value) ? $value : '';
+    }
+
     /** The channel a matched route name serves, or null for anything else. */
     public static function forRouteName($routeName): ?string
     {

@@ -1193,17 +1193,27 @@ final class ReferralRewards
      *   sum. Two successive reviews have raised the handler's shape as a live hole; both had to be
      *   withdrawn on measurement, and it is written here so a third does not.
      *
-     *   `GET request-amount-cancel/{id}` → `requestCancel()` is the one that still reaches this
-     *   sum. It needs a `customers` session and states the store from the principal, but `{id}` is
-     *   the URL's `req_user_id` and the lookup carries **no status predicate** before `->delete()`,
-     *   so a signed-in shopper can destroy the newest `transaction_orders` row of any shopper of
-     *   their own store — an APPROVED payout included. That makes this sum smaller, the entitlement
-     *   larger, and a later reversal recover more than the referrer still owes, with no
-     *   {@see self::SHORTFALL} row recording the gap.
+     *   `GET request-amount-cancel/{id}` → `requestCancel()` is the one that DELETES rows this sum
+     *   reads. It needs a `customers` session and states the store from the principal, but `{id}`
+     *   is the URL's `req_user_id` and the lookup carried **no status predicate** before
+     *   `->delete()`, so a signed-in shopper could destroy the newest `transaction_orders` row of
+     *   any shopper of their own store — an APPROVED payout included. That makes this sum smaller,
+     *   the entitlement larger, and a later reversal recover more than the referrer still owes, with
+     *   no {@see self::SHORTFALL} row recording the gap. **CLOSED 2026-12-16, host-side, by
+     *   `App\Http\Middleware\ModuleStorefrontInputGuard::ownPendingPayoutRequest()`** —
+     *   `App\Support\ModuleRouteManifest` now classifies the route
+     *   `guarded:ModuleStorefrontInputGuard`, the route's `{id}` must be the signed-in shopper's own
+     *   and the row the handler would delete must be a PENDING request (`status = 1`). Driven in
+     *   both directions, through the real route, by
+     *   `Feature\Security\AffiliatePayoutCancellationOwnershipTest`, whose cross-tenant leg also
+     *   records the measured NEGATIVE: no shopper of another store reaches a row of this one,
+     *   because the handler's store really does come from the principal.
      *
-     * **SO THIS SUM IS ARITHMETIC OVER A RECORD, NOT A CONTROL.** It is read as evidence of what
-     * the merchant approved, and one handler can still delete that evidence. The fix is host-side
-     * and not this class's: the module is vendored and must not be edited.
+     * **SO THIS SUM IS ARITHMETIC OVER A RECORD, NOT A CONTROL**, and that stays true even with both
+     * doors guarded: it is read as evidence of what the merchant approved, and nothing in this class
+     * verifies that the record is complete. What has changed is that no first-party or vendored
+     * handler can now delete an approved row — an approved payout leaves `transaction_orders` only
+     * by a hand-written statement against the database.
      */
     private static function paidOutTo(int $storeId, int $customerId): float
     {

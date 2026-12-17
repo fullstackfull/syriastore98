@@ -212,12 +212,37 @@ class ReconcileInitiatedPayments extends Command
              * intent is a question nobody asked, so the run is not clean.
              */
             $this->warn(sprintf(
-                '%d pending intent(s) are older than %d day(s) and were NOT examined. Widen --days to ask about them.',
+                '%d pending intent(s) are older than %d day(s) and were NOT examined. Widen --days to ask about them,'
+                    . ' then record what you did about each with --acknowledge-intent.',
                 $unexamined,
                 $days
             ));
 
-            $needsHuman += $unexamined;
+            /*
+             * `GAP-1190` -- THE EXIT STATUS HOLDS AGAINST AN OPERATOR ONLY WHAT AN OPERATOR CAN
+             * ANSWER, and the clamp is what makes that true for every `--days` rather than only for
+             * the default.
+             *
+             * `$unexamined` above is the WARNING and is unchanged: it is the honest count of what
+             * THIS run did not look at, and narrowing it would delete the alarm an independent
+             * financial review installed (see `PlanPurchaseIntent::outsideReconciliationWindow()`).
+             * What the exit status adds is the subset a person can act on --
+             * `PlanPurchaseIntent::needingAPerson()` admits a `pending` intent once it is older than
+             * `ANSWERABLE_AFTER_DAYS` -- and because `outsideReconciliationWindow()` already
+             * requires `pending`, `acknowledged_at IS NULL` and an age past `max(1, $days)`, asking
+             * it again with the age clamped to that constant IS that subset exactly. No second
+             * query and no second predicate to keep in step.
+             *
+             * MEASURED BEFORE THE CLAMP: a clean pending intent 31 days old made this run exit 1,
+             * `--acknowledge-intent` answered 2, and the next run exited 1 again -- the permanently
+             * red status this whole surface exists to end, reachable by one shopper closing a tab.
+             * With `--days` NARROWED below the constant the warning still names those rows and the
+             * exit status waits until they are answerable, so there is no window setting in which
+             * the command is red about something nobody can answer.
+             */
+            $needsHuman += PlanPurchaseIntent::outsideReconciliationWindow(
+                max($days, PlanPurchaseIntent::ANSWERABLE_AFTER_DAYS)
+            );
         }
 
         $needsHuman += $this->reportWhatOnlyAPersonCanResolve();

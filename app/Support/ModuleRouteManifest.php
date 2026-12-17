@@ -1327,7 +1327,19 @@ final class ModuleRouteManifest
         'GET order-review/{slug}/{order?}' => 'storefront',
         'GET printlabel/{id?}/{template?}/{color?}' => 'guarded:OrderDocumentAccessGuard',
         'POST productcatelog' => 'storefront',
-        'GET request-amount-cancel/{id}' => 'storefront',
+        /*
+         * `GAP-1143`, 2026-12-16. WAS `storefront`, and the header's claim about that category --
+         * *"still write rows for an anonymous shopper, bound to the slug's tenant"* -- was wrong in
+         * BOTH halves for this one: the handler refuses without a `customers` session, and there is
+         * no slug (the store comes from the principal, which is why no cross-tenant deletion
+         * reproduced). What it did not do is compare the route's `{id}` with the signed-in shopper
+         * or ask what the row it deletes IS, so a shopper of the store destroyed any other
+         * shopper's newest `transaction_orders` row -- an APPROVED payout included, which is the
+         * input to three entitlement readers. `ModuleStorefrontInputGuard::ownPendingPayoutRequest()`
+         * now requires the id to be the shopper's own and the row to be a PENDING request; the
+         * classification follows the control, as `order-review-store` did.
+         */
+        'GET request-amount-cancel/{id}' => 'guarded:ModuleStorefrontInputGuard',
         'GET request-amount-sent/{id}' => 'storefront',
         'POST request-amount-store/{id}' => 'storefront',
         'GET shippinglabel/{id?}/{template?}/{color?}' => 'guarded:OrderDocumentAccessGuard',

@@ -57,13 +57,19 @@ use Symfony\Component\HttpFoundation\Response;
  *         `status` is the form's own value (1), a `product_id` must belong to that store, and title/description are HTML-ENCODED
  *         (P1-SEC-34; encoded rather than stripped -- strip_tags truncated ordinary reviews at the first '<', see review()).
  *
+ *   request.amount.cancel     GET request-amount-cancel/{id}  (ProductAffiliate)  -- `GAP-1143`
+ *       - `{id}` is a CUSTOMER id and was never compared with the signed-in shopper, and the delete carried no status predicate: any
+ *         shopper of the store destroyed any other shopper's newest payout row, an APPROVED payout (`status = 2`) included -- the
+ *         merchant's own record of money that has left, and the input to three entitlement readers. Now: the route's `{id}` must be the
+ *         signed-in shopper's own, and the row the handler would delete must be a PENDING request. See ownPendingPayoutRequest().
+ *
  * Every refusal is a 403 JSON / redirect, never a 401. Who the operator is: `users.type` 'super admin', tested first.
  */
 class ModuleStorefrontInputGuard
 {
     /** The route NAMES this guard acts on (RouteCensusGateTest reads it to prove a manifest `guarded:ModuleStorefrontInputGuard` key is really covered). */
     public const ROUTE_NAMES = ['spamprevent.store', 'fetch.comments', 'spamprevent.admin.store', 'spamprevent.edit', 'spamprevent.destroy', 'product_review.store', 'orderreview.store', 'skip.cart.empty',
-        'boost.sales.get.sale.price', 'get.sale.price'];
+        'boost.sales.get.sale.price', 'get.sale.price', 'request.amount.cancel'];
 
     /**
      * The two price-quote routes, and the slug parameter each declares.  P1-SEC-102.
@@ -77,6 +83,22 @@ class ModuleStorefrontInputGuard
         'boost.sales.get.sale.price' => 'storeSlug',
         'get.sale.price' => 'storeSlug',
     ];
+
+    /**
+     * `transaction_orders.status` for a payout the shopper has REQUESTED and the merchant has not yet
+     * decided -- the only state {@see self::ownPendingPayoutRequest()} lets the cancel door delete.
+     *
+     * MEASURED IN THE MODULE, NOT CHOSEN, and in four places that agree.
+     * `Workdo\ProductAffiliate\app\Models\TransactionOrder::$status` is
+     * `['Rejected', 'In Progress', 'Approved']`, so the column is an INDEX into that array and `1`
+     * is *In Progress*; `ProductAffiliateController::requestedAmountStore()` creates a request with
+     * `status = 1`; `requestedAmount()` writes `2` on its accept arm and `0` on both rejection arms;
+     * and the payouts view offers the Cancel link only while a `where('status', 1)` row for the
+     * signed-in shopper exists. The column itself is an untyped integer with no enum, so that static
+     * array is the whole of the module's vocabulary and is named here rather than copied as a bare
+     * `1` with no provenance.
+     */
+    private const PAYOUT_REQUESTED = 1;
 
     public function handle(Request $request, Closure $next): Response
     {
@@ -97,7 +119,95 @@ class ModuleStorefrontInputGuard
             'orderreview.store' => $this->orderReview($request, $next, $route->parameter('slug'), $route->parameter('order')),
             'skip.cart.empty' => $this->emptyOwnCart($request, $next),
             'boost.sales.get.sale.price', 'get.sale.price' => $this->priceQuote($request, $next, $route),
+            'request.amount.cancel' => $this->ownPendingPayoutRequest($request, $next, $route->parameter('id')),
         };
+    }
+
+    /**
+     * A SHOPPER CANCELS THEIR OWN PENDING PAYOUT REQUEST, AND NOTHING ELSE.  `GAP-1143`.
+     *
+     * `ProductAffiliateController::requestCancel()` requires a `customers` session and takes the
+     * STORE from that principal -- so it is neither anonymous nor cross-tenant, and both halves were
+     * measured rather than assumed. What it does NOT do is compare the route's `{id}` with the
+     * signed-in shopper, or ask what the row it is about to delete IS:
+     *
+     *     TransactionOrder::where('req_user_id', $id)->where('store_id', $store->id)
+     *         ->orderBy('id', 'desc')->first()->delete();
+     *
+     * Two consequences, both driven through the real route in
+     * `Feature\Security\AffiliatePayoutCancellationOwnershipTest` before this arm existed:
+     *
+     *   IDENTITY -- any shopper of the store destroys any other shopper's newest payout row. The
+     *   module's own view builds the link only with `auth()->guard('customers')->user()->id`
+     *   (`pages/tabs_view.blade.php`, the `request.amount.cancel` anchor), so no legitimate journey
+     *   names a foreign id.
+     *
+     *   STATUS -- there is no status predicate, so the newest row may be a rejection (`0`) or an
+     *   APPROVED PAYOUT (`2`): the merchant's own record of money that has left. The same view only
+     *   offers the button while a PENDING row exists (its `$paymentRequest` is
+     *   `where('status', 1)->where('req_user_id', <the signed-in shopper>)`), so a shopper reaches
+     *   this with no attack at all -- by re-visiting the cancel link once their request was
+     *   approved.
+     *
+     * WHY THE STATUS LIMB IS A MONEY LIMB AND NOT TIDY-UP. Three readers compute a referrer's real
+     * entitlement as `commission_amount - SUM(req_amount WHERE status = 2)`:
+     * {@see \App\Support\Referrals\ReferralRewards::paidOutTo()} (the reversal clamp),
+     * `requestedAmount()` (the merchant's accept gate, `req_amount > netAmount`) and
+     * `requestedAmountSent()` (the shopper's own request screen). Deleting an approved row makes
+     * that sum smaller and the entitlement larger in ALL THREE: the shopper can request money they
+     * have already been paid and the merchant's gate admits it, and a later reversal recovers more
+     * than the referrer still owes while writing no `referral.commission.shortfall` row -- the sole
+     * evidence behind the owner question `J310`.
+     *
+     * THE ROW SELECTION IS THE HANDLER'S OWN, REPEATED RATHER THAN APPROXIMATED, which is the
+     * standing error `ComparesRowOwnership` records: a guard that authorises one row while the
+     * handler mutates another is not a guard. Same table, same two predicates, same
+     * `orderBy('id', 'desc')`, and the store is resolved from `stores` by the principal's
+     * `store_id` exactly as the handler's `Store::find(...)` does. The read is deliberately the
+     * QUERY BUILDER rather than the model: `TransactionOrder` is `Cachable`, and a guard that
+     * decided from a cached row while the handler deleted a newer one would be CLAUDE.md's
+     * stale-read hazard arriving in the control itself. Where the principal's store row is ABSENT
+     * this arm's predicate degrades to `store_id is null` (the builder turns a null `where` value
+     * into `whereNull`), which normally selects nothing and passes the request through to the
+     * handler -- whose own `Store::find()` then returns null and whose `->id` read on it is a
+     * pre-existing condition on a door this arm only ever narrows.
+     *
+     * NO ROW AT ALL IS NOT REFUSED, for the reason `ModuleCartWriteGuard` and `priceQuote()` both
+     * record: the handler's own `if ($transaction)` already does nothing, and turning a dead click
+     * into a 403 is a visible regression that discloses nothing. A MISSING TABLE is not refused
+     * either -- the handler would throw for every caller, and converting that 500 into a 403 would
+     * hide it behind what looks like a refusal.
+     *
+     * NOBODY IS EXEMPT AND THERE IS NO OPERATOR LIMB, deliberately: this is a shopper's own door on
+     * a `customers` session, the operator holds no such session, and the merchant's decision door is
+     * the separate `request-amount/{id}/{status}` that `ModuleAdministrativeRouteGuard` owns. A
+     * merchant-side principal reaching here is refused by the handler itself and, now, here.
+     */
+    private function ownPendingPayoutRequest(Request $request, Closure $next, mixed $id): Response
+    {
+        $customer = auth('customers')->user();
+
+        if (! $customer || $this->id($id) !== (int) $customer->id) {
+            return $this->deny($request);
+        }
+
+        if (! \Illuminate\Support\Facades\Schema::hasTable('transaction_orders')) {
+            return $next($request);
+        }
+
+        $storeId = DB::table('stores')->where('id', $customer->store_id)->value('id');
+
+        $newest = DB::table('transaction_orders')
+            ->where('req_user_id', (int) $customer->id)
+            ->where('store_id', $storeId)
+            ->orderBy('id', 'desc')
+            ->first(['status']);
+
+        if ($newest !== null && (int) $newest->status !== self::PAYOUT_REQUESTED) {
+            return $this->deny($request);
+        }
+
+        return $next($request);
     }
 
     /**
