@@ -3016,22 +3016,41 @@ private function processPaymera00000($request, $slug)
          * shopper-visible text or translation moves.
          *
          * **CORRECTED BY THE INDEPENDENT REVIEW: THIS PARAGRAPH SAID "EVERY OTHER REFUSAL IN THIS
-         * METHOD IS A REDIRECT", WHICH IS FALSE -- AND THE TRUE STATEMENT IS WORSE.** SIX
-         * `$this->error()` returns remain in this method, each handed to the `cod`/`bank_transfer`
-         * arm that calls `getTargetUrl()`, i.e. the exact `BadMethodCallException` fixed above. The
-         * review MEASURED reachability rather than asserting it: three are DEAD
-         * (`decrementStockOrFail()` returns null on every branch while `$rejectOnShortfall` is
-         * false) and a fourth is effectively unreachable, but **three are reachable** -- a product
-         * or variant row vanishing between the pre-flight and the loop, or a cart line with
-         * `product_id = 0`.
-         *
-         * **AND THOSE THREE ARE WORSE THAN A 500.** They sit INSIDE the stock loop and ABOVE
+         * METHOD IS A REDIRECT", WHICH IS FALSE -- AND THE TRUE STATEMENT IS WORSE.** The review
+         * found further `$this->error()` returns in this method, each handed to the
+         * `cod`/`bank_transfer` arm that calls `getTargetUrl()`, i.e. the exact
+         * `BadMethodCallException` fixed above; three of them sit INSIDE the stock loop and ABOVE
          * `DB::beginTransaction()`, while `restoreStockDecrements()` runs only from that
-         * transaction's catch -- so lines already decremented are never given back. **Stock
-         * consumed, no order, HTTP 500.** Registered with `GAP-413` rather than widened into this
-         * fix, because the remedy is a give-back question on a money path and not a message
-         * change; what must not happen meanwhile is a reader inferring from the sentence above
-         * that the class is closed.
+         * transaction's catch -- so lines already decremented were never given back. **Stock
+         * consumed, no order, HTTP 500.** That was registered as `GAP-413` (1) rather than widened
+         * into this fix.
+         *
+         * **`GAP-413` (1) IS NOW CLOSED, AND THE REVIEW'S OWN COUNT WAS WRONG BY ONE.** It said SIX
+         * remained while its breakdown enumerated 3 + 1 + 3; re-counted with `token_get_all()`, so
+         * that this very paragraph is not counted, there were **SEVEN**. Re-measured reachability,
+         * which is what the fix's shape rested on:
+         *
+         *   * THREE ARE DEAD -- the `if ($stockFailure = $this->decrementStockOrFail(..., false))`
+         *     sites. Every return path of that method answers `null` while `$rejectOnShortfall` is
+         *     false, DRIVEN against a product at zero stock rather than read off the source. They
+         *     therefore get NO give-back added: the service makes it itself before answering a
+         *     payload, and a second one would return the same units twice.
+         *   * TWO ARE REACHABLE ONLY BY A RACE, not by a stale basket as the sentence above implied.
+         *     Both cart readers DROP a line whose product or variant row is gone
+         *     (`Cart::cart_list_cookie()`, `ApiController::cart_list()`), and `foreignBasketLines()`
+         *     refuses a variant belonging to another product above the loop -- so the two
+         *     `'Product not found .'` exits need the row to vanish BETWEEN the priced basket and
+         *     this loop, which is a merchant deleting a product while a shopper checks out.
+         *   * TWO ARE EFFECTIVELY UNREACHABLE: `'Please fill proper product json field .'` needs a
+         *     priced line with `product_id` 0 or empty, which both readers drop for the same reason;
+         *     and `'Somthing went wrong.'` sits after `DB::commit()`, whose catch rethrows.
+         *
+         * All seven now answer `redirect()->back()->with('error', ...)` with their message strings
+         * byte-for-byte unchanged, and the three in-loop exits that the service has NOT already
+         * compensated give the basket's earlier decrements back first.
+         * `Tests\Feature\Commerce\Gap413StockLoopRefusalTest` drives the window end to end -- 500
+         * and a unit gone before, 302 with the message and the shelf restored after -- and ratchets
+         * both halves on this method's comment-stripped body.
          *
          * **THE COUPON IS RESOLVED FROM THE CODE, WHICH IS WHAT THE RULE IS ABOUT.**
          * `Coupon::findByExactCode()` is the resolver `apply_coupon()` itself uses — store-scoped,
@@ -3432,8 +3451,13 @@ $products_weight_array[] = [
                                 // `stock - qty` and the second overwrote the first, so the shop
                                 // oversold by the quantity it processed concurrently, and the
                                 // subtraction could also drive a SIGNED stock column negative.
+                                /* `GAP-413` (1)(a): A REDIRECT, BECAUSE THIS METHOD'S RETURN IS STRINGIFIED.
+                                   And NO give-back in front of it, which is the half a reader is most likely
+                                   to "correct": `decrementStockOrFail()` calls `restoreStockDecrements()`
+                                   ITSELF before it answers a payload, so a second one here would return the
+                                   same units twice. See the GAP-413 note in this method's own header. */
                                 if ($stockFailure = $this->decrementStockOrFail($appliedStockChanges, 'variant', $ProductStock, $qtyy, false)) {
-                                    return $this->error($stockFailure);
+                                    return redirect()->back()->with('error', $stockFailure['message']);
                                 }
 
                                 if ($ProductStock->stock <= $ProductStock->low_stock_threshold) {
@@ -3457,8 +3481,10 @@ $products_weight_array[] = [
                                 // `stock - qty` and the second overwrote the first, so the shop
                                 // oversold by the quantity it processed concurrently, and the
                                 // subtraction could also drive a SIGNED stock column negative.
+                                /* `GAP-413` (1)(a). A redirect, and no give-back in front of it -- the
+                                   service has already made it. Same reasoning as the variant arm above. */
                                 if ($stockFailure = $this->decrementStockOrFail($appliedStockChanges, 'product', $datas, $qtyy, false)) {
-                                    return $this->error($stockFailure);
+                                    return redirect()->back()->with('error', $stockFailure['message']);
                                 }
                                 if ($datas->product_stock <= $datas->low_stock_threshold) {
                                     if ($stockSettings->wants('enable_low_stock')) {
@@ -3504,7 +3530,29 @@ $products_weight_array[] = [
                                 }
                             }
                         } else {
-                            return $this->error(['message' => 'Product not found .']);
+                            /*
+                             * `GAP-413` (1). THE VARIANT ROW IS GONE, AND THE BASKET'S EARLIER LINES
+                             * HAVE ALREADY BEEN TAKEN OFF THE SHELF.
+                             *
+                             * This loop runs ABOVE `DB::beginTransaction()`, so the give-back in that
+                             * transaction's `catch` is not reached by a `return`. Before this line the
+                             * refusal left every line processed before it decremented, with no order to
+                             * show for it -- stock consumed, no order -- and answered `$this->error()`,
+                             * a `JsonResponse` that `PaymentController::processPayment()`'s
+                             * `cod`/`bank_transfer` arm hands to `getTargetUrl()`: a
+                             * `BadMethodCallException`, i.e. HTTP 500 instead of this sentence.
+                             *
+                             * The remedy is the one seven sibling handlers already carry and
+                             * `GatewayStockDecrementRoutingTest` already pins for them -- a give-back
+                             * immediately before every in-loop exit. The MESSAGE IS UNCHANGED, bare
+                             * literal and all: `GAP-413` repairs how this writer refuses and what it
+                             * gives back, never what it says. Wrapping it in `__()` would mint a key
+                             * that has to exist in both language files, which is new product text and
+                             * an owner question (`CLAUDE.md` §2).
+                             */
+                            $this->restoreStockDecrements($appliedStockChanges);
+
+                            return redirect()->back()->with('error', 'Product not found .');
                         }
                     } elseif (!empty($product_id) && $product_id != 0) {
 
@@ -3514,8 +3562,10 @@ $products_weight_array[] = [
                             // `stock - qty` and the second overwrote the first, so the shop
                             // oversold by the quantity it processed concurrently, and the
                             // subtraction could also drive a SIGNED stock column negative.
+                            /* `GAP-413` (1)(a). A redirect, and no give-back in front of it -- the service
+                               has already made it. Same reasoning as the variant arm above. */
                             if ($stockFailure = $this->decrementStockOrFail($appliedStockChanges, 'product', $Product, $qtyy, false)) {
-                                return $this->error($stockFailure);
+                                return redirect()->back()->with('error', $stockFailure['message']);
                             }
                             if ($Product->product_stock <= $Product->low_stock_threshold) {
                                 if ($stockSettings->wants('enable_low_stock')) {
@@ -3562,10 +3612,24 @@ $products_weight_array[] = [
                             }
 
                         } else {
-                            return $this->error(['message' => 'Product not found .']);
+                            /* `GAP-413` (1). The product row is gone. Give-back first, redirect second,
+                               message byte-for-byte -- the reasoning is on the variant arm above. This is
+                               the exit the regression test drives
+                               (`Gap413StockLoopRefusalTest`): a two-line basket whose second product is
+                               deleted the instant the first line's units are taken. */
+                            $this->restoreStockDecrements($appliedStockChanges);
+
+                            return redirect()->back()->with('error', 'Product not found .');
                         }
                     } else {
-                        return $this->error(['message' => 'Please fill proper product json field .']);
+                        /* `GAP-413` (1). A priced line with no usable `product_id`. Measured as
+                           EFFECTIVELY UNREACHABLE -- both cart readers drop a line whose
+                           `Product::find()` answers null, which `product_id` 0 or empty always does --
+                           and repaired anyway, because (a) is a property of the CALLER's arm: any
+                           `JsonResponse` returned from this method is a 500 wherever it comes from. */
+                        $this->restoreStockDecrements($appliedStockChanges);
+
+                        return redirect()->back()->with('error', 'Please fill proper product json field .');
                     }
                 }
                 /*
@@ -4538,7 +4602,12 @@ if ($selectedMethodId) {
             \App\Services\OrderCompleteBinding::remember($order->id);
             return redirect()->route('order.complete', $slug)->with('data', $order->product_order_id);
         } else {
-            return $this->error(['message' => 'Somthing went wrong.']);
+            /* `GAP-413` (1)(a). Measured EFFECTIVELY UNREACHABLE -- this sits after `DB::commit()`,
+               whose `catch` rethrows, so `$order` and `$OrderBillingDetail` are both set by the time
+               the test above runs -- and converted anyway, for the reason given at the json-field exit:
+               a `JsonResponse` from this method is a 500 at the caller whichever branch produced it.
+               No give-back here: the order has COMMITTED, so the stock belongs to it. */
+            return redirect()->back()->with('error', 'Somthing went wrong.');
         }
     }
 
