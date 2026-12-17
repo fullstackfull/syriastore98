@@ -11,10 +11,10 @@ hand-maintained matrix is precisely how that happens.
 |---|---:|---:|
 | PREMIUM VERIFIED | 24 | 8.1% |
 | REDESIGNED AND VERIFIED | 225 | 76.3% |
-| BLOCKED | 10 | 3.4% |
+| BLOCKED | 6 | 2.0% |
 | OUT OF SCOPE | 28 | 9.5% |
 | DUPLICATE | 8 | 2.7% |
-| PENDING | 0 | 0.0% |
+| PENDING | 4 | 1.4% |
 | **total** | **295** | |
 
 **PENDING is not one of the directive's four states, and that is the point.** The four
@@ -35,7 +35,7 @@ screens and exactly three of them have been looked at. The other ~97 stay PENDIN
 | CATALOGUE taxonomy | 38 | 13 | 24 | 0 | 0 | 0 |
 | Staff/Roles/Permissions + Merchant Settings & Integrations | 38 | 3 | 27 | 2 | 6 | 0 |
 | Phase 2.5 Wave A | 30 | 0 | 26 | 0 | 4 | 0 |
-| Reports/Analytics presentation, Notifications, and the con | 26 | 0 | 18 | 4 | 2 | 0 |
+| Reports/Analytics presentation, Notifications, and the con | 26 | 0 | 18 | 0 | 2 | 4 |
 | Flutter merchant/employee admin app | 24 | 0 | 16 | 0 | 6 | 0 |
 | Customers and customer management | 20 | 0 | 16 | 2 | 2 | 0 |
 | ORDERS | 17 | 0 | 14 | 0 | 3 | 0 |
@@ -231,11 +231,11 @@ actually been done to it since. They are different questions and the matrix keep
 | surface | route / kind | audit | state | evidence or reason |
 |---|---|---|---|---|
 | Customer Reports (reports hub) | ``GET reports`` | needs-polish | **REDESIGNED AND VERIFIED** | P2.5-WEB-SWEEP; four captures under evidence/web-sweep-2026-11-10/ |
-| Customer report body (AJAX fragment) | ``GET reports-chart`` | premium-already | **BLOCKED** | HTTP 500 on the SQLite dev fixture in all four combinations: ReportController::reports_chart builds raw SQL with MONTH(), which SQLite does not implement. Production is MySQL and the screen is expected to work there. REMEDIATION: a MySQL dev fixture; no design work is owed until it can be rendered. |
+| Customer report body (AJAX fragment) | ``GET reports-chart`` | premium-already | **PENDING** | the engine blocker that held this row is GONE -- `ReportController::reports_chart` no longer builds MySQL-only SQL (measured 2026-12-17, comments stripped), and `tests/Feature/Analytics/ChartReportsSuiteReachabilityTest` drives `/reports-chart` to assertOk on SQLite. It has still never been rendered or captured, so a four-combination capture pass is now OWED rather than blocked. |
 | Sales Report (line) | ``GET order-reports`` | deficient | **REDESIGNED AND VERIFIED** | P2.5-WEB-SWEEP; four captures under evidence/web-sweep-2026-11-10/ |
-| Sales report body (AJAX fragment) | ``GET order-reports-chart`` | premium-already | **BLOCKED** | HTTP 500 on the SQLite dev fixture in all four combinations: ReportController::order_reports_chart (:720) uses MONTH(). Production is MySQL. REMEDIATION: a MySQL dev fixture. |
+| Sales report body (AJAX fragment) | ``GET order-reports-chart`` | premium-already | **PENDING** | the engine blocker that held this row is GONE -- `ReportController::order_reports_chart` no longer builds MySQL-only SQL (measured 2026-12-17, comments stripped), and `tests/Feature/Analytics/ChartReportsSuiteReachabilityTest` drives `/order-reports-chart` to assertOk on SQLite. A four-combination capture pass is now OWED rather than blocked. |
 | Sales Report (radial/bar variant) | ``GET order-reports-data`` | deficient | **REDESIGNED AND VERIFIED** | P2.5-WEB-SWEEP; four captures under evidence/web-sweep-2026-11-10/ |
-| Sales report bar body (AJAX fragment) | ``GET order-reports-chart-data`` | premium-already | **BLOCKED** | HTTP 500 on the SQLite dev fixture in all four combinations: ReportController::order_reports_chart_data (:985-1205) uses MONTH() and YEAR(). Production is MySQL. REMEDIATION: a MySQL dev fixture. |
+| Sales report bar body (AJAX fragment) | ``GET order-reports-chart-data`` | premium-already | **PENDING** | the engine blocker that held this row is GONE -- `ReportController::order_reports_chart_data` no longer builds MySQL-only SQL (measured 2026-12-17, comments stripped), and `tests/Feature/Analytics/ChartReportsSuiteReachabilityTest` drives `/order-reports-chart-data` to assertOk on SQLite. A four-combination capture pass is now OWED rather than blocked. |
 | Stock Reports | ``GET stock-reports (also registered as GET /stock-report, same` | needs-polish | **REDESIGNED AND VERIFIED** | P2.5-WEB-SWEEP; four captures under evidence/web-sweep-2026-11-10/ |
 | Stock report row cells (status + action) | ``partial/component — rendered into GET stockReport.lowStock / ` | premium-already | **DUPLICATE** | the same surface as **Low in Stock — row payload** — the same pixels. shoot-fragments.cjs clips `#low-stock-table`, `#out-of-stock-table` and `#most-stocked-table` -- the tables the row payloads land in -- so the three payload rows are already claimed on captures OF these cells. A fourth claim on the same images would inflate the count. |
 | Sales by Product | ``GET product-order-sale-reports`` | deficient | **REDESIGNED AND VERIFIED** | P2.5-WEB-SWEEP; four captures under evidence/web-sweep-2026-11-10/ |
@@ -244,7 +244,7 @@ actually been done to it since. They are different questions and the matrix keep
 | Brand sales body (AJAX fragment) | ``GET brand-order-reports`` | needs-polish | **REDESIGNED AND VERIFIED** | P2.5-WEB-FRAGMENTS; four captures under evidence/web-fragments-2026-11-10/ |
 | Category / Product sales bodies (AJAX fragments) | ``GET category-order-reports, GET product-order-reports`` | needs-polish | **REDESIGNED AND VERIFIED** | P2.5-CLOSURE; four captures under evidence/web-closure-frag-2026-11-10/ |
 | Sales Downloadable Product | ``GET order-downloadable-reports`` | unknown | **REDESIGNED AND VERIFIED** | P2.5-P3; four captures under evidence/web-blocked-2026-11-10/ |
-| Top Sales Report | ``GET top-all-reports`` | premium-already | **BLOCKED** | HTTP 500 on the SQLite dev fixture in all four combinations: ReportController::top_product joins on SUBSTRING_INDEX (:2814, :2826), which SQLite does not implement -- the controller's own comment at :2883 records this. Production is MySQL. REMEDIATION: a MySQL dev fixture. |
+| Top Sales Report | ``GET top-all-reports`` | premium-already | **PENDING** | the engine blocker that held this row is GONE -- `ReportController::top_product` no longer joins on SUBSTRING_INDEX (measured 2026-12-17, comments stripped: 7 raw grep hits, 0 live), and `tests/Feature/Analytics/TopSalesReportSuiteReachabilityTest` drives `/top-all-reports` to assertOk on SQLite. A four-combination capture pass is now OWED rather than blocked. |
 | Order Status Report | ``GET Status-reports`` | premium-already | **REDESIGNED AND VERIFIED** | P2.5-WEB-SWEEP; four captures under evidence/web-sweep-2026-11-10/ |
 | Top Selling By Country Report | ``GET order-country-reports`` | needs-polish | **REDESIGNED AND VERIFIED** | P2.5-WEB-SWEEP; four captures under evidence/web-sweep-2026-11-10/ |
 | Notifications (full list) | ``GET merchant-notifications`` | premium-already | **DUPLICATE** | the same surface as **Notifications (the bell's destination)** — the same route, GET merchant-notifications. The owning row is already PREMIUM VERIFIED (P2.5-WAVE-33, `_merchant_notifications__`), so claiming this one from the 2026-11-10 sweep would count one screen twice. |

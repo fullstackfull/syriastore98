@@ -1638,12 +1638,20 @@ VERIFIED = {
     # That one inventory row names TWO fragments -- `GET category-order-reports` and
     # `GET product-order-reports`. The category half IS captured
     # (evidence/web-fragments-2026-11-10/after/category-sales-body__*.png, four combinations, and
-    # the "All Categories" label is Arabic in them). The product half answers HTTP 500 on this
-    # fixture because `order_product_reports` builds raw SQL with MONTH(), so it is blocked on a
-    # MySQL dev fixture along with the other report routes.
+    # the "All Categories" label is Arabic in them). The product half answered HTTP 500 on this
+    # fixture because `order_product_reports` built raw SQL with MONTH().
     #
-    # Claiming the row off the half that works would say "verified" about a surface nobody has
-    # seen. It stays PENDING until both halves can be driven, which is one MySQL fixture away.
+    # THAT CAUSE IS GONE TOO, measured the same way as the four rows that used to sit under
+    # BLOCKED_SURFACES: `ReportController::order_product_reports` holds ZERO of MONTH(, YEAR(,
+    # SUBSTRING_INDEX and selectRaw( once comments are stripped. **The row does not move, and
+    # that it does not move is the point:** it was already PENDING, so the stale blocker never
+    # showed in the tally -- which is why the open-items list counted FOUR stale claims when
+    # there are FIVE. A wrong reason on a row that happens to be in the right state is invisible
+    # to every count.
+    #
+    # Claiming the row off the half that works would still say "verified" about a surface nobody
+    # has seen. It stays PENDING until both halves are DRIVEN AND CAPTURED -- which is now a
+    # capture pass rather than a fixture, and is work that is owed rather than blocked.
 
     # ---- P2.5-WEB-SWEEP (2026-11-10): the reports family, driven and photographed ------------
     # `render-matrix.cjs` drove 32 PENDING routes x 4 combinations against the dev fixture signed
@@ -2188,41 +2196,49 @@ BLOCKED_SURFACES = {
         'financial configuration, which Priority 2 reserves. No design work is owed meanwhile -- '
         'there is nothing on screen to review.',
 
-    # ---- BLOCKED ON THE DEV FIXTURE'S DATABASE ENGINE, not on design ------------------------
-    # These four answered HTTP 500 in ALL FOUR combinations in the 2026-11-10 sweep, and the
-    # cause is the same every time: the controller builds raw SQL out of MySQL-only functions,
-    # and the Phase 2.5 dev fixture is SQLite (database/p2dev.sqlite).
+    # ---- THE ENGINE BLOCKER IS GONE, AND THE FOUR ROWS IT HELD ARE NOW PENDING --------------
     #
-    #   no such function: MONTH            ReportController::reports_chart (:202-216),
-    #                                      order_reports_chart (:720),
-    #                                      order_reports_chart_data (:985-1205)
-    #   no such function: SUBSTRING_INDEX  ReportController::top_product (:2814, :2826) --
-    #                                      the file's OWN comment at :2883 already says SQLite
-    #                                      cannot run that join.
+    # Four rows sat here as BLOCKED on "a MySQL dev fixture", because the 2026-11-10 sweep got
+    # HTTP 500 from all four in all four combinations: the controller built raw SQL out of
+    # MySQL-only functions and the Phase 2.5 dev fixture is SQLite (database/p2dev.sqlite).
+    # `ReportController` was rewritten to portable builder calls on 2026-12-01, so THE CAUSE NO
+    # LONGER EXISTS; the entries are removed rather than re-worded, and the four rows fall
+    # through to PENDING with a reason recorded in PENDING_REASONS below.
     #
-    # THIS IS NOT A PRODUCT DEFECT AND MUST NOT BE REPORTED AS ONE: production is MySQL, where
-    # these functions exist. It is also not a design verdict -- nobody has seen these screens.
-    # REMEDIATION: a MySQL dev fixture. tests/Support/Security/bin/verify-sec13-migration-on-
-    # mysql.php is the established pattern for standing one up (it creates and drops its own
-    # throwaway database); the sweep harness would then drive these four unchanged.
-    'Customer report body (AJAX fragment)':
-        'HTTP 500 on the SQLite dev fixture in all four combinations: ReportController::'
-        'reports_chart builds raw SQL with MONTH(), which SQLite does not implement. Production '
-        'is MySQL and the screen is expected to work there. REMEDIATION: a MySQL dev fixture; '
-        'no design work is owed until it can be rendered.',
-    'Sales report body (AJAX fragment)':
-        'HTTP 500 on the SQLite dev fixture in all four combinations: ReportController::'
-        'order_reports_chart (:720) uses MONTH(). Production is MySQL. REMEDIATION: a MySQL dev '
-        'fixture.',
-    'Sales report bar body (AJAX fragment)':
-        'HTTP 500 on the SQLite dev fixture in all four combinations: ReportController::'
-        'order_reports_chart_data (:985-1205) uses MONTH() and YEAR(). Production is MySQL. '
-        'REMEDIATION: a MySQL dev fixture.',
-    'Top Sales Report':
-        'HTTP 500 on the SQLite dev fixture in all four combinations: ReportController::'
-        'top_product joins on SUBSTRING_INDEX (:2814, :2826), which SQLite does not implement -- '
-        "the controller's own comment at :2883 records this. Production is MySQL. REMEDIATION: "
-        'a MySQL dev fixture.',
+    # MEASURED on 2026-12-17 over `app/Http/Controllers/ReportController.php`, comments stripped
+    # with `token_get_all()` -- load-bearing here for the reason this project records in eight
+    # other places, because EVERY raw grep hit in that file is now PROSE ABOUT the constructs it
+    # used to contain, the paragraph above among them:
+    #
+    #     needle            raw grep   comment-stripped
+    #     MONTH(                   8                  0
+    #     YEAR(                    3                  0
+    #     DATE_FORMAT(             1                  0
+    #     DAYNAME(                 1                  0
+    #     SUBSTRING_INDEX          7                  0
+    #
+    # A census that reads comments would have reported this blocker alive on every one of the
+    # five needles, which is why the figure is given in both columns rather than one.
+    #
+    # AND THE ROUTES ARE DRIVEN GREEN ON SQLITE BY TESTS THAT ASSERT `assertOk`, so the claim is
+    # not "the constructs left" but "the screens answer":
+    #
+    #     tests/Feature/Analytics/ChartReportsSuiteReachabilityTest     /reports-chart,
+    #                                                                   /order-reports-chart,
+    #                                                                   /order-reports-chart-data
+    #     tests/Feature/Analytics/TopSalesReportSuiteReachabilityTest   /top-all-reports
+    #
+    # THE SIX LINE CITATIONS THAT USED TO BE IN THIS COMMENT WERE ALL STALE AND ARE DELETED
+    # RATHER THAN RE-POINTED, which is this repository's standing convention: `:202-216`, `:720`,
+    # `:985-1205`, `:2814`, `:2826` and `:2883` named a file whose four handlers now declare at
+    # 115, 1048, 1773 and 3960. The entries did not rot; the KEYS rotted. Cite the method.
+    #
+    # WHAT THIS DOES NOT SAY: it does not say these four screens are designed, or seen. Nobody
+    # has rendered them. The old text's "no design work is owed until it can be rendered" was
+    # true while the engine refused them and is FALSE NOW -- it can be rendered, so the work IS
+    # owed, and PENDING is how this matrix says that. Moving them takes PENDING above zero,
+    # which by the header's own rule means Phase 2.5 cannot be presented for acceptance. That is
+    # the honest reading and it is strictly less flattering than the BLOCKED one it replaces.
 
     # ---- BLOCKED ON A THIRD-PARTY ACCOUNT ----------------------------------------------------
     # Both controllers gate on a live integration before they render anything:
@@ -2315,6 +2331,53 @@ BLOCKED_SURFACES = {
 #
 # SO THE INVENTORY HOLDS 295 ROWS DESCRIBING 293 DISTINCT SURFACES. Both numbers are reported.
 # ---------------------------------------------------------------------------------------------
+# A PENDING ROW CAN CARRY ITS OWN REASON, AND FOUR OF THEM NOW DO.
+#
+# classify()'s fallback says `audited <audit>; not yet redesigned or verified`, which is true of
+# every PENDING row and therefore says nothing about any particular one. That is fine for a row
+# that has simply not been reached. It is NOT fine for a row that used to be BLOCKED on a cause
+# that has since gone: a reader who remembers the blocker needs to be told it is gone, in the
+# document, not in a generator comment they will never open.
+#
+# A key here overrides the generic fallback ONLY for a row that reaches it -- it cannot promote,
+# demote, or rescue a row from DUPLICATE, OUT OF SCOPE, BLOCKED or VERIFIED, all of which are
+# resolved first. So the worst a wrong key can do is print a reason on a pending row, and a key
+# that matches no inventory row is caught by the same audit that catches a stale VERIFIED key.
+PENDING_REASONS = {
+    # The 2026-11-10 sweep got HTTP 500 from these four because ReportController built raw SQL
+    # out of MySQL-only functions against a SQLite fixture. The controller was rewritten to
+    # portable builder calls on 2026-12-01; measured 2026-12-17 with comments stripped, the file
+    # holds ZERO of MONTH(, YEAR(, DATE_FORMAT(, DAYNAME( and SUBSTRING_INDEX, and all four
+    # routes are driven to assertOk on SQLite by the two reachability tests named below. The
+    # full measurement, both grep columns, is in the comment above where these used to be BLOCKED.
+    'Customer report body (AJAX fragment)':
+        'the engine blocker that held this row is GONE -- `ReportController::reports_chart` no '
+        'longer builds MySQL-only SQL (measured 2026-12-17, comments stripped), and '
+        '`tests/Feature/Analytics/ChartReportsSuiteReachabilityTest` drives `/reports-chart` to '
+        'assertOk on SQLite. It has still never been rendered or captured, so a four-combination '
+        'capture pass is now OWED rather than blocked.',
+    'Sales report body (AJAX fragment)':
+        'the engine blocker that held this row is GONE -- `ReportController::order_reports_chart` '
+        'no longer builds MySQL-only SQL (measured 2026-12-17, comments stripped), and '
+        '`tests/Feature/Analytics/ChartReportsSuiteReachabilityTest` drives '
+        '`/order-reports-chart` to assertOk on SQLite. A four-combination capture pass is now '
+        'OWED rather than blocked.',
+    'Sales report bar body (AJAX fragment)':
+        'the engine blocker that held this row is GONE -- '
+        '`ReportController::order_reports_chart_data` no longer builds MySQL-only SQL (measured '
+        '2026-12-17, comments stripped), and '
+        '`tests/Feature/Analytics/ChartReportsSuiteReachabilityTest` drives '
+        '`/order-reports-chart-data` to assertOk on SQLite. A four-combination capture pass is '
+        'now OWED rather than blocked.',
+    'Top Sales Report':
+        'the engine blocker that held this row is GONE -- `ReportController::top_product` no '
+        'longer joins on SUBSTRING_INDEX (measured 2026-12-17, comments stripped: 7 raw grep '
+        'hits, 0 live), and `tests/Feature/Analytics/TopSalesReportSuiteReachabilityTest` drives '
+        '`/top-all-reports` to assertOk on SQLite. A four-combination capture pass is now OWED '
+        'rather than blocked.',
+}
+
+
 DUPLICATE_OF = {
     # ---- P2.5-WEB-DOCS (2026-11-10): the same two routes, written down twice ------------------
     #
@@ -2468,6 +2531,8 @@ def classify(row):
             return state, f'{pkg}; four captures under evidence/{wave}/'
     if row['audit'] == 'unknown':
         return 'BLOCKED', 'audit could not determine its state; it needs to be rendered and classified'
+    if row['screen'] in PENDING_REASONS:
+        return 'PENDING', PENDING_REASONS[row['screen']]
     return 'PENDING', f'audited {row["audit"]}; not yet redesigned or verified'
 
 
@@ -2482,8 +2547,15 @@ def build():
     # P2.5-WAVE-33 added 17 entries and checked this by hand -- which is exactly the check that
     # should not be by hand. A screen RENAMED in the inventory would otherwise quietly un-verify
     # itself, which is the failure mode this file's own header says it exists to prevent.
+    #
+    # TWO MORE DICTS JOINED THIS CHECK ON 2026-12-17, and the reason is the one the paragraph
+    # above gives: BLOCKED_SURFACES and PENDING_REASONS were NOT audited, so a key in either one
+    # could name a screen the inventory no longer carries and print nothing, exactly like a stale
+    # VERIFIED key. BLOCKED is the worse of the two to leave unaudited, because a blocker that
+    # claims nothing reads as a surface with no blocker at all.
     names = {r['screen'] for r in rows}
     orphans = sorted(k for k in list(VERIFIED) + list(OUT_OF_SCOPE) + list(DUPLICATE_OF)
+                     + list(BLOCKED_SURFACES) + list(PENDING_REASONS)
                      if k not in names)
     # A duplicate that points at a row which does not exist is the same silent no-op.
     lost = sorted(o for o, _ in DUPLICATE_OF.values() if o not in names)
@@ -2491,8 +2563,9 @@ def build():
         sys.exit('REFUSING: these DUPLICATE_OF owners match no inventory row:\n  '
                  + '\n  '.join(repr(o) for o in lost))
     if orphans:
-        sys.exit('REFUSING: these VERIFIED/OUT_OF_SCOPE keys match no inventory row, so they claim '
-                 'nothing and move no count:\n  ' + '\n  '.join(repr(o) for o in orphans))
+        sys.exit('REFUSING: these VERIFIED/OUT_OF_SCOPE/BLOCKED_SURFACES/PENDING_REASONS keys '
+                 'match no inventory row, so they claim nothing and move no count:\n  '
+                 + '\n  '.join(repr(o) for o in orphans))
 
     for r in rows:
         r['state'], r['why'] = classify(r)
