@@ -1068,6 +1068,22 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
     Route::post('order-exchange', [\App\Http\Controllers\Api\OrderExchangeApiController::class, 'store'])
         ->middleware(['custom.auth', 'AdminApiLog']);
 
+    /*
+     * `RET-002` — THE RETURN-INSPECTION WORKLIST, FROM THE ADMIN APP.
+     *
+     * **THE WEB TWIN'S OPERATION, NOT ITS URI.** `routes/web.php` spells this
+     * `GET order-return-queue` and renders a Blade worklist; this returns the SAME
+     * `ReturnInspectionQueue::forStore()` array as JSON so the app lays it out natively. The store
+     * is resolved from the PRINCIPAL ({@see \App\Support\Api\AdminApiStore}), never from the request,
+     * and the builder store-scopes its own read — the whole tenancy control, because `Order` is in
+     * no `scoped_models` list. READ ONLY; recording a verdict stays on `order.return.inspection`.
+     *
+     * **NOTHING COLLIDES.** `GET order-returns` shares neither method nor URI with any other admin
+     * route. See {@see \App\Http\Controllers\Api\OrderReturnQueueApiController}.
+     */
+    Route::get('order-returns', [\App\Http\Controllers\Api\OrderReturnQueueApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
 });
 
 

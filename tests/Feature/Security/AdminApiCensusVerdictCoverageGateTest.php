@@ -820,6 +820,36 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . '`line_not_returned` rather than a generic error, proving the state travels '
                 . 'through. Never a 401 on any path.',
         ],
+        'order-returns' => [
+            'file' => 'tests/Feature/Commerce/OrderReturnQueueApiDoorTest.php',
+            'class' => \Tests\Feature\Commerce\OrderReturnQueueApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_order_is_refused',
+            'owner' => 'test_the_owning_merchant_reads_the_return_worklist',
+            'tenancy' => 'test_another_stores_merchant_sees_only_their_own_worklist',
+            'reason' => '2026-12-17. `RET-002`\'s READ -- the return-inspection worklist for one '
+                . 'store, the admin-API door onto `ReturnInspectionQueue::forStore()`, the builder '
+                . 'the web return queue has rendered since `RET-002`. Added long after the four '
+                . 'censuses were written, which is why it lands here. Unlike the exchange doors it is '
+                . 'STORE-anchored, not order-anchored: the store is resolved from the PRINCIPAL by '
+                . '`AdminApiStore::forPrincipal()` and never from request input, and the builder '
+                . 'store-scopes its own Eloquent read -- the whole tenancy control, because `Order` '
+                . 'is in no `scoped_models` list. The gate is operator-first then `Manage Order`, the '
+                . 'same permission the web twin\'s worklist requires. The verdict leg is an '
+                . 'unpermissioned staff member of the owning store, so `Manage Order` is a question '
+                . 'that can be asked of them and the answer is no; the owner leg reads the worklist '
+                . 'and finds the store\'s own returned order with its lines, so the read is proved to '
+                . 'return rows and not merely to be unrefused; the tenancy leg is another tenant\'s '
+                . 'merchant holding a valid `web` token and `Manage Order`, who reads THEIR OWN empty '
+                . 'worklist and never this store\'s returns, because the store comes from the '
+                . 'principal. Beyond the three: an operator who has selected no store is refused '
+                . '`no_store` (a different fact from `not_authorised`, and never store 1 by a '
+                . 'literal), a shopper\'s and a driver\'s token each pass `custom.auth` and are '
+                . 'refused by `instanceof User` on the named `web` guard, the state filter narrows to '
+                . 'one `return_status`, pagination bounds the page, and NO per-line money key travels '
+                . '-- asserted both at the door and over the encoded body by the contract suite, '
+                . 'because `RefundIntegrityService` owns money and a second answer is `ARCH-002`. '
+                . 'READ ONLY; every refusal is `status: 0` at HTTP 200 and anything but 401.',
+        ],
     ];
 
     /* --------------------------------------------------------------------------------------- */
