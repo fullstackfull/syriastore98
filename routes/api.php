@@ -1048,6 +1048,26 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
     Route::post('stocktake/adjust', [\App\Http\Controllers\Api\StocktakeApiController::class, 'adjust'])
         ->middleware(['custom.auth', 'AdminApiLog']);
 
+    /*
+     * `RET-003` / `RET-004` — EXCHANGES AGAINST A DELIVERED ORDER, FROM THE ADMIN APP.
+     *
+     * **THE WEB TWIN'S OPERATION, NOT ITS URI.** `routes/web.php` spells this `POST order-exchange`
+     * keyed on a body `id`; the READ has no web route because the web panel lists exchanges inside
+     * the order-detail Blade rather than over JSON. The app needs both, so a `GET` is added here for
+     * the list and the `POST` mirrors the write. The order id is a request value, not a route
+     * placeholder — there is no route-model binding anywhere in this repository, and binding a typed
+     * `Order` would be the S19 shape (`Order` is in no `scoped_models` list).
+     *
+     * **NOTHING COLLIDES.** `GET order-exchanges` and `POST order-exchange` differ in both method and
+     * URI, and no other admin route shares either. The gate is the order policy, re-checked by the
+     * engine — see {@see \App\Http\Controllers\Api\OrderExchangeApiController}.
+     */
+    Route::get('order-exchanges', [\App\Http\Controllers\Api\OrderExchangeApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    Route::post('order-exchange', [\App\Http\Controllers\Api\OrderExchangeApiController::class, 'store'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
 });
 
 

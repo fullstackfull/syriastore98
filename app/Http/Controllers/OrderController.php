@@ -2650,27 +2650,13 @@ public function store(Request $request)
      */
     private function exchangeRefusalMessage(string $state): string
     {
-        return match ($state) {
-            \App\Services\OrderExchange::REFUSED_NOT_AUTHORISED => __('Permission denied.'),
-            \App\Services\OrderExchange::REFUSED_TABLE_ABSENT => __('Exchanges are not available on this installation.'),
-            \App\Services\OrderExchange::REFUSED_NOT_DELIVERED => __('An exchange can only be recorded for a delivered order.'),
-            \App\Services\OrderExchange::REFUSED_UNREADABLE_LINES => __('This order\'s items could not be read.'),
-            \App\Services\OrderExchange::REFUSED_LINE_NOT_ON_ORDER => __('That item is not on this order.'),
-            \App\Services\OrderExchange::REFUSED_LINE_NOT_RETURNED => __('Mark the item returned first; there is nothing to exchange yet.'),
-            \App\Services\OrderExchange::REFUSED_ALREADY_EXCHANGED => __('This item has already been exchanged.'),
-            \App\Services\OrderExchange::REFUSED_NO_QUOTED_PRICE => __('Enter the price of the replacement item.'),
-            /* `J332`: the replacement carriage charge is quoted, never inferred. Absent means none,
-               so this sentence is only ever reached by a value that is not a usable amount. */
-            \App\Services\OrderExchange::REFUSED_NO_QUOTED_SHIPPING => __('Enter the delivery charge for the replacement as an amount, or leave it empty if there is none.'),
-            \App\Services\OrderExchange::REFUSED_REPLACEMENT_FOREIGN => __('That replacement item does not belong to this store.'),
-            \App\Services\OrderExchange::REFUSED_REPLACEMENT_MISSING => __('That replacement item could not be found.'),
-            \App\Services\OrderExchange::REFUSED_REPLACEMENT_UNAVAILABLE => __('There is not enough stock of the replacement item.'),
-            \App\Services\OrderExchange::REFUSED_ENTITLEMENT_UNREADABLE => __('What this order has already paid back could not be read. Nothing was changed.'),
-            \App\Services\OrderExchange::REFUSED_REFUND_IN_FLIGHT => __('A refund on this order is approved and not yet paid. Settle or cancel it first.'),
-            \App\Services\OrderExchange::REFUSED_UNREADABLE_LINE_SHAPE => __('This order\'s items could not be read.'),
-            \App\Services\OrderExchange::REFUSED_UNITS_EXCEED_RETURN => __('You have asked for more units than this item records as returned. The replacement price is the total for the units being sent.'),
-            \App\Services\OrderExchange::REFUSED_WRITE_FAILED => __('The exchange could not be recorded. Nothing was changed.'),
-        };
+        /*
+         * THE MAP MOVED TO `App\Support\Api\ExchangeOutcomes`, which the admin-API door reads too —
+         * the sentence a state carries now has ONE home rather than a copy here and a copy there that
+         * drift. The keys are unchanged, so this still resolves against the `web` locale through
+         * `__()`; the door re-translates the same keys for the `api` group. See that class.
+         */
+        return __(\App\Support\Api\ExchangeOutcomes::keyFor($state));
     }
 
     private function orderCarriesLine(Order $order, $productId, int $variantId): bool

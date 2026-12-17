@@ -771,6 +771,55 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . 'ENCODED body by the contract suite, because a nested key hides from '
                 . '`array_keys()`.',
         ],
+        'order-exchanges' => [
+            'file' => 'tests/Feature/Commerce/OrderExchangeApiDoorTest.php',
+            'class' => \Tests\Feature\Commerce\OrderExchangeApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_order_is_refused',
+            'owner' => 'test_the_read_door_lists_this_orders_exchanges',
+            'tenancy' => 'test_another_stores_merchant_cannot_read_this_orders_exchanges',
+            'reason' => '2026-12-17. `RET-003`/`RET-004`\'s READ -- the exchanges recorded against one '
+                . 'delivered order, added long after the four censuses were written, which is why it '
+                . 'lands here. The ORDER is the anchor and the POLICY is the gate: `Order` is in '
+                . 'neither `scoped_models` nor under any global scope, so `Order::find()` reaches '
+                . 'every tenant and the scope is not the control -- `OrderPolicy::updateStatus` is, '
+                . 'operator-first, the same ability the web handler and `OrderExchange::record()` '
+                . 'use, re-checked here because `OrderExchange::forOrder()` is a raw read with no gate '
+                . 'of its own. The verdict leg is an unpermissioned staff member OF THE OWNING STORE, '
+                . 'so `Manage Order` is a question that can be asked of them and the answer is no; the '
+                . 'owner leg records one exchange and then lists it, so the read is proved to return '
+                . 'this order\'s own rows (`forOrder()` keys on `store_id` AND `original_order_id`, '
+                . 'the store taken from the authorised order and never the request); the tenancy leg '
+                . 'is another tenant\'s merchant holding a valid `web` token and `Manage Order`, '
+                . 'refused by the OWNERSHIP limb and not the permission one. Every refusal is '
+                . '`status: 0` at HTTP 200 and asserted to be anything but 401, because the shipped '
+                . 'app force-clears its session on one; a shopper\'s and a driver\'s token each pass '
+                . '`custom.auth` and are refused by `instanceof User` on the named `web` guard.',
+        ],
+        'order-exchange' => [
+            'file' => 'tests/Feature/Commerce/OrderExchangeApiDoorTest.php',
+            'class' => \Tests\Feature\Commerce\OrderExchangeApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_order_is_refused',
+            'owner' => 'test_the_owning_merchant_records_an_exchange_and_is_told_the_figures',
+            'tenancy' => 'test_another_stores_merchant_is_refused_and_not_a_401',
+            'reason' => '2026-12-17. `RET-003`/`RET-004`\'s WRITE -- record one exchange against a '
+                . 'delivered order, the admin-API mirror of the web `order.exchange` handler. It is a '
+                . 'faithful TRANSPORT mirror and invents nothing: it forwards the merchant\'s values '
+                . 'to `OrderExchange::record()`, which gates FIRST (so a non-owner learns nothing '
+                . 'about the order), then validates every identifier against the order and its own '
+                . 'store. O3\'s reserved variant-picker LIMB is parked -- the Flutter journey adds no '
+                . 'replacement-variant picker, exactly as the web panel surfaces none -- so no '
+                . 'money-path behaviour choice is made here. The verdict leg is the shared '
+                . 'unpermissioned staff member; the owner leg records an exchange and is handed the '
+                . 'figures (`difference` is SIGNED, money two-place on both engines), proving the '
+                . 'door is not merely unrefused; the tenancy leg is another store\'s merchant refused '
+                . 'by ownership with nothing written. Beyond the three, each with the '
+                . '`order_exchanges` count asserted after it: a shopper\'s token and a driver\'s '
+                . 'token each pass `custom.auth` and record nothing, a missing order is '
+                . '`order_not_found` where a foreign one is `not_authorised` (web parity, 404 vs '
+                . '403), and a line that is on the order but not returned earns the engine\'s own '
+                . '`line_not_returned` rather than a generic error, proving the state travels '
+                . 'through. Never a 401 on any path.',
+        ],
     ];
 
     /* --------------------------------------------------------------------------------------- */
