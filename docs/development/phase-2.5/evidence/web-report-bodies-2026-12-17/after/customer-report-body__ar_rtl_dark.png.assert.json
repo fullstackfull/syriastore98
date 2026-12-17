@@ -1,0 +1,30 @@
+{
+  "capture": "customer-report-body__ar_rtl_dark.png",
+  "capturedAt": "2026-12-17T07:23:49.518Z",
+  "claimed": {
+    "surface": "customer-report-body",
+    "route": "/reports",
+    "container": ".chart_data",
+    "theme": "dark",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/reports",
+    "search": "",
+    "title": "Ecommercego saas - تقارير العملاء",
+    "status": 200,
+    "landmarkSelector": ".chart_data",
+    "landmarkFound": true,
+    "contentTextLen": 15199,
+    "contentInnerTextLen": 1160,
+    "contentHead": "الطلبات 62 هذه السنة (2026) الطلبات التي تم تقديمها في هذه الفترة، أياً كانت حالة الدفع. هذا ليس رقماً مالياً ولا يستثني الطلبات التي أُلغيت",
+    "visibleControls": 0,
+    "dataSsTheme": "dark",
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(34, 36, 44)",
+    "debugbarRoots": 0,
+    "contentSha256": "5ba0bd4c50c497a05fbbc551351335c3"
+  }
+}

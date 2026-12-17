@@ -1,0 +1,12 @@
+{
+  "findings": [],
+  "surfaces": [
+    [
+      "sales-report-bar-body",
+      {
+        "combos": 4,
+        "chars": 2587
+      }
+    ]
+  ]
+}

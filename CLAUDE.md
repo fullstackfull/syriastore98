@@ -206,7 +206,7 @@ Evidence that cannot live in the suite goes in `tests/Support/Security/bin/` as 
 |---|---|---|
 | 01 Foundation | security, CI, regression gates, design-system foundation | engineering complete (2026-10-24), **NOT release-ready or accepted** |
 | 02 Merchant Experience | merchant dashboard, product/order UX, preferences, search, notifications, onboarding, web and Flutter parity | **owner authorised isolated engineering (2026-10-25); not authorised to merge/release** |
-| 02.5 Premium Merchant UI/UX | a separately approved FUTURE polish stage over Phase 02's surfaces | engineering under way; **33 of 52** requirements verified (`MASTER-PLAN-REQUIREMENT-TRACEABILITY.md`'s per-phase row; NOT asserted — only 03, 04 and 05/06 are). **This read "not started" until 2026-12-02**, against 52 tracked rows, 33 of them VERIFIED COMPLETE, and 72 documents under `docs/development/phase-2.5/` — the same error this table records making for 03–06 until 2026-11-26, in the one row that was left out of the fix. **Still must not be merged into Phase 02**, which is a scope rule and was never the stale part |
+| 02.5 Premium Merchant UI/UX | a separately approved FUTURE polish stage over Phase 02's surfaces | engineering under way; **34 of 52** requirements verified (`MASTER-PLAN-REQUIREMENT-TRACEABILITY.md`'s per-phase row; NOT asserted — only 03, 04 and 05/06 are). **This read "not started" until 2026-12-02**, against 52 tracked rows, 33 of them VERIFIED COMPLETE, and 72 documents under `docs/development/phase-2.5/` — the same error this table records making for 03–06 until 2026-11-26, in the one row that was left out of the fix. **Still must not be merged into Phase 02**, which is a scope rule and was never the stale part |
 | 03 Storefront | themes, visual editor, shopper experience, checkout UX, SEO, **plus a separately scoped Official Website and a bilingual Documentation Center** | engineering under way on the branch; **23 of 38** requirements verified. Not authorised to merge or release |
 | 04 Commerce | products, multi-warehouse stock, pricing, fulfilment, COD, returns, channels | engineering under way on the branch; **28 of 55** requirements verified. Not authorised to merge or release |
 | 05 Marketing & Analytics | campaigns, loyalty, reports and trustworthy analytics | engineering under way on the branch; counted with 06 below. Not authorised to merge or release |
@@ -251,7 +251,7 @@ exception; `PHASE-02-COVERAGE-AUDIT-2026-10-25.md` traces which do and which do 
 
 | | |
 |---|---|
-| **the plan, and traceability** (read all four) | **`docs/development/master-plan/`** — base (historical, unchanged), +amendments (consolidated), `DECISION-ID-REGISTER.md` (181 ids, exclusions, reconciliation) — then `docs/development/MASTER-PLAN-{SOURCE-VERIFICATION,REQUIREMENT-TRACEABILITY,GAP-REGISTER}.md`: 394 requirements, **220 verified complete, 174 not, +0 recovered and untracked = 174 open** |
+| **the plan, and traceability** (read all four) | **`docs/development/master-plan/`** — base (historical, unchanged), +amendments (consolidated), `DECISION-ID-REGISTER.md` (181 ids, exclusions, reconciliation) — then `docs/development/MASTER-PLAN-{SOURCE-VERIFICATION,REQUIREMENT-TRACEABILITY,GAP-REGISTER}.md`: 394 requirements, **221 verified complete, 173 not, +0 recovered and untracked = 173 open** |
 | open security findings | `docs/security/P01-SECURITY-WORK-QUEUE.md` |
 | the next work package | `docs/development/phase-1/10-NEXT-WORK-PACKAGES.md` |
 | token lifetime | `docs/security/P01-TOKEN-EXPIRY-PROPOSAL.md` |

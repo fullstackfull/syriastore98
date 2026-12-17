@@ -1623,6 +1623,31 @@ VERIFIED = {
     # the D-42.3 aggregate-is-the-sum property.
     'Brand sales body (AJAX fragment)':
         ('REDESIGNED AND VERIFIED', 'web-fragments-2026-11-10', 'brand-sales-body__', 'P2.5-WEB-FRAGMENTS'),
+    # ---- P2.5-REPORT-BODIES (2026-12-17): the last four PENDING surfaces ---------------------
+    #
+    # Three fragments and one page. The three fragments are CLIPPED to `.chart_data` by
+    # shoot-fragments.cjs, which is the standard the sibling fragment rows above already meet --
+    # a whole-page screenshot is evidence for the host, not for the fragment. Measured before the
+    # targets were written and again by the harness, agreeing from two instruments: the clipped
+    # body carries 1160 / 2631 / 2587 characters of rendered text and 2 / 2 / 1 captioned tables.
+    # Each capture ships an `.assert.json` sidecar recording claimed-versus-observed route,
+    # theme, direction, language, HTTP status, landmark, text length and a content hash, with
+    # `debugbarRoots: 0` -- APP_DEBUG was off, as a contrast-sensitive capture requires.
+    #
+    # The 2026-11-10 captures of the three HOST pages are already claimed by their own page rows
+    # and are NOT reused here: those show the page with an empty body, because the fetch behind
+    # it was answering 500. These are different pixels of a surface that now renders.
+    #
+    # `Top Sales Report` is a page, not a fragment -- it has no `.chart_data` at all (measured:
+    # count=0) -- so it is claimed on the four-combination page capture instead.
+    'Customer report body (AJAX fragment)':
+        ('REDESIGNED AND VERIFIED', 'web-report-bodies-2026-12-17', 'customer-report-body__', 'P2.5-REPORT-BODIES'),
+    'Sales report body (AJAX fragment)':
+        ('REDESIGNED AND VERIFIED', 'web-report-bodies-2026-12-17', 'sales-report-body__', 'P2.5-REPORT-BODIES'),
+    'Sales report bar body (AJAX fragment)':
+        ('REDESIGNED AND VERIFIED', 'web-report-bodies-2026-12-17', 'sales-report-bar-body__', 'P2.5-REPORT-BODIES'),
+    'Top Sales Report':
+        ('REDESIGNED AND VERIFIED', 'p25-report-fragments-2026-12-17', '_top_all_reports__', 'P2.5-REPORT-BODIES'),
 
     # The three stock row payloads are three DataTables inside one 3-tab shell. Each tab fetches
     # its own route, so each is its own fragment and each has its own four captures.
@@ -2344,37 +2369,26 @@ BLOCKED_SURFACES = {
 # resolved first. So the worst a wrong key can do is print a reason on a pending row, and a key
 # that matches no inventory row is caught by the same audit that catches a stale VERIFIED key.
 PENDING_REASONS = {
-    # The 2026-11-10 sweep got HTTP 500 from these four because ReportController built raw SQL
-    # out of MySQL-only functions against a SQLite fixture. The controller was rewritten to
-    # portable builder calls on 2026-12-01; measured 2026-12-17 with comments stripped, the file
-    # holds ZERO of MONTH(, YEAR(, DATE_FORMAT(, DAYNAME( and SUBSTRING_INDEX, and all four
-    # routes are driven to assertOk on SQLite by the two reachability tests named below. The
-    # full measurement, both grep columns, is in the comment above where these used to be BLOCKED.
-    'Customer report body (AJAX fragment)':
-        'the engine blocker that held this row is GONE -- `ReportController::reports_chart` no '
-        'longer builds MySQL-only SQL (measured 2026-12-17, comments stripped), and '
-        '`tests/Feature/Analytics/ChartReportsSuiteReachabilityTest` drives `/reports-chart` to '
-        'assertOk on SQLite. It has still never been rendered or captured, so a four-combination '
-        'capture pass is now OWED rather than blocked.',
-    'Sales report body (AJAX fragment)':
-        'the engine blocker that held this row is GONE -- `ReportController::order_reports_chart` '
-        'no longer builds MySQL-only SQL (measured 2026-12-17, comments stripped), and '
-        '`tests/Feature/Analytics/ChartReportsSuiteReachabilityTest` drives '
-        '`/order-reports-chart` to assertOk on SQLite. A four-combination capture pass is now '
-        'OWED rather than blocked.',
-    'Sales report bar body (AJAX fragment)':
-        'the engine blocker that held this row is GONE -- '
-        '`ReportController::order_reports_chart_data` no longer builds MySQL-only SQL (measured '
-        '2026-12-17, comments stripped), and '
-        '`tests/Feature/Analytics/ChartReportsSuiteReachabilityTest` drives '
-        '`/order-reports-chart-data` to assertOk on SQLite. A four-combination capture pass is '
-        'now OWED rather than blocked.',
-    'Top Sales Report':
-        'the engine blocker that held this row is GONE -- `ReportController::top_product` no '
-        'longer joins on SUBSTRING_INDEX (measured 2026-12-17, comments stripped: 7 raw grep '
-        'hits, 0 live), and `tests/Feature/Analytics/TopSalesReportSuiteReachabilityTest` drives '
-        '`/top-all-reports` to assertOk on SQLite. A four-combination capture pass is now OWED '
-        'rather than blocked.',
+    # EMPTY AS OF 2026-12-17, AND THAT IS THE WHOLE POINT OF THE FIFTH STATE.
+    #
+    # It held exactly four keys, for five weeks, all four of them report surfaces: the customer
+    # report body, the sales report body, the sales report bar body and the Top Sales Report.
+    # Their history is the clearest illustration in this file of why PENDING exists as a state
+    # separate from BLOCKED and separate from VERIFIED:
+    #
+    #   BLOCKED   the 2026-11-10 sweep got HTTP 500 from all four, because ReportController built
+    #             its buckets out of MONTH(, YEAR(, DATE_FORMAT(, DAYNAME( and SUBSTRING_INDEX
+    #             against the SQLite dev fixture. Nothing could be rendered, so nothing could be
+    #             claimed, and the blocker was real.
+    #   PENDING   the controller was rewritten to portable builder calls on 2026-12-01. The
+    #             blocker was gone and the capture was OWED -- which is a different statement
+    #             from "blocked" and a different statement from "done", and collapsing it into
+    #             either would have been a false claim in one direction or the other.
+    #   VERIFIED  driven and captured 2026-12-17, in all four combinations, see VERIFIED above.
+    #
+    # AN EMPTY MAP IS NOT A LICENCE TO PARK THE NEXT ROW HERE. A key printed on a pending row is
+    # a statement that the work is owed and that somebody has measured why; it is not a way to
+    # make a row look considered. If a surface cannot be rendered, it is BLOCKED with its cause.
 }
 
 
