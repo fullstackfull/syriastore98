@@ -909,6 +909,40 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . 'by the contract suite. READ ONLY; every refusal is `status: 0` at HTTP 200 and '
                 . 'anything but 401.',
         ],
+        'product-price-explanation' => [
+            'file' => 'tests/Feature/Security/ProductPriceExplanationApiDoorTest.php',
+            'class' => \Tests\Feature\Security\ProductPriceExplanationApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_products_is_refused',
+            'owner' => 'test_the_owning_merchant_reads_the_breakdown',
+            'tenancy' => 'test_a_foreign_merchant_cannot_read_this_stores_breakdown',
+            'reason' => '2026-12-17. `PRICE-006` -- "explain how this price was calculated", the '
+                . 'admin-API twin of the web `product-price-explanation/{id}` preview, added long '
+                . 'after the four censuses were written, which is why it lands here rather than in '
+                . 'one of them. THE VERDICT IS AN ORDINARY PERMISSION ONE and is exactly the census '
+                . 'shape: an unpermissioned staff member OF THE OWNING STORE, so `Manage Products` '
+                . 'is a question that can be asked of the principal, and the refusal is asserted '
+                . 'against the ABSENCE of this store\'s price configuration from the body as well as '
+                . 'the `not_authorised` outcome -- a refusal that still carried the breakdown would '
+                . 'be a disclosure with a status painted on it, and `ApiResponser::error()` answers '
+                . 'HTTP 200 so the status cannot tell admission from refusal. The owner leg is a '
+                . 'positive control that goes all the way through, asserting the engine\'s reconciled '
+                . 'charge (the sale price overriding the list price), so a handler answering a '
+                . 'constant or an empty breakdown fails it. The tenancy leg is a FOREIGN merchant '
+                . 'holding `Manage Products`: the store is resolved from the PRINCIPAL and never the '
+                . 'request, so merchant B resolves their OWN store and STORE_A\'s product is '
+                . '`product_not_found`, with STORE_A\'s list and sale prices proved absent from the '
+                . 'body -- `Product` carries no effective scope (not in `scoped_models`), so the '
+                . 'hand-written store_id predicate IS the whole isolation. Beyond the three: a '
+                . 'shopper token and a driver token each pass `custom.auth` and are refused by the '
+                . '`instanceof User` guard and never 401 (the shipped app force-clears its session '
+                . 'on any 401); an operator naming no store is refused `no_store` where the web twin '
+                . 'reads any store, and an operator who DOES name one reads it, which keeps that case '
+                . 'honest; a non-integer id `5abc` is refused `invalid_id` by `filter_var` rather '
+                . 'than coerced to row 5; and a variant of another product is refused '
+                . '`variant_not_on_product` rather than used to price a foreign row through an '
+                . 'authorised product. READ ONLY -- no money is written; the breakdown it reads '
+                . 'carries money because that is the feature it explains.',
+        ],
     ];
 
     /* --------------------------------------------------------------------------------------- */

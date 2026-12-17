@@ -1114,6 +1114,23 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
     Route::get('order-status-report', [\App\Http\Controllers\Api\OrderStatusAnalyticsApiController::class, 'index'])
         ->middleware(['custom.auth', 'AdminApiLog']);
 
+    /*
+     * `PRICE-006` — "explain how this price was calculated", the admin-API twin of
+     * `GET product-price-explanation/{id}` in `routes/web.php`. READ ONLY: it reads an already
+     * computed, charge-reconciled breakdown from the shipped pricing engine and writes nothing.
+     *
+     * A GET with the product id in the QUERY STRING (`?id=` or `?product_id=`) rather than a path
+     * parameter, so the path is `product-price-explanation` with no `{id}` to collide with any
+     * other product route. The id is coerced strictly (`filter_var`, not `is_numeric`), the store
+     * comes from the authenticated principal and never the body, and every refusal is HTTP 200 +
+     * `status: 0` keyed on `data.outcome` — never a 401, which force-logs-out the shipped app.
+     * `['custom.auth','AdminApiLog']`, the same pair every sibling here carries; `custom.auth` is
+     * NOT the gate (it admits a shopper's and a driver's token), the controller's operator-first →
+     * `Manage Products` → store-predicate chain is.
+     */
+    Route::get('product-price-explanation', [\App\Http\Controllers\Api\ProductPriceExplanationApiController::class, 'show'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
 });
 
 
