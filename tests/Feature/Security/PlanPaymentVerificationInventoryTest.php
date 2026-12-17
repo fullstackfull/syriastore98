@@ -418,7 +418,14 @@ class PlanPaymentVerificationInventoryTest extends TestCase
     }
 
     /**
-     * THE SAME SOURCE WITH COMMENTS AND STRING LITERALS REMOVED, for the price scan.
+     * THE SAME SOURCE WITH COMMENTS REMOVED, for the price scan.
+     *
+     * THIS HEADING SAID "AND STRING LITERALS" UNTIL 2026-12-16 AND THAT WAS NEVER TRUE: the loop
+     * below drops `T_COMMENT` and `T_DOC_COMMENT` and keeps every other token, string literals
+     * included -- which is why the markers beside it can name `'PAID'` and `"AUTHORIZED"` and
+     * resolve. A reader who believed the heading would have concluded that a quoted status could
+     * not be checked here and written a weaker marker. Found while adding the marker-truth check
+     * that `GAP-842` asked for, in the one file whose subject is prose that has stopped being true.
      *
      * Learned the hard way, twice over. The scan matched `$price = $request->total_price`
      * inside a COMMENT that was explaining the very defect being fixed, and reported the
@@ -1102,5 +1109,215 @@ class PlanPaymentVerificationInventoryTest extends TestCase
                 . 'absence of an is_active filter when pricing.'
             );
         }
+    }
+
+    /**
+     * `GAP-842` -- A VERIFICATION MARKER MUST SAY SOMETHING TRUE ABOUT ITS RAIL, AND NOTHING
+     * ASSERTED THAT.
+     * =============================================================================================
+     *
+     * `config/payments.php` records, per provider, the in-code control that stands between a
+     * gateway return and an activated subscription. Its own docblock states the purpose: *"the value
+     * is the in-code verification marker, so that losing the verification shows up as a lie in this
+     * file rather than as silence."* Until this test, two instruments read that map and NEITHER
+     * checked the claim:
+     *
+     *   * `PlanPaymentPostureTest::test_every_verified_provider_is_recorded_with_its_verification_marker`
+     *     asserts the key is PRESENT and the value NON-EMPTY -- which a sentence about anything at
+     *     all satisfies;
+     *   * `PlanPaymentVerificationInventoryTest::test_a_verified_plan_purchase_handler_still_verifies`
+     *     does check a needle against the handler's comment-stripped code -- but the needle comes
+     *     from THIS FILE's own data provider, a second copy of the same claim. `CLAUDE.md`: *a
+     *     duplicated figure is only safe if something checks it.* The copy in `config/payments.php`
+     *     was the unchecked one.
+     *
+     * FOUR OF THE EIGHTEEN WERE MEASURABLY WRONG ON 2026-12-16, and the two kinds matter differently:
+     *
+     *   * `PaynowController` named `$this->paynowgetstatus()` where the handler calls
+     *     `$this->paynowgetstatus($pay)` -- wrong by two characters, and enough that no
+     *     "the marker resolves" assertion could ever have been green;
+     *   * `KhaltiPaymnetController` named a STATIC `Khalti::verifyPayment()` and a gate,
+     *     `$response['status_code'] == '200'`, that had moved into `PaymentVerificationService`
+     *     along with an amount binding the marker never mentioned -- so it UNDERSTATED the rail;
+     *   * `PowertranzPaymentController` claimed `['Approved'] === true` where the code compares
+     *     loosely with `==` -- the only one that OVERSTATED a control, which is the direction that
+     *     misleads an auditor;
+     *   * `PaystackPaymentController` quoted `$result['data']['status'] === 'success'` as though it
+     *     were source. It describes the requirement correctly (F88 made that the point of the
+     *     marker) but the expression is nowhere in the handler, whose gate is
+     *     `paystackVerificationOutcome()`.
+     *
+     * ---------------------------------------------------------------------------------------------
+     * WHAT "TRUE" IS CHECKABLE AS FROM INSIDE THIS CONTAINER -- STATED, BECAUSE THE HONEST ANSWER IS
+     * NARROWER THAN THE WORD SUGGESTS
+     * ---------------------------------------------------------------------------------------------
+     *
+     * CHECKABLE HERE: that every symbol a marker NAMES is still in the handler it describes. The
+     * convention is a backtick -- everything inside backticks is an ANCHOR and must occur verbatim in
+     * the handler's comment-stripped source; everything outside is prose for a reader. A marker with
+     * NO anchor is reported, which is the safe-set inversion `CLAUDE.md` §3 asks for: a marker is
+     * trusted only when it carries something a machine can check, so the next sentence-shaped marker
+     * fails this test on arrival instead of being satisfied by its own grammar.
+     *
+     * **NOT CHECKABLE HERE, AND NO CHECK IS FABRICATED FOR IT:** whether the provider actually
+     * answers the way the marker says. Every one of these eighteen rails asks a live gateway --
+     * `api.paystack.co`, `api.ravepay.co`, `secure.networkmerchants.com`, `khalti.com`,
+     * Tap's charges API, the Stripe, Braintree, AuthorizeNet, Mollie and Paytm SDKs -- and this
+     * container has neither credentials nor an account for any of them. **It DOES have outbound
+     * egress** (`CLAUDE.md` §3 records a fabricated bearer token reaching `api.paystack.co` from a
+     * document that claimed otherwise), so the absence of a network call here is a deliberate
+     * choice and not an environmental guarantee: this test reads files and makes no request.
+     * Confirming that `data.status` really is `'success'` on a captured charge needs a sandbox
+     * account per provider, and that is an owner action, not an engineering one.
+     *
+     * So the claim this test establishes is exactly: *the control the marker names is still in the
+     * code.* Not: *the control works.* The second needs the live provider, and `F241`'s Paytm note
+     * in the same config file is the model for saying so.
+     *
+     * THE PLATFORM-APPROVED MAP IS DELIBERATELY OUT OF SCOPE: its single entry's anchor is in
+     * `routes/web.php`, not in a controller, and
+     * `test_bank_transfer_activation_is_gated_by_platform_operator_authorization` above already pins
+     * that middleware against the route file. A second copy here would be the hazard this test
+     * exists to close.
+     */
+    public function test_every_recorded_verification_marker_names_code_that_is_still_there(): void
+    {
+        $markers = (array) config('payments.plan_activation_provider_verified');
+
+        /*
+         * THE REACHABILITY PREMISE. A census that finds nothing is indistinguishable from one that
+         * cannot run, and an empty config would make every assertion below vacuously true.
+         */
+        $this->assertGreaterThanOrEqual(
+            18,
+            count($markers),
+            'premise: config("payments.plan_activation_provider_verified") holds fewer than the '
+            . 'eighteen rails this inventory knows about, so the checks below are measuring almost '
+            . 'nothing. Read the config before touching this number.'
+        );
+
+        $unanchored = [];
+        $unresolved = [];
+        $anchorsChecked = 0;
+
+        foreach ($markers as $controller => $marker) {
+            $anchors = $this->anchorsIn((string) $marker);
+
+            if ($anchors === []) {
+                $unanchored[] = $controller;
+
+                continue;
+            }
+
+            $code = $this->codeOnly($this->source((string) $controller));
+
+            foreach ($anchors as $anchor) {
+                $anchorsChecked++;
+
+                if (! str_contains($code, $anchor)) {
+                    $unresolved[] = $controller . ' :: `' . $anchor . '`';
+                }
+            }
+        }
+
+        sort($unanchored);
+        sort($unresolved);
+
+        $this->assertSame(
+            [],
+            $unanchored,
+            'A provider is recorded as verified with a marker that names NO code at all -- no '
+            . 'backticked anchor -- so nothing can ever check it and the entry means only that '
+            . "somebody wrote a sentence. Put the handler's own symbol in backticks: "
+            . '`TapChargeCapture::isCaptured`, `$payment->isPaid()`, `getResultCode() == "Ok"`. '
+            . 'Prose outside the backticks is welcome and is not checked.'
+        );
+
+        $this->assertSame(
+            [],
+            $unresolved,
+            'A verification marker names code that is no longer in the handler it describes. That '
+            . 'is the lie config/payments.php\'s own docblock says the value exists to prevent, and '
+            . 'it has happened four times. Either the verification moved -- in which case re-point '
+            . 'the anchor at the symbol that carries it now, and check whether the control got '
+            . 'weaker on the way -- or it is GONE, in which case this rail activates paid plans on '
+            . 'a gateway return nobody is checking, and it belongs on the fail-closed map.'
+        );
+
+        $this->assertGreaterThanOrEqual(
+            25,
+            $anchorsChecked,
+            'premise: fewer anchors were checked than the markers carry, so the backtick convention '
+            . 'is being eroded one entry at a time. Eighteen rails carried 31 anchors when this was '
+            . 'written; a marker may legitimately have one, but a steady fall means markers are '
+            . 'being reworded into prose.'
+        );
+    }
+
+    /**
+     * `GAP-842` -- AND THE CHECK ABOVE REPORTS A REAL OFFENDER, PROVED ON FIXTURES.
+     *
+     * The assertion above is green, and a green census is indistinguishable from a census that
+     * cannot see. These three synthetic markers drive the same extraction and the same resolution
+     * the real one uses, against a real handler, so the mechanism is shown to report what it claims
+     * to report rather than merely to return nothing.
+     */
+    public function test_the_marker_check_reports_a_marker_that_names_nothing(): void
+    {
+        $this->assertSame(
+            [],
+            $this->anchorsIn('gates on the provider status, obviously, and always has'),
+            'a marker of pure prose must yield NO anchor, which is what makes it reportable'
+        );
+
+        $this->assertSame(
+            ['TapChargeCapture::isCaptured'],
+            $this->anchorsIn('gates on `TapChargeCapture::isCaptured`'),
+            'the extraction must find the one anchor and not the prose around it'
+        );
+
+        $this->assertSame(
+            ['one', 'two'],
+            $this->anchorsIn('`one` then `two`'),
+            'two anchors in one marker, in order'
+        );
+
+        $code = $this->codeOnly($this->source('TapPaymnetController'));
+
+        $this->assertTrue(
+            str_contains($code, 'TapChargeCapture::isCaptured'),
+            'premise: the anchor the real marker carries resolves against the real handler'
+        );
+
+        $this->assertFalse(
+            str_contains($code, 'TapChargeCapture::isNotCaptured'),
+            'CONTROL: an anchor naming a symbol that is not there must NOT resolve. Without this '
+            . 'the resolution check could be satisfied by anything -- a `str_contains` against an '
+            . 'empty needle, for instance, is always true.'
+        );
+
+        $this->assertFalse(
+            str_contains($code, '$this->paynowgetstatus()'),
+            'CONTROL, and it is the defect itself: the marker `GAP-842` found stale named '
+            . '`$this->paynowgetstatus()` with empty parentheses. Against a handler that does not '
+            . 'contain it, the resolution check must answer false -- so the four stale markers '
+            . 'would have been reported the day they were written. (PaynowController is not read '
+            . 'here: the point is that this needle resolves nowhere, Tap included.)'
+        );
+    }
+
+    /**
+     * The backticked anchors of a marker, in order. Everything outside backticks is prose.
+     *
+     * @return list<string>
+     */
+    private function anchorsIn(string $marker): array
+    {
+        preg_match_all('/`([^`]+)`/', $marker, $matches);
+
+        return array_values(array_filter(
+            array_map('trim', $matches[1]),
+            static fn (string $anchor): bool => $anchor !== ''
+        ));
     }
 }

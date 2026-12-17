@@ -252,7 +252,7 @@ class PowertranzPaymentController extends Controller
                     //
                     // HAND-CLASSIFIED THIS CYCLE, and it resolves onto the SAFE side: previously
                     // recorded as "not hand-verified". It posts to .../api/spi/Payment and
-                    // requires $response_data['Approved'] === true AND
+                    // requires $response_data['Approved'] == true AND
                     // $response_data['IsoResponseCode'] == '00' (above), which is a real
                     // provider check, so it is NOT on the config/payments.php map. Only the
                     // RECORDED price changes.
