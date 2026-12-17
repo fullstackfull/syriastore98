@@ -45,7 +45,7 @@ outside the count. Figures are the 2026-12-17 baseline; re-measure against
 | T05 | Phase 03 storefront | web | TODO (scoped: CUST-005 no-script review/question) |
 | T06 | Official website + bilingual docs center | web | TODO (scoped: P03-D-02 bilingual article pair) |
 | T07 | Phase 04 commerce residuals | both | IN_PROGRESS (scoped: PRICE-006 price-explanation door, agent) |
-| T08 | Phase 05 marketing | both | TODO (scoped: MKT-007 recovery-queue door) |
+| T08 | Phase 05 marketing | both | DONE (MKT-007 recovery-queue full-stack) |
 | T09 | Phase 05 analytics | both | **DONE** (ANA-002 order-status full-stack) |
 | T10 | Phase 06 SaaS | both | TODO (scoped: SAAS-001 invoice-history door) |
 | T11 | Phase 06 premium super admin | web | TODO (scoped: P06-06 operator register recompose) |
@@ -107,7 +107,7 @@ T02 are complete — do not pre-expand the whole plan (that is the broad audit t
 | T05 | 03 | Storefront themes/editor/checkout — `PHASE-03-M2-PREMIUM-STOREFRONTS.md`; 23/38 verified | TODO | **CUST-005** no-script storefront review/question submission — copy `FavouriteController::toggle()` forwarding-door + flash; reuse `ApiController::add_review()`/`ProductQuestionController`; server-rendered `<form>` + en/ar; Feature test mirroring `ShopperFavouritesWithoutJavascriptTest` |
 | T06 | 03 | Official website + bilingual docs center — `DocumentationCorpusLinkTest`, CMS/WorkDo | TODO | **P03-D-02** bilingual (AR+EN) article pair in a non-money docs category (`resources/docs/{en,ar}/15-other-sales-channels`); 2 Markdown files only, gated by existing `DocumentationLibraryTest`/`DocumentationCorpusLinkTest` |
 | T07 | 04 | Commerce residuals — gap register RET/INV/PRICE families; 28/55 verified | **DONE** | **PRICE-006** `GET api/admin/product-price-explanation` read door — merged `5407023c5`, tenant-authz-reviewer CLEAN, re-verified on merged tree. Next T07 slice: another INV/PRICE read-door or its Flutter half |
-| T08 | 05 | Marketing — recovered Marketing decision IDs, loyalty/VIP/referral/segmentation/recovery/campaign | TODO | **MKT-007** `GET api/admin/recovery-queue` read door — reuse `MarketingRecoveryCandidate::forStore()` + `RecoveryCandidates`; NO send control; + Flutter screen |
+| T08 | 05 | Marketing — recovered Marketing decision IDs, loyalty/VIP/referral/segmentation/recovery/campaign | **DONE** | **MKT-007** recovery-queue full-stack — Laravel `978f4341f` + manifest-sync `d5e91bd00`, Flutter `3971959`. Next T08 slice: another Marketing read surface (loyalty/segmentation) or a Flutter half |
 | T09 | 05 | Analytics — merchant-facing reports/filters/exports/mobile; not internal counters | **DONE** | ANA-002 order-status full-stack (see §T09 above). Next: ANA report-export or filter-preset parity |
 | T10 | 06 | SaaS subscription/billing/entitlement/plan/platform ops | TODO | **SAAS-001** `GET api/admin/subscription-invoices` (+ `/{number}`) read door — reuse `SubscriptionInvoices::forMerchant($ownerId, issueMissing:false)`/`find`; no write on GET; + Flutter screen |
 | T11 | 06 | Premium super admin — Store 360, platform dashboard, monitoring, marketplace, KYC, support, permissions, feature flags | TODO | **P06-06** next operator-screen recompose (`/platform/verification` KYC roster) — reuse `store-syria-premium-operator.css`; extend `OperatorRegisterCompositionTest::VIEWS` + `RAIL_HEADING` |
@@ -119,6 +119,21 @@ T02 are complete — do not pre-expand the whole plan (that is the broad audit t
 
 ## Completed (newest first)
 
+- **T08 (MKT-007) — recovery-queue read-only panel (full-stack).** Laravel `978f4341f` + Flutter
+  endpoint-manifest sync `d5e91bd00`; Flutter `3971959`. `GET api/admin/recovery-queue` is the
+  admin-API twin of the web `RecoveryQueueController::index` abandoned-cart panel: operator-first →
+  tenant owner (`creatorId()===id`) → `isAbleTo('Abandon Cart')`, store from
+  `AdminApiStore::forPrincipal` (an unowned explicit `store_id` is REFUSED `no_store`, not fallen
+  back), lists `MarketingRecoveryCandidate::forStore()->orderByDesc(detected_at, id)` with
+  `limit`/`offset` (default 50, ceiling 100), reports `sending` {enabled:false, consent_enforced,
+  cadence_configured} via method-injected `MarketingSendGate`/`NudgeThrottle`. NO send control, NO
+  money column on the model or envelope, never-401. Door 12 + contract 4 + verdict-coverage census +
+  route-coverage + never-401 + manifest = 42 passed / 20633 assertions; **tenant-authz-reviewer
+  CLEAN.** Flutter: read-only screen (loading/error-retry/empty/list, persistent "nothing is sent"
+  banner, header Semantics, both locales), `Permissions.abandonCart` entry gated in settings,
+  fail-closed model; `flutter analyze` clean, 101 affected tests pass (models + contract 115→116 +
+  screen-state 45→46 + semantics-covered + tr-key census unchanged). Manifests: server 239→240,
+  flutter 116→117, parity doc §2 116→117 declared / 115→116 called.
 - **T07 (PRICE-006) — price-explanation preview admin-API read door.** Laravel `5407023c5`
   (integrated from worktree agent `a7e425fb503c32822`'s `cbf274409`): `GET
   api/admin/product-price-explanation` mirroring the web `product-price-explanation/{id}` preview,
@@ -158,18 +173,19 @@ T02 are complete — do not pre-expand the whole plan (that is the broad audit t
 ## Continuation point
 
 **DONE and pushed:** T01 (RET-002 full-stack read+write), T02a (safe Flutter rename), **T09
-(ANA-002 order-status full-stack)**. **T07 (PRICE-006)** is complete in worktree agent
-`a7e425fb503c32822`'s branch `worktree-agent-a7e425fb503c32822` at `cbf274409` (unpushed, self-
-reviewed clean, 24+163 green there) — **integrating now** onto `claude/admiring-goldberg-74e7u4`:
-cherry-pick, regenerate manifests on the merged tree (its worktree branched before T09, so
-`server-api-routes.json` must be re-derived — it is already 238 here, not the 232 the worktree
-reported), re-run door+contract+verdict-coverage+route censuses, tenant-authz-reviewer, then push.
+(ANA-002 order-status full-stack)**, **T07 (PRICE-006 price-explanation read door, `5407023c5`)**,
+**T08 (MKT-007 recovery-queue full-stack, Laravel `978f4341f`+`d5e91bd00`, Flutter `3971959`)**.
+Both repos are pushed to `claude/admiring-goldberg-74e7u4`; the Flutter manifest is synced (117
+endpoints, server 240).
 
 **Then the next unblocked slices, each scoped in the T03–T11 table above** (pick by lowest risk /
-readiness, do not pre-expand all): **T03** E14 stock-restore census (pure Laravel test, no app
-change — lowest risk), then the read-door family **T08** recovery-queue, **T10** subscription-
-invoices, each with its Flutter half (T12 parity), and the UI recompositions **T04** (merchant) /
-**T11** (operator) which need no API. **T05** CUST-005 and **T06** P03-D-02 are storefront/docs.
+readiness, do not pre-expand all): the next read-door is **T10** subscription-invoices
+(`SubscriptionInvoices::forMerchant`, same RET/ANA/MKT shape) with its Flutter half (T12 parity);
+the UI recompositions **T04** (merchant) / **T11** (operator KYC roster) need no API; **T05**
+CUST-005 and **T06** P03-D-02 are storefront/docs. (T03's E14 stock-restore census was PIVOTED OFF —
+low product value against the documented method-brace-walk census trap; money path already pinned by
+`MerchantCancelRestockTest`/`CancellationLedgerSemanticsTest`. Next T03 effort → a surface-bearing
+merchant residual from the Phase-02 audit's 31 missing rows.)
 
 Method, each slice: read the phase's `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` rows, pick ONE
 coherent not-yet-verified requirement whose web surface exists but whose admin-API door / Flutter
