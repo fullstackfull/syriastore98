@@ -8437,5 +8437,14 @@
     "Add Note": "إضافة ملاحظة",
     "Appointments": "المواعيد",
     "Calendar": "التقويم",
-    "This data is only for current month": "هذه البيانات للشهر الحالي فقط"
+    "This data is only for current month": "هذه البيانات للشهر الحالي فقط",
+    "What this queue holds": "ما يحتويه هذا الطابور",
+    "Stores waiting": "متاجر في الانتظار",
+    "Renewals due": "تجديدات مستحقّة",
+    "within the notice period": "ضمن مهلة الإشعار",
+    "Records a merchant has submitted that nobody has decided yet. Scoped to the kinds of verification you may review.": "سجلات قدّمها التاجر ولم يبتّ فيها أحد بعد. مقصورة على أنواع التوثيق المسموح لك بمراجعتها.",
+    "One store may have more than one kind of verification waiting, so this is never more than the rows above.": "قد يكون لمتجر واحد أكثر من نوع توثيق في الانتظار، لذا لا يتجاوز هذا العدد الصفوف أعلاه أبدًا.",
+    "Approved verifications that have run out or will soon. Shown to the platform operator only; a delegate reviews, and does not manage renewal.": "عمليات التوثيق المعتمدة التي انتهت صلاحيتها أو ستنتهي قريبًا. تظهر لمشغّل المنصّة وحده؛ أمّا المندوب فيراجع ولا يدير التجديد.",
+    "Opening a document is on the record": "فتح وثيقة يُسجَّل",
+    "How documents are stored": "كيفية تخزين الوثائق"
 }

@@ -67,11 +67,18 @@ final class OperatorRegisterCompositionTest extends TestCase
 {
     use StripsSourceComments;
 
-    /** The three screens this slice recomposed. All are `PlatformOperatorOnly` page GETs. */
+    /**
+     * The operator register screens held to this composition. All are operator-only page GETs:
+     * the first three were the P06-06 recompose of 2026-12-16; `/platform/verification` (the KYC
+     * review queue) joined them on 2026-12-17. The count is deliberately not restated in prose —
+     * `test_every_recomposed_screen_declares_the_sentence_it_must_keep` asserts VIEWS and
+     * RAIL_HEADING carry the same keys, which is the figure that would otherwise drift.
+     */
     private const VIEWS = [
         '/platform/host-claims' => 'resources/views/superadmin/host_claims.blade.php',
         '/platform/security-log' => 'resources/views/superadmin/security_log.blade.php',
         '/platform/incidents' => 'resources/views/superadmin/platform_incidents/index.blade.php',
+        '/platform/verification' => 'resources/views/kyc/queue.blade.php',
     ];
 
     /**
@@ -87,6 +94,7 @@ final class OperatorRegisterCompositionTest extends TestCase
         '/platform/host-claims' => "__('What this screen is for')",
         '/platform/security-log' => "__('What this screen is for')",
         '/platform/incidents' => "__('What this log is for')",
+        '/platform/verification' => "__('What this screen is for')",
     ];
 
     private const SHEET = 'public/css/store-syria-premium-operator.css';
