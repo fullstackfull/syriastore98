@@ -336,6 +336,30 @@ class HelpdeskStoredXssTest extends SecurityTestCase
             $override = preg_replace('/\A\{\{-- HOST OVERRIDE .*? --\}\}\n/s', '', $override, 1, $headers);
             $this->assertSame(1, $headers, "{$view}: the override carries its header comment.");
 
+            /*
+             * TWO MISSPELLED TRANSLATION KEYS THE OVERRIDE CORRECTS, declared here so that the pin
+             * keeps its force instead of being relaxed. `GAP-642` (fb852e105) fixed 31 first-party
+             * keys that resolve in NEITHER `en.json` NOR `ar.json`; two of them are in `show`, so
+             * from that commit the override legitimately differs from the vendored view in more
+             * than the printed-text expressions and this assertion went red on the integrator.
+             *
+             * THE CORRECTION IS APPLIED TO THE VENDORED SIDE, NOT REVERTED ON THE OVERRIDE SIDE,
+             * and that is the whole reason this is safe: on the override side
+             * `<b>{{ __('Attachments') }} :</b>` occurs TWICE (vendored :35 is already correct,
+             * vendored :65 is the typo) and the two differ only in leading whitespace, so a
+             * `str_replace` back would corrupt both. On the vendored side each misspelling occurs
+             * exactly ONCE -- measured, in both views -- so the mapping is unambiguous. In
+             * `ticket_reply` neither occurs and both replacements are a no-op, which is why one
+             * expression serves both views.
+             *
+             * Any OTHER edit to either override still fails this, which is the point.
+             */
+            $vendored = str_replace(
+                ["__('Attacbhments')", "__('Description filed is required.')"],
+                ["__('Attachments')", "__('Description field is required.')"],
+                $vendored
+            );
+
             $restored = str_replace(
                 ['\App\Support\Html\RichText::clean($ticket->description)', '\App\Support\Html\RichText::clean($conversion->description)'],
                 ['$ticket->description', '$conversion->description'],

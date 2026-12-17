@@ -965,7 +965,10 @@ class BuilderRawQueryVisibilityTest extends TestCase
            population, and a second copy of the disposition is the duplicated-figure hazard arriving
            inside the pair that exists to cross-check a figure. The note is at that file's
            `test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight`. */
-            ['app' => 591, 'packages' => 45],
+            /* 591 -> 592 on 2026-12-17 [GAP-1143]: the payout guard's `transaction_orders` read.
+               This premise mirrors RawQueryTenancyInventoryTest's app total by construction, so it
+               moves with it; a disagreement between the two means the instruments have drifted. */
+            ['app' => 592, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '

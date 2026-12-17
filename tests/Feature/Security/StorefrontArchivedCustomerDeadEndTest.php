@@ -18,9 +18,18 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
  * `DB::table('customers')` read in first-party code — raw reads are the class the F2 finding
  * belonged to, because they bypass `Customer`'s `SoftDeletingScope`. There are four:
  *
- *   `ModuleStorefrontInputGuard:187`  the F2 site — ALREADY FIXED with `whereNull('deleted_at')`
- *   `ModuleStorefrontInputGuard:344`  reads by `id` and compares `store_id`; a trashed row's
- *                                     store_id is still its own store, so it is unaffected
+ *   `ModuleStorefrontInputGuard::sameShopperInStore()`  the F2 site — ALREADY FIXED with
+ *                                     `whereNull('deleted_at')`
+ *   `ModuleStorefrontInputGuard::customerBelongsTo()`  reads by `id` and compares `store_id`; a
+ *                                     trashed row's store_id is still its own store, so it is
+ *                                     unaffected
+ *
+ * (Those two were written as `:187` and `:344` and BOTH had rotted — `:187` is a bare `{` and
+ * `:344` a comment line, the real reads being at `:431` and `:678` on this head. They are cited by
+ * METHOD now, per CLAUDE.md's convention, because a method name cannot drift and a grep finds it.
+ * The claims were true the whole time; only the keys were wrong, which is the worse failure mode:
+ * it sends a reader to the wrong place to verify a correct statement. The two
+ * `CustomerLoginController` citations below are NOT re-verified here and may have rotted too.)
  *   `CustomerLoginController:85`      storefront LOGIN existence check — store-scoped
  *   `CustomerLoginController:934`     storefront REGISTRATION existence check — store-scoped
  *

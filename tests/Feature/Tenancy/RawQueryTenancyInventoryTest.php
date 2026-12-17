@@ -1871,8 +1871,15 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            `AuctionOrderStatusTransitionTest::test_another_tenants_auction_order_is_still_refused_by_the_order_guard`.
            The read is in the TRAIT rather than in the guard so that the raw surface stays in the
            one place this census and `OwnedPathRawQueryInventoryTest` both watch; a per-guard copy
-           is the hazard CLAUDE.md §3 records for figures, one layer down. MEASURED, not summed. */
-        $this->assertSame(['app' => 591, 'packages' => 45], $perDir,
+           is the hazard CLAUDE.md §3 records for figures, one layer down. MEASURED, not summed.
+
+           591 -> 592 on 2026-12-17 [GAP-1143]: ONE `DB::table('transaction_orders')` statement in
+           `App\Http\Middleware\ModuleStorefrontInputGuard::ownPendingPayoutRequest()`, the guard that
+           stops a shopper deleting another shopper's payout request. It names `store_id` on its own
+           line. The same slice briefly added a second site -- a `DB::table('stores')` lookup of a
+           value the principal already carries -- which is REMOVED rather than counted, for the reason
+           `priceQuote()`'s comment in that same guard had already measured. MEASURED, not summed. */
+        $this->assertSame(['app' => 592, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -2232,7 +2239,12 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            half-update was caught here again -- by the identical mechanism, one commit later, with
            the warning sitting three lines above the assertion that caught it. A reader who thinks
            the lesson is learned is the reader it catches. */
-        $this->assertSame(636, array_sum($perDir));
+        /* 636 -> 637 on 2026-12-17 [`GAP-1143`]: the payout guard's `transaction_orders` read,
+           the same single site as the per-directory note above. This total is `array_sum($perDir)`,
+           so it is 592 + 45 and moves with that assertion by construction; it is asserted separately
+           so a compensating pair of changes -- one site gained in `app/` and one lost in `packages/`
+           -- cannot leave the total looking untouched. */
+        $this->assertSame(637, array_sum($perDir));
     }
 
     /**
@@ -3047,7 +3059,10 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             'theme_customizes' => [1, 0],
             /* NEW ON 2026-12-02 with the referral remediation's payout sum, which is what makes
                the negative-balance clamp measure a balance payouts actually reduce. Scoped. */
-            'transaction_orders' => [1, 0],
+            // 1 -> 2 on 2026-12-17 [GAP-1143]: the payout guard's pending-status read. The
+            // second element is UNCHANGED at 0 -- the new statement carries a `store_id`
+            // predicate -- which is the only half of this pair that can indicate a defect.
+            'transaction_orders' => [2, 0],
             /* NEW ON 2026-12-06 WITH `P04-P2-02`, AND 8 OF ITS 9 SITES NAME NO `store_id` --
                WHICH IS STRUCTURAL AND NOT AN EXPOSURE. **`user_coupons` HAS NO `store_id` COLUMN**,
                read in `2023_12_29_100550_create_user_coupons_table.php`: the table carries
@@ -3500,7 +3515,10 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
               total on its own. */
         /* 388 -> 389 on 2026-12-15 [`PRICE-002` review fix]: the `store_markets` row's 9 -> 10,
            itemised in that row. The unscoped-sum assertion further down does NOT move with it. */
-        $this->assertSame(389, array_sum(array_map(fn ($r) => $r[0], $actual)),
+        /* 389 -> 390 on 2026-12-17 [`GAP-1143`]: `transaction_orders` 1 -> 2, the payout guard's
+           pending-status read. The no-`store_id` column of that row is UNCHANGED at 0, which is the
+           half that would indicate a defect; this total counts statements, not exposure. */
+        $this->assertSame(390, array_sum(array_map(fn ($r) => $r[0], $actual)),
             'THE FIGURES INSIDE THIS MESSAGE ARE THE 2026-11-02 MEASUREMENT AND ARE NOT RATCHETED; '
             . 'the current totals are the ones ASSERTED above and in the dated notes beside them. '
             . 'That split is itself one of this file\'s findings, recorded rather than tidied away '

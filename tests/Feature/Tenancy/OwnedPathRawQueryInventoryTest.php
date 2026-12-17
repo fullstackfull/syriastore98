@@ -304,7 +304,13 @@ class OwnedPathRawQueryInventoryTest extends TestCase
             // ("every member refuses cross-tenant access") holds for it only because of P1-SEC-34: before that fix the two storefront
             // routes DERIVED a tenant without ever refusing on one, which is the exact drift that made 'derivation' a separate category.
             //
-            // The file's six reads are not all one shape, and this inventory keys on the PATH, so they are named here instead:
+            // The file's reads are not all one shape, and this inventory keys on the PATH, so they are named here instead. THE COUNT IS
+            // NOT STATED: this list said "six" while the inventory credited the file with NINE, having gone stale on `orderReview()`'s
+            // pair (2026-12-06, `P01-B1`/`P01-B2`) and then on the payout read below -- a duplicated figure that nothing checked, which
+            // is CLAUDE.md's own rule arriving inside the census that enforces it. Measured with comments STRIPPED (`token_get_all()`):
+            // a raw grep over this guard answers ELEVEN, because two hits are the text `DB::table('stores')` inside prose explaining why
+            // there is no such statement at that spot -- the comment-reading hazard, in the verification of a census about it. The real
+            // statements are customers x2, stores x4, products, orders, transaction_orders:
             //   COMPARISON  `customers` (customerBelongsTo) -- fetches the customer's `store_id` with no predicate precisely so it can be
             //               compared with the caller's store and the request refused; the merchant-reply and thread-read/delete rules
             //               turn on it.
@@ -313,9 +319,17 @@ class OwnedPathRawQueryInventoryTest extends TestCase
             //               being written, without refusing a shopper the storefront has already told is signed in there.
             //   TENANT      `products` (productOfStoreOrAbsent) -- carries its own `store_id` predicate; a named product must belong to
             //               the slug's store or the request is refused.
-            //   DERIVATION  `stores` x3 -- the two {storeSlug} resolutions and the thread read's by-id lookup. These fetch the
-            //               authoritative store and OVERWRITE whatever `store_id` the body sent; a store predicate is meaningless on the
-            //               tenant REGISTRY, and the slug lookup IS the tenant resolution, so there is nothing to predicate on yet.
+            //   DERIVATION  `stores` x4 -- the two {storeSlug} resolutions, the thread read's by-id lookup, and `orderReview()`'s own
+            //               slug resolution. These fetch the authoritative store and OVERWRITE whatever `store_id` the body sent; a
+            //               store predicate is meaningless on the tenant REGISTRY, and the slug lookup IS the tenant resolution, so
+            //               there is nothing to predicate on yet.
+            //   TENANT      `orders` (orderReview) -- carries `->where('store_id', (int) $store->id)` with the store taken from the
+            //               slug resolution above, never from the body. A NULL `store_id` fails closed for free, which matters because
+            //               `Order` is in no scope and `P01-LEDGER-PLT-02` records writers that produced NULL-store rows.
+            //   TENANT      `transaction_orders` (ownPendingPayoutRequest, `GAP-1143`) -- carries `->where('store_id', (int)
+            //               $customer->store_id)` off the AUTHENTICATED principal, never request input. It decides whether the payout
+            //               row the vendored handler would delete is still PENDING; deleting an APPROVED one RAISES the shopper's
+            //               entitlement in three readers, so the status check is the money half of this guard.
             'app/Http/Middleware/ModuleStorefrontInputGuard.php' => 'comparison',
             // P1-INV-20's REFUND GUARD. 'comparison', and the classification is the FILE's, not
             // the site's -- this inventory keys on the path. The first draft of this entry split
@@ -737,7 +751,21 @@ class OwnedPathRawQueryInventoryTest extends TestCase
            red with the handler change reverted and a one-statement mutation removing only the
            transaction reddening exactly one. The count is raised because the site is real and
            accounted for, not to make this pass. */
-        $this->assertCount(54, $sites, "The owned-path raw query inventory changed:\n  "
+        /* 54 -> 55 on 2026-12-17, GAP-1143's payout guard: `ownPendingPayoutRequest()`'s read of
+           `transaction_orders`, which decides whether the row the vendored handler would delete is
+           still a PENDING request. The file is already classified 'comparison' above, and the
+           statement carries `->where('store_id', (int) $customer->store_id)` on its own line, so it
+           earns that category rather than taking a STORE_LESS_BY_DESIGN exemption -- which is why
+           neither `$unclassified` nor `$missingPredicate` moved when the count did. THE SLICE
+           ORIGINALLY ADDED TWO SITES HERE AND THE SECOND ONE IS GONE RATHER THAN COUNTED: a
+           `DB::table('stores')->where('id', $customer->store_id)->value('id')` that re-fetched a
+           value the principal already carries, which `priceQuote()`'s own comment in that file had
+           already measured as costing four assertions across three files. Removing it also closed a
+           fail-open -- `->value('id')` answered NULL for a missing store row and
+           `where('store_id', null)` matches nothing, so the status check was skipped entirely. The
+           count is raised because the remaining site is real and accounted for, not to make this
+           pass. */
+        $this->assertCount(55, $sites, "The owned-path raw query inventory changed:\n  "
             . implode("\n  ", array_keys($sites)));
 
         // Why `$relatedColumn` counts as a tenant predicate: every DERIVED_OWNERSHIP entry

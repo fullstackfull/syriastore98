@@ -162,15 +162,18 @@ class ModuleStorefrontInputGuard
      * THE ROW SELECTION IS THE HANDLER'S OWN, REPEATED RATHER THAN APPROXIMATED, which is the
      * standing error `ComparesRowOwnership` records: a guard that authorises one row while the
      * handler mutates another is not a guard. Same table, same two predicates, same
-     * `orderBy('id', 'desc')`, and the store is resolved from `stores` by the principal's
-     * `store_id` exactly as the handler's `Store::find(...)` does. The read is deliberately the
+     * `orderBy('id', 'desc')`, and the store is the principal's OWN `store_id` column -- the very
+     * key the handler's `Store::find(...)` resolves -- so guard and handler agree on the row
+     * wherever that store row exists. The read is deliberately the
      * QUERY BUILDER rather than the model: `TransactionOrder` is `Cachable`, and a guard that
      * decided from a cached row while the handler deleted a newer one would be CLAUDE.md's
-     * stale-read hazard arriving in the control itself. Where the principal's store row is ABSENT
-     * this arm's predicate degrades to `store_id is null` (the builder turns a null `where` value
-     * into `whereNull`), which normally selects nothing and passes the request through to the
-     * handler -- whose own `Store::find()` then returns null and whose `->id` read on it is a
-     * pre-existing condition on a door this arm only ever narrows.
+     * stale-read hazard arriving in the control itself. Where the principal's `store_id` is NULL or
+     * names a store with no row, this arm's predicate is `store_id = <that value>` (`= 0` for NULL,
+     * which never matches NULL), finds nothing and passes the request through to the handler --
+     * whose own `Store::find()` then returns null and whose `->id` read on it raises an
+     * `ErrorException`, because `HandleExceptions` sets `error_reporting(-1)` and throws on any
+     * reported level. So that principal reaches a 500 rather than a deletion: a pre-existing
+     * condition on a door this arm only ever narrows.
      *
      * NO ROW AT ALL IS NOT REFUSED, for the reason `ModuleCartWriteGuard` and `priceQuote()` both
      * record: the handler's own `if ($transaction)` already does nothing, and turning a dead click
@@ -195,11 +198,35 @@ class ModuleStorefrontInputGuard
             return $next($request);
         }
 
-        $storeId = DB::table('stores')->where('id', $customer->store_id)->value('id');
-
+        /*
+         * THE STORE ID COMES OFF THE PRINCIPAL, NOT OUT OF A SECOND QUERY, and `priceQuote()`
+         * below records the same decision for the same reason: a `DB::table('stores')` here was
+         * measured moving `RawQueryTenancyInventoryTest`'s app total and reddening FOUR assertions
+         * across THREE files, for a value the caller already carries. This slice paid that cost
+         * exactly as that comment predicted -- the census lives in `tests/Feature/Tenancy`, which
+         * is in no lane's per-slice set, so it went red on the integrator two merges later.
+         *
+         * IT ALSO SETTLES A DIVERGENCE, and the first draft of this comment got the mechanism
+         * BACKWARDS -- corrected by an independent review and then MEASURED rather than re-read.
+         * The draft said `where('store_id', null)` "matches no row". It does not: the builder
+         * rewrites a two-argument null into `whereNull`, so the old predicate compiled to
+         * `store_id IS NULL` over a column both migrations declare `->nullable()`. Executed on the
+         * booted container: `where('req_user_id', 7)->where('store_id', null)` compiles to
+         * `... where "req_user_id" = ? and "store_id" is null` with ONE binding. So the old lookup
+         * did not select nothing -- it selected the NULL-store rows.
+         *
+         * WHICH MAKES THE HONEST CLAIM NARROWER THAN "STRICTLY STRICTER": there is one sub-case
+         * running the other way -- a principal whose `store_id` names a MISSING store who also has
+         * a payout row with `store_id IS NULL`. The old form found that row and could deny on
+         * status; this form does not. It costs nothing, because that is the same principal for whom
+         * the handler's `Store::find()` returns null and fatals, as the docblock above records. The
+         * defensible statement is NEVER LOOSER WHEREVER THE HANDLER IS ALIVE -- and for the legacy
+         * `store_id = 0` row `config/tenancy.php` warns a deployment may hold, this form keeps the
+         * status check live where the old one skipped it.
+         */
         $newest = DB::table('transaction_orders')
             ->where('req_user_id', (int) $customer->id)
-            ->where('store_id', $storeId)
+            ->where('store_id', (int) $customer->store_id)
             ->orderBy('id', 'desc')
             ->first(['status']);
 
