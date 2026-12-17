@@ -20,8 +20,12 @@
 > it.** `git rev-list --count origin/<branch>..HEAD` in each checkout, and `git ls-remote origin` for
 > the remote head. That is why no count or diffstat is quoted in this block either.
 >
-> **Laravel — `fullstackfull/syriastore98`.** Branch **`claude/admiring-goldberg-74e7u4`**, remote head
-> **`20afc50d3`**, equal to local HEAD; **zero unpushed**, worktree clean, verified by `git ls-remote`.
+> **Laravel — `fullstackfull/syriastore98`.** Branch **`claude/admiring-goldberg-74e7u4`**; **zero
+> unpushed**, worktree clean, verified by `git ls-remote`. The head was **`20afc50d3`** when this
+> paragraph was written and **the commit that published this paragraph moved it** — which is the
+> hazard this block was written about, arriving inside the block, and is why the SHA above is a
+> timestamp rather than a claim. **Read `git ls-remote origin refs/heads/claude/admiring-goldberg-74e7u4`,
+> and treat any head named in any document here as the hour it was written.**
 > `origin/main` is `43489a874` and is NOT a release. PR **#154** carries the branch.
 >
 > **Flutter — `fullstackfull/StoreSyria_app98`.** Branch **`claude/admiring-goldberg-74e7u4`**, remote
