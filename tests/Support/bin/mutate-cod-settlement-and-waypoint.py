@@ -226,13 +226,43 @@ MUTATIONS = [
         test_file=EVIDENCE,
         filter='test_while_unset_any_present_evidence_is_authoritative',
     ),
+    # J57-18 WAS DEAD IN BOTH WAYS AND NEITHER CANDIDATE NAME WAS ITS CLAIM. REWRITTEN 2026-12-17.
+    #
+    # It read `$kinds = (array) config('cod.authoritative_evidence.' . $collectorType, [])` ->
+    # the flattened union of every cell, against
+    # `CodEvidenceDecisionTest::test_a_filled_cell_does_not_bind_another_collector`. The anchor
+    # occurs ZERO times (the read moved into `governingEvidenceKinds()` and is keyed on `$subject`)
+    # and the case no longer exists -- so the arm changed no bytes, and `--check` reported both.
+    #
+    # THE TWO OBVIOUS RE-POINTS ARE BOTH WRONG, and the reason is the `J410` limb-2 ruling of
+    # 2026-12-04. `..._refuses_evidence_of_another_kind` is about a KIND inside one cell, not about
+    # keying at all. `..._binds_every_collector_a_caller_could_name` is the INVERSE of the dead
+    # case: the owner ruled that "caller-selected strings must not determine which security or
+    # evidence policy applies", so a filled `courier` cell now deliberately governs an event a
+    # merchant LABELLED `merchant`. Aiming this mutation there would make it produce the product's
+    # own intended behaviour and SURVIVE, which reads as "the assertion is weaker than it looks".
+    #
+    # WHAT SURVIVED THE RULING IS THE HALF THIS ARM NOW MEASURES, in that case's own words: "the
+    # keying survives where it means something" -- a collector type the platform DERIVES, whose
+    # value no caller chose, is still judged by its own cell alone. So the subject set is
+    # `evidencePolicySubjects($event)` and NOT "every cell", and dropping that distinction is
+    # exactly the mutation this arm was written to make.
     Mutation(
-        name='J57-18 the cells stop being keyed by collector type',
+        name='J57-18 the cells stop being keyed by collector type at all, so a cell governs a '
+             'collector the platform DERIVED rather than one a caller could have named',
         path=RULE,
-        old="        $kinds = (array) config('cod.authoritative_evidence.' . $collectorType, []);",
-        new="        $kinds = (array) collect((array) config('cod.authoritative_evidence', []))->flatten()->all();",
-        test_file=EVIDENCE,
-        filter='test_a_filled_cell_does_not_bind_another_collector',
+        old="""        foreach (self::evidencePolicySubjects($event) as $subject) {
+            foreach ((array) config('cod.authoritative_evidence.' . $subject, []) as $kind) {
+                $kinds[] = $kind;
+            }
+        }""",
+        new="""        foreach ((array) config('cod.authoritative_evidence', []) as $cell) {
+            foreach ((array) $cell as $kind) {
+                $kinds[] = $kind;
+            }
+        }""",
+        test_file='tests/Unit/Commerce/CodEvidencePolicySubjectTest.php',
+        filter='test_a_couriers_own_confirmation_is_judged_by_the_courier_vocabulary_alone',
     ),
 
     # =============================================================================================

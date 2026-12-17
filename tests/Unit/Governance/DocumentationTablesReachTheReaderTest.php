@@ -41,78 +41,76 @@ use Tests\TestCase;
  * register stays honest. The same rule `CitedTestMethodsExistTest` states for its own declarations:
  * when the thing is fixed, DELETE the line; do not leave a discharged entry behind.
  *
- * The 55 files below hold 110 such ids between them and were NOT repaired in the change that fixed
- * the register — they are other documents' authors' and a separate slice's work, and repairing 55
- * files blind, in the change that found them, is how a sweep becomes its own defect. They are
- * declared so that nothing NEW joins them silently.
+ * -------------------------------------------------------------------------------------------
+ *
+ * **AND THEN THE DECLARED SET WAS RE-MEASURED AND 105 OF ITS 110 IDS REACHED THE READER PERFECTLY
+ * WELL. THE DEBT WAS THE INSTRUMENT'S, NOT THE DOCUMENTS'.** This class shipped declaring **55
+ * files holding 110 such ids**. Re-measured 2026-12-16 on the same tree, per row rather than per
+ * id: **5 ids in 2 files** are genuinely outside every table cell, and the other **105 in 53 files
+ * are in one** — the gate could not see them. Two distinct mis-recognitions, both on the axis
+ * `CLAUDE.md` names: *a safe-set census has two axes and inverting only the first is not enough —
+ * what counts as SAFE, and how the thing is RECOGNISED.* This gate inverted the first correctly
+ * (it declares the broken set and asserts it in both directions) and then keyed recognition on one
+ * spelling of a cell: *the id, followed by a space.*
+ *
+ * - **100 ids across 49 files — the row is a `<td>` whose text does not continue with a SPACE.**
+ *   `` | `GAP-244`, `GAP-245`, `GAP-247`, `GAP-248` | `` renders a cell reading
+ *   `GAP-244, GAP-245, GAP-247, GAP-248`; the old check accepted `=== $id`, `$id . ' '` and
+ *   `$id . "\n"`, so a COMMA — or `` | `mayOffer`'s fail-open | ``, or `` | `I10`/`I19` | `` —
+ *   read as *"this row never reached the reader"*. Forty-nine documents were declared unreadable
+ *   on the strength of a punctuation mark.
+ * - **5 ids across 5 files — the row IS the table's header, and the walk never visited `<th>`.**
+ *   `` | `code` | directory | sidecar | `` in `PHASE-06-LANGUAGE-CREATE-CONFINEMENT.md` is a
+ *   column heading naming what that column varies, which is correct authoring; it reaches the
+ *   reader in a `<th>`. Same for `` `main` `` (Arabic readiness), `` `en.json` ``,
+ *   `` `letter-spacing` `` and `` `isTrendingChecked` ``.
+ *
+ * **HOW THE RE-MEASUREMENT WAS PROVED, because "the detector is wrong" is the easiest thing in the
+ * world to assert and the hardest to be trusted on.** Each declared row's own source line was
+ * rendered ALONE inside a one-column synthetic table — GFM keeps a row's first cell whatever the
+ * header's width, so the result is that row's own cell text and nothing else — and then looked for
+ * among the real document's cells. For 105 the exact text was present. For 5 it was absent from
+ * every `<th>` and `<td>` of the document AND present inside a `<p>` as literal pipe text, which is
+ * the defect this class was written for. The two halves agree, and neither is the detector's own
+ * prefix rule.
+ *
+ * **SO THE RECOGNISER NOW MATCHES THE ROW, NOT THE ID**, which is the same correction as citing a
+ * METHOD rather than a line: no spelling of a delimiter can fool it, because no delimiter is named.
+ * It is also strictly STRONGER than what it replaces, in a way a fixture case below asserts: a
+ * `<td>` that merely *starts with* `<id> ` no longer exonerates a row whose own cell is absent from
+ * the document. The old rule passes that case and the new one catches it, so this is a correction
+ * and not a relaxation — the figure it reports went 110 to 5, and every one of the 105 was checked
+ * individually rather than waved through by a looser rule. Cost: one extra conversion per document,
+ * measured at 22.7s to 25.7s over the 274 documents of the corpus.
+ *
+ * **THE TWO REAL DEFECTS, REPAIRED IN THE SAME CHANGE.** `AUDIT-137-FINDINGS-REGISTER.md` carried a
+ * stray blank line inside §2.2 that orphaned two rows (`GAP-962` and the TLS residual) from the
+ * four-column table whose header they match — the blank was deleted and the rows rejoin it; no
+ * header was invented, because the section already has one. `PROJECT-STATE.md`'s BATCH 2 table had
+ * five rows that lost the blockquote's `> ` prefix, so they fell out of a table that continues
+ * above and below them — the prefix was restored, at **zero line delta**, which matters because
+ * that file is the canonical handoff and is cited by line from elsewhere (highest: `:385`).
+ *
+ * **`DECLARED_BROKEN` IS NOW EMPTY, AND AN EMPTY SET IS NOT A LICENCE TO PARK THE NEXT BROKEN RUN
+ * IN IT** — the rule `.github/known-test-outcomes.json`'s two empty declared sets carry. The
+ * residual this gate still cannot see is unchanged and small: two rows with identical first cells
+ * in one document, one in a table and one not, collapse to the reached one.
  */
 class DocumentationTablesReachTheReaderTest extends TestCase
 {
     /** A row opening with a backticked id: the shape every register and matrix in `docs/` uses. */
     private const ROW_ID = '/^\| `([A-Za-z0-9][A-Za-z0-9\-\.]*)`/m';
 
+    /** The same shape, anchored for a single line rather than multiline over a whole document. */
+    private const ROW_ID_LINE = '/^\| `([A-Za-z0-9][A-Za-z0-9\-\.]*)`/';
+
     /**
-     * path => how many of its row ids do NOT reach a `<td>`, measured 2026-12-16.
+     * path => how many of its row ids do NOT reach a table cell.
      *
-     * NOT a licence to add to. Each entry is a document whose rows a reader gets as literal text.
+     * EMPTY, and measured empty — see the docblock. NOT a licence to add to: a document whose rows
+     * a reader gets as literal text is a repair, not a declaration.
      */
-    private const DECLARED_BROKEN = [
-        'docs/BUILD-REPRODUCIBILITY.md' => 1,
-        'docs/development/AUDIT-137-FINDINGS-REGISTER.md' => 1,
-        'docs/development/IMPLEMENTATION-BACKLOG-2026-12-02.md' => 14,
-        'docs/development/MASTER-PLAN-SOURCE-VERIFICATION.md' => 1,
-        'docs/development/OWNER-DECISION-BRIEF-2026-12-01.md' => 3,
-        'docs/development/PROJECT-STATE.md' => 5,
-        'docs/development/REMAINING-ACTION-REGISTER.md' => 1,
-        'docs/development/evidence/inv-004-inv-006-oversell-optin-2026-12-01.md' => 1,
-        'docs/development/evidence/p03-a02-p04-fl-02-classification-2026-12-01.md' => 1,
-        'docs/development/evidence/p04-p7-01-p8-02-p8-03-classification-2026-12-01.md' => 4,
-        'docs/development/lynomia-integration/PHASE-6-COMPLETION-REPORT.md' => 3,
-        'docs/development/lynomia-integration/PHASE-7-PREREQUISITES.md' => 1,
-        'docs/development/master-plan/DECISION-ID-REGISTER.md' => 1,
-        'docs/development/phase-1/03-DATABASE-RECOVERY-PLAN.md' => 2,
-        'docs/development/phase-1/04-INCREMENTAL-IMPLEMENTATION-PLAN.md' => 1,
-        'docs/development/phase-1/PR3-DESCRIPTION-ARCHIVE.md' => 7,
-        'docs/development/phase-2.5/PHASE-2.5-BRAND-AUDIT.md' => 1,
-        'docs/development/phase-2.5/PHASE-2.5-OPEN-OWNER-DECISIONS-2026-11-30.md' => 1,
-        'docs/development/phase-2.5/PHASE-2.5-OWNER-VISUAL-CORRECTIONS.md' => 2,
-        'docs/development/phase-2.5/PHASE-2.5-REPORT-AR-2026-11-08.md' => 1,
-        'docs/development/phase-2.5/PHASE-2.5-VERIFICATION-RESULTS.md' => 4,
-        'docs/development/phase-2.5/evidence/web-closure-2026-11-10/README.md' => 2,
-        'docs/development/phase-2.5/evidence/web-modals-2026-11-10/README.md' => 2,
-        'docs/development/phase-2/PHASE-02-HANDOFF.md' => 2,
-        'docs/development/phase-2/PHASE-02-INTEGRATION-READINESS-AR.md' => 1,
-        'docs/development/phase-2/PHASE-02-TEST-EVIDENCE.md' => 6,
-        'docs/development/phase-3/PHASE-03-DOCS-EDITORIAL-WORKFLOW.md' => 1,
-        'docs/development/phase-3/PHASE-03-M1-THREE-THEME-BASELINE.md' => 1,
-        'docs/development/phase-3/PHASE-03-M5-OFFICIAL-WEBSITE.md' => 1,
-        'docs/development/phase-3/PHASE-03-M7-INTEGRATION.md' => 1,
-        'docs/development/phase-3/PHASE-03-MP-01-MULTILINGUAL-SEO.md' => 1,
-        'docs/development/phase-3/PHASE-03-SEO-ROLE-DOCS-AND-KEYBOARD-APPEARANCE.md' => 4,
-        'docs/development/phase-3/evidence/p03-d03-arabic-typography-2026-12-06/README.md' => 1,
-        'docs/development/phase-4/PHASE-04-J39-REFUND-FIGURE-COMPLETION.md' => 1,
-        'docs/development/phase-4/PHASE-04-J400-SETTLED-RECOMPUTE-DOOR-DIVERGENCE.md' => 1,
-        'docs/development/phase-5/PHASE-05-D6-WIRING-MEASUREMENT.md' => 1,
-        'docs/development/phase-5/PHASE-05-MKT-ANA-DISPOSITIONS.md' => 1,
-        'docs/development/phase-5/PHASE-05-P05-09-AUTHENTICATED-ROUTE-INVENTORY.md' => 1,
-        'docs/development/phase-6/PHASE-06-DISABLED-APPLICATION-BOUNDARY.md' => 1,
-        'docs/development/phase-6/PHASE-06-IAM-FAMILY.md' => 2,
-        'docs/development/phase-6/PHASE-06-LANGUAGE-CREATE-CONFINEMENT.md' => 1,
-        'docs/development/phase-6/PHASE-06-PLATFORM-DECISIONS-W6.md' => 1,
-        'docs/development/phase-6/PHASE-06-POPULAR-COUPON-METRIC-RECONCILIATION.md' => 2,
-        'docs/development/phase-6/PHASE-06-RECURSIVE-DELETE-CONFINEMENT.md' => 1,
-        'docs/development/phase-6/PHASE-06-SAAS-REMEASUREMENT-2026-11-30.md' => 1,
-        'docs/security/F146-POS-PAYMENT-TYPE-DATA-INVENTORY.md' => 1,
-        'docs/security/F190-UPLOAD-TYPE-RECOMMENDATION.md' => 4,
-        'docs/security/HUMAN-REVIEW-GATE.md' => 1,
-        'docs/security/J43-DISPOSITION-M-CONTAINMENT.md' => 1,
-        'docs/security/P01-LOTTERY-PAYMENT-SELECTION-PROPOSAL.md' => 2,
-        'docs/security/P01-SECURITY-WORK-QUEUE.md' => 3,
-        'docs/security/P05-PR140-DELETION-AUDIT-DIGEST.md' => 1,
-        'docs/security/P1-SEC-55-OUTBOUND-SENDER-CENSUS.md' => 1,
-        'docs/security/SECURITY-DIFF-REVIEW-DELETIONS-2026-11-22-B.md' => 1,
-        'docs/tooling/SKILL-USAGE-POLICY.md' => 2,
-    ];
+    private const DECLARED_BROKEN = [];
 
     /** The register this gate was written for. Zero, and it must stay zero. */
     #[Test]
@@ -162,11 +160,14 @@ class DocumentationTablesReachTheReaderTest extends TestCase
     }
 
     /**
-     * THE DETECTOR ITSELF, PROVED ON A FIXTURE CARRYING BOTH HALVES.
+     * THE DETECTOR ITSELF, PROVED ON FIXTURES CARRYING EVERY SHAPE IT HAS BEEN WRONG ABOUT.
      *
      * Without this, a detector that answered "nothing is broken" for every input would pass the two
-     * cases above and read as a clean bill of health. The fixture is the exact shape of the real
-     * defect: rows with no delimiter above them, beside the identical rows with one.
+     * cases above and read as a clean bill of health. The first pair is the exact shape of the real
+     * defect: rows with no delimiter above them, beside the identical rows with one. The rest are
+     * the four shapes measured on 2026-12-16, three of which the previous recogniser got wrong in
+     * the direction that invents debt, and one of which it got wrong in the direction that hides
+     * it.
      */
     #[Test]
     public function test_the_detector_sees_a_missing_delimiter_and_is_quiet_when_one_is_present(): void
@@ -180,11 +181,37 @@ class DocumentationTablesReachTheReaderTest extends TestCase
             . 'worthless.');
         $this->assertSame(['ID-1', 'ID-2'], $this->literalIdsIn($broken),
             'the detector did not see rows that render as literal text, which is the whole defect.');
+
+        // A first cell that lists several ids: a comma, not a space, follows the one the row is
+        // keyed on. 100 of the 110 ids this class once declared were exactly this.
+        $listed = "| id | note |\n|---|---|\n| `ID-3`, `ID-4` | both at once |\n";
+        $this->assertSame([], $this->literalIdsIn($listed),
+            'a cell listing several ids reaches the reader; reporting it is how 49 well-formed '
+            . 'documents came to be declared unreadable.');
+        $this->assertSame(['ID-3'], $this->literalIdsIn("Prose.\n| `ID-3`, `ID-4` | both at once |\n"),
+            'the same multi-id row with no delimiter above it must still be caught — the fix for '
+            . 'the false positive must not cost the true one.');
+
+        // A header row whose first cell is a backticked identifier naming what the column varies.
+        // It reaches the reader in a `<th>`, which the old walk never visited.
+        $heading = "| `code` | directory |\n|---|---|\n| `ar` | `lang/ar` |\n";
+        $this->assertSame([], $this->literalIdsIn($heading),
+            'a column heading reaches the reader in a `<th>`; five documents were declared broken '
+            . 'for having one.');
+
+        // THE CASE THAT PROVES THIS IS A CORRECTION AND NOT A RELAXATION. The broken run's own
+        // cell is absent from the document, but an unrelated cell elsewhere STARTS WITH the id and
+        // a space — which satisfied the rule this replaces, so the old detector passed this input.
+        $cunning = "| what | note |\n|---|---|\n| a row | `ID-9` extra detail |\n\n"
+            . "Prose that opens a paragraph.\n| `ID-9`, `ID-10` | a run with no delimiter above it |\n";
+        $this->assertSame(['ID-9'], $this->literalIdsIn($cunning),
+            'a row whose own cell is nowhere in the document was exonerated by an unrelated cell '
+            . 'that merely starts with its id — the hole the row-keyed recogniser closes.');
     }
 
     // =============================================================================================
 
-    /** @return array{0:int,1:list<string>} declared row ids, and those not reaching a `<td>` */
+    /** @return array{0:int,1:list<string>} declared row ids, and those not reaching a table cell */
     private function measure(string $absolute): array
     {
         $markdown = (string) file_get_contents($absolute);
@@ -193,13 +220,44 @@ class DocumentationTablesReachTheReaderTest extends TestCase
         return [count(array_unique($m[1])), $this->literalIdsIn($markdown)];
     }
 
-    /** @return list<string> */
+    /**
+     * The row ids whose rows reach no table cell.
+     *
+     * KEYED ON THE ROW, NOT ON A SPELLING OF THE ID. Each row's own source line is rendered alone
+     * inside a one-column synthetic table: GFM keeps a row's FIRST cell whatever the header's
+     * width and discards the rest, so one conversion yields every row's own cell text in order.
+     * A row reached the reader when that exact text is one of the document's own `<th>`/`<td>`
+     * texts. No delimiter, prefix or punctuation is named anywhere, so none can be overlooked.
+     *
+     * @return list<string>
+     */
     private function literalIdsIn(string $markdown): array
     {
-        preg_match_all(self::ROW_ID, $markdown, $m);
-        $ids = array_values(array_unique($m[1]));
-        if ($ids === []) { return []; }
+        $rows = [];
+        foreach (explode("\n", $markdown) as $line) {
+            if (preg_match(self::ROW_ID_LINE, $line, $m)) { $rows[] = [$m[1], $line]; }
+        }
+        if ($rows === []) { return []; }
 
+        $synthetic = "| x |\n|---|\n" . implode("\n", array_column($rows, 1)) . "\n";
+        $own = $this->cellTexts($synthetic, ['td']);
+        $present = $this->cellTexts($markdown, ['th', 'td']);
+
+        $reached = [];
+        foreach ($rows as $i => [$id,]) {
+            $cell = $own[$i] ?? '';
+            if ($cell !== '' && in_array($cell, $present, true)) { $reached[$id] = true; }
+        }
+
+        return array_values(array_diff(array_unique(array_column($rows, 0)), array_keys($reached)));
+    }
+
+    /**
+     * @param  list<string>  $tags
+     * @return list<string>  the trimmed text of every such cell, in document order
+     */
+    private function cellTexts(string $markdown, array $tags): array
+    {
         $dom = new \DOMDocument();
         libxml_use_internal_errors(true);
         // The encoding hint keeps an Arabic cell legible in the failure message; without it
@@ -207,17 +265,14 @@ class DocumentationTablesReachTheReaderTest extends TestCase
         $dom->loadHTML('<?xml encoding="UTF-8">' . DocumentationRenderer::html($markdown));
         libxml_clear_errors();
 
-        $inCell = [];
-        foreach ($dom->getElementsByTagName('td') as $cell) {
-            $text = trim((string) $cell->textContent);
-            foreach ($ids as $id) {
-                if ($text === $id || str_starts_with($text, $id . ' ') || str_starts_with($text, $id . "\n")) {
-                    $inCell[$id] = true;
-                }
+        $texts = [];
+        foreach ($tags as $tag) {
+            foreach ($dom->getElementsByTagName($tag) as $cell) {
+                $texts[] = trim((string) $cell->textContent);
             }
         }
 
-        return array_values(array_diff($ids, array_keys($inCell)));
+        return $texts;
     }
 
     /** @return array<string,string> relative path => absolute path, for every doc with id rows */
