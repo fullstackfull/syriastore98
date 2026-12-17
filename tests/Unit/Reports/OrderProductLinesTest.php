@@ -119,4 +119,56 @@ final class OrderProductLinesTest extends TestCase
         $this->assertSame([], OrderProductLines::of(null), 'not a row at all');
         $this->assertSame([], OrderProductLines::of('product_json'), 'a bare string is not a row');
     }
+
+    /**
+     * GAP-1438 residual (ii). `readable()` draws the ONE line `of()` collapses: a value that did
+     * not decode to an array is unreadable (its item count is undefined), and any decoded array --
+     * empty, scalars, or a mix -- is readable (its item count is defined, even at zero). It is the
+     * `!== null` of the shared `decodedListOf()`, so it cannot drift from the array boundary `of()`
+     * draws.
+     *
+     * @return array<string, array{0: mixed, 1: bool, 2: string}>
+     */
+    public static function readability(): array
+    {
+        return [
+            // NOT readable -- the undefined set GAP-1438 made safe
+            'SQL NULL' => [null, false, 'the nullable shipped shape'],
+            'empty string' => ['', false, 'json_decode("") is null'],
+            'malformed JSON' => ['{"id":1,', false, 'decodes to null'],
+            'JSON null' => ['null', false, 'valid JSON, not an array'],
+            'JSON integer' => ['5', false, 'valid JSON, not an array'],
+            'JSON string' => ['"[]"', false, 'the STRING "[]", not an array'],
+            'JSON bool' => ['true', false, 'valid JSON, not an array'],
+
+            // readable -- decoded to an array, so the figure is defined even when it is zero
+            'empty list' => ['[]', true, 'an order with no lines is defined, not undefined'],
+            'list of scalars' => ['[1,2,3]', true, 'an array, even if no entry is a line'],
+            'storefront list' => ['[{"id":1,"qty":2}]', true, 'the checkout shape'],
+            'till object keyed by id' => ['{"41":{"id":41,"qty":3}}', true, 'the POS shape'],
+        ];
+    }
+
+    /**
+     * @param  mixed  $blob
+     */
+    #[DataProvider('readability')]
+    public function test_readable_follows_the_decode_to_array_boundary($blob, bool $expected, string $why): void
+    {
+        $this->assertSame($expected, OrderProductLines::readable(['product_json' => $blob]), $why);
+
+        /* The two methods cannot disagree about the boundary, because `readable()` IS `of()`'s own
+           first test: whatever `of()` could not decode, `readable()` must call unreadable. */
+        if (! $expected) {
+            $this->assertSame([], OrderProductLines::of(['product_json' => $blob]),
+                'an unreadable blob also yields no lines');
+        }
+    }
+
+    public function test_readable_is_false_when_no_column_is_present(): void
+    {
+        $this->assertFalse(OrderProductLines::readable([]), 'no key');
+        $this->assertFalse(OrderProductLines::readable(new \stdClass()), 'no property');
+        $this->assertFalse(OrderProductLines::readable(null), 'not a row at all');
+    }
 }

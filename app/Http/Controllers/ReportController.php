@@ -24,6 +24,7 @@ use App\Support\Tenancy\OperatorStoreSelection;
 use App\Support\Metrics\MetricWindow;
 use App\Support\Reports\DimensionPeriodRevenue;
 use App\Support\Reports\OrderChartMoneySeries;
+use App\Support\Reports\OrderItemCountIntegrity;
 use App\Support\Reports\OrderProductLines;
 use App\Support\Reports\ReportCurrencyNarrowing;
 use App\Support\Reports\ReportFigureNote;
@@ -1144,6 +1145,12 @@ class ReportController extends Controller
          * redemption rows are then loaded once per hydrated collection rather than per order.
          */
         $appliedCoupon = AppliedCouponDiscountPerOrder::make();
+        /* GAP-1438 residual (ii). THE ITEM-COUNT DISCLOSURE, tallied once for the whole request
+           like `$reportMoney` above, because only one period arm runs. It counts the orders whose
+           product list could not be read -- the set GAP-1438 made answer `[]` instead of a 500 --
+           so the "Items ordered" tile can say how many of its orders it had to read as zero, the
+           way the money tiles say how much money they left out. It changes no count. */
+        $itemIntegrity = OrderItemCountIntegrity::make();
         if ($request->chart_data == 'last-month') {
             $data = 'last-month';
             // GAP-223(a): one derivation. `$lastMonth = Carbon::now()->subMonth()` stood here and was
@@ -1190,6 +1197,8 @@ class ReportController extends Controller
                    currencies together. `OrderChartMoneySeries::accumulate()` makes that decision
                    exactly once per order, because `accepts()` tallies what it refuses. */
                 $money->accumulate($order, $day);
+                /* GAP-1438 residual (ii): one count per order, beside the money tally above. */
+                $itemIntegrity->observe($order);
 
                 $OrderTotalArray[$day][] = 1;
                 $products = OrderProductLines::of($order);
@@ -1259,6 +1268,8 @@ class ReportController extends Controller
                    currencies together. `OrderChartMoneySeries::accumulate()` makes that decision
                    exactly once per order, because `accepts()` tallies what it refuses. */
                 $money->accumulate($order, $day);
+                /* GAP-1438 residual (ii): one count per order, beside the money tally above. */
+                $itemIntegrity->observe($order);
 
                 $OrderTotalArray[$day][] = 1;
                 $products = OrderProductLines::of($order);
@@ -1376,6 +1387,8 @@ class ReportController extends Controller
                        under-report how much the store sold -- a worse defect than the one
                        `ReportCurrencyNarrowing` fixes. */
                     $money->accumulate($order, $date);
+                    /* GAP-1438 residual (ii): one count per order, beside the money tally above. */
+                    $itemIntegrity->observe($order);
                 }
                 $PurchasedItemTotal[] = $totalPurchasedItemsForDate;
 
@@ -1448,6 +1461,8 @@ class ReportController extends Controller
                    currencies together. `OrderChartMoneySeries::accumulate()` makes that decision
                    exactly once per order, because `accepts()` tallies what it refuses. */
                 $money->accumulate($order, self::monthOf($order->order_date));
+                /* GAP-1438 residual (ii): one count per order, beside the money tally above. */
+                $itemIntegrity->observe($order);
 
                 $OrderTotalArray[self::monthOf($order->order_date)][] = 1;
                 $products = OrderProductLines::of($order);
@@ -1547,6 +1562,8 @@ class ReportController extends Controller
                    currencies together. `OrderChartMoneySeries::accumulate()` makes that decision
                    exactly once per order, because `accepts()` tallies what it refuses. */
                 $money->accumulate($order, $day);
+                /* GAP-1438 residual (ii): one count per order, beside the money tally above. */
+                $itemIntegrity->observe($order);
 
                 $OrderTotalArray[$day][] = 1;
                 $products = OrderProductLines::of($order);
@@ -1629,6 +1646,8 @@ class ReportController extends Controller
              * '' when there is nothing to disclose.
              */
             'moneyNote' => $reportMoney->note(),
+            /* GAP-1438 residual (ii): the item-count disclosure beside the money one, '' when clean. */
+            'itemCountNote' => $itemIntegrity->note(),
             'labels' => $monthList ?? [],
             'grossSeries' => $GrossSaleTotal ?? [],
             'netSeries' => $NetSaleTotal ?? [],
@@ -1652,6 +1671,8 @@ class ReportController extends Controller
            that rule there is. `order_report_export()` and `order_bar_report_export()` append it to
            the disclosure cell they already build from `ReportFigureNote`. */
         $return['currencyNote'] = $reportMoney->note();
+        /* GAP-1438 residual (ii): the export replays this, so the item-count caveat travels with it. */
+        $return['itemCountNote'] = $itemIntegrity->note();
         /* The export replays this, so the ledger figure has to be IN it. Null stays null:
            `salesCollectionTile()` answers null for "the question cannot be asked" -- no
            store chosen, or a window the report cannot express -- and that is not zero.
@@ -1880,6 +1901,10 @@ class ReportController extends Controller
          * redemption rows are then loaded once per hydrated collection rather than per order.
          */
         $appliedCoupon = AppliedCouponDiscountPerOrder::make();
+        /* GAP-1438 residual (ii). THE ITEM-COUNT DISCLOSURE for this handler's JSON/export body --
+           see the twin note in `order_reports_chart()`. Tallied once for the whole request; it
+           records how many orders the item loop could not read and changes no count. */
+        $itemIntegrity = OrderItemCountIntegrity::make();
         if ($request->chart_data == 'last-month') {
             $data = 'last-month';
             /*
@@ -1946,6 +1971,8 @@ class ReportController extends Controller
                    currencies together. `OrderChartMoneySeries::accumulate()` makes that decision
                    exactly once per order, because `accepts()` tallies what it refuses. */
                 $money->accumulate($order, $day);
+                /* GAP-1438 residual (ii): one count per order, beside the money tally above. */
+                $itemIntegrity->observe($order);
 
                 $OrderTotalArray[$day][] = 1;
                 $products = OrderProductLines::of($order);
@@ -2029,6 +2056,8 @@ class ReportController extends Controller
                    currencies together. `OrderChartMoneySeries::accumulate()` makes that decision
                    exactly once per order, because `accepts()` tallies what it refuses. */
                 $money->accumulate($order, $day);
+                /* GAP-1438 residual (ii): one count per order, beside the money tally above. */
+                $itemIntegrity->observe($order);
 
                 $OrderTotalArray[$day][] = 1;
                 $products = OrderProductLines::of($order);
@@ -2142,6 +2171,8 @@ class ReportController extends Controller
                        under-report how much the store sold -- a worse defect than the one
                        `ReportCurrencyNarrowing` fixes. */
                     $money->accumulate($order, $date);
+                    /* GAP-1438 residual (ii): one count per order, beside the money tally above. */
+                    $itemIntegrity->observe($order);
                 }
 
                 /* `$ordersForDate`'s OWN COUNT. The query this replaced carried the identical
@@ -2212,6 +2243,8 @@ class ReportController extends Controller
                    currencies together. `OrderChartMoneySeries::accumulate()` makes that decision
                    exactly once per order, because `accepts()` tallies what it refuses. */
                 $money->accumulate($order, self::monthOf($order->order_date));
+                /* GAP-1438 residual (ii): one count per order, beside the money tally above. */
+                $itemIntegrity->observe($order);
 
                 $OrderTotalArray[self::monthOf($order->order_date)][] = 1;
                 $products = OrderProductLines::of($order);
@@ -2333,6 +2366,8 @@ class ReportController extends Controller
                    currencies together. `OrderChartMoneySeries::accumulate()` makes that decision
                    exactly once per order, because `accepts()` tallies what it refuses. */
                 $money->accumulate($order, $day);
+                /* GAP-1438 residual (ii): one count per order, beside the money tally above. */
+                $itemIntegrity->observe($order);
 
                 $OrderTotalArray[$day][] = 1;
                 $products = OrderProductLines::of($order);
@@ -2404,6 +2439,8 @@ class ReportController extends Controller
              * '' when there is nothing to disclose.
              */
             'moneyNote' => $reportMoney->note(),
+            /* GAP-1438 residual (ii): the item-count disclosure beside the money one, '' when clean. */
+            'itemCountNote' => $itemIntegrity->note(),
             'labels' => $monthList ?? [],
             'grossSeries' => $GrossSaleTotal ?? [],
             'netSeries' => $NetSaleTotal ?? [],
@@ -2428,6 +2465,8 @@ class ReportController extends Controller
            that rule there is. `order_report_export()` and `order_bar_report_export()` append it to
            the disclosure cell they already build from `ReportFigureNote`. */
         $return['currencyNote'] = $reportMoney->note();
+        /* GAP-1438 residual (ii): the export replays this, so the item-count caveat travels with it. */
+        $return['itemCountNote'] = $itemIntegrity->note();
         /* The export replays this, so the ledger figure has to be IN it. Null stays null:
            `salesCollectionTile()` answers null for "the question cannot be asked" -- no
            store chosen, or a window the report cannot express -- and that is not zero.

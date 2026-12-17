@@ -69,17 +69,9 @@ final class OrderProductLines
      */
     public static function of($order): array
     {
-        $raw = is_array($order) || $order instanceof \ArrayAccess
-            ? ($order['product_json'] ?? null)
-            : (is_object($order) ? ($order->product_json ?? null) : null);
+        $decoded = self::decodedListOf($order);
 
-        if (! is_string($raw) || $raw === '') {
-            return [];
-        }
-
-        $decoded = json_decode($raw, true);
-
-        if (! is_array($decoded)) {
+        if ($decoded === null) {
             return [];
         }
 
@@ -92,5 +84,53 @@ final class OrderProductLines
         }
 
         return $lines;
+    }
+
+    /**
+     * The decoded product list when `product_json` holds one, or null when it does not.
+     *
+     * This is the ONE fact that separates "an order with no lines" (a readable `[]`, or a list
+     * whose entries are not line-shaped) from "an order whose lines cannot be read" (SQL NULL, an
+     * empty string, malformed JSON, or valid JSON that decodes to a scalar). `of()` collapses both
+     * to `[]`, which is right for an accumulation loop and wrong for a caller that needs to say how
+     * much of its figure is undefined -- see {@see self::readable()} and
+     * {@see OrderItemCountIntegrity}. Extracted from `of()` rather than copied, so the array
+     * boundary the crash fix drew has exactly one definition and the two readers cannot drift.
+     *
+     * @param  mixed  $order  anything array-accessible or object carrying a `product_json` key
+     * @return array<int|string, mixed>|null  the decoded array (possibly empty), or null when unreadable
+     */
+    public static function decodedListOf($order): ?array
+    {
+        $raw = is_array($order) || $order instanceof \ArrayAccess
+            ? ($order['product_json'] ?? null)
+            : (is_object($order) ? ($order->product_json ?? null) : null);
+
+        if (! is_string($raw) || $raw === '') {
+            return null;
+        }
+
+        $decoded = json_decode($raw, true);
+
+        return is_array($decoded) ? $decoded : null;
+    }
+
+    /**
+     * Whether this order's stored product list could be read at all.
+     *
+     * TRUE when `product_json` decoded to an array -- even an empty one, or one whose entries are
+     * not line-shaped -- because that order's item contribution is then DEFINED (it is zero, or
+     * whatever the handler's `?? 1`/`?? 0` default makes it). FALSE for exactly the set GAP-1438
+     * identified as the undefined figure: the null, the empty string, the malformed blob and the
+     * non-array scalar that used to take a whole report page down. The item-count series counts a
+     * false answer as an order it could not read, the way the money series counts an order it
+     * refused for currency -- so the screen can disclose how much of the count is undefined rather
+     * than silently reading it as zero.
+     *
+     * @param  mixed  $order
+     */
+    public static function readable($order): bool
+    {
+        return self::decodedListOf($order) !== null;
     }
 }

@@ -27,6 +27,13 @@
 --}}
 @php($moneyNote = trim((string) ($moneyNote ?? '')))
 @php($withCurrencyNote = fn (string $hint) => trim($hint.' '.$moneyNote))
+{{-- GAP-1438 residual (ii). THE ITEM-COUNT CAVEAT SITS BESIDE THE ITEM-COUNT TILE, the mirror of
+     the currency disclosure above: a count that silently reads an unreadable order as zero items
+     is the same shape of defect as a money figure that silently excludes a currency. `?? ''` for
+     the same reason the money one has it -- an includer that does not pass it gets the tile exactly
+     as it read before this slice, and the note is '' when every order was readable. --}}
+@php($itemCountNote = trim((string) ($itemCountNote ?? '')))
+@php($withItemCountNote = fn (string $hint) => trim($hint.' '.$itemCountNote))
     <x-ss.stats :label="__('Sales summary')">
         <x-ss.stat :label="__('Order value, including shipping and tax')"
                :value="$currency . (!empty($TotalgrossSale) ? $TotalgrossSale : '0.00')"
@@ -57,7 +64,10 @@
         <x-ss.stat :label="__('Items ordered')"
                :value="number_format((int) ($PurchasedProductItemTotal ?? 0))"
                :period="$periodLabel"
-               :hint="\App\Support\Reports\ReportFigureNote::itemsOrdered()" />
+               {{-- GAP-1438 residual (ii). The item-count caveat is appended to this tile's own
+                    definition, the way `$moneyNote` is appended to each money tile, so the sentence
+                    stands beside the figure it qualifies. --}}
+               :hint="$withItemCountNote(\App\Support\Reports\ReportFigureNote::itemsOrdered())" />
 
         {{-- GAP-217. The only money tile on this card with NO hint at all. Its figure is
              accumulated exactly like the two above it -- `+= (float) $order->delivery_price` off a
