@@ -112,6 +112,86 @@ final class TicketReferenceUniquenessTest extends SecurityTestCase
 
     private ?int $storeId = null;
 
+
+    /**
+     * THE FORMAT CLAIM, ASSERTED AGAINST THE CLOCK THE REFERENCE WAS ACTUALLY DRAWN UNDER.
+     *
+     * `SupportTicket::referencePrefix()` is the wall second, so a prefix sampled on one side of a
+     * draw is a DIFFERENT string from the one the draw used whenever the clock ticks in between —
+     * and the window is as wide as the work sitting between the two reads. Measured 2026-12-17 in
+     * the required Feature gate, where the twelve-iteration instrument below sampled ONCE and then
+     * asserted inside a loop of table probes and inserts: `Failed asserting that
+     * '1797488436-5798AE' starts with "1797488435-"`, a correct product answering a test that had
+     * read the clock a second earlier. Freezing the clock is not available — `referencePrefix()`
+     * calls `time()`, which `Carbon::setTestNow()` does not reach — so the fix cannot be a travel
+     * helper, and widening the assertion to "starts with some digits" would stop asserting the
+     * claim the method name makes.
+     *
+     * So the prefix is read on BOTH sides of the draw and the reference's own clock group must lie
+     * in that closed interval. It does unless the draw itself spanned a whole second, which is a
+     * real fault and fails here loudly rather than silently. Three claims are made where
+     * `assertStringStartsWith()` made one: the reference carries one of the two shapes the
+     * generator can produce, its leading group is a bare integer second (a cast alone would accept
+     * `012` or `17abc`, so it is cast and compared back), and that second is the one the draw ran
+     * in. Nothing here restates `time() . '-'`; the format still has exactly one source.
+     *
+     * THE BOUNDS ARE `time()` AND NOT `referencePrefix()`, WHICH IS THE WHOLE REASON THIS CATCHES
+     * ANYTHING. Measured 2026-12-17 over four mutations of the generator: bounding the interval
+     * with the generator's OWN prefix is tautological, because a format change moves the reference
+     * and both bounds together. `return date('Ymd') . '-';` passed all twelve cases that way — and
+     * so did the `assertStringStartsWith(SupportTicket::referencePrefix(), ...)` this replaced,
+     * which is the same tautology one step shorter. Reading the clock independently refuses it
+     * (`20261217` is not within a second of the test's own reading) while still saying nothing
+     * about the `. '-'` join, so the format itself keeps exactly one source.
+     *
+     * @param int $before `time()`, read immediately BEFORE the draw
+     * @param int $after  `time()`, read immediately AFTER it
+     */
+    private function assertClockLedWithin(
+        string $reference,
+        int $before,
+        int $after,
+        string $message
+    ): void {
+        $groups = explode('-', $reference);
+
+        $this->assertContains(
+            count($groups),
+            [2, 3],
+            $message . sprintf(
+                ' %s is in neither shape the generator can produce: a clock-led group and one'
+                . ' entropy group, or a clock-led group and two of them in the fallback.',
+                $reference
+            )
+        );
+
+        $drawn = (int) $groups[0];
+
+        $this->assertSame(
+            (string) $drawn,
+            $groups[0],
+            $message . sprintf(' Its leading group %s is not a bare integer second.', $groups[0])
+        );
+        $this->assertGreaterThanOrEqual(
+            $before,
+            $drawn,
+            $message . sprintf(
+                ' Its clock group %s is BEFORE the second the draw started in (%d).',
+                $groups[0],
+                $before
+            )
+        );
+        $this->assertLessThanOrEqual(
+            $after,
+            $drawn,
+            $message . sprintf(
+                ' Its clock group %s is AFTER the second the draw finished in (%d).',
+                $groups[0],
+                $after
+            )
+        );
+    }
+
     private function ticket(array $overrides = []): int
     {
         $customerId = $this->shopperId();
@@ -378,11 +458,13 @@ final class TicketReferenceUniquenessTest extends SecurityTestCase
 
         $draws = 0;
 
+        $before = time();
         $reference = SupportTicket::newUniqueReference(4, function () use ($taken, &$draws) {
             $draws++;
 
             return $taken;
         });
+        $after = time();
 
         $this->assertSame(4, $draws, 'the loop is not bounded by its `attempts` argument');
         $this->assertNotSame(
@@ -390,9 +472,10 @@ final class TicketReferenceUniquenessTest extends SecurityTestCase
             $reference,
             'The exhausted helper handed back the duplicate it had just refused four times.'
         );
-        $this->assertStringStartsWith(
-            SupportTicket::referencePrefix(),
+        $this->assertClockLedWithin(
             $reference,
+            $before,
+            $after,
             'The fallback changed the reference format. Every reference already stored and every '
             . 'one already printed on a shopper\'s ticket is clock-led, and a list ordered by it '
             . 'would sort a six-month-old ticket after today\'s.'
@@ -415,23 +498,24 @@ final class TicketReferenceUniquenessTest extends SecurityTestCase
      */
     public function test_a_second_of_exhausted_references_falls_back_rather_than_colliding(): void
     {
-        $prefix = SupportTicket::referencePrefix();
-
         // Stand in for "every draw in this second is taken": the helper's own probe is what we
         // make answer yes, by inserting the exact reference it is about to propose, repeatedly.
         $seen = [];
 
         for ($i = 0; $i < 12; $i++) {
+            $before = time();
             $reference = SupportTicket::newUniqueReference();
+            $after = time();
 
             $this->assertNotContains(
                 $reference,
                 $seen,
                 'the helper proposed a reference it had already proposed in this test'
             );
-            $this->assertStringStartsWith(
-                $prefix,
+            $this->assertClockLedWithin(
                 $reference,
+                $before,
+                $after,
                 'The reference format changed. Every stored reference and every one already '
                 . 'printed on a shopper\'s ticket is in this format, so the generator may add '
                 . 'entropy and must not change the shape.'
