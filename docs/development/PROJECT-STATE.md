@@ -10,8 +10,16 @@
 >
 > ### NEXT EXECUTABLE ACTION (2026-12-17 — EVERY LANE IS IN, AND THE PUSH IS BLOCKED BY GITHUB. Read THIS block first)
 >
-> **Integration head: `claude/admiring-goldberg-74e7u4` @ `84d152ee7`, _NOT pushed_ — the remote tip
-> is still `a5e864f02`, **85 commits** behind (604 files, +47,445 / −6,389).** `git push` is answered **HTTP 403 on both
+> **Integration branch: `claude/admiring-goldberg-74e7u4`, _NOT pushed_ — the remote tip is still
+> `a5e864f02`. Last re-measured at `af2e6f1bd`; `git rev-parse --short HEAD` is the authority for the
+> tip, because the commit that records a head is itself above it.** **THE COMMIT COUNT AND DIFFSTAT ARE DELIBERATELY NOT GIVEN HERE:** this block
+> said **85** when it was written at `84d152ee7`, and the four commits that PUBLISHED it (`893c89ff1`
+> the architecture generator and gate entry, `e8d98f959` the closure documents and final report, then
+> `07f022ec3` and `af2e6f1bd` correcting this very class of figure) each made it wrong again — a figure
+> that counts its own publication is stale the moment it is committed. `git rev-list --count
+> origin/claude/admiring-goldberg-74e7u4..HEAD` and `git diff --shortstat origin/...` are the
+> authority. The gates were measured on `84d152ee7`; the commits above it change only documents and
+> tools, which is why the measurement still describes this head’s code. `git push` is answered **HTTP 403 on both
 > repositories** while every read (`gh api`, `git fetch`, `git ls-remote`) succeeds; ten lanes hit it
 > independently and a retry at a later hour was refused the same way. **This is the first action and
 > it is NOT an engineering one** — a human reconnects GitHub for the organisation
@@ -19,14 +27,21 @@
 > GitHub App is installed on `fullstackfull/syriastore98` **with write permission**. Until then PR
 > #154 shows `a5e864f02` and none of the work below is visible on GitHub. **Nothing was force-pushed
 > and no history was rewritten to work around it.**
-> Flutter: `claude/admiring-goldberg-74e7u4` @ **`086be6e37`, worktree clean but ONE COMMIT UNPUSHED**
-> — `origin/claude/admiring-goldberg-74e7u4` is `7de7448b2`, and the unpushed commit is `GAP-1045`'s
-> client half (the release-notes and my-features screens). `main` is `861085b15`, **two commits
-> behind** HEAD, and the fast-forward is clean (`git merge-base --is-ancestor origin/main HEAD` = YES).
+> Flutter: `claude/admiring-goldberg-74e7u4` @ **`f307771`, worktree clean, FOUR COMMITS UNPUSHED**
+> — `origin/claude/admiring-goldberg-74e7u4` is `7de7448b2`, and the four are `GAP-1045`'s client half
+> (the release-notes and my-features screens), the analyzer-suppression ratchet lowered 43 → 38 to its
+> measured count, the stale-graph stamp, and `GAP-1436` (the graph generator committed and the graph
+> regenerated). `main` is `861085b15`, **FIVE commits behind** HEAD — one more than the branch is
+> unpushed, because `7de7448b2` itself sits above `main` — and the fast-forward is clean
+> (`git merge-base --is-ancestor origin/main HEAD` = YES).
 > **Both Flutter actions — the push and the fast-forward — are left to the owner**, and the push is
 > blocked by the same 403. The branch is the integration candidate; `main` is not a release.
-> **This corrects a draft of this block that said the Flutter branch was pushed and `main` one commit
-> behind: it is one unpushed commit and two behind, re-measured 2026-12-17.**
+> **THE FLUTTER FIGURES HAVE NOW BEEN WRONG THREE TIMES IN THIS BLOCK, EACH TIME BY CONFLATING TWO
+> DIFFERENT REFERENCES.** A draft said the branch was pushed and `main` one commit behind; this block
+> then said one unpushed and two behind, correct for `086be6e37`; it is **four and five** at `f307771`.
+> The 4/5 split is the whole trap — `7de7448b2..HEAD` is 4 and `origin/main..HEAD` is 5, and either
+> number is a true answer to a different question. The Flutter instruction file records the identical
+> hazard about its own graph drift figure: **name the quantity, or quote none.**
 > **This supersedes the `aa909d24a` head in the 2026-12-16 block below.** That block's reasoning about
 > the two human gates still stands unchanged and is still the whole of what holds the Laravel `main`
 > merge.
