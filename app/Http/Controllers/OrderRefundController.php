@@ -986,13 +986,13 @@ class OrderRefundController extends Controller
             $plan = Plan::find(Auth::user()->plan_id);
             $store = Store::find(getCurrentStore());
             /* `GAP-1102`: ORDERED, so this read is deterministic rather than inheriting whatever
-               order the engine happens to return. `RefundPolicy::allows()` pins `orderBy('id')
-               ->last()` and `updateStatus()` writes one row per (store_id, user_id, name), so with
-               two staff of one store an UNORDERED read can pick the other row. NOT a demonstrated
-               defect: measured on SQLite with two such rows, the unordered read and the gate both
-               took the higher id and agreed, so the divergence is engine-dependent rather than
-               reproducible here. The ordering costs nothing and removes the possibility; the
-               shipping box no longer comes from this array at all. */
+               order the engine happens to return, and so it answers with the row
+               `RefundPolicy::allows()` answers with -- `orderBy('id')` then the LAST value for a
+               name. `GAP-1112`/`GAP-1009`: `updateStatus()` keyed its row on
+               (store_id, user_id, name) until 2026-12-16, so two staff of one store made two rows
+               per name; it now resolves the row this read answers with, and the rows it already
+               left behind are not deleted, so the ordering is still load-bearing. See
+               {@see updateStatus()} -- the explanation lives there and is not restated here. */
             $RefundStatus = OrderRefundSetting::where('store_id',$store->id)
                     ->orderBy('id')
                     ->pluck('is_active', 'name')->toArray();
@@ -1098,11 +1098,13 @@ class OrderRefundController extends Controller
                      *
                      * The box used to render on `$RefundStatus['shiping_deduct']`, an Eloquent
                      * `pluck('is_active', 'name')` with NO `ORDER BY`, while the server's gate read
-                     * the same rows raw with `orderBy('id')->last()`. `updateStatus()` writes one
-                     * row per (store_id, user_id, name), so two staff of one store make two rows
+                     * the same rows raw with `orderBy('id')->last()`. `updateStatus()` then keyed
+                     * its row on (store_id, user_id, name), so two staff of one store made two rows
                      * per name and the two reads can pick different ones -- including the direction
                      * that matters since `J1`: the screen renders the box and the server answers
                      * 422, telling a merchant to switch on a setting their own screen shows as on.
+                     * (The writer's half of that is `GAP-1112`, closed 2026-12-16; this paragraph
+                     * describes the state the box was moved for and is left as the record.)
                      *
                      * ONE ANSWER MAKES THE DISAGREEMENT UNEXPRESSIBLE, whatever the row order or
                      * the cache does, which is why this is the fix rather than adding an `ORDER BY`
@@ -1179,6 +1181,93 @@ class OrderRefundController extends Controller
         }
     }
 
+    /**
+     * SAVE THE SETTINGS SCREEN'S REFUND TAB. `GAP-1112` / `GAP-1009`.
+     * =========================================================================================
+     *
+     * THE ROW THIS WRITES IS THE ROW THE READERS READ, and it was not. Every consumer of
+     * `order_refund_settings` keys on **(store_id, name) at the highest id** -- the two gates in
+     * {@see \App\Services\RefundPolicy::allows()} and
+     * {@see \App\Services\RefundPolicy::shippingRefundDisclosure()} by `orderBy('id')->pluck()
+     * ->last()`, and the three screen reads ({@see show()},
+     * {@see \App\Http\Controllers\AccountProfileController::order_refund()} and
+     * `resources/views/setting/refund_setting.blade.php`) by `orderBy('id')->pluck('is_active',
+     * 'name')`, where an array key written twice keeps the value written LAST, which over an
+     * ordered set is the highest id. One tuple, five readers.
+     *
+     * This handler resolved its row on **(store_id, user_id, name)**. So two staff of one store
+     * produced two rows per name, and whoever saved the tab FIRST owned the store's policy for
+     * good: their row has the lower id, every later save of theirs updates that row, and no reader
+     * ever looks at it again.
+     *
+     * **WHY THAT IS NOT A TIDINESS QUESTION ANY MORE.** `require_inspection` WITHHOLDS INVENTORY at
+     * all three restock doors ({@see \App\Services\ReturnInspection::restockEligibility()}), so a
+     * merchant who cannot switch it off has their own returned goods held back indefinitely, with
+     * nothing but a refusal note to show for it. That is `GAP-1009`, raised by the independent
+     * tenancy/authorization review of `GAP-1000`; `GAP-1112` is the same shape recorded against the
+     * writer itself.
+     *
+     * **THE HIGHEST ID, NOT "A ROW KEYED ON (store_id, name)", AND THE DIFFERENCE IS THE WHOLE
+     * REASON NO DATA MIGRATION IS NEEDED.** Keying on the pair alone is ambiguous while duplicates
+     * exist -- `first()` would pick the LOWEST id, i.e. the one row no reader answers with, so a
+     * merchant's save would still be invisible on a store that already holds two. Resolving the
+     * row the readers resolve makes the merchant's own save authoritative immediately, on a store
+     * with duplicates and on one without, and leaves every existing row untouched. A store that has
+     * never been saved by two people gets exactly one row per name from here on.
+     *
+     * **PRE-EXISTING DUPLICATES ARE LEFT IN PLACE, DELIBERATELY.** Deleting or merging them is a
+     * destructive operation on live data and is the owner's, not this handler's; it is recorded as
+     * an owner/production action in `GAP-1112` with the exact statement a human would run. They are
+     * inert: nothing reads a lower-id row, and nothing writes one either once this is in.
+     *
+     * **IT MOVES NO MONEY BY ITSELF.** No stored value changes, no amount changes, and no setting
+     * changes what it MEANS. What changes is which row a merchant's own save lands on -- and only
+     * when a merchant saves. On a store already holding conflicting rows the first save after this
+     * lands on the row the gates read, which is what the screen has been claiming all along.
+     * `shiping_deduct` decides a refund ceiling since the owner's `J1`, so that is stated rather
+     * than implied: honouring the merchant's own save is the point of the control, and no completed
+     * settlement is revisited (`J371` / `J332`).
+     *
+     * **`user_id` NOW RECORDS WHO SAVED THE STORE'S SETTING, not whose setting it is.** The column's
+     * only reader is {@see \App\Services\UserDeletionSafety::CASCADE_DEPENDENCIES}, which counts it
+     * as a cascade foreign key and REFUSES to hard-delete a user who is named on one -- so the row
+     * cannot be destroyed behind the store's back either way. Writing the current saver keeps that
+     * guard pointing at somebody who exists.
+     *
+     * **A PRINCIPAL WITH NO RESOLVABLE STORE IS REFUSED RATHER THAN DEFAULTED**, which is the rule
+     * {@see \App\Http\Controllers\ReturnPolicySettingController::update()} -- the sibling writer in
+     * this same panel -- already states: `store_id` is nullable here, `RefundPolicy` refuses an
+     * empty store outright, and all three Eloquent reads compile `where('store_id', null)` to
+     * `store_id IS NULL`. So a null-store row was a silent no-op for its own author and one
+     * merchant's switches displayed to every principal for whom no store resolves. Measured: a
+     * type-`admin` user with no store at all passes `StoreSettingsAccess::permits()` and reaches
+     * here.
+     *
+     * **ONE RESIDUAL, FOUND BY THE REVIEW PASS ON THIS CHANGE AND NOT CLOSED HERE: TWO SIMULTANEOUS
+     * FIRST SAVES OF ONE STORE CAN STILL CREATE TWO ROWS.** The lookup and the write are not atomic
+     * and `order_refund_settings` carries no unique key on `(store_id, name)` -- measured against the
+     * repository's own migration, which declares an index on `store_id` alone. So if two staff save
+     * the tab at the same moment on a store that holds NO row for a name, both lookups miss and both
+     * `create()`. It is strictly narrower than what this change removed -- before, two staff ALWAYS
+     * produced two rows; now only a race does -- and it degrades to exactly the pre-fix state rather
+     * than to anything new: two rows, the highest id wins, and every reader still agrees with every
+     * other. Closing it needs a unique key on `(store_id, name)`, which is a persistent migration
+     * against live data that already holds duplicates, so it is the OWNER's and is recorded in
+     * `GAP-1112` beside the reconciliation statement rather than taken here. No Feature test in this
+     * repository can show it: SQLite is single-writer (CLAUDE.md §1).
+     *
+     * **WHAT THE SAME PASS MEASURED AND DELIBERATELY DID NOT CHANGE**, so a later reader does not
+     * read silence as absence: the platform operator's `getCurrentStore()` answers **1** -- the
+     * helper's own *"Default store for super admin"* -- so an operator saving this tab writes store
+     * 1's settings, which is pre-existing and true of every sibling settings writer; `$request->all()`
+     * still makes a row out of ANY posted name (a key named `store_id` becomes a setting called
+     * `store_id`, which is junk and not a predicate -- the column is still written from `$storeId`);
+     * and an ARRAY posted as a value answers HTTP 500 having written the names before it in the loop,
+     * because there is no validator and no transaction. All three are reachable only by a holder of
+     * `Manage Setting` for their own store, none moves money, and all three are exactly as they were.
+     *
+     * Driven in both directions by `tests/Feature/Commerce/RefundSettingIsPerStoreTest.php`.
+     */
     public function updateStatus(Request $request)
     {
         // P1-SEC-27 (third review). The refund-policy tab of the Settings screen, which settingForm() refuses to a user without
@@ -1191,24 +1280,42 @@ class OrderRefundController extends Controller
         unset($post['_token']);
         $usr = Auth::user();
         if ($usr) {
-            $id = $usr->id;
+            /* Resolved ONCE, from the principal. Three separate calls read the same answer, and a
+               predicate built from request input would not be a tenant check at all (CLAUDE.md). */
+            $storeId = getCurrentStore();
+
+            if (empty($storeId)) {
+                /* See the method docblock: a row with a null `store_id` is read by no gate and by
+                   every store whose own resolution is null. Refused, not defaulted. */
+                return redirect()->back()->with('error', __('Permission denied.'));
+            }
+
             foreach ($post as $key => $value) {
-                $order_refunds = OrderRefundSetting::where('store_id', getCurrentStore())->where('user_id',$usr->id)->where('name', $key)->first();
+                /* THE ROW EVERY READER ANSWERS WITH: `(store_id, name)` at the HIGHEST id.
+                   `orderByDesc('id')->first()` is the same row as the readers' `orderBy('id')
+                   ->pluck(...)->last()`, asked for directly instead of loading the set. */
+                $order_refunds = OrderRefundSetting::where('store_id', $storeId)
+                    ->where('name', $key)
+                    ->orderByDesc('id')
+                    ->first();
+
                 if ($order_refunds) {
                     $order_refunds->is_active = $value;
                     $order_refunds->user_id = $usr->id;
-                    $order_refunds->store_id = getCurrentStore();
+                    $order_refunds->store_id = $storeId;
                     $order_refunds->save();
-                    $status=true; 
-                }else{
-                    $status = OrderRefundSetting::updateOrCreate(
-                        [
-                            'name' => $key,
-                            'user_id' => $id,
-                            'is_active' => $value,
-                            'store_id' => getCurrentStore(),
-                        ],
-                    );
+                    $status = true;
+                } else {
+                    /* `create()`, not the `updateOrCreate()` this replaces: that call put all four
+                       attributes in the MATCH array, `is_active` included, so it was a
+                       `firstOrCreate` over a tuple no row can match -- the branch above has just
+                       established that this store has no row for this name. */
+                    $status = OrderRefundSetting::create([
+                        'name' => $key,
+                        'user_id' => $usr->id,
+                        'is_active' => $value,
+                        'store_id' => $storeId,
+                    ]);
                 }
             }
             if (isset($status)) {
