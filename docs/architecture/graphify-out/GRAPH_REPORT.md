@@ -5,12 +5,18 @@ the vendored WorkDo eCommerceGo platform.
 
 | | |
 |---|---|
-| **Source commit** | `b74cff460f2ef5d5a35815f03f949106655560c8` |
-| **Branch** | `claude/affectionate-mendel-298yrd` (the PR #144 integration branch, post-L12 consolidation) |
-| **Generated (UTC)** | 2026-12-12 |
-| **Tool / version** | **local static-analysis script v2** — `docs/architecture/tools/` (PHP-tokenizer comment strip + Python graph builder + offline viewer generator) |
+<!-- GENERATED:provenance -->
+| **Source commit** | `84d152ee7bc92946bd98fdb1ec9686e8aaac5fbb` |
+| **Branch** | `claude/admiring-goldberg-74e7u4` |
+| **Generated (UTC)** | 2026-12-17T11:21:04Z |
+| **Tool / version** | local static-analysis script v2 (PHP tokenizer comment-strip + Python graph build); docs/architecture/tools/ -- no network access |
 | **Graph direction** | directed |
 | **Paths** | repo-relative only (no machine prefix anywhere in the artifacts) |
+<!-- /GENERATED:provenance -->
+
+The six rows above are **generated** from `graph.json`’s `meta` by `build-graph.py`;
+everything else in this report is hand-written. The branch they name is the PR #144
+integration branch, post-L12 consolidation.
 
 > **This graph replaces the v1 artifact, whose source commit was `423d4d165` — a WAVE branch that
 > predated the Laravel 12 / PRICE-002 / PRD-002 consolidation.** The 2026-12-12 continuation point
@@ -27,7 +33,8 @@ the vendored WorkDo eCommerceGo platform.
 ## 0. Reproducing it
 
 ```bash
-python3 docs/architecture/tools/build-graph.py .        # writes graph.json
+python3 docs/architecture/tools/build-graph.py .        # writes graph.json AND this
+                                                        # report’s measured sections
 python3 docs/architecture/tools/generate-viewer.py .    # writes graph.html from graph.json
 ```
 
@@ -80,41 +87,54 @@ by one newline per line they spanned, so every surviving statement keeps its rea
 
 ## 2. Counts
 
-**Nodes: 2180 · Edges: 4828 · 719 nodes on a money path**
+<!-- GENERATED:counts -->
+**Nodes: 2247 · Edges: 5000 · 740 nodes on a money path**
 
 ### Nodes by category
 
-| category | n | | category | n |
-|---|---:|---|---|---:|
-| route | 1021 | | console | 21 |
-| support | 336 | | payment | 18 |
-| controller | 233 | | event | 13 |
-| service | 198 | | mail | 11 |
-| model | 127 | | provider | 8 |
-| other | 69 | | policy | 7 |
-| middleware | 56 | | listener | 6 |
-| external_base | 38 | | observer / request | 5 / 5 |
-| | | | masterplan_doc | 4 |
-| | | | notification / rule / scope | 2 / 1 / 1 |
+| category | n | |
+|---|---:|---|
+| `route` | 1038 |  |
+| `support` | 366 |  |
+| `controller` | 243 |  |
+| `service` | 203 |  |
+| `model` | 127 |  |
+| `other` | 69 | a first-party class outside every other category |
+| `middleware` | 58 |  |
+| `external_base` | 38 | a vendor/framework class a first-party class extends |
+| `console` | 22 |  |
+| `payment` | 18 |  |
+| `event` | 13 |  |
+| `mail` | 11 |  |
+| `provider` | 8 |  |
+| `policy` | 7 |  |
+| `listener` | 6 |  |
+| `observer` | 6 |  |
+| `request` | 5 |  |
+| `masterplan_doc` | 4 | a Master Plan document node |
+| `notification` | 2 |  |
+| `rule` | 2 |  |
+| `scope` | 1 |  |
 
-By kind: `route` 1021, `class` 1112, `trait` 20, `interface` 17, `enum` 6, `doc` 4.
+By kind: `class` 1161, `route` 1038, `trait` 20, `interface` 18, `enum` 6, `doc` 4.
 
 ### Edges by type
 
 | type | n | meaning |
 |---|---:|---|
-| `uses` | 2850 | a first-party `use` import resolving to another first-party node |
-| `routes_to` | 931 | route → controller class |
-| `extends` | 490 | class inheritance (incl. 38 external base classes) |
+| `uses` | 2981 | a first-party `use` import resolving to another first-party node |
+| `routes_to` | 957 | route → controller class |
+| `extends` | 503 | class inheritance (incl. 38 external base classes) |
 | `has_middleware` | 409 | route → middleware class, resolved through `bootstrap/app.php`'s alias map (16 aliases) |
 | `relationship` | 109 | Eloquent `hasMany` / `belongsTo` / `morphTo` / … |
-| `implements` | 32 | interface implementation |
+| `implements` | 34 | interface implementation |
 | `policy_for` | 7 | policy class → the model it governs |
 
 ### Routes
 
-1027 route declarations parsed: **937** bind a controller, **498** carry a name, **222** attach a
+1053 route declarations parsed: **963** bind a controller, **499** carry a name, **222** attach a
 resolvable middleware alias, **4** are closures.
+<!-- /GENERATED:counts -->
 
 ---
 
@@ -122,11 +142,11 @@ resolvable middleware alias, **4** are closures.
 
 Read by **letting PHP evaluate `config/tenancy.php`**, not by regexing it:
 
+<!-- GENERATED:tenancy -->
 - `null_tenant` = **`open`** — when no tenant resolves the global scope adds **no predicate**.
 - `enforcement_enabled` = **true**
-- `scoped_models` (**11**): `Cart`, `Customer`, `DeliveryBoy`, `FlashSaleCondition`, `Menu`,
-  `NotifyUser`, `OrderNote`, `OrderRefund`, `SupportConversion`, `SupportTicket`,
-  `ThemeCustomizeOrder`.
+- `scoped_models` (**11**): `Cart`, `Customer`, `DeliveryBoy`, `FlashSaleCondition`, `Menu`, `NotifyUser`, `OrderNote`, `OrderRefund`, `SupportConversion`, `SupportTicket`, `ThemeCustomizeOrder`.
+<!-- /GENERATED:tenancy -->
 
 **`Order`, `Product`, `Category` and `Store` are NOT scoped** — they are absent from that list, so
 `StoreScope::isActiveFor()` short-circuits and they add no predicate for *any* principal.
@@ -139,27 +159,32 @@ Read by **letting PHP evaluate `config/tenancy.php`**, not by regexing it:
 > which models are really scoped, and a graph quietly saying "six" would have been believed. The
 > same fix was applied to the middleware alias map, which is now read from comment-stripped source.
 
-**78 of the 127 nodes in `app/Models/` are `Cachable`** (`meta` per-node flag `cached`), matching
-CLAUDE.md's independently-asserted figure of 78.
+<!-- GENERATED:cached -->
+**78 of the 127 nodes in `app/Models/` are `Cachable`** (`meta` per-node flag `cached`), cross-checked against the figure CLAUDE.md asserts independently.
+<!-- /GENERATED:cached -->
 
 ---
 
 ## 4. Highest-degree nodes (where the architecture concentrates)
 
+<!-- GENERATED:degree -->
 | node | category | degree |
 |---|---|---:|
-| `Illuminate\Database\Eloquent\Model` | external_base | 249 |
-| `App\Http\Controllers\Controller` | controller | 246 |
-| `App\Http\Middleware\CustomAuth` | middleware | **192** |
-| `App\Models\User` | model | 179 |
+| `App\Http\Controllers\Controller` | controller | 264 |
+| `Illuminate\Database\Eloquent\Model` | external_base | 250 |
+| `App\Http\Middleware\CustomAuth` | middleware | 192 |
+| `App\Models\User` | model | 192 |
 | `App\Http\Controllers\Api\DashboardController` | controller | 155 |
 | `App\Http\Controllers\Api\ApiController` | controller | 119 |
 | `App\Http\Middleware\AdminApiLog` | middleware | 115 |
-| `App\Models\Store` | model | 110 |
-| `App\Models\Product` | model | 105 |
-| `App\Models\Order` / `App\Models\Plan` | model | 90 / 90 |
+| `App\Models\Store` | model | 114 |
+| `App\Models\Product` | model | 109 |
+| `App\Models\Order` | model | 90 |
+| `App\Models\Plan` | model | 90 |
+<!-- /GENERATED:degree -->
 
-`CustomAuth` at degree 192 is the single most load-bearing authorization node in the system, and is
+`CustomAuth` — at the degree the table above measures — is the single most load-bearing
+authorization node in the system, and is
 the middleware whose token-to-guard behaviour CLAUDE.md names as the most productive defect shape in
 the codebase (a merchant's or driver's token passes it while `auth('customers')` stays null). The
 graph makes its reach visible; it does not make it safe.
