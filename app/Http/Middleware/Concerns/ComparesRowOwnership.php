@@ -85,6 +85,46 @@ trait ComparesRowOwnership
     }
 
     /**
+     * Fetch ONE named column of a row, or a sentinel saying why it could not be read.
+     *
+     * THE SIBLING OF `readRowStore()` BELOW, AND IT LIVES HERE FOR THE REASON THAT METHOD DOES:
+     * the raw read stays in the one place the inventories already watch. A guard that needs a
+     * column other than `store_id` -- `AuctionOrderStatusTransitionGuard` needs
+     * `auction_product_orders.delivered_status`, because the transition rule is about the state
+     * the row is LEAVING -- would otherwise grow its own `DB::table()` statement, and a second
+     * copy of a raw read is the same hazard as a second copy of a figure. Two inventories key on
+     * this file (`OwnedPathRawQueryInventoryTest` by statement fragment and count,
+     * `RawQueryTenancyInventoryTest` by per-directory total), so a reader auditing the raw surface
+     * finds every middleware read in one place rather than one per guard.
+     *
+     * THE THREE ANSWERS ARE THE SAME THREE, deliberately: 'unreadable table' fails CLOSED at the
+     * caller for the reason `readRowStore()` records in full (a module's tables are absent until
+     * the module is enabled, and a QueryException raised past a guard reaches the unguarded
+     * handler); 'no row' is the caller's to decide, because a guard over a business rule has
+     * nothing to judge while a guard over ownership has everything; and 'ok' carries the column's
+     * RAW value, uncast. Raw because the one caller compares it through
+     * `FulfilmentStateMachine::stateOf()`, which is deliberately specific about `null`, `''` and a
+     * non-numeric string -- an `(int)` here would answer Pending for all three and that is a
+     * different question than the vendored writer's own comparisons ask.
+     *
+     * @return array{0: string, 1: mixed} ['ok'|'unreadable table'|'no row', value|null]
+     */
+    protected function readRowColumn(string $table, int $id, string $column): array
+    {
+        try {
+            $row = DB::table($table)->where('id', $id)->first([$column]);
+        } catch (\Throwable $e) {
+            return ['unreadable table', null];
+        }
+
+        if ($row === null) {
+            return ['no row', null];
+        }
+
+        return ['ok', $row->{$column} ?? null];
+    }
+
+    /**
      * Fetch the row's `store_id`, or a sentinel saying why it could not be compared.
      *
      * @return array{0: string, 1: int|null} ['ok'|'unreadable table'|'no row', store_id|null]
