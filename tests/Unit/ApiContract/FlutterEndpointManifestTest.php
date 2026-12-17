@@ -108,7 +108,7 @@ class FlutterEndpointManifestTest extends TestCase
     public function test_the_endpoint_count_is_the_measured_one(): void
     {
         $this->assertCount(
-            117,
+            119,
             $this->manifest()['endpoints'],
             /*
              * 92 -> 94 on 2026-11-27 [SUPPORT-002], and it was a REGENERATION rather than an
@@ -457,6 +457,25 @@ class FlutterEndpointManifestTest extends TestCase
              * `ContractChecker::resolve()` never sees -- the candidates/total/sending envelope, the
              * no-money guarantee and the never-401 refusal are pinned by
              * `RecoveryQueueApiContractTest` instead.
+             *
+             * 117 -> 119 on 2026-12-17 [`SAAS-001`], and a REGENERATION rather than an edit:
+             * `php tests/Support/ApiContract/bin/generate-manifests.php --app-repo=<repo B>`
+             * against repo B on `claude/admiring-goldberg-74e7u4`.
+             *
+             * THE DELTA, TWO additions in one slice, both GET:
+             *     subscriptionInvoicesUrl   /subscription-invoices   (the account's issued invoices)
+             *     subscriptionInvoiceUrl    /subscription-invoice    (one invoice in full, ?number=)
+             *
+             * `server-api-routes.json` MOVES WITH THIS ONE -- 240 -> 242 -- a new SURFACE, the
+             * admin-API twin of the web billing screen's invoice list and single-invoice view, not a
+             * new caller: `routes/api.php` gains its first two subscription-invoice routes. A
+             * merchant holding only repo B could not see what they had paid for their plan.
+             *
+             * NOT PARAMETERISED, so the parameterised count stays at FOUR. `lang` rides the query and
+             * the single door's `number` is an inline `?number=` fragment, which
+             * `ContractChecker::resolve()` never sees -- the list/single envelopes, the money-IS-
+             * present guarantee (an invoice is a statement, quoted as a two-place string) and the
+             * never-401 refusal are pinned by `Saas001SubscriptionInvoicesApiContractTest` instead.
              */
             'flutter-endpoints.json no longer holds the expected number of endpoints. That is not automatically '
             . 'wrong -- repo B may legitimately have added or removed one -- but it must be a '
@@ -477,7 +496,7 @@ class FlutterEndpointManifestTest extends TestCase
         $hash = hash('sha256', json_encode($actual, JSON_UNESCAPED_SLASHES));
 
         $this->assertSame(
-            '0bb7b69deeea936d6076862abb5e2c010c89aee7c269ae888e815761263be07b',
+            '73dc3b5ffe82f41b79d174aeffc16ac552c2fdce2a4875312f266c19625905d9',
             $hash,
             "The committed field-to-path map has changed.\n\n"
             . "If you regenerated from repo B, this is expected: recompute the hash with\n"

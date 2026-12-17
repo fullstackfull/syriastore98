@@ -983,6 +983,61 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . 'body by the contract suite. READ ONLY; every refusal is `status: 0` at HTTP 200 '
                 . 'and anything but 401.',
         ],
+        'subscription-invoices' => [
+            'file' => 'tests/Feature/Security/SubscriptionInvoiceApiDoorTest.php',
+            'class' => \Tests\Feature\Security\SubscriptionInvoiceApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_plan_is_refused',
+            'owner' => 'test_the_owning_merchant_lists_their_own_invoices',
+            'tenancy' => 'test_a_foreign_merchant_lists_only_their_own_invoices',
+            'reason' => '2026-12-17. `SAAS-001`\'s READ (list) -- the account\'s own subscription '
+                . 'invoices, the admin-API twin of the web billing screen '
+                . '(`SubscriptionController::index`), onto the SAME immutable repository '
+                . '`SubscriptionInvoices::forMerchant()`. Added long after the four censuses were '
+                . 'written, which is why it lands here. USER/OWNER-anchored, NOT store-anchored: the '
+                . 'subject is the tenant ROOT via `User::creatorId()`, and the owner `user_id` '
+                . 'predicate lives INSIDE the service (not optional, not defaulted), which is the '
+                . 'whole tenancy control because `plan_invoices` has no global scope. The gate is '
+                . 'operator-first, then the seeded `Manage Plan` -- the SAME name the web screen and '
+                . 'the plan catalogue require; no new name. The verdict leg is an unpermissioned '
+                . 'staff member of the owning store (refused `not_authorised`, no invoices leaked); '
+                . 'the owner leg lists the merchant\'s own two invoices newest-issued-first, so the '
+                . 'read is proved to return rows; the tenancy leg is another tenant\'s merchant with '
+                . 'a valid `web` token reading THEIR OWN empty set, never this merchant\'s, because '
+                . 'the owner predicate is keyed on the principal\'s tenant root. Beyond the three: a '
+                . 'staff member HOLDING `Manage Plan` reads their MERCHANT\'s invoices (subject is the '
+                . 'tenant root, not the actor); the operator lists their own empty set, matching the '
+                . 'web index; a shopper\'s and a driver\'s token each pass `custom.auth` and are '
+                . 'refused by `instanceof User` on the named `web` guard; and a GET writes NOTHING -- '
+                . '`issueMissing: false`, asserted by seeding an uninvoiced `plan_orders` row and '
+                . 'proving `plan_invoices` stays empty, because a read must not mint a financial '
+                . 'document. Money is MEANT to travel here (an invoice is a statement), quoted to two '
+                . 'exact places as a string and reaching only the owner. READ ONLY; every refusal is '
+                . '`status: 0` at HTTP 200 and anything but 401.',
+        ],
+        'subscription-invoice' => [
+            'file' => 'tests/Feature/Security/SubscriptionInvoiceApiDoorTest.php',
+            'class' => \Tests\Feature\Security\SubscriptionInvoiceApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_plan_is_refused_on_the_single_door',
+            'owner' => 'test_the_owning_merchant_opens_one_invoice_in_full',
+            'tenancy' => 'test_a_foreign_merchant_cannot_open_this_merchants_invoice',
+            'reason' => '2026-12-17. `SAAS-001`\'s READ (one invoice in full) -- the admin-API twin '
+                . 'of the web `SubscriptionController::invoice()`, onto `SubscriptionInvoices::find()`, '
+                . 'the number in the QUERY STRING (`?number=`) like every admin-API identifier rather '
+                . 'than a `{number}` path segment that could collide with a store `{slug}/` pattern or '
+                . 'need slash-encoding. The gate is operator-first then `Manage Plan`, as the list '
+                . 'door. The verdict leg is an unpermissioned staff member refused `not_authorised`; '
+                . 'the owner leg opens the merchant\'s own invoice and reads the full row (issuer '
+                . 'identity, tax note, merchant snapshot) the list row omits; the tenancy leg is a '
+                . 'foreign merchant naming THIS merchant\'s real number and getting `not_found` -- the '
+                . 'service\'s owner predicate answers null for a number outside the caller\'s account, '
+                . 'and the door reports not-found rather than leaking that the document exists. Beyond '
+                . 'the three: the OPERATOR is REFUSED here (`operator_use_store_360`) exactly as the '
+                . 'web `invoice()` refuses, because `creatorId()` resolves an operator to their own '
+                . 'row and a null read would otherwise look like "no such invoice" -- the operator '
+                . 'reads a merchant invoice through Store 360; a missing or unknown number is '
+                . '`not_found`. READ ONLY; every refusal is `status: 0` at HTTP 200 and anything but '
+                . '401.',
+        ],
     ];
 
     /* --------------------------------------------------------------------------------------- */

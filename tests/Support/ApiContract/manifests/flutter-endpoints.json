@@ -587,6 +587,16 @@
             "field": "recoveryQueueUrl",
             "path": "/recovery-queue",
             "commented": false
+        },
+        {
+            "field": "subscriptionInvoicesUrl",
+            "path": "/subscription-invoices",
+            "commented": false
+        },
+        {
+            "field": "subscriptionInvoiceUrl",
+            "path": "/subscription-invoice",
+            "commented": false
         }
     ],
     "fragments": [

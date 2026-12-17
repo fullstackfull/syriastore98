@@ -1149,6 +1149,21 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
     Route::get('recovery-queue', [\App\Http\Controllers\Api\RecoveryQueueApiController::class, 'index'])
         ->middleware(['custom.auth', 'AdminApiLog']);
 
+    /*
+     * SAAS-001 — the merchant's own subscription invoices, read-only, mirroring the web billing
+     * screen (`routes/web.php` `GET subscription` list and `GET subscription/invoice/{number}`).
+     * Two GET doors, identifier in the QUERY STRING (`subscription-invoice?number=`) like the rest
+     * of the admin API, so no `{number}` path segment can collide with a store `{slug}/` pattern or
+     * need slash-encoding. A GET writes nothing (`issueMissing: false`); the figures are read
+     * verbatim from `SubscriptionInvoices` with its owner predicate intact. Neither URI is shared
+     * with any other admin route. See {@see \App\Http\Controllers\Api\SubscriptionInvoiceApiController}.
+     */
+    Route::get('subscription-invoices', [\App\Http\Controllers\Api\SubscriptionInvoiceApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    Route::get('subscription-invoice', [\App\Http\Controllers\Api\SubscriptionInvoiceApiController::class, 'show'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
 });
 
 
