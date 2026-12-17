@@ -444,7 +444,7 @@ reorder.
 
 `POST products/sku_combination` has **no caller anywhere** (0 hits across `resources/`, `public/`,
 `packages/`) **and its view does not exist** in the repository, so it would answer HTTP 500 rather
-than a fragment if anything called it. This corrects the record at `routes/web.php:1016-1029`, which
+than a fragment if anything called it. This corrects the record in `routes/web.php`'s `P1-INV-10 (b)` comment -- the block opening "`PUT products/sku_combination/edit` IS GONE", cited by its opening words rather than by a line number, which has already outrun this comment twice, which
 kept the route on the stated grounds that "its method exists, so it does not 500" — the method does,
 its view does not.
 

@@ -2,7 +2,8 @@
 
 namespace Tests\Feature\Security;
 
-use Tests\TestCase;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Support\ScansPhpMethods;
 
 /**
  * A REGISTERED MERCHANT ROUTE WHOSE VIEW DOES NOT EXIST, pinned so it cannot rot into folklore.
@@ -100,8 +101,11 @@ use Tests\TestCase;
  * a Blade file for an endpoint nothing calls would be building a feature, not fixing a defect;
  * deleting the route is the P1-INV-10 decision reopened. Both are owner-scope.
  */
-class KnownUnrenderableRoutesTest extends TestCase
+class KnownUnrenderableRoutesTest extends SecurityTestCase
 {
+    use RefreshDatabase;
+    use ScansPhpMethods;
+
     public function test_the_currency_rates_index_route_is_still_the_known_broken_one(): void
     {
         $this->assertFalse(
@@ -181,6 +185,132 @@ class KnownUnrenderableRoutesTest extends TestCase
         $this->assertSame(
             'App\Http\Controllers\ProductController@sku_combination',
             $routes->first()->getActionName()
+        );
+    }
+    /**
+     * THE THIRD MEMBER, DRIVEN. `GAP-318`'s own claim, re-measured 2026-12-16 inside the suite.
+     *
+     * Until now the third member was pinned by `view()->exists()` alone -- a PROXY for the defect,
+     * and one that cannot tell a route that 500s from a route whose action refuses before the view
+     * is ever resolved. That distinction is not academic here: the census this finding came out of
+     * (`GAP-298`) had to discard **8** of its 48 resolver-confirmed-absent views for exactly that
+     * reason, the action answering `redirect()->back()` or the module gate's `/dashboard` first, so
+     * no 500 ever happens. Nothing in the suite had driven this one.
+     *
+     * MEASURED, as a provisioned merchant holding NO granted permission:
+     *
+     *     POST /products/sku_combination  (choice_no + choice_options_1 + price + sku + stock)
+     *         -> HTTP 500, InvalidArgumentException: View [product.sku_combinations] not found.
+     *     POST /products/sku_combination  (EMPTY body)
+     *         -> HTTP 500, the same exception
+     *
+     * So the route is REACHED to fail: `['auth', 'xss', 'setlocate', 'verified']` admits a
+     * signed-in verified merchant, the handler runs to its last statement, and the absent view is
+     * where it dies. The empty-body drive is the half that matters for the remedy -- no request
+     * shape avoids it, so this is not a validation artefact that a caller could dodge.
+     *
+     * AND ONE MEASUREMENT THE ROW DID NOT CARRY, which is the useful part for whoever takes the
+     * decision. With a one-line stub at `resources/views/product/sku_combinations.blade.php` the
+     * same POST answers **HTTP 200** and renders it -- measured, then the stub removed. **The
+     * missing view is therefore the WHOLE of the refusal on this route**, which is the shape
+     * `GAP-268` records for `ManagePartialPayments`. `sku_combination()` names `isAbleTo` nowhere,
+     * while all four of its siblings carry a limb (`file_delete`, `product_attribute_delete` and
+     * `attribute_combination_edit` got theirs in `P1-INV-10 (e)`, `attribute_combination_data` in
+     * `F175`). It reads and writes no model and touches no store, so this is a GATING fact and not
+     * a tenancy one -- nothing is exposed today -- but it means the "write the view" remedy
+     * publishes an ungated merchant POST unless a limb is added in the same change.
+     *
+     * NOT A 500-IS-FINE ASSERTION. It is the same false direction as the two cases above: the 500
+     * is the finding, and whoever fixes it is told to come and delete this.
+     */
+    public function test_the_sku_combination_route_is_reached_and_answers_500_to_do_it(): void
+    {
+        [$merchant] = $this->makeTenant();
+
+        $response = $this->actingAs($merchant)->post('/products/sku_combination', [
+            'choice_no' => [1],
+            'choice_options_1' => ['Red,Blue'],
+            'price' => '10',
+            'sku' => 'SKU-1',
+            'product_stock' => '5',
+        ]);
+
+        /* THE REASON FIRST, THEN THE STATUS. A 500 from some other cause and a 500 from the absent
+           view are the same status and different facts, and CLAUDE.md records a refusal assertion
+           keyed on a status photographing the wrong one. */
+        $this->assertInstanceOf(
+            \InvalidArgumentException::class,
+            $response->exception,
+            'POST /products/sku_combination no longer dies on an InvalidArgumentException. If it '
+            . 'now succeeds, `GAP-318` is CLOSED: delete this case, the two below it, and correct '
+            . 'the register row. If it dies some other way, the finding has CHANGED and the row '
+            . 'must be re-measured rather than left reading as this one.'
+        );
+
+        $this->assertSame(
+            'View [product.sku_combinations] not found.',
+            $response->exception->getMessage(),
+            'the exception is no longer the absent view, so this case is pinning something else.'
+        );
+
+        $this->assertSame(500, $response->getStatusCode());
+
+        /* NO REQUEST SHAPE AVOIDS IT. The handler validates nothing, so an empty body reaches the
+           same last statement -- which is what makes "write the view" the whole of the remedy. */
+        $empty = $this->actingAs($merchant)->post('/products/sku_combination', []);
+
+        $this->assertInstanceOf(\InvalidArgumentException::class, $empty->exception);
+        $this->assertSame('View [product.sku_combinations] not found.', $empty->exception->getMessage());
+        $this->assertSame(500, $empty->getStatusCode());
+    }
+
+    /**
+     * PREMISE: THE HANDLER STILL NAMES THE VIEW THAT IS ABSENT, so the case above cannot pass for
+     * the wrong reason and `view()->exists()` above cannot pin nothing.
+     *
+     * The hole this closes is specific. `test_the_sku_combination_route_is_still_the_third_known_
+     * broken_one` asks only whether `product.sku_combinations` exists. Repoint `sku_combination()`
+     * at a view that DOES exist and the finding is resolved while that assertion stays green for
+     * ever -- an OPEN register row with nothing left under it, which is the stale-OPEN habit the
+     * register's own `GAP-1409` records ("STATED THE OPPOSITE FOR SEVEN DAYS").
+     *
+     * Read through the tokeniser rather than with a regex, and scoped to the one method: this
+     * file's own docblock quotes the view name four times, and `ProductController` discusses it in
+     * comments of its own. A whole-file `assertStringContainsString` would be satisfied by prose
+     * about the thing it measures, which CLAUDE.md records happening eight times.
+     */
+    public function test_premise_the_handler_still_renders_the_view_that_does_not_exist(): void
+    {
+        $bodies = [];
+
+        foreach ($this->methodsIn('app/Http/Controllers/ProductController.php') as $method) {
+            $bodies[$method['name']] = $method['body'];
+        }
+
+        $this->assertArrayHasKey(
+            'sku_combination',
+            $bodies,
+            '`ProductController::sku_combination()` is gone. If the route went with it, `GAP-318` '
+            . 'is CLOSED by withdrawal -- the remedy its register row and '
+            . 'docs/development/phase-2.5/PHASE-2.5-ENGINEERING-CLOSURE-REPORT.md §7 both reserve '
+            . 'to the owner -- so delete this case and the two above it and record the decision.'
+        );
+
+        $this->assertStringContainsString(
+            "view('product.sku_combinations'",
+            $bodies['sku_combination'],
+            '`sku_combination()` no longer renders `product.sku_combinations`. Whatever it renders '
+            . 'now, `GAP-318` as written is no longer the finding: re-measure the row.'
+        );
+
+        /* The gating fact, asserted so it cannot decay into the docblock's word. A limb appearing
+           here is a TIGHTENING, not a regression -- and the row still has to say so. */
+        $this->assertStringNotContainsString(
+            'isAbleTo',
+            $bodies['sku_combination'],
+            '`sku_combination()` has acquired a permission limb. That is an improvement and not a '
+            . 'failure of the product: re-measure `GAP-318` (the "write the view publishes an '
+            . 'ungated POST" condition no longer holds) and delete this assertion.'
         );
     }
 }

@@ -5724,8 +5724,18 @@ whether these locales should be offered in the first place.
   Japanese `順番` ("one's turn in a queue"), Russian `Порядок`, Chinese `顺序`. **Arabic, Danish and
   Italian are correct**, which is what makes it a defect rather than a limitation of the languages.
 - Separately, first-party strings with no entry in `en.json` or `ar.json` at all render **English on
-  the Arabic page** (`GAP-642`). **That population was measured at 251 when this entry was written,
-  and 16 of them were closed on 2026-12-02** — the fourteen exchange messages in `OrderController`
+  the Arabic page** (`GAP-642`). **THAT HALF IS NOW CLOSED AND WAS NEVER THE SIZE THIS ENTRY SAID.**
+  Re-censused 2026-12-16 over `app/**`, `resources/views/**` and `themes/**`: **31 live gaps, not
+  251** — the `app/` half had gone 211 -> 0 and the view half 40 -> 31 in the fortnight between, in
+  OPPOSITE directions. Six of the 31 were a call site asking for a key one trailing space longer, or
+  one misspelling, of a key both files already carried, so the Arabic existed and only the call site
+  was wrong; **24 strings were genuinely absent and are now written into both catalogues by hand**,
+  each term counted against the existing Arabic. So this bullet's share of the decision below is
+  **discharged, at 24 strings rather than 251**, and it is ratcheted whole-tree by
+  `Tests\Unit\Localisation\FirstPartyKeysAreDeclaredInBothFilesTest`. The figure that reached this
+  entry was wrong by a factor of eight, which is the strongest argument in this document for its own
+  next sentence. **For the record of what it replaced: that population was measured at 251 when this
+  entry was written, and 16 of them were closed on 2026-12-02** — the fourteen exchange messages in `OrderController`
   and the two inspection-setting strings, each written into BOTH catalogues with its terminology
   counted against the existing Arabic rather than chosen. **The figure is deliberately not restated
   here, because nothing asserts it and a duplicated figure is only safe if something checks it** —
@@ -5751,9 +5761,11 @@ standing rule is that a plausible-looking wrong word is worse than a known gap.
 **The options.**
 
 1. **Commission a native-speaker review per locale** for the ~60 remaining control labels
-   (`GAP-640`, `GAP-641`, `GAP-643`, `GAP-644`, `GAP-647`, `GAP-648`) and the 251 untranslated strings
-   (`GAP-642`). Highest cost, keeps all 16 languages, and is the only option that makes the switcher's
-   offer true.
+   (`GAP-640`, `GAP-641`, `GAP-643`, `GAP-644`, `GAP-647`, `GAP-648`). **`GAP-642` IS NO LONGER PART
+   OF THIS OPTION'S COST** — the "251 untranslated strings" it used to name here were re-measured at
+   31 and closed on 2026-12-16, which is the duplicated figure this entry's own bullet above says is
+   only safe if something checks it, arriving in the option list four paragraphs below the warning.
+   Highest cost, keeps all 16 languages, and is the only option that makes the switcher's offer true.
 2. **Ship fewer languages well.** Reduce `language.json` to Arabic and English — both maintained and
    both verified — plus any locale you have a real market for, and commission only those. The removed
    files can stay on disk; a locale absent from `language.json` is simply not offered.

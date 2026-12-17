@@ -30,9 +30,7 @@
                                 <div class="row">
                                     <div class="col-md-6 col-12 ">
                                         <h3 class="check-head">{{ __('New Customer?') }}</h3>
-                                        <p>{{ __('By creating an account you will be able to shop faster, be up to date on an
-                                                                                                                                                                                                        order status,
-                                                                                                                                                                                                        and keep track of the orders you have previously made.') }}
+                                        <p>{{ __('By creating an account you will be able to shop faster, be up to date on an order status, and keep track of the orders you have previously made.') }}
                                         </p>
                                         <div class="btn-flex d-flex align-items-center">
                                             <a href="{{ route('customer.register', $store->slug) }}" class="btn  reg-btn">

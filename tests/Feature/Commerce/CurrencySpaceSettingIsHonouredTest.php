@@ -45,16 +45,23 @@ use Tests\Support\StripsSourceComments;
  *   | formatter | its second argument | settings it reads | `withoutspace` before the fix |
  *   |---|---|---|---|
  *   | `currency_format_with_sym` | `$store_id` | **the STORE's** (`getAdminAllSetting`) | `'$ 1,234.50 '` — **the live merchant defect** |
- *   | `default_currency_format_with_sym` | `$store_id`, **and it is ignored** | **the OPERATOR's** (`getSuperAdminAllSetting`, which takes NO arguments) | `'$1,234.50'` — correct only because the operator has no row; the expression is **latent** |
+ *   | `default_currency_format_with_sym` | `$store_id`, **ignored until GAP-529 closed, honoured now** | **the OPERATOR's** with no store id; **the NAMED STORE's** with one (`getAdminAllSetting`) | `'$1,234.50'` — correct only because the operator has no row; the expression was **latent** |
  *   | `order_currency_format_with_sym` | `$order_id`, **not a store** | the ORDER's store | `'1234.5'` for a store id — it found no order and returned the price unformatted |
  *
  * So the "three must agree" assertion was comparing a function called wrongly against two with
  * different sources, and would have been satisfied or broken for reasons that are not this defect.
  * Each is now driven THROUGH ITS OWN DOOR: the store formatter with a store, the operator formatter
  * with an operator-level row, and the order formatter with a real order. **That `default_currency_
- * format_with_sym` takes a `$store_id` it never uses is a second finding, raised as `GAP-529`
+ * format_with_sym` took a `$store_id` it never used was a second finding, raised as `GAP-529`
  * rather than fixed here** — changing which settings a money formatter reads is not a precedence
  * repair.
+ *
+ * **GAP-529 IS NOW CLOSED, AND THE ROW ABOVE IS CORRECTED RATHER THAN DELETED.** The store limb
+ * calls `getAdminAllSetting(null, $store_id)`, so a named store really is formatted with its own
+ * settings and the two store-capable formatters agree. The `withoutspace` column is a reading of
+ * the pre-fix tree and is kept as the record of what the defect looked like; the second column is
+ * a reading of the code and had to move with it. Nothing in THIS file's assertions changed: it
+ * drives the operator formatter with no store id, which is the limb GAP-529 left alone.
  *
  * ------------------------------------------------------------------------------------------------
  * **WHY THIS IS A DEFECT FIX AND NOT A CHANGE TO WHAT A STORE RENDERS.** Every row of the table

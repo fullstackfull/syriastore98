@@ -75,7 +75,7 @@
             </button>
             <div class="mt-3 text-center">
                 <a class="underline text-gray-600 hover:text-gray-900" href="{{ route('login') }}">
-                    {{ __('Back to ') }} <span class="text-primary"> {{ __('Login') }}</span>
+                    {{ __('Back to') }} <span class="text-primary"> {{ __('Login') }}</span>
                 </a>
             </div>
         </form>

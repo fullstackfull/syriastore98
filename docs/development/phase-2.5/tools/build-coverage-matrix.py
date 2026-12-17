@@ -1807,7 +1807,10 @@ OUT_OF_SCOPE = {
         "`return view('product.sku_combinations')`, and `View::exists('product.sku_combinations')` "
         'is FALSE -- `find . -name "sku_combination*"` finds only `sku_combinations_edit.blade.php`. '
         'So the route would answer HTTP 500, not a fragment, if anything did call it. '
-        'THE RECORD AT routes/web.php:1016-1029 IS CORRECTED BY THIS: it kept the route on the '
+        'THE RECORD IN `routes/web.php`\'s `P1-INV-10 (b)` comment -- the block opening '
+        '"`PUT products/sku_combination/edit` IS GONE", cited by its opening words '
+        'rather than by a line number, which has already outrun this comment twice -- '
+        'IS CORRECTED BY THIS: it kept the route on the '
         'stated grounds that "its method exists, so it does not 500". The method does exist; its '
         'VIEW does not, so it 500s for the other reason. That note was written while removing the '
         'PUT sibling, whose method was missing and whose view is the one that survives -- a crossed '
