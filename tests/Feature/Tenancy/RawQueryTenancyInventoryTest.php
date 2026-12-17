@@ -1858,7 +1858,21 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            (`helpdesk_statuses`, `helpdesk_categories`) have no model in `scoped_models`, so
            Eloquent would add no predicate either, and a model read inside a middleware would be
            served from the model cache. MEASURED, not summed. */
-        $this->assertSame(['app' => 590, 'packages' => 45], $perDir,
+        /*          590 -> 591 in app/ on 2026-12-17 [`GAP-322`]: ONE `DB::table($table)` statement,
+           in `App\Http\Middleware\Concerns\ComparesRowOwnership::readRowColumn()`, the sibling of
+           `readRowStore()` directly below it. It reads ONE NAMED COLUMN of one row by primary key
+           for `AuctionOrderStatusTransitionGuard`, which needs
+           `auction_product_orders.delivered_status` -- the state a transition would be LEAVING --
+           and not `store_id`. It carries NO tenant predicate ON PURPOSE and the reason is the
+           guard's registration order: `ModuleOrderMutationGuard` answers *whose row is this* for
+           the same uri and is registered BEFORE it, so by the time this read happens the caller is
+           already entitled to the row. That ordering is asserted, and the case that claims to
+           assert it had to be rewritten to actually do so -- see
+           `AuctionOrderStatusTransitionTest::test_another_tenants_auction_order_is_still_refused_by_the_order_guard`.
+           The read is in the TRAIT rather than in the guard so that the raw surface stays in the
+           one place this census and `OwnedPathRawQueryInventoryTest` both watch; a per-guard copy
+           is the hazard CLAUDE.md §3 records for figures, one layer down. MEASURED, not summed. */
+        $this->assertSame(['app' => 591, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -2211,7 +2225,14 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            EXACTLY THAT CHANGE: the per-directory figure was raised and this derived sum was not, so the
            half-update was caught here rather than by a reader -- which is this repository's standing rule
            about a duplicated figure arriving as the duplicate that checks the original. */
-        $this->assertSame(635, array_sum($perDir));
+        /* 635 -> 636 on 2026-12-17 [`GAP-322`]: `ComparesRowOwnership::readRowColumn()`, the
+           per-directory note above carried into the cross-check. AND IT EARNED ITSELF A SECOND TIME,
+           ON THE VERY NEXT CHANGE AFTER THE NOTE ABOVE RECORDED IT DOING SO: the per-directory
+           figure was raised to 591 and this derived sum was left at 635, so the identical
+           half-update was caught here again -- by the identical mechanism, one commit later, with
+           the warning sitting three lines above the assertion that caught it. A reader who thinks
+           the lesson is learned is the reader it catches. */
+        $this->assertSame(636, array_sum($perDir));
     }
 
     /**
@@ -4617,6 +4638,32 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
                table declares no `store_id` column and its five raw reads are not tenancy findings.
                Read only behind `PlatformOperatorOnly`. */
             'platform_integration_failures',
+            /* MOVED HERE FROM THE ABSENT-TABLE LIST BELOW ON 2026-12-17 [`GAP-367`], AND THE NOTE
+               THAT USED TO SIT THERE PREDICTED THIS MOVE IN SO MANY WORDS.
+
+               It read: *"`sessions` is in THIS list (tables the suite's database does not have) and
+               not in the no-`store_id` list above, because the table genuinely does not exist.
+               Measured: `grep -rln "create('sessions'" database/migrations/` is EMPTY"* -- and it
+               closed with *"the day a migration for it lands, that test says so rather than silently
+               passing."* `GAP-367` is that day:
+               `database/migrations/2026_12_17_000100_create_sessions_table.php` now creates it,
+               because `.env.example` ships `SESSION_DRIVER=database` and nothing created the table
+               the shipped defaults point at.
+
+               SO THE TABLE IS NO LONGER ABSENT AND IS CLASSIFIABLE, and it classifies HERE: the
+               Laravel schema has no `store_id` on it in any version, so the one unscoped statement
+               on it is not a tenancy finding. The statement is
+               `SaasOperationsProbe::sessionRowCount()`'s `DB::table('sessions')->count()`, a
+               platform-wide count by design, read only by the operator-only `/platform/operations`
+               screen -- the same disposition the absent-table note gave it, reached now by
+               measurement rather than by absence.
+
+               AND NEITHER HALF OF THIS WAS SEEN BY THE CHANGE THAT CAUSED IT. `GAP-367` reddened
+               this census AND `tests/Unit/Saas/PlatformOperationsMeasurementTest`'s absent-table
+               case, the second in the BLOCKING Unit suite, and both were found by a lane working on
+               an unrelated middleware. `tests/Feature/Tenancy` is in no lane's per-slice set --
+               CLAUDE.md §3 records the same shape twice before this. */
+            'sessions',
             'stores',                  // the tenant REGISTRY itself -- ownership, not scoping
             /* NEW ON 2026-12-07 [`SAAS-002`, lane p-h-saas]. **NO `store_id` COLUMN**, read from the
                live migrated schema: `subscription_cancellations` carries `user_id`, `cancelled_by`,
@@ -4696,29 +4743,12 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
             // correcting, i.e. the untrusted side. Classified per-site as 'derivation' in
             // tests/Feature/Tenancy/OwnedPathRawQueryInventoryTest, where its controls are pinned.
             'lottery_settings',
-            /* OPS-001 (2026-11-26) — AND THIS ENTRY IS A FINDING RATHER THAN BOOKKEEPING.
-
-               `sessions` is in THIS list (tables the suite's database does not have) and not in
-               the no-`store_id` list above, because the table genuinely does not exist. Measured:
-               `grep -rln "create('sessions'" database/migrations/` is EMPTY, while `cache` and
-               `jobs` each have a migration (`0001_01_01_000001`, `0001_01_01_000002`). And this is
-               not a test-environment artefact — `.env.example` ships `SESSION_DRIVER=database` and
-               `config/session.php` defaults to `database`, so a deployment taking the shipped
-               defaults points its session store at a table nothing creates.
-
-               `SaasOperationsProbe` reads it for the `/platform/operations` row count and
-               distinguishes that case BY NAME: `sessionState()` answers `table_absent` rather than
-               `not_database`, and the screen says "this store is configured to use the database
-               and the sessions table does not exist" instead of blaming the driver. Pinned by
-               `PlatformOperationsMeasurementTest::test_a_database_backed_store_whose_table_is_
-               absent_says_that_rather_than_blaming_the_driver`, whose first assertion is the
-               premise that the table really is absent — so the day a migration for it lands, that
-               test says so rather than silently passing.
-
-               NOT A TENANCY FINDING either way: `sessions` has no `store_id` column in any
-               Laravel schema, the one statement is a `count()`, and its only reader is the
-               operator-only operations screen. */
-            'sessions',
+            /* `sessions` WAS HERE FROM OPS-001 (2026-11-26) UNTIL 2026-12-17 and has MOVED to the
+               no-`store_id` list above, where its full note now lives. `GAP-367` created the table
+               the shipped defaults point at, so it is no longer one the suite's database lacks.
+               The entry is DELETED rather than updated -- CLAUDE.md §3's rule about a duplicated
+               figure applies to a duplicated disposition: a second copy here, however carefully
+               worded, is a second thing to keep in step. */
             /* NEW ON 2026-11-26 [PRICE-006, the integration reconciliation], and here for exactly
                the reason `coupon_requests`, `campaigns` and `cost_setting` are: `wholesale_products`
                is declared only by a PACKAGE module

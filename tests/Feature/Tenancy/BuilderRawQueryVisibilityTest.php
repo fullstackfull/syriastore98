@@ -958,7 +958,14 @@ class BuilderRawQueryVisibilityTest extends TestCase
                `havingRaw` or `orderByRaw`, so the invisible-site count below does not move and no new dynamic
                fragment needs declaring -- the TABLE is a variable, but a table name is not a fragment of SQL
                text this census reads, and it comes from the rule rather than from request input. */
-            ['app' => 590, 'packages' => 45],
+            /*           590 -> 591 in app/ on 2026-12-17 [`GAP-322`]: the SAME one statement the sibling
+           census records in full -- `ComparesRowOwnership::readRowColumn()`, a one-column read by
+           primary key for `AuctionOrderStatusTransitionGuard`. The reasoning is NOT repeated here:
+           this file's whole purpose is to agree with `RawQueryTenancyInventoryTest` about the
+           population, and a second copy of the disposition is the duplicated-figure hazard arriving
+           inside the pair that exists to cross-check a figure. The note is at that file's
+           `test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight`. */
+            ['app' => 591, 'packages' => 45],
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '

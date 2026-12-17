@@ -472,6 +472,20 @@ return Application::configure(basePath: dirname(__DIR__))
         // tests/Feature/Security/AuctionReturnRestockLatencyTest -- and the stock write LANDS AND COMMITS
         // before the money save fails, so a loop-shape fix alone arms the cross-tenant variant restock.
         $middleware->appendToGroup('web', \App\Http\Middleware\AuctionReturnProductOwnershipGuard::class);
+        // GAP-322: `AuctionProductOrder::order_status_change()` is the first-party writer's whole branch chain hand-copied
+        // over `auction_product_orders` with LOOSE comparisons and NO call to FulfilmentStateMachine -- so it carries GAP-321's
+        // boolean (`{"delivered": true}` ran the cancel arm, 0 -> 2 with cancel_date stamped, measured on the live door) AND a
+        // defect the host writer never had: no from-state rules at all beyond two ad-hoc checks, so a CANCELLED order was
+        // shipped (2 -> 6) and a DELIVERED one moved back to pickedup (1 -> 5). Vendored, so the control is here. REGISTERED
+        // AFTER ModuleOrderMutationGuard AND THE RETURN GUARD ON PURPOSE: the row and permission questions are answered first,
+        // so a cross-tenant caller gets their 403 and never reads a business-rule sentence. Unlike those two this guard answers
+        // 200 with {status: error, message} -- the shape the vendored handler's own two refusals and the first-party
+        // refuseIllegalTransition() already use -- because its question is a business rule, not authorization, and a new
+        // refusal STATUS on a path a client calls is a user-visible regression. LATENT today only because `auction:order` is
+        // unscheduled by owner decision D-03; GAP-322's disposition is "MUST CLOSE BEFORE D-03 IS REVISITED". See the class for
+        // the four things it deliberately does not do, including the vendored `return` arm's HTTP 500 (it writes `return_date`
+        // and `return_status`, columns this table does not have), which is registered separately and NOT masked here.
+        $middleware->appendToGroup('web', \App\Http\Middleware\AuctionOrderStatusTransitionGuard::class);
         // P1-SEC-70: the two vendored sign-in settings handlers (SignInWithFacebook, SignInWithLinkedIn) delete the file named by the
         // OLDEST `<provider>_sign_in_image` row -- `Setting::where(['name' => ...])->first()`, no store predicate, `Setting` is not in
         // config/tenancy.php's scoped_models -- so every later tenant's save deleted the first tenant's image, and a merchant who writes their

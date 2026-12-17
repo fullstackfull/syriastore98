@@ -691,7 +691,26 @@ class OwnedPathRawQueryInventoryTest extends TestCase
            `ModuleIdLookupLeadsAreClosedTest`, fifteen cases, with all seven cross-tenant cases red when the
            25 manifest lines are deleted. The count is raised because the site is real and accounted for, not
            to make this pass. */
-        $this->assertCount(52, $sites, "The owned-path raw query inventory changed:\n  "
+        /* 52 -> 53 on 2026-12-17, `GAP-322`: ONE read, the shared trait's new `readRowColumn()`, the
+           sibling of `readRowStore()` at the top of this list for a guard whose question is not
+           ownership. `AuctionOrderStatusTransitionGuard` needs the auction order's RAW
+           `delivered_status` to ask `FulfilmentStateMachine` what transitions may follow it, and the
+           vendored writer it guards asks that machine nothing at all -- so a CANCELLED auction order
+           could be shipped and `{"delivered": true}` ran the cancel arm, both measured on the live
+           door. The file is already classified 'comparison' above and this statement earns that
+           category for the reason its three siblings do: the row is identified by an id the SIBLING
+           guard has already authorised (`ModuleOrderMutationGuard` runs first on this uri), and a
+           tenant predicate inside the statement would presuppose nothing useful -- the question here
+           is which STATE the row is in, not whose it is. The table and column are CONSTANTS of the
+           guard, never request input. **It is in the trait rather than in the guard precisely so this
+           inventory keeps seeing it**: a `DB::table()` of the guard's own would add a site to this
+           census for no reason but where the line was typed, which is the rule
+           `AuctionReturnProductOwnershipGuard` already records. Driven by
+           `AuctionOrderStatusTransitionTest`, ten cases, with three independent revert checks --
+           de-registering the guard reds four, removing the transition limb reds exactly three, and
+           removing the non-string limb reds exactly one -- so neither limb is an equivalent mutant.
+           The count is raised because the site is real and accounted for, not to make this pass. */
+        $this->assertCount(53, $sites, "The owned-path raw query inventory changed:\n  "
             . implode("\n  ", array_keys($sites)));
 
         // Why `$relatedColumn` counts as a tenant predicate: every DERIVED_OWNERSHIP entry
