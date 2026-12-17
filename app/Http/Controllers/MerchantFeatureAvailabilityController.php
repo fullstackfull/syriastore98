@@ -98,24 +98,47 @@ class MerchantFeatureAvailabilityController extends Controller
             return redirect()->route('login');
         }
 
-        /*
-         * THE OPERATOR WHOSE ANSWER WOULD BE FABRICATED FIRST, AND THEN THE ID IS PASSED. All three
-         * halves are in the class docblock: `getCurrentStore()` answers the literal `1` for a
-         * `super admin` with NO `current_store`; it honours `current_store` before that, so an
-         * operator who switched into a store is not this case and reads that store like every other
-         * panel screen; and a BARE call reads the DEFAULT guard rather than the `web` principal just
-         * resolved.
-         */
+        return view('features.index', [
+            'features' => MerchantFeatureExplanations::forStore(
+                self::availabilityStoreIdFor($merchant),
+                $this->locale($merchant)
+            ),
+        ]);
+    }
+
+    /**
+     * WHICH STORE AN AVAILABILITY ANSWER IS ABOUT, FOR THIS PRINCIPAL — or null when there is none.
+     *
+     * THE OPERATOR WHOSE ANSWER WOULD BE FABRICATED FIRST, AND THEN THE ID IS PASSED. All three
+     * halves are in the class docblock: `getCurrentStore()` answers the literal `1` for a
+     * `super admin` with NO `current_store`; it honours `current_store` before that, so an operator
+     * who switched into a store is not this case and reads that store like every other panel
+     * screen; and a BARE call reads the DEFAULT guard rather than the `web` principal just
+     * resolved.
+     *
+     * -------------------------------------------------------------------------------------------
+     * `public static` BECAUSE `GAP-1045` ADDED A SECOND CLIENT, AND THE ALTERNATIVE WAS A COPY.
+     *
+     * `Api\MerchantFeatureAvailabilityApiController` is the Flutter half of this same screen and has
+     * to resolve the same store for the same principal. CLAUDE.md records the cost of the other
+     * choice twice over — *"two correct copies drift"*, and `J45`'s audience built into one of three
+     * readers of its table while the other two leaked for a commit. `StocktakeController::permits()`
+     * is the local precedent: the web twin's own predicate, promoted so the limb ORDER lives in one
+     * place rather than being re-derived beside it.
+     *
+     * IT TAKES THE PRINCIPAL AND NOTHING ELSE. There is no `$request` and no store parameter here
+     * either, so promoting it cannot become a door for caller input —
+     * `MerchantFeatureExplanationTest::test_the_handler_reads_no_request_input_at_all` scans this
+     * whole file for `$request`, `->input(` and `->query(`, and that scan now covers both clients'
+     * store derivation rather than one.
+     */
+    public static function availabilityStoreIdFor(User $merchant): ?int
+    {
         $fabricated = UserPolicy::isOperator($merchant) && empty($merchant->current_store);
 
         $storeId = $fabricated ? null : getCurrentStore($merchant->id);
 
-        return view('features.index', [
-            'features' => MerchantFeatureExplanations::forStore(
-                empty($storeId) ? null : (int) $storeId,
-                $this->locale($merchant)
-            ),
-        ]);
+        return empty($storeId) ? null : (int) $storeId;
     }
 
     /**

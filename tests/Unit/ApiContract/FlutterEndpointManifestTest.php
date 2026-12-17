@@ -108,7 +108,7 @@ class FlutterEndpointManifestTest extends TestCase
     public function test_the_endpoint_count_is_the_measured_one(): void
     {
         $this->assertCount(
-            109,
+            111,
             $this->manifest()['endpoints'],
             /*
              * 92 -> 94 on 2026-11-27 [SUPPORT-002], and it was a REGENERATION rather than an
@@ -329,6 +329,42 @@ class FlutterEndpointManifestTest extends TestCase
              * product and variant travel in the POST BODY and the store in `?store_id=`, and
              * `ContractChecker::resolve()` sees neither -- which is why the body's shape is pinned
              * by `Inv003StocktakeApiContractTest` rather than here.
+             *
+             * 109 -> 111 on 2026-12-16 [`GAP-1045`], and a REGENERATION rather than an edit:
+             * `php tests/Support/ApiContract/bin/generate-manifests.php --app-repo=<repo B>`
+             * against repo B on `claude/admiring-goldberg-74e7u4`.
+             *
+             * THE DELTA, two additions, both GETs:
+             *     merchantReleaseNotesUrl   /merchant-release-notes   (`J46`)
+             *     myFeaturesUrl             /my-features              (`J47`)
+             *
+             * `server-api-routes.json` MOVES WITH THIS ONE -- 231 -> 233 -- so by the rule the
+             * `MKT-005` delta above wrote down, this is a new SURFACE rather than a new caller. It
+             * is: `routes/api.php` held ZERO release-note and ZERO feature-availability routes
+             * before this change, measured by grep over the whole file, while `routes/web.php` has
+             * shipped `merchant.release_notes` and `merchant.features` since the `J46`/`J47` work
+             * of 2026-12-02.
+             *
+             * **AND `GAP-1045` NAMES THREE SURFACES WHILE THIS DELTA IS TWO, WHICH IS THE PART
+             * WORTH WRITING DOWN.** The row's third -- the audience-targeted maintenance
+             * announcements of `J45` -- was ALREADY CLOSED on both halves: `announcementsUrl`
+             * entered this manifest in the `SUPPORT-002` delta above, and
+             * `MerchantAnnouncements::feed()` has matched the audience through
+             * `AnnouncementAudience::reaches()` since the `GAP-1300` fix. The row said otherwise
+             * and was corrected rather than built twice; a reader comparing the row's "three" with
+             * this "+2" would otherwise conclude one was dropped.
+             *
+             * NEITHER CONSTANT IS PARAMETERISED, so the parameterised count stays at FOUR. Both
+             * take `?lang=` as a QUERY value, which `ContractChecker::resolve()` never sees -- the
+             * paths resolve exactly, and the payloads are pinned by
+             * `Gap1045ReleaseNotesAndFeaturesContractTest` instead.
+             *
+             * THE PATHS ARE LONGER THAN THIS FAMILY'S HABIT AND THAT IS DELIBERATE, not a stray
+             * `merchant-` prefix: repo A's `routes/web.php` records `merchant-release-notes` NOT
+             * `release-notes` (the operator's `platform/release-notes` is `J46`'s other surface)
+             * and `my-features` NOT `features` (the vendored `LandingPage` module declares
+             * `Route::resource('features', ...)`). `merchant-announcements` -> `announcements`
+             * above went the other way because the short name was free there.
              */
             'flutter-endpoints.json no longer holds the expected number of endpoints. That is not automatically '
             . 'wrong -- repo B may legitimately have added or removed one -- but it must be a '
@@ -349,7 +385,7 @@ class FlutterEndpointManifestTest extends TestCase
         $hash = hash('sha256', json_encode($actual, JSON_UNESCAPED_SLASHES));
 
         $this->assertSame(
-            'c3f65e5c2f859d6f34fef962feb947002d12188c54167b8f37235b5ae31e740d',
+            '12e5e3f4e4c79a174711627dd598e43890d6d67c353a0acc72572d1ff217710d',
             $hash,
             "The committed field-to-path map has changed.\n\n"
             . "If you regenerated from repo B, this is expected: recompute the hash with\n"

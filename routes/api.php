@@ -670,6 +670,61 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
     ->middleware(['custom.auth','AdminApiLog']);
 
     /*
+     * `GAP-1045` -- THE TWO MERCHANT SURFACES THAT STAYED WEB-ONLY, AND THE THIRD THAT DID NOT.
+     *
+     * The gap row names THREE surfaces with no Flutter parity. One of the three -- the
+     * audience-targeted maintenance announcements of `J45` -- is ALREADY CLOSED by the two routes
+     * declared immediately above: `GET api/admin/announcements` serves
+     * `MerchantAnnouncements::feed()`, which matches the audience through
+     * `AnnouncementAudience::reaches()` for the reader's own store. Measured and left alone rather
+     * than built twice; the row is corrected in `MASTER-PLAN-GAP-REGISTER.md` in this change. These
+     * two are the other two, and they are declared HERE, beside the door whose comment block records
+     * the identical gap for announcements, because they are the same shape of omission with the same
+     * answer.
+     *
+     *     merchant-release-notes   J46's merchant-readable release-notes surface
+     *     my-features              J47's accurate feature explanation
+     *
+     * THE PATHS ARE THE WEB ROUTES' OWN SPELLINGS, WHICH IS A DECISION AND NOT A COPY-PASTE.
+     * `routes/web.php` records why each is long: `merchant-release-notes` NOT `release-notes`
+     * (the operator's `platform/release-notes` is the other surface of `J46`, and two
+     * similarly-named declarations are a hazard whether or not today's prefixes separate them), and
+     * `my-features` NOT `features` (the vendored `LandingPage` module declares
+     * `Route::resource('features', ...)`, so a bare `features` relies on that module's prefix never
+     * changing). Keeping the web spelling also means ONE grep finds both halves of each surface
+     * across both repositories. It diverges from `merchant-announcements` -> `announcements` above,
+     * deliberately: the shorter name was available there and is not here.
+     *
+     * NEITHER URI IS DECLARED ANYWHERE ELSE IN THIS FILE OR IN `routes/web.php`'s `api` space --
+     * checked, because a later declaration of the same method+URI REPLACES the earlier one and
+     * silently drops its middleware with it. `ReleaseNotesSurfaceTest` already asserts the web
+     * `GET /merchant-release-notes` is declared exactly once, and these are `api/admin/`-prefixed so
+     * they cannot collide with it.
+     *
+     * `['custom.auth','AdminApiLog']`, the pair every sibling in this group carries. **`custom.auth`
+     * IS NOT THE GATE**: it logs a token's owner into the guard matching the TOKENABLE CLASS, so a
+     * shopper's and a driver's token both pass it here. Each handler therefore derives its principal
+     * (`auth('web')` + `instanceof User`) and gates on EXACTLY what its web twin gates on -- an
+     * authenticated `User`, with no permission name, because a merchant mints their own roles
+     * through the product and `isAbleTo()` alone refuses the platform operator. `my-features`
+     * additionally resolves its store by CALLING the web twin's own
+     * `availabilityStoreIdFor()` rather than restating its three limbs.
+     *
+     * **NEVER A 401 ON EITHER PATH**: every refusal is `ApiResponser::error()`'s HTTP 200 with
+     * `status: 0`, because the shipped app force-clears its session on a 401 and a driver's token
+     * touching a release-notes endpoint would otherwise log a merchant out of everything.
+     *
+     * GET, because both read. Nothing is dismissed, acknowledged, opted into or out of: what the
+     * platform told its merchants is the record somebody asks for afterwards, and availability is
+     * the operator's decision. Neither is given a route name, matching every sibling in this group.
+     */
+    Route::get('merchant-release-notes', [\App\Http\Controllers\Api\MerchantReleaseNotesApiController::class, 'index'])
+        ->middleware(['custom.auth','AdminApiLog']);
+
+    Route::get('my-features', [\App\Http\Controllers\Api\MerchantFeatureAvailabilityApiController::class, 'index'])
+        ->middleware(['custom.auth','AdminApiLog']);
+
+    /*
      * `INV-002` -- THE FLUTTER HALF OF HELD STOCK: ONE READ DOOR FOR THE NINE FIGURES.
      *
      * WHY IT HAD TO BE DECLARED HERE, MEASURED: `held`, `available` and `over_committed` occur
