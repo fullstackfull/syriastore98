@@ -557,6 +557,16 @@
             "field": "myFeaturesUrl",
             "path": "/my-features",
             "commented": false
+        },
+        {
+            "field": "orderExchangesUrl",
+            "path": "/order-exchanges",
+            "commented": false
+        },
+        {
+            "field": "recordOrderExchangeUrl",
+            "path": "/order-exchange",
+            "commented": false
         }
     ],
     "fragments": [
