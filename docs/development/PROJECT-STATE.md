@@ -8,7 +8,56 @@
 > - **NEXT EXECUTABLE ACTION:** a human must (1) add the standalone PR-body line `SECURITY-DIFF-REVIEW: completed` on #144 and (2) perform the independent financial review (pricing engine, midtrans rail, loyalty spend); then execute the authorized **merge-commit of #144 → `main`** (CI green + both human gates). Fix-forward any required check that regresses — never force-push, never self-attest a human gate. After the main merge, apply the requirement-matrix promotions the merge supports (**the verified figure is NOT restated here any more — read the one test-asserted sentence, `Current figures (gate-enforced): …`, and do NOT bump it without per-row evidence.** This bullet carried **218 of 394 verified** until 2026-12-16, and **209 of 406** before 2026-12-13: stale twice, in the first sentence a transferred session reads. `MatrixVerifiedFigureIsNotRestatedTest` now refuses the restatement itself rather than waiting for it to rot again) and deliver the final closure. Production-only items (midtrans go-live J261, SUPPORT-004 enforcement flip, `price_lists` production migration, APP_KEY rotation / incident #120) stay owner/production. **The 2026-12-13 block immediately below supersedes this bullet's
 > description of WHAT IS MERGED: #144's head is not the delivered work.**
 >
-> ### NEXT EXECUTABLE ACTION (2026-12-17 — EVERY LANE IS IN, AND THE PUSH IS BLOCKED BY GITHUB. Read THIS block first)
+> ### NEXT EXECUTABLE ACTION (2026-12-17, LATER — THE PUSH WENT THROUGH. Read THIS block first)
+>
+> **THE BLOCK BELOW IS NOT MERELY SUPERSEDED, IT IS FALSE ON ITS FIRST CLAIM, AND THAT CLAIM IS THE
+> ONE A TRANSFERRED SESSION ACTS ON.** It opens *"Integration branch `claude/admiring-goldberg-74e7u4`,
+> **NOT pushed** — the remote tip is still `a5e864f02`"* and *"`git push` is answered HTTP 403 on both
+> repositories … **This is the first action and it is NOT an engineering one** — a human reconnects
+> GitHub for the organisation"*. GitHub was reconnected, the owner authorised one exact push command,
+> and it SUCCEEDED. Measured here with no network call, from the local remote-tracking refs:
+> `a5e864f02` is now an **ancestor** of `origin/claude/admiring-goldberg-74e7u4`, so the remote has
+> moved past the tip that block names. A session reading that block first would open a turn by telling
+> the owner their GitHub is broken and that nothing is visible on PR #154, when the opposite is true —
+> which is the same shape as the stale `218 of 394` bullet two blocks up, arriving in the block that
+> was written to record it.
+>
+> **Laravel — `fullstackfull/syriastore98`, branch `claude/admiring-goldberg-74e7u4`.** The remote tip
+> is `614e9c235` and the work through it is on GitHub. **THE COUNT AND DIFFSTAT OF WHAT IS STILL LOCAL
+> ARE DELIBERATELY NOT GIVEN HERE**, for the reason the block below gives for the same omission — a
+> figure that counts its own publication is stale the moment it is committed, and that block's own
+> count was made wrong four times by the commits that published it. The authority is
+> `git rev-list --count origin/claude/admiring-goldberg-74e7u4..HEAD` and
+> `git diff --shortstat origin/claude/admiring-goldberg-74e7u4..HEAD`, run in the checkout.
+>
+> **WHAT IS LOCAL IS LOCAL BY THE OWNER'S OWN INSTRUCTION, NOT BY A FAILURE, AND CONFLATING THE TWO IS
+> THE WHOLE RISK THIS BLOCK EXISTS TO REMOVE.** The owner's instruction is
+> *"اكمل العمل واحفظ بالجلسه لاحقا نقوم بالرفع"* — continue the work and save it in the session, we
+> will push later. So unpushed commits here are **expected state**, not a symptom: do **not** diagnose
+> a 403, do **not** retry a push to find out, and do **not** report GitHub as blocked. The commits
+> above `614e9c235` carry the CI-fix work and `GAP-1438`/`GAP-1439`/`GAP-1440`/`GAP-1441`; they are on
+> the branch, the worktree is clean, and nothing was force-pushed or rewritten at any point.
+>
+> **Flutter — `fullstackfull/StoreSyria_app98`.** Branch `claude/admiring-goldberg-74e7u4` is **fully
+> pushed**: `origin/claude/admiring-goldberg-74e7u4` equals HEAD at `f307771`, zero unpushed, worktree
+> clean. The block below says *"FOUR COMMITS UNPUSHED"* against `7de7448b2`; both halves are stale.
+> PR **#13** carries it. `origin/main` is `861085b`, **five commits behind**, and the fast-forward is
+> clean (`git merge-base --is-ancestor origin/main HEAD` = YES). **The merge remains the owner's**, and
+> the branch is the integration candidate — `main` is not a release.
+>
+> **WHAT ACTUALLY BLOCKS THE MAIN MERGE IS UNCHANGED AND IS NOT ENGINEERING.** Two human gates, and no
+> assistant may tick, record or merge past either: **H1** the security-diff review (the standalone
+> PR-body line `SECURITY-DIFF-REVIEW: completed`, written by a human) and **H2** the independent
+> financial review (pricing engine, midtrans rail, loyalty spend). Production-only items stay with the
+> owner: midtrans go-live `J261`, the `SUPPORT-004` enforcement flip, the `price_lists` production
+> migration, the APP_KEY rotation and incident #120.
+>
+> **The engineering state to resume from:** the four blocking gates were measured on `84d152ee7` and
+> the commits above it change documents, tools and tests only. Re-measure rather than quoting — a Unit
+> run is now a ~16-minute block on its worktree, one `php artisan test` process per worktree, and the
+> session's bash cgroup, not `free -m`, is the ceiling that kills a long run.
+>
+> ### NEXT EXECUTABLE ACTION (2026-12-17, EARLIER — EVERY LANE IS IN. **SUPERSEDED: its push/403 claims are false; read the block ABOVE first**)
 >
 > **Integration branch: `claude/admiring-goldberg-74e7u4`, _NOT pushed_ — the remote tip is still
 > `a5e864f02`. Last re-measured at `af2e6f1bd`; `git rev-parse --short HEAD` is the authority for the
