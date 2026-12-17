@@ -31,7 +31,19 @@ const PATHS = arg('paths', '/dashboard').split(',').map((s) => s.trim()).filter(
 const EMAIL = arg('email', 'merchant@example.test');
 const PASSWORD = arg('password', 'password');
 const STORE = arg('store', '1');
-const REPO = arg('repo', '/home/user/syriastore98');
+/*
+ * THE REPOSITORY ROOT IS DERIVED FROM THIS FILE, NOT HARDCODED. This read
+ * `arg('repo', '/home/user/syriastore98')`, so run from a git worktree every path built from it --
+ * `set-admin-preview-state.php` and `database/p2dev.sqlite` -- left this checkout for another one.
+ * MEASURED 2026-12-17 from /home/user/wt/p25-pending: the state tool's own guard refused with
+ * "REFUSING TO WRITE: environment source $_SERVER names '/home/user/syriastore98/database/
+ * p2dev.sqlite'", which is the good outcome -- without that guard this run would have written the
+ * preview theme into another checkout's fixture and photographed whatever theme THIS server
+ * happened to be serving, the "my dark screenshots were not dark" failure serve-dev.sh records.
+ * Same remedy and same reason as shoot-fragments.cjs, audit-merchant-screens.cjs and
+ * census-low-contrast-text.cjs; --repo still overrides for the rare cross-checkout case.
+ */
+const REPO = path.resolve(arg('repo', path.join(__dirname, '../../../..')));
 const WIDTH = parseInt(arg('width', '1440'), 10);
 const HEIGHT = parseInt(arg('height', '900'), 10);
 const SHOT = arg('shot', '1') !== '0';

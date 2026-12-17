@@ -185,30 +185,35 @@ class ReportCsvHeaderLocalisationTest extends TestCase
         }
     }
 
-    /**
-     * NOT A DEFECT THIS FINDING REPAIRS, pinned so it is not mistaken for one later.
+    /*
+     * DISCHARGED 2026-12-17, in the commit that made its premise false, which is what its own
+     * instruction asked for: "If a later change translates these, delete this test in the same
+     * commit." The change was not a translation -- it removed the whole picture.
      *
-     * The chart legend still names the series in English. That is a rendered-chart concern on a
-     * different surface, and renaming it here would change what the picture says on the basis of
-     * a CSV finding. If a later change translates these, delete this test in the same commit.
+     * What it pinned: `name: 'Total Net Sale'` in order_report, bar_chart_order_report and
+     * sale_by_product, so that a CSV-header finding could not quietly rename a rendered chart's
+     * legend. Its reasoning was that "renaming it here would change what the picture says".
+     *
+     * Why it goes rather than gets re-pointed: there was no picture. Measured against the running
+     * application on 2026-12-17 -- all three views called ApexCharts on a `.traffic-chart` /
+     * `.myChart` element that no view under resources/views/reports renders, so each threw an
+     * uncaught "Element not found" on every load, in every language and theme, while the page
+     * answered HTTP 200 with a correct server-rendered body. The legend those three strings named
+     * has never been seen by anyone. The accessible `<x-ss.bar-chart>` table is the surface this
+     * project chose instead -- chart_data.blade.php records that decision as "One chart mechanism,
+     * not two" -- and removing the dead calls completes it.
+     *
+     * What guards the same ground now, and more of it:
+     * tests/Unit/Ui/ReportChartInitialisationIsLiveTest enumerates every class any report view
+     * renders and fails on a chart initialised on an element outside that set. It is a safe-set
+     * census, so it catches a selector nobody thought of, not just these three. Verified by
+     * mutation: reinstating `.traffic-chart` fails it, a typo of a real class fails it, and a class
+     * the view does render passes.
+     *
+     * The CSV-header boundary this case was protecting is intact: no export header moved in that
+     * commit, and the cases above still assert every one of them.
      */
-    public function test_the_chart_legend_series_names_are_out_of_scope_and_still_present(): void
-    {
-        $legends = [
-            'resources/views/reports/order_report.blade.php',
-            'resources/views/reports/bar_chart_order_report.blade.php',
-            'resources/views/reports/sale_by_product.blade.php',
-        ];
 
-        foreach ($legends as $relative) {
-            $this->assertStringContainsString(
-                "name: 'Total Net Sale'",
-                $this->sourceWithoutComments($relative),
-                $relative . ' chart legend was changed; that was out of scope for the CSV header '
-                . 'finding, so either revert it or delete this test deliberately.'
-            );
-        }
-    }
 
     public function test_the_byte_order_mark_is_present_as_bytes(): void
     {

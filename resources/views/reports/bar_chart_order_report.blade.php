@@ -72,162 +72,23 @@
                     success: function(data) {
                         $('#loader').fadeOut();
                         $('.chart_data').html(data.html);
-                        (function() {
-                            var options = {
-                                chart: {
-                                    height: 250,
-                                    type: 'area',
-                                    toolbar: {
-                                        show: false,
-                                    },
-                                },
-                                dataLabels: {
-                                    enabled: false
-                                },
-                                stroke: {
-                                    width: 2,
-                                    curve: 'smooth'
-                                },
-                                series: [{
-                                    name: 'Total Gross Sale',
-                                    data: data.GrossSaleTotal
-                                }, {
-                                    name: 'Total Average Gross Sale',
-                                    data: data.AverageGrossSales
-                                }, {
-                                    name: 'Total Net Sale',
-                                    data: data.NetSaleTotal
-                                }, {
-                                    name: 'Total Average Net Sale',
-                                    data: data.AverageNetSales
-                                }],
-                                xaxis: {
-                                    categories: data.monthList,
-                                },
-                                colors: ['#ffa21d', '#FF3A6E','#008FFB', '#00E396'],
 
-                                grid: {
-                                    strokeDashArray: 4,
-                                },
-                                legend: {
-                                    show: false,
-                                }
-                            };
-                            if (!areAllZeros()) {
-                                options.yaxis = {
-                                    title: {
-                                        text: ''
-                                    },
-                                    labels: {
-                                        formatter: function(value) {
-                                            return value.toFixed(
-                                                2); // Format to 2 decimal places
-                                        }
-                                    }
-                                };
-                            }
+                        /* The body is server-rendered Blade, charts and tables included, so
+                           there is nothing to initialise here any more. The ApexCharts this
+                           handler used to build had no accessible representation at all, and
+                           every one of them threw: the elements they selected on are not in the
+                           fragment the handler returns, so each call raised an uncaught
+                           "Element not found" on every load, in every language and theme.
+                           MEASURED 2026-12-17 by driving the running application: .myChart,
+                           .traffic-chart, .radialbar-charts and apexcharts-canvas all count
+                           ZERO on this page after the fragment has loaded, while the
+                           ss.bar-chart component in the fragment ships the numbers as a real
+                           table. reports/index.blade.php had the identical cleanup already and
+                           is the only one of the three report pages that loaded without errors.
+                           (Written without angle brackets on purpose: Blade scans this file
+                           whole, and a component tag inside a JavaScript comment is still an
+                           unclosed component tag to the compiler.) */
 
-                            function areAllZeros() {
-                                // Check if all data arrays contain only zeros
-                                return (
-                                    data.GrossSaleTotal.every(function(val) {
-                                        return val === 0;
-                                    }) &&
-                                    data.AverageGrossSales.every(function(val) {
-                                        return val === 0;
-                                    }) &&
-                                    data.NetSaleTotal.every(function(val) {
-                                        return val === 0;
-                                    }) &&
-                                    data.AverageNetSales.every(function(val) {
-                                        return val === 0;
-                                    })
-                                );
-                            }
-
-                            var chart = new ApexCharts(document.querySelector(".myChart"), options);
-                            chart.render();
-                        })();
-                        (function() {
-                            var options = {
-                                series: [{
-                                        name: 'Total charged of Shipping',
-                                        data: data.ShippingTotal
-                                    },
-                                    {
-                                        name: 'Total Worth of coupons used',
-                                        data: data.CouponTotal
-                                    }
-                                ],
-                                chart: {
-                                    height: 350,
-                                    type: 'line',
-                                    toolbar: {
-                                        show: false
-                                    },
-                                },
-                                forecastDataPoints: {
-                                    count: 7
-                                },
-                                stroke: {
-                                    width: 5,
-                                    curve: 'smooth'
-                                },
-                                xaxis: {
-                                    categories: data.monthList,
-                                    tickAmount: 10,
-                                },
-                                colors: ['#F4B41A', 'var(--theme-color)'],
-                                title: {
-                                    text: '',
-                                    align: 'left',
-                                    style: {
-                                        fontSize: "16px",
-                                        color: '#666'
-                                    }
-                                },
-                                fill: {
-                                    type: 'gradient',
-                                    gradient: {
-                                        shade: 'dark',
-                                        gradientToColors: ['#FDD835'],
-                                        shadeIntensity: 1,
-                                        type: 'horizontal',
-                                        opacityFrom: 1,
-                                        opacityTo: 1,
-                                        stops: [0, 100, 100, 100]
-                                    },
-                                }
-                            };
-
-                            var chart = new ApexCharts(document.querySelector(".traffic-chart"),
-                                options);
-                            chart.render();
-
-                        })();
-
-                        var options = {
-                            series: [data.PurchasedItemTotal, data.TotalOrderCount],
-                            chart: {
-                                width: 350,
-                                type: 'donut',
-                            },
-                            colors: ['#F4B41A', 'var(--theme-color)'],
-                            labels: ['Total Items', 'Total Order'],
-                            responsive: [{
-                                breakpoint: 480,
-                                options: {
-                                    chart: {
-                                        width: 230
-                                    },
-                                    legend: {
-                                        position: 'bottom'
-                                    }
-                                }
-                            }]
-                        };
-                        var chart = new ApexCharts(document.querySelector(".radialbar-charts"), options);
-                        chart.render();
                     },
                     error: function(error) {
                         $('#loader').fadeOut();
