@@ -80,7 +80,7 @@ or runtime behaviour (visual acceptance is deferred — automated verification o
 
 | ID | Req | Phase | Objective | Repo | Deps | Acceptance | Status | Evidence/commit |
 |----|-----|-------|-----------|------|------|------------|--------|-----------------|
-| T02a | — | 2.5 | `MaterialStateProperty`→`WidgetStateProperty` and other pure type/namespace renames with identical semantics | app | — | `flutter analyze` info count falls, 0 errors/0 warnings; full `flutter test` green; ratchet updated to new measured count | TESTING | agent pushed `claude/t02a-flutter-deprecations` (`5e5b4c98`, 1 rename, ceiling 248→247) off `ca41dbc`. **Not yet merged** into `claude/admiring-goldberg-74e7u4`: cherry-pick, then re-measure full `flutter analyze` on the merged tree (T01b/T01c added Dart) before trusting the 247 ceiling |
+| T02a | — | 2.5 | `MaterialStateProperty`→`WidgetStateProperty` and other pure type/namespace renames with identical semantics | app | — | `flutter analyze` info count falls, 0 errors/0 warnings; full `flutter test` green; ratchet updated to new measured count | DONE | repo B `daf07bd` (cherry-picked the agent's `5e5b4c98`). Full `flutter analyze` on the MERGED tree = 247 issues / 0 errors / 0 warnings (matches ceiling 248→247); golden+screens 638 pass → identical rendering confirmed. Only the 1 safe rename applied; 26 remaining deprecations are visual/behavioural and parked pending acceptance |
 
 ### T03–T14 — seeded workstreams (expand into concrete tasks on selection, from existing evidence)
 
@@ -107,6 +107,11 @@ T02 are complete — do not pre-expand the whole plan (that is the broad audit t
 
 ## Completed (newest first)
 
+- **T02a — safe Flutter deprecation rename.** Repo B `daf07bd` (cherry-pick of the isolated-worktree
+  agent's `5e5b4c98`): the one mechanically-identical `MaterialStateProperty`→`WidgetStateProperty`
+  rename. Full `flutter analyze` on the merged tree = 247 / 0 errors / 0 warnings (ceiling lowered
+  248→247); golden + screens suites (638) pass, confirming identical rendering. 26 remaining
+  deprecations are visual/behavioural and stay parked pending human visual acceptance (deferred gate).
 - **RET-002 — return-inspection worklist admin journey (full-stack), read + write.** Laravel
   `fd0dda718` (read door), `2c30a5596` (write door); Flutter `5c9aef3` (worklist screen),
   `bd45e42` (verdict control); repo A manifest sync `8b3016b81`. Write door cleared by the
@@ -121,18 +126,19 @@ T02 are complete — do not pre-expand the whole plan (that is the broad audit t
 
 ## Continuation point
 
-**T01a/T01b/T01c are DONE and pushed** (RET-002 full-stack, read + write; see Completed). The
-tenant-authz-reviewer cleared the write door.
+**T01a/T01b/T01c and T02a are DONE and pushed** (see Completed). RET-002 is full-stack complete
+(read + write, both repos, reviewer-cleared); the one safe Flutter deprecation rename is merged and
+re-verified on the merged tree.
 
-**Next unblocked work, in order:**
-1. **T02a merge** — cherry-pick `claude/t02a-flutter-deprecations` (`5e5b4c98`) into
-   `claude/admiring-goldberg-74e7u4`, then run the FULL `flutter analyze` on the merged tree and
-   confirm the project info count is ≤ the ceiling before trusting the agent's 248→247 (T01b/T01c
-   added Dart after the agent branched off `ca41dbc`). Adjust the ceiling to the re-measured count
-   if needed — never relax it blindly.
-2. **Expand the next workstream from existing evidence** (do not pre-expand all): T03 (Phase 02
-   merchant residuals) or T07 (Phase 04 commerce residuals) are the strongest full-stack-parity
-   candidates given RET momentum. Read the phase's traceability rows first; one coherent slice at a
-   time, targeted verification, commit+push, update this queue.
+**Next unblocked work: expand the next workstream from existing evidence** (do not pre-expand all).
+Strongest full-stack-parity candidates given RET momentum: **T07** (Phase 04 commerce residuals —
+28/55 verified, the web/Flutter return/exchange/fulfilment surfaces have been the productive seam)
+or **T03** (Phase 02 merchant residuals). Method, each slice: read the phase's
+`MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` rows and pick ONE coherent not-yet-verified requirement
+whose web surface exists but whose admin-API door / Flutter screen does not (the RET/exchange shape);
+implement the door reusing the existing service (no second engine), drive it with a door + contract
+test, register it in the admin-API censuses, regenerate manifests, run the tenant-authz-reviewer on
+any input-id/order/payment write BEFORE commit, then the Flutter half, then commit+push both and
+update this queue. One `php artisan test` process per worktree; watch the cgroup memory, not `free`.
 
 `PROJECT-STATE.md`'s NEXT EXECUTABLE ACTION should point here as the active queue.
