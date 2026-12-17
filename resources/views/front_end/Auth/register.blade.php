@@ -62,8 +62,7 @@
                                         class="text-red-500">*</span></label>
                                 <input id="email" name="email" type="email" value="{{ old('email') }}" class="form-input"
                                     placeholder="shop@company.com" required="">
-                                <p class="text-sm text-gray-500 mt-1">{{ $themeSettings['register_email_note'] ?? __("We'll send order confirmations and receipts to this
-                                    email") }}</p>
+                                <p class="text-sm text-gray-500 mt-1">{{ $themeSettings['register_email_note'] ?? __("We'll send order confirmations and receipts to this email") }}</p>
                             </div>
 
                             <!-- Phone Field -->
@@ -92,8 +91,7 @@
                                         class="form-input" placeholder="***********" required="">
                                 </div>
                             </div>
-                            <p class="text-sm text-gray-500 mt-2">{{ $themeSettings['register_password_note'] ?? __('Password must be at least 8 characters long and include a
-                                mix of letters, numbers, and special characters') }}</p>
+                            <p class="text-sm text-gray-500 mt-2">{{ $themeSettings['register_password_note'] ?? __('Password must be at least 8 characters long and include a mix of letters, numbers, and special characters') }}</p>
                         </div>
 
                        

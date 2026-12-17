@@ -18,7 +18,7 @@
     <section class="bg-white padding-top padding-bottom ">
         <div class="container">
             <div class="section-title text-center">
-                <h2>{{ __('Why Choose a Dedicated Fashion Theme ')}} <b>{{ __('for Your Business?')}}</b></h2>
+                <h2>{{ __('Why Choose a Dedicated Fashion Theme')}} <b>{{ __('for Your Business?')}}</b></h2>
                 <p>{{ __('With Alligō, you can take care of the entire partner lifecycle - from onboarding through nurturing, cooperating, and rewarding. Find top performers and let go of those who aren’t a good fit.')}}}</p>
             </div>
             @if (count($modules) > 0)
