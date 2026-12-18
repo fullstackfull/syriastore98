@@ -23,7 +23,12 @@ body.custom-color .dash-sidebar.light-sidebar .dash-navbar > .dash-item.active >
   body.custom-color .dash-sidebar .dash-navbar > .dash-item:hover > .dash-link {
     background: linear-gradient(141.55deg, var(--color-customColor) 3.46%, var(--color-customColor) 99.86%), var(--color-customColor);;
     color: #fff;
-    box-shadow: 0 5px 7px -1px rgba(146, 44, 136, 0.3);
+    /* P2.5-WAVE-4 (shell hygiene): the glow was frozen at the WorkDo pre-rebrand magenta
+       (rgba(146, 44, 136, 0.3)), so every store got a magenta halo under its active nav item
+       whatever brand colour it chose. --color-customColor may be a gradient (StoreColour::forCss),
+       so it cannot feed an rgba; the design system's hueless elevation token is the right
+       replacement and adapts to dark mode on its own. The coloured background above is untouched. */
+    box-shadow: var(--ss-shadow-md);
 }
 
 body.custom-color .dash-sidebar.light-sidebar .dash-navbar > .dash-item.active > .dash-link i, body.custom-color .dash-sidebar.light-sidebar .dash-navbar > .dash-item:active > .dash-link i, body.custom-color .dash-sidebar.light-sidebar .dash-navbar > .dash-item:focus > .dash-link i, body.custom-color .dash-sidebar.light-sidebar .dash-navbar > .dash-item:hover > .dash-link i,
