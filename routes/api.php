@@ -961,6 +961,32 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
         ->middleware(['custom.auth', 'AdminApiLog']);
 
     /*
+     * `MKT-004` -- STATIC-SEGMENT MEMBER MANAGEMENT, FOR THE SHIPPED ADMIN APP.
+     *
+     * Create + delete let a merchant make and remove a segment from the phone; these let them CURATE a
+     * static one's membership -- the whole point of a static segment, which was otherwise create-only
+     * on the device (a merchant could make an empty list and had to open the web to put anyone in it).
+     * The web twins are `CustomerSegmentController::show()` (the members list), `::addMember()` and
+     * `::removeMember()`.
+     *
+     * THREE URIs, each a different method+URI so none shadows another: `GET` and `POST` share
+     * `customer-segments/{id}/members` (list vs add), and `DELETE` takes the longer
+     * `customer-segments/{id}/members/{customer}` (the customer id a PATH segment, never request
+     * input). All carry the family `['custom.auth','AdminApiLog']`; the handler gates on the same
+     * `Manage Customer` (operator-first), resolves the segment through `CustomerSegment::forStore()`
+     * and the customer through an explicit `store_id` predicate, and refuses a dynamic segment's
+     * hand-editing. Every refusal is HTTP 200 `status:0`; never a 401. NO money travels.
+     */
+    Route::get('customer-segments/{id}/members', [\App\Http\Controllers\Api\CustomerSegmentTierApiController::class, 'members'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    Route::post('customer-segments/{id}/members', [\App\Http\Controllers\Api\CustomerSegmentTierApiController::class, 'addMember'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    Route::delete('customer-segments/{id}/members/{customer}', [\App\Http\Controllers\Api\CustomerSegmentTierApiController::class, 'removeMember'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
      * `ORD-008` -- THE WAREHOUSE WAVE ON A PHONE, AND THE ONLY ORDER DOCUMENT THAT IS NOT PER ORDER.
      *
      * WHY IT HAD TO BE DECLARED HERE, MEASURED: four sibling order documents ship on the web -- the

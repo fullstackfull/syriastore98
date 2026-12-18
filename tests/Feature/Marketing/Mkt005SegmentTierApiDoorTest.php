@@ -554,6 +554,165 @@ class Mkt005SegmentTierApiDoorTest extends SecurityTestCase
         $this->bearer($f['merchant'])->deleteJson('api/admin/customer-segments/999999')->assertStatus(200);
     }
 
+    /*
+     * ============================================================================================
+     * `MKT-004` — STATIC-SEGMENT MEMBER MANAGEMENT. `GET`/`POST customer-segments/{id}/members` and
+     * `DELETE customer-segments/{id}/members/{customer}` (`members`/`addMember`/`removeMember`).
+     *
+     * The whole point of a static segment is a curated membership; these cases are its authorization
+     * and its isolation — a customer resolved inside the store, a dynamic segment refused, a foreign
+     * tenant's segment not found — plus the add/list/remove behaviour.
+     * ============================================================================================
+     */
+
+    public function test_the_member_routes_are_declared_with_the_family_middleware(): void
+    {
+        $list = $this->routeFor('GET', 'api/admin/customer-segments/{id}/members');
+        $add = $this->routeFor('POST', 'api/admin/customer-segments/{id}/members');
+        $remove = $this->routeFor('DELETE', 'api/admin/customer-segments/{id}/members/{customer}');
+
+        $this->assertSame(CustomerSegmentTierApiController::class . '@members', $list['action']);
+        $this->assertSame(CustomerSegmentTierApiController::class . '@addMember', $add['action']);
+        $this->assertSame(CustomerSegmentTierApiController::class . '@removeMember', $remove['action']);
+
+        foreach (['GET members' => $list, 'POST members' => $add, 'DELETE member' => $remove] as $label => $route) {
+            foreach (['custom.auth', 'AdminApiLog'] as $expected) {
+                $this->assertContains($expected, $route['middleware'], "the {$label} door lost {$expected}");
+            }
+        }
+    }
+
+    public function test_the_owner_adds_lists_and_removes_a_member(): void
+    {
+        $f = $this->tenant();
+        $seg = $this->segment($f['store']);
+        $customer = $this->customerIn($f['store']);
+
+        // ADD
+        $add = $this->bearer($f['merchant'])->postJson(
+            'api/admin/customer-segments/' . $seg->id . '/members',
+            ['customer_id' => $customer->id]
+        );
+        $add->assertStatus(200);
+        $this->assertSame(1, $add->json('status'));
+        $this->assertFalse($add->json('data.already_member'));
+        $this->assertSame(
+            1,
+            CustomerSegmentMember::where('segment_id', $seg->id)->where('customer_id', $customer->id)->count()
+        );
+
+        // LIST shows them, by name, and no e-mail travels.
+        $list = $this->bearer($f['merchant'])->getJson('api/admin/customer-segments/' . $seg->id . '/members');
+        $list->assertStatus(200);
+        $this->assertSame(1, $list->json('status'));
+        $this->assertSame((int) $customer->id, $list->json('data.members.0.id'));
+        $this->assertIsString($list->json('data.members.0.name'));
+        $this->assertArrayNotHasKey('email', (array) $list->json('data.members.0'), 'the members list must not carry e-mail');
+
+        // REMOVE
+        $remove = $this->bearer($f['merchant'])->deleteJson(
+            'api/admin/customer-segments/' . $seg->id . '/members/' . $customer->id
+        );
+        $remove->assertStatus(200);
+        $this->assertSame(1, $remove->json('status'));
+        $this->assertSame(
+            0,
+            CustomerSegmentMember::where('segment_id', $seg->id)->where('customer_id', $customer->id)->count()
+        );
+    }
+
+    public function test_adding_the_same_customer_twice_is_idempotent(): void
+    {
+        $f = $this->tenant();
+        $seg = $this->segment($f['store']);
+        $customer = $this->customerIn($f['store']);
+
+        $this->bearer($f['merchant'])->postJson('api/admin/customer-segments/' . $seg->id . '/members', ['customer_id' => $customer->id])->assertStatus(200);
+        $second = $this->bearer($f['merchant'])->postJson('api/admin/customer-segments/' . $seg->id . '/members', ['customer_id' => $customer->id]);
+
+        $second->assertStatus(200);
+        $this->assertSame(1, $second->json('status'));
+        $this->assertTrue($second->json('data.already_member'), 'the second add must report the row already existed');
+        $this->assertSame(1, CustomerSegmentMember::where('segment_id', $seg->id)->where('customer_id', $customer->id)->count(), 'a duplicate row was created');
+    }
+
+    public function test_a_dynamic_segment_refuses_hand_added_members(): void
+    {
+        $f = $this->tenant();
+        $seg = $this->segment($f['store'], ['kind' => CustomerSegment::KIND_DYNAMIC, 'definition' => '{"min_orders":1}']);
+        $customer = $this->customerIn($f['store']);
+
+        $response = $this->bearer($f['merchant'])->postJson(
+            'api/admin/customer-segments/' . $seg->id . '/members',
+            ['customer_id' => $customer->id]
+        );
+
+        $response->assertStatus(200);
+        $this->assertSame(0, $response->json('status'));
+        $this->assertSame(CustomerSegmentTierApiController::REFUSED_DYNAMIC_MEMBERS, $response->json('message'));
+        $this->assertSame(0, CustomerSegmentMember::where('segment_id', $seg->id)->count());
+    }
+
+    public function test_a_customer_of_another_store_cannot_be_added(): void
+    {
+        $f = $this->tenant();
+        $seg = $this->segment($f['store']);
+
+        // A customer belonging to a DIFFERENT tenant.
+        $other = $this->tenant();
+        $foreignCustomer = $this->customerIn($other['store']);
+
+        $response = $this->bearer($f['merchant'])->postJson(
+            'api/admin/customer-segments/' . $seg->id . '/members',
+            ['customer_id' => $foreignCustomer->id]
+        );
+
+        $response->assertStatus(200);
+        $this->assertSame(0, $response->json('status'));
+        $this->assertSame(CustomerSegmentTierApiController::REFUSED_CUSTOMER_NOT_FOUND, $response->json('message'));
+        $this->assertSame(0, CustomerSegmentMember::where('segment_id', $seg->id)->count(), 'a foreign customer was added');
+    }
+
+    public function test_another_tenants_segment_members_are_not_found_for_list_add_or_remove(): void
+    {
+        $victim = $this->tenant();
+        $foreign = $this->segment($victim['store']);
+        $victimCustomer = $this->customerIn($victim['store']);
+        $this->member($foreign, $victimCustomer);
+
+        $attacker = $this->tenant();
+
+        foreach ([
+            fn () => $this->bearer($attacker['merchant'])->getJson('api/admin/customer-segments/' . $foreign->id . '/members'),
+            fn () => $this->bearer($attacker['merchant'])->postJson('api/admin/customer-segments/' . $foreign->id . '/members', ['customer_id' => $victimCustomer->id]),
+            fn () => $this->bearer($attacker['merchant'])->deleteJson('api/admin/customer-segments/' . $foreign->id . '/members/' . $victimCustomer->id),
+        ] as $call) {
+            $response = $call();
+            $response->assertStatus(200);
+            $this->assertSame(0, $response->json('status'));
+            $this->assertSame(CustomerSegmentTierApiController::REFUSED_NOT_FOUND, $response->json('message'));
+        }
+
+        // The victim's membership survived every attempt.
+        $this->assertSame(1, CustomerSegmentMember::where('segment_id', $foreign->id)->count());
+    }
+
+    public function test_a_customer_token_and_a_driver_token_cannot_manage_members(): void
+    {
+        $f = $this->tenant();
+        $seg = $this->segment($f['store']);
+        $target = $this->customerIn($f['store']);
+
+        foreach ([$this->customerIn($f['store']), $this->driverIn($f['store'])] as $principal) {
+            $add = $this->bearer($principal)->postJson('api/admin/customer-segments/' . $seg->id . '/members', ['customer_id' => $target->id]);
+            $add->assertStatus(200);
+            $this->assertSame(0, $add->json('status'));
+            $this->assertSame(CustomerSegmentTierApiController::REFUSED_NOT_AUTHORISED, $add->json('message'));
+        }
+
+        $this->assertSame(0, CustomerSegmentMember::where('segment_id', $seg->id)->count());
+    }
+
     /**
      * @return array{action: string, middleware: array<int, string>}
      */
