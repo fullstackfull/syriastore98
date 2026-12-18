@@ -107,7 +107,7 @@ T02 are complete — do not pre-expand the whole plan (that is the broad audit t
 | T05 | 03 | Storefront themes/editor/checkout — `PHASE-03-M2-PREMIUM-STOREFRONTS.md`; 23/38 verified | **DONE** | **CUST-005** no-script review + question submission — `ProductReviewController` forwarding-door → `Api\ApiController::add_review()`; server review form in `reviews.blade.php`; server question form in `theme_common_table.blade.php`; `product_question()` hardened (store-not-found guard + `products.store_id` predicate, cross-tenant/500 fix); en/ar; `ShopperReviewsAndQuestionsWithoutJavascriptTest` (16 cases). tenant-authz review CLEAN. Next T05 slice: no-JS review LIST paging or another storefront journey |
 | T06 | 03 | Official website + bilingual docs center — `DocumentationCorpusLinkTest`, CMS/WorkDo | **DONE** | **P03-D-02** bilingual AR+EN article pair `02-keeping-your-channels-in-step` in `15-other-sales-channels` — `fe957fcad`, full docs suite green (622). Next T06 slice: another bilingual article pair in a non-money category |
 | T07 | 04 | Commerce residuals — gap register RET/INV/PRICE families; 28/55 verified | **DONE** | **INV-006(a)** `GET api/admin/backorder-policy` read door — `505441a37`, twin of the web `BackorderPolicyController`, both read `BackorderPromises`; tenant-authz-reviewer CLEAN; server-route manifest 242→243. PRICE-006 full-stack done (`5407023c5` + `806477d`). Also `b31f23493`: declared the ANA-002 + PRICE-006 unscoped-model reads in the three tenancy censuses they had left red (AnalyticsEloquent, BareKeyProductRead/Resolution). **PRICE-002(a)** `GET api/admin/price-lists` read door this session — twin of the web `PriceListController::index`, both onto `PriceListDirectory::forStore()`; tenant-authz-reviewer CLEAN; server-route manifest 243→244. Next T07 slice: PRICE-002(b) Flutter price-lists screen, then another INV/PRICE read-door |
-| T08 | 05 | Marketing — recovered Marketing decision IDs, loyalty/VIP/referral/segmentation/recovery/campaign | **DONE** | **MKT-007** recovery-queue full-stack — Laravel `978f4341f` + manifest-sync `d5e91bd00`, Flutter `3971959`. Next T08 slice: another Marketing read surface (loyalty/segmentation) or a Flutter half |
+| T08 | 05 | Marketing — recovered Marketing decision IDs, loyalty/VIP/referral/segmentation/recovery/campaign | **DONE** | **MKT-005(a)** loyalty-programme read full-stack — Laravel `c0bfaf4e1`, Flutter `27a69f7` (prior: **MKT-007** recovery-queue — Laravel `978f4341f` + manifest-sync `d5e91bd00`, Flutter `3971959`). Next T08 slice: a Marketing WRITE surface (loyalty config / segmentation) or another read half |
 | T09 | 05 | Analytics — merchant-facing reports/filters/exports/mobile; not internal counters | **DONE** | ANA-002 order-status full-stack (see §T09 above). Next: ANA report-export or filter-preset parity |
 | T10 | 06 | SaaS subscription/billing/entitlement/plan/platform ops | **DONE** | **SAAS-001** subscription-invoices full-stack (list + single read doors) — Laravel `d7754f06e`, Flutter `6f6b5c8`. Next T10 slice: a SaaS read surface (entitlement/usage) or its Flutter half |
 | T11 | 06 | Premium super admin — Store 360, platform dashboard, monitoring, marketplace, KYC, support, permissions, feature flags | **DONE** | **P06-06** verification-queue (`/platform/verification`) recomposed onto `store-syria-premium-operator.css` — Laravel `51172374f`; registered in `OperatorRegisterCompositionTest::VIEWS` + `RAIL_HEADING`, nine new strings added to `ar.json`. Web-only operator surface (no Flutter half). Next T11 slice: another operator register screen (support-access queue / decisions / operations) |
@@ -119,6 +119,26 @@ T02 are complete — do not pre-expand the whole plan (that is the broad audit t
 
 ## Completed (newest first)
 
+- **T08/T12 (MKT-005(a)) — first-party loyalty-programme read (full-stack).** Laravel `c0bfaf4e1`,
+  Flutter `27a69f7`. `GET api/admin/loyalty-programme` is the admin-API twin of the web loyalty
+  screen onto the SAME first-party `LoyaltyProgramme` authority (`::forStore` rules + `::summaryFor`
+  totals — no second engine). Authz is operator-first then `isAbleTo('Manage Loyalty')` with **NO
+  tenant-owner pass**, mirroring the web twin's `MarketingScreenAccess` exactly (the owner decision
+  pinned by `SavedViewPolicy`: admitting a marketing screen's own owner would make configuring more
+  permissive than seeing). Store resolved from the principal via `AdminApiStore::forPrincipal`; a
+  foreign `?store_id=` resolves to `no_store`, never a fallback. Envelope: a `programme` block
+  (configured flag, points-per-unit, point value, redemption rules) and a `summary` block (members,
+  earned/redeemed/outstanding and the outstanding balance's value) plus an `availability` word.
+  **H2-safe:** no per-shopper balance and no ledger row travels; the only money (point value,
+  outstanding value) is a server-composed STRING. A GET writes NOTHING (asserted). Never-401. Door
+  11 + contract 5 + verdict/route/surface/manifest census gates = 76 passed / 20433 assertions;
+  **tenant-authz-reviewer CLEAN** (one documented within-tenant widening, shared by the warehouse and
+  dashboard doors, recorded not a hole). Flutter: read-only rules card + summary stat tiles under a
+  status banner (off/active/vendored/unavailable in words), loading + error-with-retry, dark + RTL,
+  `Permissions.manageLoyalty` settings tile (fails open); `flutter analyze` clean, 102 affected tests
+  pass (contract 124→125, a11y breadth +1, screen-state census classifies it a **form** — a single
+  record with no list to be empty of — navigable 53→54, 20+20 tr keys). Manifests: server 247→248,
+  flutter 125→126; `FlutterEndpointManifestTest` count + map hash updated with a changelog entry.
 - **T06 (P03-D-02) — bilingual docs article pair.** `fe957fcad`. A second article in the
   `15-other-sales-channels` category (order 2), English and Arabic, same slug
   `02-keeping-your-channels-in-step`: the reconciliation routine after connecting another shop —
@@ -345,6 +365,24 @@ half; Contract suite 260 pass). **A merchant holding only the app can now read w
 methods their store ships to**; the zone/method WRITE surfaces stay their `Manage Shipping Zone`-gated
 web handlers. Traceability: dated bullet on `P04-P8-03` (parity gap, moves none of the six defect
 rows' verdicts; no counted figure moves).
+
+**MKT-005(a) — first-party loyalty programme, now FULL-STACK** (this session, T08/T12): Laravel read
+door `c0bfaf4e1` (`GET api/admin/loyalty-programme`, `LoyaltyProgrammeApiController::index`, the
+admin-app twin of the web loyalty screen onto the SAME first-party `LoyaltyProgramme` authority —
+`::forStore` rules + `::summaryFor` totals, no second engine; authz operator-first then
+`isAbleTo('Manage Loyalty')` with **NO tenant-owner pass**, mirroring the web twin's
+`MarketingScreenAccess` — the owner decision pinned by `SavedViewPolicy`; store resolved from the
+principal, a foreign `?store_id=` → `no_store`; envelope a `programme` block + a `summary` block + an
+`availability` word; **H2-safe** — no per-shopper balance, no ledger row, the only money a
+server-composed string; writes nothing; 11-case door + 5-case contract + verdict census; server
+manifest 247→248; tenant-authz-reviewer CLEAN) + Flutter screen repo B `27a69f7`
+(model/repository/controller/screen fail-closed, `API.loyaltyProgrammeUrl`, new
+`Permissions.manageLoyalty` constant + settings tile, 20 en+ar keys, dark+RTL; contract 124→125, a11y
+breadth +1, screen-state census classes it a **form** — single record, no list to be empty of —
+navigable 53→54; analyze clean; 102 affected tests pass) + repo A manifest sync folded into
+`c0bfaf4e1` (flutter-endpoints.json 125→126 + FlutterEndpointManifestTest count+hash+changelog;
+Contract suite 265 pass). **A merchant holding only the app can now read their loyalty rules and
+performance summary**; the loyalty CONFIG write surface stays its `Manage Loyalty`-gated web handler.
 
 **IMMEDIATE NEXT:** another T07 Phase-04 commerce residual with a shipped web surface but no admin-API
 door / Flutter screen (the RET/INV/PRICE pattern) — pick one not-yet-verified requirement from the
