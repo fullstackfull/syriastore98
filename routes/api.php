@@ -1417,6 +1417,27 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
         ->middleware(['custom.auth', 'AdminApiLog']);
 
     /*
+     * `MKT-005(a)` -- THE MERCHANT'S REFERRAL PROGRAMME, READ-ONLY, FOR THE SHIPPED ADMIN APP.
+     *
+     * The sibling of the loyalty door above, built the same way. The web twin is
+     * `ReferralProgrammeController::index` (`routes/web.php` `GET marketing/referrals`), gated through
+     * `MarketingScreenAccess` on `Manage Referrals`. This mirrors it onto the SAME single authority
+     * ({@see \App\Support\Referrals\ReferralProgramme::summaryFor()}), computing nothing of its own.
+     * The store comes from the PRINCIPAL ({@see \App\Support\Api\AdminApiStore}), never the request,
+     * and this door takes no id of any kind. **The authz has NO tenant-owner pass** -- the same owner
+     * decision the loyalty door records, so this mirrors it (operator-first then `Manage Referrals`).
+     * READ ONLY: the rule lives in the vendored `affiliate_settings` and even the web screen only
+     * reports it, so there is no writer. SUMMARY ONLY: unlike the web twin this door does NOT list the
+     * reward ledger rows (money + customer-adjacent), the same scoping decision the loyalty door took;
+     * the two money figures that DO travel (the payout threshold and the total granted) are quoted to
+     * the minor unit as STRINGS. NEVER a 401: every refusal is HTTP 200 + `status: 0` keyed on
+     * `data.outcome`. `GET referral-programme` shares neither method nor URI with any other admin
+     * route. See {@see \App\Http\Controllers\Api\ReferralProgrammeApiController}.
+     */
+    Route::get('referral-programme', [\App\Http\Controllers\Api\ReferralProgrammeApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
      * SAAS-001 — the merchant's own subscription invoices, read-only, mirroring the web billing
      * screen (`routes/web.php` `GET subscription` list and `GET subscription/invoice/{number}`).
      * Two GET doors, identifier in the QUERY STRING (`subscription-invoice?number=`) like the rest

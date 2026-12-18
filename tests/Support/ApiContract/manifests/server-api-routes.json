@@ -1,7 +1,7 @@
 {
     "_comment": "GENERATED. API route paths parsed from routes/api.php. Module route files are resolved at check time, not snapshotted here.",
     "_source": "routes/api.php",
-    "count": 263,
+    "count": 264,
     "unsupported": [],
     "routes": [
         "/api/admin/AddCustomer",
@@ -128,6 +128,7 @@
         "/api/admin/productlabellist",
         "/api/admin/productlist",
         "/api/admin/recovery-queue",
+        "/api/admin/referral-programme",
         "/api/admin/register-device",
         "/api/admin/return-policy",
         "/api/admin/reviewlist",
