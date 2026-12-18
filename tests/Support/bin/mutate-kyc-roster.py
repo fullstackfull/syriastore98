@@ -86,8 +86,8 @@ MUTATIONS = [
         name='M7 the queue prints the machine status again',
         path=VIEW,
         old="""<x-ss.status-badge
-                                    :tone="$document->status === \\App\\Models\\KycDocument::APPROVED ? 'success' : ($document->status === \\App\\Models\\KycDocument::REJECTED || $document->status === \\App\\Models\\KycDocument::EXPIRED ? 'danger' : 'neutral')"
-                                    :label="\\App\\Services\\Kyc\\KycRoster::statusLabel($document->status)" />""",
+                                            :tone="$document->status === \\App\\Models\\KycDocument::APPROVED ? 'success' : ($document->status === \\App\\Models\\KycDocument::REJECTED || $document->status === \\App\\Models\\KycDocument::EXPIRED ? 'danger' : 'neutral')"
+                                            :label="\\App\\Services\\Kyc\\KycRoster::statusLabel($document->status)" />""",
         new="""<span class="ss-muted">{{ $document->status }}</span>""",
         test_file=TEST,
         filter='test_a_document_status_is_never_printed_raw_on_the_queue',

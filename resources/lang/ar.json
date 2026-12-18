@@ -8455,5 +8455,7 @@
     "Submit review": "إرسال التقييم",
     "Sign in to review :name": "سجّل الدخول لتقييم :name",
     "Your question": "سؤالك",
-    "Submit question": "إرسال السؤال"
+    "Submit question": "إرسال السؤال",
+    "No warehouses yet": "لا توجد مستودعات بعد",
+    "The first one you add becomes your default, and it holds whatever you have not placed somewhere else.": "أول مستودع تضيفه يصبح الافتراضي، وهو يحتوي كل ما لم تحدّد له مكاناً آخر."
 }

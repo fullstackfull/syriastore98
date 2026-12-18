@@ -161,8 +161,8 @@ MUTATIONS = [
     Mutation(
         name='A11 the delegation section is shown to a delegate',
         path=QUEUE_VIEW,
-        old="@if ($isOperator)\n    <section class=\"row mb-4\" id=\"kyc-reviewers\"",
-        new="@if (true)\n    <section class=\"row mb-4\" id=\"kyc-reviewers\"",
+        old="@if ($isOperator)\n                <section class=\"ss-op-section\" id=\"kyc-reviewers\"",
+        new="@if (true)\n                <section class=\"ss-op-section\" id=\"kyc-reviewers\"",
         test_file=TEST,
         filter='test_the_platform_wide_roster_and_the_delegation_section_are_the_operators_alone',
     ),

@@ -81,22 +81,26 @@ PY;
         }
 
         $this->assertGreaterThanOrEqual(
-            31,
+            41,
             (int) $size[1],
-            'the premium merchant roster has shrunk to ' . $size[1] . ' mutations from thirty-one. '
+            'the premium merchant roster has shrunk to ' . $size[1] . ' mutations from forty-one. '
             . 'Thirteen cover the catalogue tile (the name\'s destination, the heading level, the '
             . 'cover image\'s else arm, the empty alt, key-before-value, the money class, the host '
             . 'card shell, the empty state, the visible Edit, the kebab\'s name, the add tile\'s '
             . 'permission, a widened gate and the meta row\'s reserved slot), ten the stock report (the quarter-page rail, the '
             . 'pane shell, the stray grid row, the rule sentences, the resolved active tab, the '
             . 'hard-coded aria-selected, the misspelt header and the three exports), four the '
-            . 'stylesheet (a literal colour, an escaped selector, the fingerprint, the opt-in) '
-            . 'and FOUR THE GUARDS THIS PASS RE-POINTED OR OBEYED, which are the ones most worth '
+            . 'stylesheet (a literal colour, an escaped selector, the fingerprint, the opt-in), '
+            . 'FOUR THE GUARDS THIS PASS RE-POINTED OR OBEYED, which are the ones most worth '
             . 'keeping: the stock report\'s pinned-column class now counted on the rendered page '
             . 'rather than in source, the add tile\'s icon mark staying decorative, the host '
             . 'add-product chip not returning, and the stock threshold expression staying written '
             . 'out in full because the shipped Flutter app\'s stock_state.dart cites that exact '
-            . "line. A re-pointed assertion that no longer bites is a guard deleted with extra steps.\n"
+            . 'line, and TEN THE WAREHOUSE INDEX (the grid replacing the table, the host card shell, '
+            . 'the duplicated media frame, the name\'s destination, the heading level, '
+            . 'key-before-value on Code, ss-num on the order-of-use figure, the is_active-keyed '
+            . 'badge, the empty state and the stylesheet opt-in). '
+            . "A re-pointed assertion that no longer bites is a guard deleted with extra steps.\n"
             . $output
         );
 

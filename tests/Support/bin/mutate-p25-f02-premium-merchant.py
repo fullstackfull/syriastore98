@@ -37,11 +37,13 @@ from mutate import Mutation, main  # noqa: E402
 
 LIST_VIEW = 'resources/views/product/list.blade.php'
 STOCK_VIEW = 'resources/views/reports/stock_report.blade.php'
+WAREHOUSE_VIEW = 'resources/views/warehouses/index.blade.php'
 SHEET = 'public/css/store-syria-premium-merchant.css'
 INCLUDE_VIEW = 'resources/views/layouts/includes/store-syria-premium.blade.php'
 
 TILE_TEST = 'tests/Unit/Ui/ProductCatalogueTileCompositionTest.php'
 STOCK_TEST = 'tests/Unit/Ui/StockReportCompositionTest.php'
+WAREHOUSE_TEST = 'tests/Unit/Ui/WarehouseIndexCompositionTest.php'
 SHEET_TEST = 'tests/Unit/Ui/PremiumMerchantStylesheetScopeTest.php'
 
 MUTATIONS = [
@@ -323,6 +325,92 @@ MUTATIONS = [
         name='the stock report stops pushing the stylesheet and renders unstyled markup at HTTP 200',
         path=STOCK_VIEW,
         old="   @include('layouts.includes.store-syria-premium')\n",
+        new='',
+        test_file=SHEET_TEST,
+        filter='test_the_screens_that_need_the_sheet_push_the_include',
+    ),
+
+    # ---- the warehouse index (the third premium surface) --------------------------------------
+    # The merchant's stock LOCATIONS, laid out as the catalogue-tile grid rather than a five-column
+    # table. Nothing about the data, the add form, the destroy contract or the not-installed notice
+    # moved -- only the list's chrome -- so every mutation here is about COMPOSITION, and each is
+    # caught by WarehouseIndexCompositionTest (or, for the opt-in, the stylesheet scope test).
+    Mutation(
+        name='the warehouse list reverts to a host data table beside the tile grid',
+        path=WAREHOUSE_VIEW,
+        old='<div class="ssp-tiles">',
+        new='<table class="table ss-table"><div class="ssp-tiles">',
+        test_file=WAREHOUSE_TEST,
+        filter='test_the_places_are_a_tile_grid_not_a_table',
+    ),
+    Mutation(
+        name='a host Bootstrap card shell returns around each warehouse tile',
+        path=WAREHOUSE_VIEW,
+        old='<article class="ss-card ssp-tile">',
+        new='<div class="card"><article class="ss-card ssp-tile">',
+        test_file=WAREHOUSE_TEST,
+        filter='test_one_card_shell_and_one_media_frame_per_place',
+    ),
+    Mutation(
+        name='the media frame is written twice, so one loop produces two frames per place',
+        path=WAREHOUSE_VIEW,
+        old='<span class="ssp-media ssp-media--empty" aria-hidden="true">',
+        new='<span class="ssp-media ssp-media--empty" aria-hidden="true"></span>\n                            <span class="ssp-media ssp-media--empty" aria-hidden="true">',
+        test_file=WAREHOUSE_TEST,
+        filter='test_one_card_shell_and_one_media_frame_per_place',
+    ),
+    Mutation(
+        name='the warehouse name loses its destination, becoming a dead link again',
+        path=WAREHOUSE_VIEW,
+        old="<a class=\"ssp-tile__link\" href=\"{{ route('warehouses.edit', $warehouse['id']) }}\">",
+        new='<a class="ssp-tile__link" title="{{ $warehouse[\'name\'] }}">',
+        test_file=WAREHOUSE_TEST,
+        filter='test_the_name_is_the_product_name_and_a_real_link_to_edit',
+    ),
+    Mutation(
+        name='the tile heading drops back to an h6 element',
+        path=WAREHOUSE_VIEW,
+        old='<h2 class="ss-card__title h6 mb-0 ssp-tile__name">',
+        new='<h6 class="ss-card__title mb-0 ssp-tile__name">',
+        test_file=WAREHOUSE_TEST,
+        filter='test_the_name_is_the_product_name_and_a_real_link_to_edit',
+    ),
+    Mutation(
+        name='the Code fact puts its value before its key again',
+        path=WAREHOUSE_VIEW,
+        old="<dt class=\"ss-deflist__key\">{{ __('Code') }}</dt>",
+        new="<dd class=\"ss-deflist__val\">{{ __('Code') }}</dd>",
+        test_file=WAREHOUSE_TEST,
+        filter='test_the_facts_are_a_definition_list_with_the_key_before_the_value',
+    ),
+    Mutation(
+        name='the order-of-use figure loses ss-num, so an Arabic page reorders it',
+        path=WAREHOUSE_VIEW,
+        old='<dd class="ss-deflist__val"><span class="ss-num">{{ $warehouse[\'priority\'] }}</span></dd>',
+        new='<dd class="ss-deflist__val">{{ $warehouse[\'priority\'] }}</dd>',
+        test_file=WAREHOUSE_TEST,
+        filter='test_the_order_of_use_figure_stays_left_to_right',
+    ),
+    Mutation(
+        name='the in-use badge hard-codes its tone, so the painted and stated states can diverge',
+        path=WAREHOUSE_VIEW,
+        old=':tone="$warehouse[\'is_active\'] ? \'success\' : \'neutral\'"',
+        new=':tone="\'success\'"',
+        test_file=WAREHOUSE_TEST,
+        filter='test_the_in_use_state_is_a_badge_keyed_on_is_active',
+    ),
+    Mutation(
+        name='the empty catalogue renders an empty grid with no sentence',
+        path=WAREHOUSE_VIEW,
+        old='@if (count($warehouses) === 0)',
+        new='@if (false)',
+        test_file=WAREHOUSE_TEST,
+        filter='test_an_empty_screen_says_what_to_do',
+    ),
+    Mutation(
+        name='the warehouse index stops pushing the stylesheet and renders unstyled .ssp- markup',
+        path=WAREHOUSE_VIEW,
+        old="    @include('layouts.includes.store-syria-premium')\n",
         new='',
         test_file=SHEET_TEST,
         filter='test_the_screens_that_need_the_sheet_push_the_include',

@@ -140,6 +140,7 @@ final class PremiumMerchantStylesheetScopeTest extends TestCase
         foreach ([
             'resources/views/product/list.blade.php',
             'resources/views/reports/stock_report.blade.php',
+            'resources/views/warehouses/index.blade.php',
         ] as $view) {
             $source = (string) preg_replace(
                 '/\{\{--.*?--\}\}/s',
