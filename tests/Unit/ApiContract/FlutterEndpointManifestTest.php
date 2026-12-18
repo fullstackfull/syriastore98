@@ -108,7 +108,7 @@ class FlutterEndpointManifestTest extends TestCase
     public function test_the_endpoint_count_is_the_measured_one(): void
     {
         $this->assertCount(
-            143,
+            144,
             $this->manifest()['endpoints'],
             /*
              * 92 -> 94 on 2026-11-27 [SUPPORT-002], and it was a REGENERATION rather than an
@@ -962,6 +962,24 @@ class FlutterEndpointManifestTest extends TestCase
              * PATH placeholder. NO money travels (a segment is a name, a kind and a tier label). Pinned
              * by repo B's `endpoint_contract_test` (141 -> 142), `client-endpoints.json`, the orphan-
              * constant call-site census, and `membership_tier_screen_test`'s create/delete journeys.
+             *
+             * 143 -> 144 on 2026-12-18 [`MKT-005(a)`, the referral-programme read door's client half],
+             * and a REGENERATION rather than an edit:
+             * `php tests/Support/ApiContract/bin/generate-manifests.php --app-repo=<repo B>`
+             * against repo B on `claude/focused-shannon-23zfkl`.
+             *
+             * THE DELTA, ONE addition, a GET:
+             *     referralProgrammeUrl   /referral-programme
+             *
+             * The first-party referral programme on the phone, the sibling of `loyaltyProgrammeUrl`.
+             * **`server-api-routes.json` DID NOT MOVE HERE -- it stayed at 264 -- because the route was
+             * declared in the SERVER half (`c5e9fbf38`, 263 -> 264) and this is the CLIENT catching
+             * up**, the same shape as the loyalty client half. NO new fragment: the store comes from
+             * the principal (none sent) and `lang` is an existing fragment. SUMMARY ONLY (no reward
+             * ledger row); the two money figures (payout threshold, total granted) travel as STRINGS.
+             * Pinned by repo B's `endpoint_contract_test` (142 -> 143), `client-endpoints.json`, the
+             * orphan-constant call-site census, and the `screen_state_census`/`semantics_breadth`
+             * screen censuses.
              */
             'flutter-endpoints.json no longer holds the expected number of endpoints. That is not automatically '
             . 'wrong -- repo B may legitimately have added or removed one -- but it must be a '
@@ -982,7 +1000,7 @@ class FlutterEndpointManifestTest extends TestCase
         $hash = hash('sha256', json_encode($actual, JSON_UNESCAPED_SLASHES));
 
         $this->assertSame(
-            '28419fbe809e8cbb381bc68550e9483bdbb6668886dd4f829f772f950755cf40',
+            '58f2b073f47347a99700ff565ec94d1e2c0140098d8801567e0d45b3a6c55b88',
             $hash,
             "The committed field-to-path map has changed.\n\n"
             . "If you regenerated from repo B, this is expected: recompute the hash with\n"
