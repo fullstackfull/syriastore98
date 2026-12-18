@@ -83,6 +83,7 @@ final class OperatorRegisterCompositionTest extends TestCase
         '/platform/operator-access' => 'resources/views/iam/operator-access.blade.php',
         '/platform/staff' => 'resources/views/superadmin/operator_staff.blade.php',
         '/platform/revenue' => 'resources/views/superadmin/platform_revenue.blade.php',
+        '/platform/analytics' => 'resources/views/platform/analytics.blade.php',
     ];
 
     /**
@@ -103,6 +104,7 @@ final class OperatorRegisterCompositionTest extends TestCase
         '/platform/operator-access' => "__('What this screen is for')",
         '/platform/staff' => "__('What this screen is for')",
         '/platform/revenue' => "__('What this screen is for')",
+        '/platform/analytics' => "__('What this screen is for')",
     ];
 
     private const SHEET = 'public/css/store-syria-premium-operator.css';
@@ -262,21 +264,46 @@ final class OperatorRegisterCompositionTest extends TestCase
             /* To the self-closing `/>`, not to the first `>`: a tile's value is an expression
                and `$trail->count()` carries a `>` of its own, which truncated the match and read
                as a missing `period` on a tile that declares one. */
-            preg_match_all('~<x-ss\.stat\b.*?/>~s', $source, $tiles);
+            preg_match_all('~<x-ss\.stat\b.*?/>~s', $source, $statTiles);
+
+            /* A BAND TILE MAY ALSO BE A `<x-ss.figure>` CARRIER — added 2026-12-18 for
+               `/platform/analytics`, whose six count tiles are carriers by GAP-152 / P05-04 and
+               must NOT be converted back to `<x-ss.stat>`. This is an extension, not a relaxation:
+               `components/ss/figure.blade.php` RENDERS THROUGH `<x-ss.stat>`, passing
+               `:period="$figure->period()"` and `:hint="$figure->hint()"` off a `CaveatedFigure`
+               it refuses to render without — so a figure tile carries its period and its
+               disclosure BY CONSTRUCTION, which is a STRONGER guarantee than the `:period=` this
+               case checks on a hand-written stat tile. Each shape keeps its own requirement below:
+               a stat tile must state `:period=`; a figure tile must pass a `:figure=` carrier, the
+               thing that supplies the period it cannot omit. (Both regexes scan the whole source,
+               as the stat one always has — a `<x-ss.figure>` anywhere throws at render without a
+               `CaveatedFigure`, so there is no looser spelling to let through.) */
+            preg_match_all('~<x-ss\.figure\b.*?/>~s', $source, $figureTiles);
 
             $this->assertNotSame(
                 [],
-                $tiles[0],
+                array_merge($statTiles[0], $figureTiles[0]),
                 $uri . ' declares a band with no tiles in it.'
             );
 
-            foreach ($tiles[0] as $tile) {
+            foreach ($statTiles[0] as $tile) {
                 $this->assertStringContainsString(
                     ':period=',
                     $tile,
                     $uri . ' has a stat tile with no period: ' . $tile . "\n"
                     . '`<x-ss.stat>` requires `period` and has no default on purpose — a count '
                     . 'with no period is the commonest way a dashboard misleads.'
+                );
+            }
+
+            foreach ($figureTiles[0] as $tile) {
+                $this->assertStringContainsString(
+                    ':figure=',
+                    $tile,
+                    $uri . ' has a figure tile with no carrier: ' . $tile . "\n"
+                    . '`<x-ss.figure>` renders a `CaveatedFigure` and refuses an array, which is '
+                    . 'how a figure and its caveats cannot be separated on the way to the screen. '
+                    . 'A `<x-ss.figure>` without `:figure=` is not that.'
                 );
             }
         }
