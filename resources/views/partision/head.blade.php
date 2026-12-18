@@ -53,17 +53,23 @@
          `css/custome.css` was a misspelling that 404'd on every operator page and loaded none of
          the overrides this link meant to apply. --}}
     <link rel="stylesheet" href="{{ asset('css/custom.css') }}">
-    @if ((isset($company_settings['site_rtl']) ? $company_settings['site_rtl'] : 'off')== 'on')
-        <link rel="stylesheet" href="{{ asset('assets/css/style-rtl.css') }}">
-    @endif
-
-    @if ((isset($company_settings['cust_darklayout']) ? $company_settings['cust_darklayout'] : 'off') == 'on')
+    {{-- P2.5-WAVE-4 (shell hygiene): mutually-exclusive theme matrix, matching the merchant head
+         (layouts/app.blade.php). Exactly ONE #main-style-link, always a complete theme variant.
+         The prior arrangement emitted an EMPTY-href #main-style-link in its @else (loading the HTML
+         page as a stylesheet) whenever RTL or dark was on, and left RTL-light with only the
+         additive style-rtl.css and no base style.css at all. --}}
+    @php
+        $ssRtl  = (isset($company_settings['site_rtl']) ? $company_settings['site_rtl'] : 'off') == 'on';
+        $ssDark = (isset($company_settings['cust_darklayout']) ? $company_settings['cust_darklayout'] : 'off') == 'on';
+    @endphp
+    @if ($ssRtl && $ssDark)
+        <link rel="stylesheet" href="{{ asset('assets/css/rtl-style-dark.css') }}" id="main-style-link">
+    @elseif ($ssDark)
         <link rel="stylesheet" href="{{ asset('assets/css/style-dark.css') }}" id="main-style-link">
-    @endif
-    @if ((isset($company_settings['site_rtl']) ? $company_settings['site_rtl'] : 'off' )!= 'on' && (isset($company_settings['cust_darklayout']) ? $company_settings['cust_darklayout'] : 'off') != 'on')
-        <link rel="stylesheet" href="{{ asset('assets/css/style.css') }}" id="main-style-link">
+    @elseif ($ssRtl)
+        <link rel="stylesheet" href="{{ asset('assets/css/style-rtl.css') }}" id="main-style-link">
     @else
-        <link rel="stylesheet" href="" id="main-style-link">
+        <link rel="stylesheet" href="{{ asset('assets/css/style.css') }}" id="main-style-link">
     @endif
 
     @stack('css')
