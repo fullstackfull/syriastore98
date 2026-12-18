@@ -83,7 +83,16 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
            surviving read is `$ordersForDate` itself, which carries the same predicate and is
            already counted. So the movement is eighteen deletions and NO SURVIVING READ BECAME
            INVISIBLE -- the same shape as the `189 -> 183` movement above, one step further. */
-        'principal' => 161,
+        /* 161 -> 160 [2026-12-17, `ANA-002`]: ONE principal site moved out of `ReportController`,
+           not deleted and not newly unvouched. `showOrderStatusReport()` had its own
+           `Order::where('store_id', OperatorStoreSelection::reportStoreId())->...->groupBy(...)`
+           read -- `reportStoreId()`-derived, hence `principal` -- and that aggregation now lives
+           in the shared `OrderStatusAnalytics::countsFor()` reader so the web panel and the
+           admin-API door cannot disagree. Inside the reader the store id is a method PARAMETER, so
+           the one surviving read is a `parameter` site, counted below (`parameter` 16 -> 17). The
+           predicate is unchanged and still `reportStoreId()`-derived at the ReportController call
+           site; what moved is which bucket the census sees it in. Net site count unchanged. */
+        'principal' => 160,
         /* 50 -> 47 [2026-12-07, p-h-saas integration, RE-MEASURED on the merged tree, not summed]:
            the lane's `Api/DashboardController` refactor (SAAS-004 createOrderViaApi + operator
            surfaces) removed three ownership-checked reads. All three were VOUCHED, so `vouched`
@@ -101,7 +110,13 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
            own read of the visit log, never from a request. The visit-log sites did NOT move: the
            three new visit breakdowns all go through one extracted reader (`groupedVisits()`) and
            `devices()` was converted onto it in the same change, so one site left and one arrived. */
-        'parameter' => 16,
+        /* 16 -> 17 [2026-12-17, `ANA-002`]: the `OrderStatusAnalytics::countsFor()` reader's one
+           `Order::where('store_id', $storeId)`, $storeId the entry parameter. It is the same read
+           that left `principal` above (ReportController's status aggregation, extracted into the
+           shared reader); both its callers derive the store from the principal -- the web panel
+           passes `OperatorStoreSelection::reportStoreId()`, the admin-API door passes
+           `AdminApiStore::forPrincipal($request, $principal)` -- so it is VOUCHED, dispositioned below. */
+        'parameter' => 17,
         'no_store_column' => 6,
         /* 11 -> 13 [2026-12-04, `DATA-007`]: the two `Api/DashboardController` wrappers. Same
            two statements, same request-sourced `$storeId`, and BOTH handlers call
@@ -405,6 +420,14 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
             'the stored schedule row own store_id; no request and no caller-supplied id'],
         'app/Services/Reports/ScheduledReportRunner.php|User::find|none' => [1,
             'the schedule owner, read to re-check the permission at send time'],
+        'app/Support/Analytics/OrderStatusAnalytics.php|Order::where|parameter' => [1,
+            'ANA-002, 2026-12-17. where(store_id, $storeId) in the same expression that names the '
+            . 'table; $storeId is the countsFor() entry parameter and both callers derive it from '
+            . 'the principal -- ReportController::showOrderStatusReport() passes '
+            . 'OperatorStoreSelection::reportStoreId(), OrderStatusAnalyticsApiController passes '
+            . 'AdminApiStore::forPrincipal($request, $principal). The optional period window JOINS '
+            . 'the store predicate, never replaces it. This is the read that left `principal` when '
+            . 'the aggregation was extracted from ReportController into this shared reader'],
         'app/Support/Metrics/MerchantAnalyticsFigures.php|Order::orderSourceLabel|none' => [1,
             'not a query: a static label helper on the model class'],
         'app/Support/Metrics/MerchantAnalyticsFigures.php|Order::query|parameter' => [5,
@@ -1036,7 +1059,13 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
         /* 109 -> 106 [2026-12-07, p-h-saas integration, RE-MEASURED, not summed]: the three vouched
            ownership_checked DashboardController reads the lane's refactor removed (see TOTALS). The
            reconciliation still closes: TOTAL_SITES 327 - principal 161 = 166 = vouched 106 + declared 60. */
-        $this->assertSame(106, $vouched, 'the vouched-for count moved');
+        /* 106 -> 107 [2026-12-17, `ANA-002`]: the `OrderStatusAnalytics::countsFor()` parameter
+           site, VOUCHED (both callers derive the store from the principal; see its disposition).
+           It did NOT arrive as new work -- it is the read that left `principal` when the status
+           aggregation was extracted from ReportController, so `principal` dropped 161 -> 160 in the
+           same change and TOTAL_SITES is unchanged. `declared` does not move. Reconciliation:
+           TOTAL_SITES 327 - principal 160 = 167 = vouched 107 + declared 60. */
+        $this->assertSame(107, $vouched, 'the vouched-for count moved');
         /* 60 -> 61 on 2026-12-05 [`INV-008`]: `shipmentGate()`'s site, and it lands in DECLARED
            rather than VOUCHED because `Gate::forUser(` is not a token this census recognises --
            so the reconciliation below still closes: 353 - 183 = 109 + 61. The vouched count does

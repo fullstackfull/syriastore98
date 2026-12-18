@@ -172,6 +172,7 @@ class BareKeyProductReadClassificationTest extends TestCase
         'app/Http/Controllers/Api/ApiController.php::place_order() -> $product_data = Product::find($product->product_id);' => [1, 'GUARD_FOREIGN_BASKET_REFUSED'],
         'app/Http/Controllers/Api/ApiController.php::place_order() -> $variant_data = ProductVariant::find($product->variant_id);' => [1, 'GUARD_FOREIGN_BASKET_REFUSED'],
         'app/Http/Controllers/Api/ApiController.php::productOfCartLineStore() -> $product = Product::find($productId);' => [1, 'SEAM_REFUSES'],
+        'app/Http/Controllers/Api/ProductPriceExplanationApiController.php::show() -> $product = Product::find($productId);' => [1, 'HANDLER_STORE_PREDICATE'],
         'app/Http/Controllers/AuthorizeNetPaymnetController.php::getOrderPaymentStatus() -> $product_data = Product::find($product->product_id);' => [1, 'GUARD_FOREIGN_BASKET_REFUSED'],
         'app/Http/Controllers/AuthorizeNetPaymnetController.php::getOrderPaymentStatus() -> $variant_data = ProductVariant::find($product->variant_id);' => [1, 'GUARD_FOREIGN_BASKET_REFUSED'],
         'app/Http/Controllers/CartController.php::product_cartlist() -> $ProductVariant = ProductVariant::find($variant_id);' => [1, 'NULL_ONLY_ARGUMENT'],
@@ -279,7 +280,7 @@ class BareKeyProductReadClassificationTest extends TestCase
         'CART_ROW_BOUND' => 6,
         'FACADE_NOT_THE_MODEL' => 2,
         'GUARD_FOREIGN_BASKET_REFUSED' => 27,
-        'HANDLER_STORE_PREDICATE' => 12,
+        'HANDLER_STORE_PREDICATE' => 13,
         'JUDGED_BY_FOREIGN_LINE_GUARD' => 4,
         'LABEL_ONLY_NO_DECISION' => 5,
         'MUTATION_ALREADY_CLASSIFIED' => 5,
@@ -299,8 +300,11 @@ class BareKeyProductReadClassificationTest extends TestCase
         'WRONG_KEY_SPACE_UNROUTED' => 1,
     ];
 
-    /** The population census's own total, cross-checked here rather than restated. */
-    private const POPULATION = 148;
+    /** The population census's own total, cross-checked here rather than restated.
+        148 -> 149 [2026-12-17, PRICE-006]: ProductPriceExplanationApiController::show()'s one
+        `Product::find($productId)`, guarded by a principal-derived store_id predicate (the admin
+        twin of ProductController::price_explanation(), same HANDLER_STORE_PREDICATE disposition). */
+    private const POPULATION = 149;
 
     /** The mutation half's five, so READ + MUTATION reconciles against the population. */
     private const MUTATION_SITES = 5;
@@ -578,8 +582,8 @@ class BareKeyProductReadClassificationTest extends TestCase
             . "::update() twice, WoocomProductController::edit()'s FQN read and Testimonial::AvregeRating()). "
             . 'If a sixth mutation has appeared, it belongs to that half and its bullet, not to this map.');
 
-        $this->assertSame(143, self::POPULATION - self::MUTATION_SITES,
-            'The READ half is 143 sites. If the population has moved, re-measure it rather than adjusting '
+        $this->assertSame(144, self::POPULATION - self::MUTATION_SITES,
+            'The READ half is 144 sites. If the population has moved, re-measure it rather than adjusting '
             . 'this subtraction.');
     }
 
