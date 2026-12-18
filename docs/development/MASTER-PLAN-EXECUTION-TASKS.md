@@ -271,13 +271,17 @@ endpoints, server now 244 after PRICE-002(a)).
 manifest sync `d469a44ae` (flutter 120→121, server unchanged at 243, contract 243 pass, repo B
 flutter test 3530 pass).
 
-**PRICE-002(a) is the Laravel HALF of the next full-stack slice** (committed this session): `GET
-api/admin/price-lists` read door + Feature door test (11 cases) + Contract test (4 cases) +
-verdict-coverage census + PRICE-002 traceability parity-clause correction; server manifest 243→244,
-flutter manifest unchanged (121, no client caller yet), `tests/Unit/Tenancy`+`tests/Feature/Tenancy`
-555 pass, tenant-authz-reviewer CLEAN. **IMMEDIATE NEXT:** PRICE-002(b) — the Flutter price-lists
-read screen (a new caller → repo B contract 120→121, repo A flutter manifest 121→122), completing
-the full-stack slice; then another T07 Phase-04 commerce residual from the RET/INV/PRICE pattern.
+**PRICE-002 is now FULL-STACK** (this session): Laravel read door `baa796b87` (`GET
+api/admin/price-lists` + 11-case Feature door test + 4-case Contract test + verdict-coverage census +
+traceability parity-clause correction; server manifest 243→244; tenant-authz-reviewer CLEAN; both
+authz + store-from-principal guards proven load-bearing by revert-and-confirm-fails) + Flutter screen
+repo B `a176e54` (model/repository/controller/screen, settings tile on `Manage Products`, en+ar, dark
++RTL; contract 120→121, a11y + screen-state censuses 49→50; analyze 247; contract/a11y/screen-state/
+parser-handoff/translations/localization/setting-gate suites green) + repo A manifest sync
+`<this commit>` (flutter-endpoints.json 121→122, FlutterEndpointManifestTest count+hash+changelog;
+server unchanged at 244; Contract suite 247 pass). **IMMEDIATE NEXT:** another T07 Phase-04 commerce
+residual with a shipped web surface but no admin-API door / Flutter screen (the RET/INV/PRICE
+pattern) — pick one not-yet-verified requirement from the Phase-04 traceability rows.
 
 **Then the next unblocked slices, each scoped in the T03–T11 table above** (pick by lowest risk /
 readiness, do not pre-expand all): the read-door family (T07/T08/T09/T10) is worked through, so the

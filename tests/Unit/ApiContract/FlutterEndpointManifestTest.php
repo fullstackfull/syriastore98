@@ -108,7 +108,7 @@ class FlutterEndpointManifestTest extends TestCase
     public function test_the_endpoint_count_is_the_measured_one(): void
     {
         $this->assertCount(
-            121,
+            122,
             $this->manifest()['endpoints'],
             /*
              * 92 -> 94 on 2026-11-27 [SUPPORT-002], and it was a REGENERATION rather than an
@@ -520,6 +520,28 @@ class FlutterEndpointManifestTest extends TestCase
              * envelope -- `store_default`, `choices`, `products` with their four keys, the page window
              * and the `max_price` constant -- and the NO-MONEY guarantee (a backorder is a permission
              * and a date) are pinned by `BackorderPolicyApiContractTest`, written before this half.
+             *
+             * 121 -> 122 on 2026-12-18 [`PRICE-002(b)`], and a REGENERATION rather than an edit:
+             * `php tests/Support/ApiContract/bin/generate-manifests.php --app-repo=<repo B>`
+             * against repo B on `claude/admiring-goldberg-74e7u4`.
+             *
+             * THE DELTA, one addition, a GET:
+             *     priceListsUrl   /price-lists   (the store's configured price-list rows)
+             *
+             * **AND `server-api-routes.json` DID NOT MOVE -- it stayed at 244 -- WHICH IS THE WHOLE
+             * SHAPE OF THIS DELTA**, the same as `PRICE-006` and `INV-006` above. Repo A declared
+             * `GET api/admin/price-lists` under `PRICE-002(a)` ITSELF (which moved the server count
+             * 243 -> 244), with the note that no installed copy of the app called it yet. So the
+             * route already existed and this is a CLIENT closing a gap against an existing door. The
+             * web panel has shown the price-list screen since `PRICE-002`; a merchant holding only
+             * repo B could not see the configured prices their shoppers are charged against.
+             *
+             * NO NEW FRAGMENT: `per_page`, `page` and `lang` all ride the query, built inline in repo
+             * B's `price_list_repository.dart`, so its `expectedFragments` does not move. The envelope
+             * -- `rows` with their eleven keys, the page window, the trimmed `unit_price` string and
+             * the `max_price` constant -- and the no-steering guarantee (no store/market/segment id is
+             * sent, so a caller cannot steer which rows or market a basket is priced in) are pinned by
+             * `PriceListApiContractTest`, written before this half.
              */
             'flutter-endpoints.json no longer holds the expected number of endpoints. That is not automatically '
             . 'wrong -- repo B may legitimately have added or removed one -- but it must be a '
@@ -540,7 +562,7 @@ class FlutterEndpointManifestTest extends TestCase
         $hash = hash('sha256', json_encode($actual, JSON_UNESCAPED_SLASHES));
 
         $this->assertSame(
-            'a3ab96a2dc744dba1e4e1c3f81079b3e8af2faddb9ef1dffb3927fefa7a60aa8',
+            '9cc4f79554e19c8d500da4ca2e0fa3b76836d81bd9991bf7e90c0ba77cb80c21',
             $hash,
             "The committed field-to-path map has changed.\n\n"
             . "If you regenerated from repo B, this is expected: recompute the hash with\n"

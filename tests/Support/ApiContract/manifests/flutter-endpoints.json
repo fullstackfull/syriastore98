@@ -607,6 +607,11 @@
             "field": "backorderPolicyUrl",
             "path": "/backorder-policy",
             "commented": false
+        },
+        {
+            "field": "priceListsUrl",
+            "path": "/price-lists",
+            "commented": false
         }
     ],
     "fragments": [
