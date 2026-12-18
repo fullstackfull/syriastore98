@@ -117,8 +117,21 @@ use Tests\TestCase;
  * three is new and not one gained a raw print, which is the half of a diff this size a reader
  * expects to move here and which does not.
  *
- * **1,988 of the 2,385 raw-print sites are safe by shape. 397 are named here**, out of 1,466 Blade
+ * **1,988 of the 2,385 raw-print sites are safe by shape. 397 are named here**, out of 1,467 Blade
  * files of which 509 hold a raw print at all.
+ *
+ * **2026-12-18 — THE `P06-06` OPERATOR-ACCESS RECOMPOSE ADDED ONE PARTIAL, 1,466 -> 1,467.** The
+ * recompose of `iam/operator-access.blade.php` extracted the per-account card into a new include,
+ * `resources/views/iam/partials/operator-access-card.blade.php`, so the register's two section
+ * loops write the markup once. IT HOLDS ZERO RAW PRINTS — READ, not inferred: every value goes
+ * through `{{ }}`, and it holds no `{!!`, no `{{{`, no `<?=` and no `<script>`. So `scannableFiles`
+ * 509, `sites` 2,385, `unsafe` 397 and safe-by-shape 1,988 all stand — each re-measured by the
+ * assertions below — and only this count moves. WHY IT WENT RED TWO SLICES LATER: the
+ * operator-access recompose ran `tests/Unit/Ui`, `Localisation` and the composition census, not
+ * `tests/Unit/Security`, so the new partial reached the branch without this census seeing it — the
+ * same out-of-slice shape CLAUDE.md §3 records for `tests/Feature/Tenancy`. The operator-staff
+ * recompose of the same day rewrote an EXISTING view end to end and added no file, so it is not the
+ * cause and contributes nothing here.
  *
  * **2026-12-15 — `PRICE-002`'s MARKETS AXIS: the Blade total is 1,464 and NOTHING ELSE MOVED.** Two
  * new views, `resources/views/store_markets/index.blade.php` and
@@ -1828,7 +1841,19 @@ final class UnescapedOutputCensusTest extends TestCase
            directories, not `tests/Unit/Security`. Each lane's figure was right about its own tree
            and wrong about the merge. That is the `tests/Feature/Tenancy` paragraph of CLAUDE.md §3
            arriving at a census whose two contributions are individually invisible. */
-        $this->assertSame(1466, count(Census::bladeFiles($this->root())),
+        /* 1,466 -> 1,467 [2026-12-18, `P06-06` operator-access recompose]: ONE new view,
+           `resources/views/iam/partials/operator-access-card.blade.php` -- the per-account card the
+           recomposed operator-access register's two section loops now `@include` so the markup is
+           written once. IT HOLDS ZERO RAW PRINTS, READ rather than inferred from the completeness
+           limb above being green: every value goes through `{{ }}` and it holds no `{!!`, no `{{{`,
+           no `<?=` and no `<script>`. So `scannableFiles`, `sites`, `unsafe` and safe-by-shape all
+           stand -- each re-measured below rather than assumed -- and only this count moves.
+           RE-MEASURED, not summed. IT WENT RED HERE AND NOT IN THE RECOMPOSE SLICE because that
+           slice ran `tests/Unit/Ui`, `Localisation` and the composition census and NOT
+           `tests/Unit/Security` -- the out-of-slice shape CLAUDE.md §3 records. The operator-staff
+           recompose of the same day rewrote an EXISTING view and added no file, so it is not the
+           cause. */
+        $this->assertSame(1467, count(Census::bladeFiles($this->root())),
             'the number of Blade files changed. Update the docblock figure AND the J43 report row');
         /* 503 -> 505 ON 2026-12-06 AT INTEGRATION, AND THIS ONE IS NOT ARITHMETIC. Two of the eight
            new views DO hold a raw print, which is the question this census exists for, so both were

@@ -679,10 +679,36 @@ class StatHintIsVisibleTest extends TestCase
            RE-MEASURED on this tree, not summed: 57 hits across 20 files (54 + 3 = 57, 19 + 1 = 20),
            and the diff since the 54/19 commit shows only ADDITIONS on iam/operator-access -- no view
            LOST a hint, so this is a pure rise, not a drop. */
-        $this->assertCount(57, $hits,
+        /* 57 -> 61 and 20 -> 21 files [2026-12-18, `P06-06` operator-staff recompose]: FOUR new tiles
+           on the operator-staff register, `superadmin/operator_staff.blade.php` -- a NEW file in this
+           census, which carried no summary band before the recompose (it was three paragraphs, the add
+           form, and a flat list of cards). This band carries FOUR rather than three because the staff
+           register has a state the operator-access screen does not -- a delegation can be WITHDRAWN,
+           which holds nothing and is distinct from both "scoped to a set" and "no limit", so folding it
+           into either would misstate the roster. All four are COUNTS read off the `$rows` the
+           controller already ordered, so none carries a money caveat and the hint is a DEFINITION,
+           the register-count lesson applied once more because the four counts are near-synonyms in
+           English and are not interchangeable in fact:
+
+             Operator accounts   every platform operator account; the hint says delegation NARROWS one
+                                 and that with none an account holds everything -- full is the default.
+             Full access         accounts with no delegation; the hint says this is why the platform
+                                 can never lock itself out, so a large number here is fail-open by
+                                 design and not a gap.
+             Scoped              accounts narrowed to a named set and nothing else, screens added later
+                                 included -- the hint says "including screens added later" because that
+                                 is the property a reader is most likely to assume the other way.
+             Withdrawn           accounts whose delegation was withdrawn and that hold no platform
+                                 access until restored; the hint says restoring returns EVERYTHING,
+                                 which is the choice the two revoke/restore controls keep separate.
+
+           RE-MEASURED on this tree, not summed: 61 hits across 21 files (57 + 4 = 61, 20 + 1 = 21),
+           and the diff since the 57/20 commit shows only ADDITIONS on superadmin/operator_staff -- no
+           view LOST a hint, so this is a pure rise, not a drop. */
+        $this->assertCount(61, $hits,
             "x-ss.stat hint count moved. Found:\n  " . implode("\n  ", $hits));
 
-        $this->assertCount(20, array_unique($hits),
-            'x-ss.stat hints should span twenty files: ' . implode(', ', array_unique($hits)));
+        $this->assertCount(21, array_unique($hits),
+            'x-ss.stat hints should span twenty-one files: ' . implode(', ', array_unique($hits)));
     }
 }
