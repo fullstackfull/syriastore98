@@ -1208,6 +1208,24 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
         ->middleware(['custom.auth', 'AdminApiLog']);
 
     /*
+     * `SHIP-ZONES(a)` — THE STORE'S SHIPPING ZONES, FROM THE ADMIN APP. READ ONLY.
+     *
+     * The web twin is `ShippingZoneController::index` (`routes/web.php` `shipping-zone.index`), gated
+     * by operator -> tenant owner -> `Manage Shipping Zone`. This mirrors it: the store's zones,
+     * paged, each with its region (country/state names) and the NAMES of the methods attached. The
+     * store comes from the PRINCIPAL ({@see \App\Support\Api\AdminApiStore}), never the request;
+     * `ShippingZone` is in no `scoped_models` list, so the reader's `where('store_id', ...)` is the
+     * whole tenancy control, and method names are confined through the store's own zone ids.
+     * **NO MONEY travels on this door** — `shipping_methods.cost` is never read; a zone is a name, a
+     * region and a list of method names, and the only figure is the method COUNT. It writes nothing
+     * (create/rename/delete and the per-method charges stay with their own web handlers). NEVER a
+     * 401: every refusal is HTTP 200 + `status: 0` keyed on `data.outcome`. Shares neither method nor
+     * URI with any other admin route.
+     */
+    Route::get('shipping-zones', [\App\Http\Controllers\Api\ShippingZoneApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
      * `MKT-007` — THE RECOVERY QUEUE, FROM THE ADMIN APP. READ ONLY.
      *
      * The web twin is `RecoveryQueueController::index` (`routes/web.php` `GET recovery-queue`),

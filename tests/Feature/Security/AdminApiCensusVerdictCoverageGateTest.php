@@ -1116,6 +1116,44 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . 'Products` doors. NO money travels on this door at all -- every figure is a unit '
                 . 'count. READ ONLY; every refusal is `status: 0` at HTTP 200 and anything but 401.',
         ],
+        'shipping-zones' => [
+            'file' => 'tests/Feature/Commerce/ShippingZoneApiDoorTest.php',
+            'class' => \Tests\Feature\Commerce\ShippingZoneApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_shipping_zone_is_refused',
+            'owner' => 'test_the_owning_merchant_reads_the_zones',
+            'tenancy' => 'test_a_foreign_merchant_reads_only_their_own_zones',
+            'reason' => '2026-12-18. `SHIP-ZONES(a)` -- the store\'s shipping ZONES on a phone, the '
+                . 'admin-API twin of the web zones screen (`ShippingZoneController::index`): a paged '
+                . 'walk of the store\'s zones, each with its region (country/state NAMES) and the '
+                . 'NAMES of the shipping methods attached. STORE-anchored: the store is resolved from '
+                . 'the PRINCIPAL by `AdminApiStore::forPrincipal()` and never from request input, and '
+                . '`shipping_zones`\' own `where(\'store_id\', ...)` is the whole tenancy control '
+                . 'because `ShippingZone` is in no `scoped_models` list and its `StoreScope` adds no '
+                . 'predicate (the class docblock on `ShippingZoneController` records the account-'
+                . 'takeover an unscoped `find($id)` produced here). The method NAMES are resolved by '
+                . '`zone_id IN (this store\'s zone ids)`, confined through the zones rather than by '
+                . '`shipping_methods.store_id` (which is nullable), so a method whose own store id was '
+                . 'never filled is still shown while another tenant\'s method name cannot leak -- '
+                . 'proved by the case that names a foreign store\'s method id in this store\'s CSV and '
+                . 'gets it dropped. The gate mirrors the web twin\'s limbs -- operator-first '
+                . '(`isAbleTo()` alone refuses the operator under `permissions_as_gates => false`), '
+                . 'then the type-`admin` tenant owner (`creatorId() === id`), then `Manage Shipping '
+                . 'Zone` (the web twin\'s SEEDED name, held by the tenant owner\'s admin role). The '
+                . 'verdict leg is an unpermissioned staff member OF THE OWNING STORE; the owner leg is '
+                . 'a type-`admin` merchant NOT granted the permission (so it also proves limb 2) '
+                . 'reading their own zones with both method names in CSV order; the tenancy leg is '
+                . 'another tenant\'s merchant holding a valid `web` token reading THEIR OWN empty zone '
+                . 'list, never this store\'s. Beyond the three: a foreign `store_id` in the query '
+                . 'resolves nothing (`forPrincipal` → `no_store`), an operator who has selected no '
+                . 'store is refused `no_store` (never store 1 by a literal), a shopper\'s and a '
+                . 'driver\'s token each pass `custom.auth` and are refused by `instanceof User`, '
+                . 'pagination bounds the page, and a GET writes no zone row. **NO money travels on '
+                . 'this door at all** -- `shipping_methods.cost` is never read; a zone is a name, a '
+                . 'region and a list of method names, and the only figure is the method COUNT, which '
+                . 'the contract asserts by pinning the absence of any `cost` key in the body. The '
+                . 'per-method charges and the create/rename/delete writes stay with their own web '
+                . 'handlers. READ ONLY; every refusal is `status: 0` at HTTP 200 and anything but 401.',
+        ],
         'recovery-queue' => [
             'file' => 'tests/Feature/Marketing/RecoveryQueueApiDoorTest.php',
             'class' => \Tests\Feature\Marketing\RecoveryQueueApiDoorTest::class,
