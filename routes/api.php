@@ -1153,6 +1153,24 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
         ->middleware(['custom.auth', 'AdminApiLog']);
 
     /*
+     * `PRICE-002` — THE STORE'S CONFIGURED PRICE LISTS, FROM THE ADMIN APP. READ ONLY.
+     *
+     * The web twin is `PriceListController::index` (`routes/web.php` `GET price-lists`), gated by
+     * operator -> tenant owner -> `Manage Product`. This mirrors it onto the SAME reader
+     * ({@see \App\Support\Commerce\PriceListDirectory::forStore()}): the store's per-product base
+     * prices with their segment, market, priority and active flag, each name resolved through the
+     * store's own catalogue. The store comes from the PRINCIPAL ({@see \App\Support\Api\AdminApiStore}),
+     * never the request, and `price_lists` is in no `scoped_models` list, so the reader's own
+     * `where('store_id', ...)` is the whole tenancy control. It writes nothing and re-prices nothing;
+     * the pricing engine's `PriceListReader` does not read this door. A `unit_price` travels (a
+     * merchant must see their price) but cannot be moved here. NEVER a 401: every refusal is HTTP 200
+     * + `status: 0` keyed on `data.outcome`. `GET price-lists` shares neither method nor URI with any
+     * other admin route.
+     */
+    Route::get('price-lists', [\App\Http\Controllers\Api\PriceListApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
      * `MKT-007` — THE RECOVERY QUEUE, FROM THE ADMIN APP. READ ONLY.
      *
      * The web twin is `RecoveryQueueController::index` (`routes/web.php` `GET recovery-queue`),

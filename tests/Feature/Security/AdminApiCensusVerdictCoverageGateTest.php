@@ -984,6 +984,49 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . 'Products`-gated handlers). READ ONLY; every refusal is `status: 0` at HTTP 200 '
                 . 'and anything but 401.',
         ],
+        'price-lists' => [
+            'file' => 'tests/Feature/Commerce/PriceListApiDoorTest.php',
+            'class' => \Tests\Feature\Commerce\PriceListApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_product_is_refused',
+            'owner' => 'test_the_owning_merchant_reads_the_price_lists',
+            'tenancy' => 'test_a_foreign_merchant_reads_only_their_own_price_lists',
+            'reason' => '2026-12-18. `PRICE-002`\'s READ -- the store\'s configured price-list rows '
+                . '(per-product base prices, each optionally targeted at a customer segment and a '
+                . 'market, with a priority and an active flag), the admin-API door onto '
+                . '`PriceListDirectory::forStore()`, the SAME single-table store-scoped reader the '
+                . 'web price-list screen (`PriceListController::index`) renders. Added long after the '
+                . 'four censuses were written, which is why it lands here. STORE-anchored: the store '
+                . 'is resolved from the PRINCIPAL by `AdminApiStore::forPrincipal()` and never from '
+                . 'request input, and the reader\'s own `where(\'price_lists.store_id\', ...)` is the '
+                . 'whole tenancy control, because `price_lists` is in no `scoped_models` list and '
+                . 'carries no global scope. The gate mirrors the web twin\'s three limbs exactly -- '
+                . 'operator-first (`isAbleTo()` alone refuses the operator under '
+                . '`permissions_as_gates => false`), then the type-`admin` tenant owner '
+                . '(`creatorId() === id`, which a self-demoted merchant FAILS because `creatorId()` '
+                . 'then drops to `created_by`), then `Manage Product` (the web twin\'s seeded name, '
+                . 'singular; no new row). The web twin has NO operator limb into store 1 by a '
+                . 'literal because `forPrincipal()` refuses an operator who has named no store '
+                . '(→ `no_store`). The verdict leg is an unpermissioned staff member OF THE OWNING '
+                . 'STORE, so `Manage Product` is a question that can be asked of them and the answer '
+                . 'is no; the owner leg is a type-`admin` merchant who is NOT granted the permission '
+                . '(so it also proves limb 2) reading their own rows -- the trimmed `unit_price` '
+                . 'string, the store-scoped segment and market NAMES, the priority and active flag -- '
+                . 'so the read is proved to return the list and not merely to be unrefused; the '
+                . 'tenancy leg is another tenant\'s merchant holding a valid `web` token who reads '
+                . 'THEIR OWN empty list and never this store\'s rows, prices or names, because the '
+                . 'store comes from the principal. Beyond the three: a foreign `store_id` in the '
+                . 'query resolves nothing (`forPrincipal` selects only among the principal\'s own '
+                . 'stores → `no_store`), an operator who has selected no store is refused `no_store` '
+                . '(never store 1), a shopper\'s and a driver\'s token each pass `custom.auth` and '
+                . 'are refused by `instanceof User` on the named `web` guard, a row naming a foreign '
+                . 'segment or market renders its name BLANK (store-scoped resolvers, no leak), '
+                . 'pagination bounds the page, and a GET re-prices and mints nothing -- a '
+                . '`unit_price` TRAVELS (a merchant must see their price) but cannot be MOVED here; '
+                . 'the pricing engine\'s own `PriceListReader` does not read this door and the '
+                . 'directory\'s write methods are not referenced. The write half stays with the web '
+                . 'screen\'s own `Manage Product`-gated handlers. READ ONLY; every refusal is '
+                . '`status: 0` at HTTP 200 and anything but 401.',
+        ],
         'recovery-queue' => [
             'file' => 'tests/Feature/Marketing/RecoveryQueueApiDoorTest.php',
             'class' => \Tests\Feature\Marketing\RecoveryQueueApiDoorTest::class,

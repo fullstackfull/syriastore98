@@ -44,7 +44,7 @@ outside the count. Figures are the 2026-12-17 baseline; re-measure against
 | T04 | Phase 2.5 premium experience | both | DONE (P2.5-F-02 warehouses/index premium tile-grid recompose) |
 | T05 | Phase 03 storefront | web | DONE (CUST-005 no-script review + question submission) |
 | T06 | Official website + bilingual docs center | web | DONE (P03-D-02 bilingual article pair) |
-| T07 | Phase 04 commerce residuals | both | IN_PROGRESS (PRICE-006 + INV-006 backorder-policy both full-stack; next: another INV/PRICE residual) |
+| T07 | Phase 04 commerce residuals | both | IN_PROGRESS (PRICE-006 + INV-006 backorder-policy full-stack; PRICE-002(a) price-lists read door done; next: PRICE-002(b) Flutter screen) |
 | T08 | Phase 05 marketing | both | DONE (MKT-007 recovery-queue full-stack) |
 | T09 | Phase 05 analytics | both | **DONE** (ANA-002 order-status full-stack) |
 | T10 | Phase 06 SaaS | both | DONE (SAAS-001 subscription-invoices full-stack) |
@@ -106,7 +106,7 @@ T02 are complete — do not pre-expand the whole plan (that is the broad audit t
 | T04 | 2.5 | Premium UI — `docs/development/phase-2.5/` (34/52 verified); automated visual verification only | **DONE** | **P2.5-F-02** `warehouses/index.blade.php` recomposed from an `ss-table` into the premium tile grid (`.ssp-tiles`/`.ssp-tile`, reusing `store-syria-premium-merchant.css` — no new CSS): one card per place, name a real link to edit, `is_active`-keyed in-use badge, `ss-deflist` facts, `<x-ss.empty>` empty state. Preserved the `@if (! $installed)` notice (P04 roster arm #24), the destroy confirm contract, the add form + required marker, the hidden `is_active`, every `__()` string (+2 new, en/ar). New `WarehouseIndexCompositionTest` (7 methods); 10 mutations added to `mutate-p25-f02-premium-merchant.py` (roster 31→41, all ALL CAUGHT), surface added to the stylesheet-scope include list. **Also repaired a T11 fallout**: the KYC-queue recompose had moved anchors in `mutate-kyc-roster.py` (M7) and `mutate-j31-approvers.py` (A11); both re-pointed at the current markup and re-verified ALL CAUGHT, restoring `MutationHarnessAnchorsResolveTest` (81). Human visual acceptance deferred; automated checks in scope. Next T04 slice: another merchant surface (shipping twin or warehouses/stock) |
 | T05 | 03 | Storefront themes/editor/checkout — `PHASE-03-M2-PREMIUM-STOREFRONTS.md`; 23/38 verified | **DONE** | **CUST-005** no-script review + question submission — `ProductReviewController` forwarding-door → `Api\ApiController::add_review()`; server review form in `reviews.blade.php`; server question form in `theme_common_table.blade.php`; `product_question()` hardened (store-not-found guard + `products.store_id` predicate, cross-tenant/500 fix); en/ar; `ShopperReviewsAndQuestionsWithoutJavascriptTest` (16 cases). tenant-authz review CLEAN. Next T05 slice: no-JS review LIST paging or another storefront journey |
 | T06 | 03 | Official website + bilingual docs center — `DocumentationCorpusLinkTest`, CMS/WorkDo | **DONE** | **P03-D-02** bilingual AR+EN article pair `02-keeping-your-channels-in-step` in `15-other-sales-channels` — `fe957fcad`, full docs suite green (622). Next T06 slice: another bilingual article pair in a non-money category |
-| T07 | 04 | Commerce residuals — gap register RET/INV/PRICE families; 28/55 verified | **DONE** | **INV-006(a)** `GET api/admin/backorder-policy` read door — `505441a37`, twin of the web `BackorderPolicyController`, both read `BackorderPromises`; tenant-authz-reviewer CLEAN; server-route manifest 242→243. PRICE-006 full-stack done (`5407023c5` + `806477d`). Also `b31f23493`: declared the ANA-002 + PRICE-006 unscoped-model reads in the three tenancy censuses they had left red (AnalyticsEloquent, BareKeyProductRead/Resolution). Next T07 slice: INV-006(b) backorder Flutter screen, then another INV/PRICE read-door |
+| T07 | 04 | Commerce residuals — gap register RET/INV/PRICE families; 28/55 verified | **DONE** | **INV-006(a)** `GET api/admin/backorder-policy` read door — `505441a37`, twin of the web `BackorderPolicyController`, both read `BackorderPromises`; tenant-authz-reviewer CLEAN; server-route manifest 242→243. PRICE-006 full-stack done (`5407023c5` + `806477d`). Also `b31f23493`: declared the ANA-002 + PRICE-006 unscoped-model reads in the three tenancy censuses they had left red (AnalyticsEloquent, BareKeyProductRead/Resolution). **PRICE-002(a)** `GET api/admin/price-lists` read door this session — twin of the web `PriceListController::index`, both onto `PriceListDirectory::forStore()`; tenant-authz-reviewer CLEAN; server-route manifest 243→244. Next T07 slice: PRICE-002(b) Flutter price-lists screen, then another INV/PRICE read-door |
 | T08 | 05 | Marketing — recovered Marketing decision IDs, loyalty/VIP/referral/segmentation/recovery/campaign | **DONE** | **MKT-007** recovery-queue full-stack — Laravel `978f4341f` + manifest-sync `d5e91bd00`, Flutter `3971959`. Next T08 slice: another Marketing read surface (loyalty/segmentation) or a Flutter half |
 | T09 | 05 | Analytics — merchant-facing reports/filters/exports/mobile; not internal counters | **DONE** | ANA-002 order-status full-stack (see §T09 above). Next: ANA report-export or filter-preset parity |
 | T10 | 06 | SaaS subscription/billing/entitlement/plan/platform ops | **DONE** | **SAAS-001** subscription-invoices full-stack (list + single read doors) — Laravel `d7754f06e`, Flutter `6f6b5c8`. Next T10 slice: a SaaS read surface (entitlement/usage) or its Flutter half |
@@ -193,6 +193,29 @@ T02 are complete — do not pre-expand the whole plan (that is the broad audit t
   34-test bundle green (door+contract+both admin-API gates+route-dup). Server-route manifest 242→243;
   flutter manifest unchanged (no client caller yet). **tenant-authz-reviewer CLEAN point-by-point.**
   Next: INV-006(b) Flutter backorder screen (a new caller → flutter manifest 120→121, repo B contract).
+- **T07 (PRICE-002(a)) — price-lists admin-API read door.** Laravel: `GET api/admin/price-lists`
+  ({@see App\Http\Controllers\Api\PriceListApiController}), the admin twin of the web
+  `PriceListController::index`, both onto the SAME single-table store-scoped reader
+  `PriceListDirectory::forStore()` — the store's per-product base prices with their segment, market,
+  priority, active flag and a trimmed `unit_price` string, each name resolved through the store's own
+  catalogue (Product/CustomerSegment/MarketDirectory, all store-scoped so a foreign id renders
+  blank). Mirrors the web twin's three limbs exactly: operator-first → type-`admin` tenant owner
+  (`creatorId()===id`) → `Manage Product` (singular, the web twin's seeded name; no new row). Store
+  from principal via `AdminApiStore::forPrincipal` (takes **no `market_id`/segment id from the
+  request** — the channel-boundary property PRICE-002's traceability row protects); `price_lists` is
+  unscoped so the reader's own `store_id` predicate is the whole control. READ ONLY (no
+  create/update/delete referenced; `PriceListReader` does not read it); never-401; per_page/page
+  clamped. Feature door test (11 cases: owner-as-tenant-owner positive control, staff-with-permission
+  admitted, unpermissioned-staff refused, foreign-merchant isolation, foreign `store_id` resolves
+  nothing, operator no-store, shopper+driver tokens, foreign segment/market renders blank, pagination,
+  writes-no-row) + Contract test (envelope/row keys, trimmed `unit_price`, `max_price` constant,
+  refusal outcome/never-401) + verdict-coverage census entry; 15-case door+contract bundle green, both
+  admin-API gates + FlutterEndpointManifest green (20 tests / 20,515 assertions). Server-route manifest
+  243→244 (new surface); flutter manifest unchanged at 121 (no client caller yet — that is PRICE-002(b)).
+  `tests/Unit/Tenancy`+`tests/Feature/Tenancy` 555 pass (the new scoped Eloquent reads disturb no
+  census). PRICE-002 traceability row's stale *"no price-list route at all"* parity clause corrected.
+  **tenant-authz-reviewer CLEAN on all five questions** (no cross-tenant hole, no caller-id widening,
+  no token crossing, no write, no 401). Next: PRICE-002(b) Flutter price-lists screen.
 - **Census corrections `b31f23493` (preserving mandatory verification).** Two already-merged slices
   on this branch each added one unscoped-model read without the matching tenancy-census disposition,
   leaving three ratchets red since `dab0bd196` (ANA-002) and `5407023c5` (PRICE-006) — found when the
@@ -242,13 +265,19 @@ T02 are complete — do not pre-expand the whole plan (that is the broad audit t
 tenancy ratchets had been left red on — test dispositions only, no code; `tests/Unit/Tenancy`+
 `tests/Feature/Tenancy` 555 pass).
 Both repos are pushed to `claude/admiring-goldberg-74e7u4`; the Flutter manifest is synced (121
-endpoints, server 243).
+endpoints, server now 244 after PRICE-002(a)).
 
-**INV-006 is now FULL-STACK:** read door `505441a37` + Flutter screen (repo B `a7ff644`) + repo A
+**INV-006 is FULL-STACK:** read door `505441a37` + Flutter screen (repo B `a7ff644`) + repo A
 manifest sync `d469a44ae` (flutter 120→121, server unchanged at 243, contract 243 pass, repo B
-flutter test 3530 pass). **IMMEDIATE NEXT:** another T07 Phase-04 commerce residual with a shipped
-web surface but no admin-API door / Flutter screen (the RET/INV/PRICE pattern) — pick one not-yet-
-verified requirement from `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md`'s Phase-04 rows.
+flutter test 3530 pass).
+
+**PRICE-002(a) is the Laravel HALF of the next full-stack slice** (committed this session): `GET
+api/admin/price-lists` read door + Feature door test (11 cases) + Contract test (4 cases) +
+verdict-coverage census + PRICE-002 traceability parity-clause correction; server manifest 243→244,
+flutter manifest unchanged (121, no client caller yet), `tests/Unit/Tenancy`+`tests/Feature/Tenancy`
+555 pass, tenant-authz-reviewer CLEAN. **IMMEDIATE NEXT:** PRICE-002(b) — the Flutter price-lists
+read screen (a new caller → repo B contract 120→121, repo A flutter manifest 121→122), completing
+the full-stack slice; then another T07 Phase-04 commerce residual from the RET/INV/PRICE pattern.
 
 **Then the next unblocked slices, each scoped in the T03–T11 table above** (pick by lowest risk /
 readiness, do not pre-expand all): the read-door family (T07/T08/T09/T10) is worked through, so the
