@@ -303,6 +303,26 @@ changelog; server unchanged at 245 — it moved with the Laravel half; Contract 
 PRICE-002(a/b); store-markets, PRICE-002(c)); the write half of every axis stays with the web
 screen's `Manage Product`-gated handlers.
 
+**INV-009(a) — stock-levels catalogue, now FULL-STACK** (this session): Laravel read door
+`2e349839a` (`GET api/admin/inventory`, `InventoryApiController::index`, the admin-app twin of the
+web stock-levels screen onto the SAME figure engine the stock-holds door reads — `InventoryFigures`
+/ `InventoryQuantities` / `StockHolds` / `BackorderPromises`; per product a `StockHoldPayload::line()`
+product line + its variant lines + `promised_until`; `Product` is unscoped so an explicit
+`where('store_id', …)` is the whole tenant control, variants confined through parent `store_id` +
+`product_id`; three-limb authz operator-first / tenant-owner / `Manage Products`; store resolved from
+the principal, never from request input; writes no stock column; 12-case Feature door test + 5-case
+Contract test + verdict-coverage census; server manifest 245→246; tenant-authz-reviewer CLEAN; both
+authz + store-from-principal guards proven load-bearing by revert-and-confirm-fails) + Flutter screen
+repo B `a810f9c` (model/repository/controller/screen REUSING the existing `StockHoldLine` parser not a
+second one, settings tile on `Manage Products`, 15 en+ar keys, dark+RTL; contract 122→123, a11y
+breadth + screen-state censuses navigable 51→52; analyze clean; contract/a11y/screen-state/
+parser-handoff/translations/setting-gate suites green) + repo A manifest sync `55638221a`
+(flutter-endpoints.json 123→124 + FlutterEndpointManifestTest count+hash+changelog; server unchanged
+at 246 — it moved with the Laravel half; Contract suite 256 pass). **The stock-levels CATALOGUE now
+joins the reserved-stock ledger (INV-002) on the phone** — a merchant holding only the app can read
+the whole recorded/held/available picture a reorder decision needs, not just what is reserved; the
+stocktake and hold WRITE surfaces stay their own screens.
+
 **IMMEDIATE NEXT:** another T07 Phase-04 commerce residual with a shipped web surface but no admin-API
 door / Flutter screen (the RET/INV/PRICE pattern) — pick one not-yet-verified requirement from the
 Phase-04 traceability rows.
