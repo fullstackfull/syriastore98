@@ -98,20 +98,28 @@ final class WarehouseApiDoorTest extends SecurityTestCase
 
         $this->assertSame([
             'api/admin/warehouses [GET,HEAD]',
+            'api/admin/warehouses [POST]',
             'api/admin/warehouses/stock [GET,HEAD]',
             'api/admin/warehouses/stock/{product} [POST]',
             'api/admin/warehouses/transfer/{product} [POST]',
-        ], $seen, 'the warehouse API surface changed. The two POSTs are `INV-001`\'s allocation SET '
-            . 'and `INV-003`\'s MOVE, declared 2026-12-15 and driven by '
-            . '`WarehouseApiWriteDoorTest`. ~~READ ONLY is a decision, not an oversight: a POST here '
-            . 'would be a stock write whose concurrency guarantees SQLite cannot measure.~~ THAT '
+            'api/admin/warehouses/{warehouse} [DELETE]',
+            'api/admin/warehouses/{warehouse} [POST]',
+        ], $seen, 'the warehouse API surface changed. The two STOCK POSTs (`warehouses/stock/{product}` '
+            . 'and `warehouses/transfer/{product}`) are `INV-001`\'s allocation SET and `INV-003`\'s MOVE, '
+            . 'declared 2026-12-15 and driven by `WarehouseApiWriteDoorTest`; they move units BETWEEN '
+            . 'places and preserve the sellable total. The three PLACE writes (`POST warehouses`, '
+            . '`POST warehouses/{warehouse}`, `DELETE warehouses/{warehouse}`) are the CRUD of the places '
+            . 'themselves, declared 2026-12-18 and driven by `WarehousePlaceWriteDoorTest`, the phone\'s '
+            . 'twin of the web `warehouses` resource. ~~READ ONLY is a decision, not an oversight: a POST '
+            . 'here would be a stock write whose concurrency guarantees SQLite cannot measure.~~ THAT '
             . 'SENTENCE WAS MINE AND WAS WRONG, and this is the FIFTH place it was written and the '
             . 'only ASSERTED one: a write door implements no concurrency, it calls the same '
             . '`WarehouseInventory` mutators the web panel has called since `INV-001`, and the two '
             . 'MariaDB harnesses the sentence treats as unavailable were already in this repository '
-            . '(18/0 and 16/0 on 10.11.14, re-run before the doors were declared). What this '
-            . 'premise still pins is the whole of it: the surface is exactly these four, each '
-            . 'declared once, each carrying both middlewares.');
+            . '(18/0 and 16/0 on 10.11.14, re-run before the doors were declared). `RENAME IS A POST, '
+            . 'NOT A PUT`, which is the admin group\'s own convention (see `routes/api.php`); the web '
+            . 'resource uses PUT. What this premise pins is the whole of it: the surface is exactly these '
+            . 'seven, each declared once, each carrying both middlewares.');
     }
 
     /*

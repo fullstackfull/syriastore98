@@ -1017,6 +1017,40 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
         ->middleware(['custom.auth', 'AdminApiLog']);
 
     /*
+     * `INV-001` (PLACE CRUD) — CREATE, RENAME AND REMOVE A WAREHOUSE, ADDED 2026-12-18, THE PHONE'S
+     * TWIN OF `routes/web.php`'s `warehouses` resource.
+     *
+     * **THE PLACE WRITES, NOT THE STOCK WRITES.** The two POSTs above move UNITS between places and
+     * preserve the sellable total; these three manage the places themselves. The web panel has shipped
+     * them since `INV-001` (`store`/`update`/`destroy`), and the app had read doors and stock-move
+     * doors but no way to add a second warehouse or rename one — which is the remaining write parity
+     * the owner's priority 2 names.
+     *
+     * **THE METHODS ARE THE ADMIN GROUP'S OWN CONVENTION, NOT THE WEB TWIN'S.** The web resource uses
+     * `PUT warehouses/{id}`; here RENAME is a `POST`, like `allocate`/`transfer`/`stocktake` above, so
+     * the whole admin surface writes with one verb and a client needs no method override. REMOVE is a
+     * real `DELETE`, which the group already uses elsewhere. The route id is the sole authority on
+     * WHICH warehouse — a posted `warehouse`/`id` body key is read by nothing, and there is no
+     * route-model binding (`Warehouse` is in no `scoped_models` list, so a bound model would be the
+     * S19 shape); the handler resolves the id through the service's own write-side ownership check.
+     *
+     * **`warehouses` NOW CARRIES BOTH A GET AND A POST**, which do not collide (different method), and
+     * `warehouses/{warehouse}` is declared AFTER `warehouses/stock` and `warehouses/transfer/{product}`
+     * so neither of those literal-first URIs can be read as `{warehouse}` — the same ordering note the
+     * block above carries, repeated because later declarations REPLACE earlier ones for the same
+     * method+URI in this codebase and silently drop the earlier middleware. The gate is the web twin's
+     * own `WarehouseController::permits()`, called inside {@see \App\Http\Controllers\Api\WarehouseApiController}.
+     */
+    Route::post('warehouses', [\App\Http\Controllers\Api\WarehouseApiController::class, 'storePlace'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    Route::post('warehouses/{warehouse}', [\App\Http\Controllers\Api\WarehouseApiController::class, 'updatePlace'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    Route::delete('warehouses/{warehouse}', [\App\Http\Controllers\Api\WarehouseApiController::class, 'destroyPlace'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
      * `INV-003` — THE STOCKTAKE AND THE ADJUSTMENT, ADDED 2026-12-15 ON THE OWNER'S OWN APPROVAL,
      * AND THE WAREHOUSE BLOCK ABOVE RECORDS WHY THEY WERE NOT HERE BEFORE.
      *

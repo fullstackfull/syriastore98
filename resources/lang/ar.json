@@ -8459,5 +8459,8 @@
     "Your question": "سؤالك",
     "Submit question": "إرسال السؤال",
     "No warehouses yet": "لا توجد مستودعات بعد",
-    "The first one you add becomes your default, and it holds whatever you have not placed somewhere else.": "أول مستودع تضيفه يصبح الافتراضي، وهو يحتوي كل ما لم تحدّد له مكاناً آخر."
+    "The first one you add becomes your default, and it holds whatever you have not placed somewhere else.": "أول مستودع تضيفه يصبح الافتراضي، وهو يحتوي كل ما لم تحدّد له مكاناً آخر.",
+    "A warehouse needs a name.": "يحتاج المستودع إلى اسم.",
+    "A warehouse name, code or address is longer than this screen can save.": "اسم المستودع أو رمزه أو عنوانه أطول مما يمكن لهذه الشاشة حفظه.",
+    "Priority must be a whole number from 0 to 9,999.": "يجب أن تكون الأولوية رقمًا صحيحًا من 0 إلى 9999."
 }

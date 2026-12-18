@@ -145,6 +145,33 @@ class WarehouseController extends Controller
 
     public const REFUSED_UNPARSEABLE_MOVE_VARIANT = 'That is not a variant this screen can move.';
 
+    /*
+     * THE PLACE-CRUD REFUSALS, PROMOTED FOR `Api\WarehouseApiController`'s create/update/delete doors
+     * (`INV-001(w)`, the warehouse-PLACE write parity the phone lacked while it already had the stock
+     * moves). Four are the web `store()`/`update()`/`destroy()` handlers' OWN sentences, lifted from
+     * their `__('literal')` call sites so the browser and the app describe one refusal identically and
+     * `WarehouseStringsAreTranslatedTest` (which reflects every `REFUSED_` constant) keeps both locale
+     * files honest; all four values are already in `en.json`/`ar.json`, so only their spelling here is
+     * new. The three FIELD sentences are new and carry their own `en.json`/`ar.json` entries — the web
+     * twin leaned on Laravel's own `Validator` messages, which this API cannot translate by request
+     * locale (`SetLocate` runs on `web` only), so the door states the field rule as a constant instead.
+     */
+    public const REFUSED_WAREHOUSE_NOT_FOUND = 'Warehouse not found.';
+
+    public const REFUSED_WAREHOUSE_SAVE_FAILED = 'This warehouse could not be saved.';
+
+    public const REFUSED_WAREHOUSE_REMOVE_FAILED = 'This warehouse could not be removed.';
+
+    public const REFUSED_WAREHOUSE_DEFAULT_LOCKED =
+        'The default warehouse cannot be removed while another warehouse exists, because it holds whatever is left over.';
+
+    public const REFUSED_WAREHOUSE_NAME_REQUIRED = 'A warehouse needs a name.';
+
+    public const REFUSED_WAREHOUSE_FIELD_TOO_LONG =
+        'A warehouse name, code or address is longer than this screen can save.';
+
+    public const REFUSED_WAREHOUSE_BAD_PRIORITY = 'Priority must be a whole number from 0 to 9,999.';
+
     /** How many products the breakdown screen shows at once. */
     private const PER_PAGE = 20;
 

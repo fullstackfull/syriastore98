@@ -520,7 +520,15 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . 'coercions and nine sentences, every one of which this suite measures exactly as it measures the'
                 . 'web twin\'s; and the harnesses the sentence called a reason to withhold the doors ALREADY'
                 . 'EXISTED in this repository and were re-run before the doors were declared (18 checks / 0'
-                . 'failures and 16 / 0 on MariaDB 10.11.14). The two write doors are declared below.',
+                . 'failures and 16 / 0 on MariaDB 10.11.14). The two STOCK write doors are declared below. AND ON'
+                . ' 2026-12-18 A THIRD VERB LANDED ON THIS PATH: `POST warehouses` CREATES a warehouse-PLACE, the'
+                . ' phone\'s twin of the web `warehouses` resource, driven with three principals by'
+                . ' `WarehousePlaceWriteDoorTest` (`test_the_first_warehouse_is_created_as_the_default...`, the'
+                . ' staff-refusal verdict, and the foreign-store tenancy case). The gate is keyed on the PATH and'
+                . ' is method-agnostic, so the read door\'s verdict named here still covers it; the create\'s own'
+                . ' three-principal coverage, and the RENAME/REMOVE on `warehouses/{warehouse}`, are recorded in'
+                . ' that file and in the `warehouses/{warehouse}` entry below (the `stock-holds` GET+POST pair is'
+                . ' the precedent for one path, one entry).',
         ],
         'warehouses/stock' => [
             'file' => 'tests/Feature/Commerce/WarehouseApiDoorTest.php',
@@ -615,6 +623,38 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . 'affecting zero rows behind a committed writer. That harness existed BEFORE this door and an'
                 . 'earlier register entry said it had to be built: an entry naming an artefact as missing must'
                 . 'name the path it looked at.',
+        ],
+        'warehouses/{warehouse}' => [
+            'file' => 'tests/Feature/Commerce/WarehousePlaceWriteDoorTest.php',
+            'class' => \Tests\Feature\Commerce\WarehousePlaceWriteDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_the_product_permission_is_refused_by_reason',
+            'owner' => 'test_the_owning_merchant_renames_a_warehouse',
+            'tenancy' => 'test_update_of_a_foreign_or_missing_warehouse_is_not_found',
+            'reason' => '2026-12-18. `INV-001` PLACE CRUD -- the RENAME (`POST warehouses/{warehouse}`) and REMOVE'
+                . ' (`DELETE warehouses/{warehouse}`) doors, which share this one path and this one entry because'
+                . ' the gate is keyed on the path and both verbs run the same resolver. (The CREATE, `POST'
+                . ' warehouses`, shares the `warehouses` path above, whose entry already carries a verdict; the'
+                . ' three place writes are the phone\'s twin of the web `warehouses` resource.) These manage the'
+                . ' PLACES, not the stock: nothing here touches `products.product_stock`, which is why they are a'
+                . ' scope decision the owner did not need to re-approve, unlike the stocktake/adjustment pair. The'
+                . ' gate is the READ door\'s own resolver, unchanged: `Api\WarehouseApiController::resolve()` asks'
+                . ' the named `web` guard, then `instanceof User` (so a shopper\'s or driver\'s token that passed'
+                . ' `custom.auth` is refused), then `AdminApiStore::forPrincipal()` (which INTERSECTS the asked'
+                . ' store with the principal\'s own, so an outsider naming a foreign store is refused for want of'
+                . ' one of theirs, not served the foreign store), then the web twin\'s own'
+                . ' `WarehouseController::permits()`, then `WarehouseInventory::available()`. STORE BEFORE'
+                . ' PERMISSION is required and not tidy, because `MerchantPermissions::allows()` filters roles ON'
+                . ' `store_id`. The verdict leg is an unpermissioned member of the owning store refused BY REASON'
+                . ' on all three doors; the owner leg renames a warehouse and reads the new name back from the'
+                . ' `warehouses` table rather than the envelope; the tenancy leg names another tenant\'s warehouse'
+                . ' id and is answered "not found" (the same sentence as a missing id, so the door is not an'
+                . ' existence oracle), proving the row survived -- which matters because `Warehouse` is in no'
+                . ' `scoped_models` list, so the service\'s explicit `store_id` predicate plus `ownsWarehouse()`'
+                . ' is the whole tenancy control. Beyond the three: the field rules each earn their own sentence'
+                . ' (blank name, over-long field, bad priority), the default warehouse cannot be removed while'
+                . ' another exists (named before the service call, because `deleteWarehouse()` answers false for'
+                . ' both "not yours" and "the locked default" -- opposite facts), the sole remaining default CAN'
+                . ' be removed, and an unchecked active flag on update takes the warehouse out of service.',
         ],
         'stocktake' => [
             'file' => 'tests/Feature/Commerce/Inv003StocktakeApiDoorTest.php',

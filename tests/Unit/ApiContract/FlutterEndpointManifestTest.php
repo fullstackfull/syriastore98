@@ -108,7 +108,7 @@ class FlutterEndpointManifestTest extends TestCase
     public function test_the_endpoint_count_is_the_measured_one(): void
     {
         $this->assertCount(
-            135,
+            136,
             $this->manifest()['endpoints'],
             /*
              * 92 -> 94 on 2026-11-27 [SUPPORT-002], and it was a REGENERATION rather than an
@@ -807,6 +807,38 @@ class FlutterEndpointManifestTest extends TestCase
              * `tax_id`-through-the-caller's-store rule on create, and the AUD-4 jurisdiction rule;
              * `UpdateTaxMethod` never reassigns `store_id`/`tax_id` (no row theft). Pinned by repo A's
              * `AdminApiTaxMethodWritePermissionTest` and the `TaxRateApiContractTest` round-trip ids.
+             *
+             * 135 -> 136 on 2026-12-18 [`INV-001`, the warehouse-PLACE WRITE doors], and a
+             * REGENERATION rather than an edit:
+             * `php tests/Support/ApiContract/bin/generate-manifests.php --app-repo=<repo B>`
+             * against repo B on `claude/focused-shannon-23zfkl`.
+             *
+             * THE DELTA, ONE addition:
+             *     warehousePlaceUrl    /warehouses/{warehouse}
+             *
+             * The create POST reuses the EXISTING `warehousesUrl` (`/warehouses`, already in the
+             * manifest from the read door), so only the rename/remove selector is a new constant.
+             * `warehousePlaceUrl` is the ONE traceable path for both the rename (POST) and the
+             * remove (DELETE); the `{warehouse}` id is substituted inline with `.replaceFirst` in
+             * repo B's `warehouse_repository.dart`, so this is a PARAMETERISED endpoint and its
+             * placeholder rides the `fragments` list, not this count.
+             *
+             * **AND `server-api-routes.json` MOVED WITH IT -- 257 -> 258 -- the same SHAPE**: repo A
+             * declared `POST warehouses`, `POST warehouses/{warehouse}` and
+             * `DELETE warehouses/{warehouse}` onto `WarehouseApiController::storePlace` /
+             * `updatePlace` / `destroyPlace` in the SAME change as the client callers (the create
+             * POST shares the already-declared `warehouses` path, so the dedup server list moves by
+             * one, not three). The WRITE half of the `INV-001` surface: the read door surfaced the
+             * warehouse roster and allocations; these three let the merchant create, rename and
+             * remove a WAREHOUSE in the app. **NO money travels** on any of the three: the bodies
+             * carry name, code, address, a numeric priority and the active/default flags, never a
+             * currency amount. The doors follow the admin-API WRITE convention: ownership via
+             * `AdminApiStore::forPrincipal` (operator-first, else the caller's own tenant store, else
+             * refused HTTP 200 `{status:0}`), the `Manage Products` permission via
+             * `WarehouseController::permits`, the target warehouse id taken from the ROUTE param
+             * (`strictInt` + `WarehouseInventory::ownsWarehouse`, never request body), and the
+             * default-while-others lock on remove. Pinned by repo A's `WarehousePlaceWriteDoorTest`
+             * and the `Inv001WarehouseApiContractTest` round-trip.
              */
             'flutter-endpoints.json no longer holds the expected number of endpoints. That is not automatically '
             . 'wrong -- repo B may legitimately have added or removed one -- but it must be a '
@@ -827,7 +859,7 @@ class FlutterEndpointManifestTest extends TestCase
         $hash = hash('sha256', json_encode($actual, JSON_UNESCAPED_SLASHES));
 
         $this->assertSame(
-            '6d0d2021110d52a5bff9fb0aa12f8d182686b62f7e9c701e3f564536ba8811b6',
+            '26f425d1830b74baeebf2c0b26b55242987bad1f9108ac35ac3301ed4886eef7',
             $hash,
             "The committed field-to-path map has changed.\n\n"
             . "If you regenerated from repo B, this is expected: recompute the hash with\n"

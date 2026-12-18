@@ -104,6 +104,11 @@
             "commented": false
         },
         {
+            "field": "warehousePlaceUrl",
+            "path": "/warehouses/{warehouse}",
+            "commented": false
+        },
+        {
             "field": "stocktakeUrl",
             "path": "/stocktake",
             "commented": false
