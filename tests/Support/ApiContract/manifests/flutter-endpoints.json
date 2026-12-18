@@ -637,6 +637,11 @@
             "field": "loyaltyProgrammeUrl",
             "path": "/loyalty-programme",
             "commented": false
+        },
+        {
+            "field": "orderFollowUpUrl",
+            "path": "/order-follow-up",
+            "commented": false
         }
     ],
     "fragments": [

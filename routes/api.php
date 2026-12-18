@@ -1300,6 +1300,21 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
     Route::get('subscription-invoice', [\App\Http\Controllers\Api\SubscriptionInvoiceApiController::class, 'show'])
         ->middleware(['custom.auth', 'AdminApiLog']);
 
+    /*
+     * ORD-009 — the "needs follow-up" centre, read-only, mirroring the web follow-up screen
+     * (`routes/web.php` `GET order-follow-up`, `OrderFollowUpController::index`). One GET: every order
+     * waiting on the merchant with the REASON each one does, grouped by why, oldest first. The reason
+     * authority is `App\Support\Orders\OrderFollowUp` — the same one the web screen renders — so no
+     * age threshold and no `payment_status` normalisation is invented on this surface. Store from the
+     * authenticated principal (`AdminApiStore::forPrincipal`), never request input; `Order` is in no
+     * `scoped_models` list, so the handler's `where('store_id', …)` is the whole tenancy control. No
+     * money travels: a reason is a fact about `delivered_status`/`return_status`. `GET order-follow-up`
+     * shares neither method nor URI with any other admin route.
+     * See {@see \App\Http\Controllers\Api\OrderFollowUpApiController}.
+     */
+    Route::get('order-follow-up', [\App\Http\Controllers\Api\OrderFollowUpApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
 });
 
 

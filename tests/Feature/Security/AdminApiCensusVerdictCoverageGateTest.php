@@ -1299,6 +1299,46 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . 'exact places as a string and reaching only the owner. READ ONLY; every refusal is '
                 . '`status: 0` at HTTP 200 and anything but 401.',
         ],
+        'order-follow-up' => [
+            'file' => 'tests/Feature/Commerce/OrderFollowUpApiDoorTest.php',
+            'class' => \Tests\Feature\Commerce\OrderFollowUpApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_order_is_refused',
+            'owner' => 'test_the_owning_merchant_reads_the_centre',
+            'tenancy' => 'test_a_foreign_stores_orders_never_appear',
+            'reason' => '2026-12-18. `ORD-009` -- the "needs follow-up" centre on a phone, the '
+                . 'admin-API twin of the web follow-up screen (`OrderFollowUpController::index`): every '
+                . 'order waiting on the merchant grouped by the REASON each one does. It reads the SAME '
+                . 'single authority the web screen renders -- `App\\Support\\Orders\\OrderFollowUp::'
+                . 'reasonsFor()` over the web controller\'s own `candidates()` superset query -- so no '
+                . 'age threshold and no second normalisation of the free-text `payment_status` column '
+                . 'is invented on this surface (both are owner decisions `OrderFollowUp` refuses, and a '
+                . 'second reading here would be the drift the project\'s censuses exist to refuse). '
+                . 'STORE-anchored: the store is resolved from the PRINCIPAL by '
+                . '`AdminApiStore::forPrincipal()` and never from request input, and because `Order` is '
+                . 'in NO `config/tenancy.php` `scoped_models` list and under no global scope, the '
+                . 'handler\'s `where(\'store_id\', ...)` is the WHOLE tenancy control. The authz carries '
+                . 'the owner-pass (operator-first, then `creatorId() === id`, then seeded '
+                . '`Manage Order`), mirroring the web twin\'s `permits()` exactly -- unlike the loyalty '
+                . 'door, because the web follow-up screen uses that three-limb shape rather than '
+                . '`MarketingScreenAccess`. The verdict leg is an unpermissioned staff member of the '
+                . 'owning store (refused `not_authorised`, no orders leaked); the owner leg is the '
+                . 'owning merchant reading a pending order and a delivered order with a return request, '
+                . 'each under its own reason with the per-page counts agreeing; the tenancy leg seeds a '
+                . 'waiting order in another store and proves it never appears for merchant A, having '
+                . 'first asserted the foreign order really needs follow-up so its absence is the '
+                . 'predicate and not the engine. Beyond the three: a foreign `store_id` resolves '
+                . '`no_store` fail-closed; an operator who selected no store is refused `no_store` while '
+                . 'one naming a store reads its centre; a shopper\'s and a driver\'s token each pass '
+                . '`custom.auth` and are refused by `instanceof User` on the named `web` guard; a row '
+                . 'carries every reason that applies in the engine\'s urgency order, each with a '
+                . 'server-composed heading and one-line next step keyed on `?lang=` (the admin API runs '
+                . 'no `SetLocate`), proved by the headings changing between `?lang=en` and `?lang=ar`; '
+                . 'an `AWAITING_PREPARATION` row is surfaced through the real `ORD-008` stage table; '
+                . 'and a GET mints no row and changes no order status. **NO MONEY travels** -- a reason '
+                . 'is a fact about `delivered_status`/`return_status`, the row carries no order total, '
+                . 'and the contract pins `max_price => 0` so a figure cannot slip in. READ ONLY; every '
+                . 'refusal is `status: 0` at HTTP 200 and anything but 401.',
+        ],
         'subscription-invoice' => [
             'file' => 'tests/Feature/Security/SubscriptionInvoiceApiDoorTest.php',
             'class' => \Tests\Feature\Security\SubscriptionInvoiceApiDoorTest::class,

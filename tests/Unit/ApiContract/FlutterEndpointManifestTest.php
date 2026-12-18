@@ -108,7 +108,7 @@ class FlutterEndpointManifestTest extends TestCase
     public function test_the_endpoint_count_is_the_measured_one(): void
     {
         $this->assertCount(
-            127,
+            128,
             $this->manifest()['endpoints'],
             /*
              * 92 -> 94 on 2026-11-27 [SUPPORT-002], and it was a REGENERATION rather than an
@@ -658,6 +658,26 @@ class FlutterEndpointManifestTest extends TestCase
              * is pinned by `Inv003StockHistoryApiContractTest`. NO balance, NO total and NO money
              * travel; a foreign product id is a refusal (`foreign_product`), never another store's
              * history.
+             *
+             * 127 -> 128 on 2026-12-18 [`ORD-009`], and a REGENERATION rather than an edit:
+             * `php tests/Support/ApiContract/bin/generate-manifests.php --app-repo=<repo B>`
+             * against repo B on `claude/admiring-goldberg-74e7u4`.
+             *
+             * THE DELTA, one addition, a GET:
+             *     orderFollowUpUrl   /order-follow-up   (the "needs follow-up" centre)
+             *
+             * **AND `server-api-routes.json` MOVED WITH IT -- 249 -> 250 -- the same SHAPE as the two
+             * above**: repo A declared the new server route `GET api/admin/order-follow-up` (`ORD-009`)
+             * in the SAME change as the client caller, so both manifests move together. A new DOOR, the
+             * Flutter twin of the web follow-up screen, onto the same `OrderFollowUp::reasonsFor`
+             * authority; a merchant holding only repo B could not see which orders needed a human.
+             *
+             * NO NEW FRAGMENT: `lang`, `page` and `per_page` all ride the query, built inline in repo
+             * B's `order_follow_up_repository.dart`, so `expectedFragments` does not move. The envelope
+             * -- an `orders` list whose rows each carry a `reasons` list of {key,label,guidance}
+             * composed and translated server-side, plus `counts`/`reasons`/the page window -- is pinned
+             * by `Ord009FollowUpApiContractTest`. NO money travels (a reason is a fact about the order's
+             * status columns), and the permission gate is STORE-SCOPED.
              */
             'flutter-endpoints.json no longer holds the expected number of endpoints. That is not automatically '
             . 'wrong -- repo B may legitimately have added or removed one -- but it must be a '
@@ -678,7 +698,7 @@ class FlutterEndpointManifestTest extends TestCase
         $hash = hash('sha256', json_encode($actual, JSON_UNESCAPED_SLASHES));
 
         $this->assertSame(
-            '9ca3f1860e922f60a3df016646281d8c61288c7b78483cdf2429357c2039f15c',
+            'b24f8101f12848a926219f693c4f7db142a79c7c47de7650ac8d224c5be5114d',
             $hash,
             "The committed field-to-path map has changed.\n\n"
             . "If you regenerated from repo B, this is expected: recompute the hash with\n"
