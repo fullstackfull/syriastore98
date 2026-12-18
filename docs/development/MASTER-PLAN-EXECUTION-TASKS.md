@@ -279,9 +279,21 @@ repo B `a176e54` (model/repository/controller/screen, settings tile on `Manage P
 +RTL; contract 120→121, a11y + screen-state censuses 49→50; analyze 247; contract/a11y/screen-state/
 parser-handoff/translations/localization/setting-gate suites green) + repo A manifest sync
 `<this commit>` (flutter-endpoints.json 121→122, FlutterEndpointManifestTest count+hash+changelog;
-server unchanged at 244; Contract suite 247 pass). **IMMEDIATE NEXT:** another T07 Phase-04 commerce
-residual with a shipped web surface but no admin-API door / Flutter screen (the RET/INV/PRICE
-pattern) — pick one not-yet-verified requirement from the Phase-04 traceability rows.
+server unchanged at 244; Contract suite 247 pass).
+
+**PRICE-002(c) — store-markets admin-API read door (this session, Laravel half):** `GET
+api/admin/store-markets` (`StoreMarketApiController`), twin of the web `StoreMarketController::index`,
+both onto `MarketDirectory::forStore()`; markets + default_market_id + per-market price count (scoped
+to this store's own `price_lists` rows) + pagination; takes **no `market_id` from the request**;
+reads nothing a shopper is charged; three-limb authz (operator-first / tenant-owner / `Manage
+Product`) mirroring the web twin. 11-case Feature door test + 4-case Contract test + verdict-coverage
+census entry + traceability row extended; server manifest 244→245; tenant-authz-reviewer CLEAN; both
+authz + store-from-principal guards proven load-bearing by revert-and-confirm-fails (mutation A reds
+the permission test, B reds the foreign-store-id test). **IMMEDIATE NEXT:** PRICE-002(c) Flutter half
+(model/repository/controller/screen, settings tile on `Manage Products`, en+ar, dark+RTL; repo B
+contract 121→122, a11y + screen-state censuses; repo A flutter manifest 122→123 + hash), then another
+T07 Phase-04 commerce residual with a shipped web surface but no admin-API door / Flutter screen (the
+RET/INV/PRICE pattern) — pick one not-yet-verified requirement from the Phase-04 traceability rows.
 
 **Then the next unblocked slices, each scoped in the T03–T11 table above** (pick by lowest risk /
 readiness, do not pre-expand all): the read-door family (T07/T08/T09/T10) is worked through, so the

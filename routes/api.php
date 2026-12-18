@@ -1171,6 +1171,23 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
         ->middleware(['custom.auth', 'AdminApiLog']);
 
     /*
+     * `PRICE-002(c)` — THE STORE'S MARKETS (PRICE-002'S FOURTH AXIS), FROM THE ADMIN APP. READ ONLY.
+     *
+     * The web twin is `StoreMarketController::index` (`routes/web.php` `GET store-markets`), gated by
+     * operator -> tenant owner -> `Manage Product`. This mirrors it onto the SAME reader
+     * ({@see \App\Support\Commerce\MarketDirectory::forStore()}): the store's markets (name, handle,
+     * default and active flags) with the per-market count of price rows that target each. The store
+     * comes from the PRINCIPAL ({@see \App\Support\Api\AdminApiStore}), never the request, and the
+     * caller names no `market_id`; `store_markets` is in no `scoped_models` list, so the reader's own
+     * `where('store_id', ...)` is the whole tenancy control. It writes nothing — it cannot create,
+     * rename, (de)activate, re-default or delete a market. NEVER a 401: every refusal is HTTP 200 +
+     * `status: 0` keyed on `data.outcome`. `GET store-markets` shares neither method nor URI with any
+     * other admin route.
+     */
+    Route::get('store-markets', [\App\Http\Controllers\Api\StoreMarketApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
      * `MKT-007` — THE RECOVERY QUEUE, FROM THE ADMIN APP. READ ONLY.
      *
      * The web twin is `RecoveryQueueController::index` (`routes/web.php` `GET recovery-queue`),

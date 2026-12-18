@@ -1027,6 +1027,50 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . 'screen\'s own `Manage Product`-gated handlers. READ ONLY; every refusal is '
                 . '`status: 0` at HTTP 200 and anything but 401.',
         ],
+        'store-markets' => [
+            'file' => 'tests/Feature/Commerce/StoreMarketApiDoorTest.php',
+            'class' => \Tests\Feature\Commerce\StoreMarketApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_product_is_refused',
+            'owner' => 'test_the_owning_merchant_reads_the_markets',
+            'tenancy' => 'test_a_foreign_merchant_reads_only_their_own_markets',
+            'reason' => '2026-12-18. `PRICE-002`\'s FOURTH axis seen on a phone -- the store\'s '
+                . 'markets (the regions a store sells into and names for itself, "Gulf", "الشام", '
+                . 'that a `price_lists` row targets with its `market_id`), the admin-API door onto '
+                . '`MarketDirectory::forStore()`, the SAME single-table store-scoped reader the web '
+                . 'markets screen (`StoreMarketController::index`) renders. Added long after the four '
+                . 'censuses were written, which is why it lands here. STORE-anchored: the store is '
+                . 'resolved from the PRINCIPAL by `AdminApiStore::forPrincipal()` and never from '
+                . 'request input, and the reader\'s own `where(\'store_id\', ...)` is the whole '
+                . 'tenancy control because `store_markets` is in no `scoped_models` list and carries '
+                . 'no global scope. The per-market price count is counted over '
+                . '`price_lists.where(\'store_id\', $storeId)` -- this store\'s OWN price rows, never '
+                . 'another tenant\'s. The gate mirrors the web twin\'s three limbs exactly -- '
+                . 'operator-first (`isAbleTo()` alone refuses the operator under '
+                . '`permissions_as_gates => false`), then the type-`admin` tenant owner '
+                . '(`creatorId() === id`, which a self-demoted merchant FAILS because `creatorId()` '
+                . 'then drops to `created_by`), then `Manage Product` (the web twin\'s seeded name, '
+                . 'singular; no new row). The verdict leg is an unpermissioned staff member OF THE '
+                . 'OWNING STORE, so `Manage Product` is a question that can be asked of them and the '
+                . 'answer is no; the owner leg is a type-`admin` merchant who is NOT granted the '
+                . 'permission (so it also proves limb 2) reading their own markets -- the name '
+                . '(Arabic intact), the handle, the default and active flags, and the store\'s own '
+                . 'price count per market -- so the read is proved to return the list and not merely '
+                . 'to be unrefused; the tenancy leg is another tenant\'s merchant holding a valid '
+                . '`web` token who reads THEIR OWN empty market set and never this store\'s markets '
+                . 'or counts, because the store comes from the principal. Beyond the three: a foreign '
+                . '`store_id` in the query resolves nothing (`forPrincipal` selects only among the '
+                . 'principal\'s own stores → `no_store`), the price count is proved NOT to count '
+                . 'another store\'s price rows, an operator who has selected no store is refused '
+                . '`no_store` (never store 1 by a literal), a shopper\'s and a driver\'s token each '
+                . 'pass `custom.auth` and are refused by `instanceof User` on the named `web` guard, '
+                . 'pagination bounds the page, and a GET mints, renames, (de)activates or deletes no '
+                . 'market and does not move the default -- the directory\'s `create/update/'
+                . 'makeDefault/delete` are not referenced here; the write half stays with the web '
+                . 'screen\'s own handlers. NO money travels on this door at all -- a market is a name, '
+                . 'a handle and two flags, and the only number is the COUNT of price rows that point '
+                . 'at it (not a figure a shopper is charged). READ ONLY; every refusal is '
+                . '`status: 0` at HTTP 200 and anything but 401.',
+        ],
         'recovery-queue' => [
             'file' => 'tests/Feature/Marketing/RecoveryQueueApiDoorTest.php',
             'class' => \Tests\Feature\Marketing\RecoveryQueueApiDoorTest::class,
