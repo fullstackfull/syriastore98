@@ -289,11 +289,23 @@ reads nothing a shopper is charged; three-limb authz (operator-first / tenant-ow
 Product`) mirroring the web twin. 11-case Feature door test + 4-case Contract test + verdict-coverage
 census entry + traceability row extended; server manifest 244→245; tenant-authz-reviewer CLEAN; both
 authz + store-from-principal guards proven load-bearing by revert-and-confirm-fails (mutation A reds
-the permission test, B reds the foreign-store-id test). **IMMEDIATE NEXT:** PRICE-002(c) Flutter half
-(model/repository/controller/screen, settings tile on `Manage Products`, en+ar, dark+RTL; repo B
-contract 121→122, a11y + screen-state censuses; repo A flutter manifest 122→123 + hash), then another
-T07 Phase-04 commerce residual with a shipped web surface but no admin-API door / Flutter screen (the
-RET/INV/PRICE pattern) — pick one not-yet-verified requirement from the Phase-04 traceability rows.
+the permission test, B reds the foreign-store-id test).
+
+**PRICE-002(c) is now FULL-STACK** (this session): Laravel read door `089fcb95b` (`GET
+api/admin/store-markets` + 11-case Feature door test + 4-case Contract test + verdict-coverage census
++ traceability row extended; server manifest 244→245; tenant-authz-reviewer CLEAN) + Flutter screen
+repo B `5ac5433` (model/repository/controller/screen, settings tile on `Manage Products`, 10 en+ar
+keys, dark+RTL; contract 121→122, a11y breadth + screen-state censuses navigable 50→51; analyze clean;
+contract/a11y/screen-state/parser-handoff/translations/localization/setting-gate suites green) + repo
+A manifest sync `9cdf892a4` (flutter-endpoints.json 122→123 + FlutterEndpointManifestTest count+hash+
+changelog; server unchanged at 245 — it moved with the Laravel half; Contract suite 251 pass).
+**All three PRICE-002 admin-API axes a merchant can SEE are now on the phone** (price-lists rows,
+PRICE-002(a/b); store-markets, PRICE-002(c)); the write half of every axis stays with the web
+screen's `Manage Product`-gated handlers.
+
+**IMMEDIATE NEXT:** another T07 Phase-04 commerce residual with a shipped web surface but no admin-API
+door / Flutter screen (the RET/INV/PRICE pattern) — pick one not-yet-verified requirement from the
+Phase-04 traceability rows.
 
 **Then the next unblocked slices, each scoped in the T03–T11 table above** (pick by lowest risk /
 readiness, do not pre-expand all): the read-door family (T07/T08/T09/T10) is worked through, so the
