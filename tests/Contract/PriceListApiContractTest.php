@@ -41,6 +41,8 @@ class PriceListApiContractTest extends SecurityTestCase
     private const MARKET_A = 91;
 
     private const URI = '/api/admin/price-lists';
+    private const CREATE_URI = '/api/admin/price-lists';
+    private const ROW_URI = '/api/admin/price-lists/';
 
     /** The top-level keys under `data`. A rename of any one reddens this file. */
     private const DATA_KEYS = ['rows', 'page', 'per_page', 'total', 'last_page'];
@@ -138,6 +140,89 @@ class PriceListApiContractTest extends SecurityTestCase
         $this->assertSame('not_authorised', $response->json('data.outcome'));
         $this->assertIsString($response->json('message'));
         $this->assertNotSame(401, $response->status());
+    }
+
+    // ---- the write doors return the SAME list envelope the read door does -----------------------
+
+    public function test_the_write_doors_answer_the_list_envelope(): void
+    {
+        $merchant = User::find(self::MERCHANT_A);
+
+        // CREATE a second row via the door, and assert it answers the list shape the app parses.
+        $create = $this->bearer($merchant)->postJson(self::CREATE_URI, [
+            'product_id' => self::PRODUCT_A, 'unit_price' => '20.00', 'priority' => 1,
+        ]);
+        $create->assertOk();
+        $create->assertJsonPath('status', 1);
+        $this->assertIsString($create->json('message'));
+        foreach (self::DATA_KEYS as $key) {
+            $this->assertTrue(array_key_exists($key, $create->json('data')),
+                "the create envelope is missing `$key`, which the app reads");
+        }
+        $rows = $create->json('data.rows');
+        $this->assertNotEmpty($rows);
+        foreach (self::ROW_KEYS as $key) {
+            $this->assertArrayHasKey($key, $rows[0], "a row in the create response is missing `$key`");
+        }
+
+        // RE-PRICE the row the setup seeded (its id is whatever the sole non-created row carries).
+        $rowId = (int) DB::table('price_lists')
+            ->where('store_id', self::STORE_A)->where('unit_price', 12.3450)->value('id');
+        $update = $this->bearer($merchant)->postJson(self::ROW_URI . $rowId, [
+            'unit_price' => '13.00', 'market_id' => self::MARKET_A, 'priority' => 4, 'is_active' => true,
+        ]);
+        $update->assertOk();
+        $update->assertJsonPath('status', 1);
+        $this->assertIsArray($update->json('data.rows'));
+
+        // REMOVE it, and assert the fresh list still parses.
+        $delete = $this->bearer($merchant)->deleteJson(self::ROW_URI . $rowId);
+        $delete->assertOk();
+        $delete->assertJsonPath('status', 1);
+        foreach (self::DATA_KEYS as $key) {
+            $this->assertTrue(array_key_exists($key, $delete->json('data')),
+                "the remove envelope is missing `$key`");
+        }
+    }
+
+    public function test_a_write_refusal_carries_the_outcome_and_is_never_a_401(): void
+    {
+        /* Drive the DRIVER first so no prior `web` login can leave `auth('web')` holding the merchant:
+           a driver logs into the `deliveryboy` guard and never touches `web`, as in production. */
+        $driver = \App\Models\DeliveryBoy::create([
+            'name' => 'Driver', 'email' => 'driver-plcw@example.test',
+            'password' => bcrypt('secret'), 'store_id' => self::STORE_A, 'created_by' => self::MERCHANT_A,
+        ]);
+        $refused = $this->bearer($driver)->postJson(self::CREATE_URI, [
+            'product_id' => self::PRODUCT_A, 'unit_price' => '5.00',
+        ]);
+        $refused->assertOk();
+        $refused->assertJsonPath('status', 0);
+        $this->assertSame('not_authorised', $refused->json('data.outcome'));
+        $this->assertNotSame(401, $refused->status());
+
+        $this->app['auth']->forgetGuards();
+
+        // A merchant's own missing-product create is a field refusal, still a 200 with an outcome.
+        $missingProduct = $this->bearer(User::find(self::MERCHANT_A))->postJson(self::CREATE_URI, [
+            'unit_price' => '5.00',
+        ]);
+        $missingProduct->assertOk();
+        $missingProduct->assertJsonPath('status', 0);
+        $this->assertSame('product_required', $missingProduct->json('data.outcome'));
+        $this->assertIsString($missingProduct->json('message'));
+        $this->assertNotSame(401, $missingProduct->status());
+    }
+
+    public function test_no_money_travels_on_a_write_beyond_max_price(): void
+    {
+        /* A created row's `unit_price` is the merchant's own, exactly as on the read; `max_price` is
+           the only OTHER numeric on the raw envelope and is pinned to 0 so no figure slips in. */
+        $response = $this->bearer(User::find(self::MERCHANT_A))->postJson(self::CREATE_URI, [
+            'product_id' => self::PRODUCT_A, 'unit_price' => '20.00',
+        ]);
+        $response->assertOk();
+        $this->assertSame(0, $response->json('max_price'));
     }
 
     // =============================================================================================

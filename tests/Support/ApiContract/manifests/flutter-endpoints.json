@@ -619,6 +619,11 @@
             "commented": false
         },
         {
+            "field": "priceListRowUrl",
+            "path": "/price-lists/{priceList}",
+            "commented": false
+        },
+        {
             "field": "storeMarketsUrl",
             "path": "/store-markets",
             "commented": false

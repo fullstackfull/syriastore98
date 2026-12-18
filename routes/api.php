@@ -1223,6 +1223,34 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
         ->middleware(['custom.auth', 'AdminApiLog']);
 
     /*
+     * `PRICE-002` WRITE — CREATE / RE-PRICE / REMOVE A PRICE LIST ROW FROM THE ADMIN APP.
+     *
+     * The write twins of `PriceListController::store`/`update`/`destroy` (`routes/web.php`
+     * `POST price-lists`, `PUT price-lists/{price_list}`, `DELETE price-lists/{price_list}`), onto the
+     * SAME store-scoped writer ({@see \App\Support\Commerce\PriceListDirectory::create()}/`update()`/
+     * `delete()`) and the web twin's own three ownership checks (product, segment, market all of the
+     * caller's store). RENAME/RE-PRICE is `POST price-lists/{priceList}`, NOT `PUT`, per the admin-API
+     * convention every sibling write follows (tax methods, warehouses); the id is the route segment,
+     * never the body. `price_lists` is in no `scoped_models` list, so the writer's `where('store_id')`
+     * is the whole tenancy control — a foreign or missing id writes nothing and comes back "not
+     * found", never success. `custom.auth` is NOT the gate (it admits a shopper's and a driver's
+     * token); the controller's operator → tenant-owner → `Manage Product` chain is. NEVER a 401:
+     * every refusal is HTTP 200 + `status: 0` keyed on `data.outcome`. The `unit_price` is rounded to
+     * 2 dp before storing and `market_id` is read with `has()` (present-but-empty clears the market;
+     * absent leaves it) — both the web twin's documented money rules, carried verbatim.
+     *
+     * The create POST shares the `price-lists` PATH with the read GET (distinct METHOD), exactly as
+     * the warehouse create door shares `warehouses` with its list; `price-lists/{priceList}` is a new
+     * path carrying POST (rename) and DELETE (remove) under one declaration apiece.
+     */
+    Route::post('price-lists', [\App\Http\Controllers\Api\PriceListApiController::class, 'store'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    Route::post('price-lists/{priceList}', [\App\Http\Controllers\Api\PriceListApiController::class, 'update'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    Route::delete('price-lists/{priceList}', [\App\Http\Controllers\Api\PriceListApiController::class, 'destroy'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
      * `PRICE-002(c)` — THE STORE'S MARKETS (PRICE-002'S FOURTH AXIS), FROM THE ADMIN APP. READ ONLY.
      *
      * The web twin is `StoreMarketController::index` (`routes/web.php` `GET store-markets`), gated by

@@ -1163,7 +1163,50 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . 'the pricing engine\'s own `PriceListReader` does not read this door and the '
                 . 'directory\'s write methods are not referenced. The write half stays with the web '
                 . 'screen\'s own `Manage Product`-gated handlers. READ ONLY; every refusal is '
-                . '`status: 0` at HTTP 200 and anything but 401.',
+                . '`status: 0` at HTTP 200 and anything but 401. '
+                . 'UPDATE 2026-12-18 [`PRICE-002` WRITE]: the CREATE door (`POST api/admin/price-lists`, '
+                . '`PriceListApiController::store`) now also lands on this path, sharing the GET list\'s '
+                . 'URI with a distinct method, exactly as the `stock-holds` and `warehouses` precedents '
+                . 'carry a GET and a write under one entry. It is driven by `PriceListApiWriteDoorTest`, '
+                . 'reuses the same gate and `AdminApiStore::forPrincipal` store, and takes the target '
+                . 'from the body only for the product/segment/market it attaches (each checked against '
+                . 'the caller\'s own store); the re-price and remove doors are the sibling '
+                . '`price-lists/{priceList}` entry.',
+        ],
+        'price-lists/{priceList}' => [
+            'file' => 'tests/Feature/Commerce/PriceListApiWriteDoorTest.php',
+            'class' => \Tests\Feature\Commerce\PriceListApiWriteDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_the_product_permission_is_refused_by_reason',
+            'owner' => 'test_the_owning_merchant_reprices_a_row',
+            'tenancy' => 'test_update_of_a_foreign_or_missing_row_is_not_found',
+            'reason' => '2026-12-18. `PRICE-002`\'s WRITE selector -- re-price '
+                . '(`POST api/admin/price-lists/{priceList}`, `PriceListApiController::update`) and '
+                . 'remove (`DELETE .../{priceList}`, `::destroy`), the write twins of the web '
+                . '`PriceListController::update`/`destroy`, onto the SAME store-scoped writer '
+                . '`PriceListDirectory::update()`/`delete()`. The CREATE shares the `price-lists` path '
+                . '(sibling entry). The target ROW id is taken from the ROUTE segment only '
+                . '(`strictInt`, never the body), and the directory\'s own '
+                . '`where(\'price_lists.store_id\', ...)` is the whole tenancy control because '
+                . '`price_lists` is in no `scoped_models` list -- a foreign or missing id writes '
+                . 'NOTHING and comes back `not_found`, never success, which the tenancy leg proves by '
+                . 'having store B name store A\'s row id and finding store A\'s price untouched. The '
+                . 'gate mirrors the web twin\'s three limbs exactly (operator-first, then the '
+                . 'type-`admin` tenant owner, then `Manage Product`); the verdict leg is an '
+                . 'unpermissioned staff member of the owning store refused on all three verbs, and the '
+                . 'owner leg is a type-`admin` merchant (NOT granted the permission, so it also proves '
+                . 'limb 2) re-pricing their own row and seeing the new price stored. Beyond the three: '
+                . 'a shopper\'s and a driver\'s token each pass `custom.auth` and are refused by '
+                . '`instanceof User` on the named `web` guard (driver driven FIRST so no prior `web` '
+                . 'login leaks), an operator with no store selected is `no_store`, a non-positive or '
+                . 'non-numeric price is `price_invalid`, a foreign product/segment/market on create is '
+                . 'refused by reason, the `unit_price` is rounded to 2 dp before storing, and '
+                . '`market_id` is read with `has()` not `isset()` so a present-but-empty value clears '
+                . 'the market while an absent key leaves it -- the web twin\'s documented money rule. A '
+                . '`unit_price` TRAVELS (a merchant re-prices by typing one) but the only OTHER numeric '
+                . 'on the raw envelope is the framework\'s `max_price => 0`. Customer-segment targeting '
+                . 'on the Flutter side stays on the web (no segment catalogue on the admin API), so an '
+                . 'app-created row is every-customer. Every refusal is `status: 0` at HTTP 200 and '
+                . 'anything but 401.',
         ],
         'store-markets' => [
             'file' => 'tests/Feature/Commerce/StoreMarketApiDoorTest.php',

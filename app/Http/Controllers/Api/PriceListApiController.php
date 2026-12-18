@@ -83,9 +83,24 @@ class PriceListApiController extends Controller
 
     private const OUTCOME_NOT_AUTHORISED = 'not_authorised';
     private const OUTCOME_NO_STORE = 'no_store';
+    private const OUTCOME_PRODUCT_REQUIRED = 'product_required';
+    private const OUTCOME_PRODUCT_FOREIGN = 'product_not_in_store';
+    private const OUTCOME_PRICE_INVALID = 'price_invalid';
+    private const OUTCOME_SEGMENT_FOREIGN = 'segment_not_in_store';
+    private const OUTCOME_MARKET_FOREIGN = 'market_not_in_store';
+    private const OUTCOME_NOT_FOUND = 'not_found';
+    private const OUTCOME_SAVE_FAILED = 'save_failed';
 
     private const REFUSED_NOT_AUTHORISED = 'You do not have permission to view price lists.';
+    private const REFUSED_NOT_AUTHORISED_WRITE = 'You do not have permission to manage price lists.';
     private const REFUSED_NO_STORE = 'Choose a store first.';
+    private const REFUSED_PRODUCT_REQUIRED = 'Choose a product for this price.';
+    private const REFUSED_PRODUCT_FOREIGN = 'That product is not in this store.';
+    private const REFUSED_PRICE_INVALID = 'Enter a unit price greater than zero.';
+    private const REFUSED_SEGMENT_FOREIGN = 'That customer group is not in this store.';
+    private const REFUSED_MARKET_FOREIGN = 'That market is not in this store.';
+    private const REFUSED_NOT_FOUND = 'That price list was not found in this store.';
+    private const REFUSED_SAVE_FAILED = 'That price list could not be saved.';
 
     /**
      * `GET api/admin/price-lists` — the store's configured price-list rows, newest first.
@@ -99,19 +114,206 @@ class PriceListApiController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
+        $resolved = $this->authorise($request, self::REFUSED_NOT_AUTHORISED);
+
+        if ($resolved instanceof JsonResponse) {
+            return $resolved;
+        }
+
+        /* The same list envelope the write doors return, so the read and every write show the
+           merchant one shape. `price_lists` is in no `scoped_models` list, so the store-scoped
+           `forStore()` predicate inside `listPayload()` is the whole tenancy control. */
+        return $this->success($this->listPayload($resolved, $request), 'price_lists');
+    }
+
+    /**
+     * `POST api/admin/price-lists` — create a per-product price row, the WRITE twin of
+     * {@see \App\Http\Controllers\PriceListController::store()}.
+     *
+     *     product_id         required; must be one of THIS store's products.
+     *     unit_price         required; numeric, > 0. Rounded to 2 dp before storing (see below).
+     *     customer_group_id  optional; a segment of this store, or omitted/empty for every customer.
+     *     market_id          optional; a market of this store, or omitted/empty for every market.
+     *     priority           optional; integer, defaults 0.
+     *     is_active          optional; boolean, defaults true.
+     *     store_id           optional; selects among the PRINCIPAL's own stores only.
+     *     lang               optional; the language the confirmation/refusal comes back in.
+     *
+     * Reuses {@see PriceListDirectory::create()} whole — the same store-scoped writer the web twin
+     * calls — inventing no pricing rule. The three ownership checks are the web twin's own, so a
+     * caller cannot attach a foreign product, segment or market to their own store's price list.
+     */
+    public function store(Request $request): JsonResponse
+    {
+        $resolved = $this->authorise($request, self::REFUSED_NOT_AUTHORISED_WRITE);
+
+        if ($resolved instanceof JsonResponse) {
+            return $resolved;
+        }
+
+        $storeId = $resolved;
+
+        $productId = AdminApiStore::integer($request->input('product_id'));
+
+        if ($productId === null || $productId < 1) {
+            return $this->refuse($request, auth('web')->user(), self::OUTCOME_PRODUCT_REQUIRED, self::REFUSED_PRODUCT_REQUIRED);
+        }
+
+        $price = $this->validPrice($request->input('unit_price'));
+
+        if ($price === null) {
+            return $this->refuse($request, auth('web')->user(), self::OUTCOME_PRICE_INVALID, self::REFUSED_PRICE_INVALID);
+        }
+
+        if (! $this->ownsProduct($storeId, $productId)) {
+            return $this->refuse($request, auth('web')->user(), self::OUTCOME_PRODUCT_FOREIGN, self::REFUSED_PRODUCT_FOREIGN);
+        }
+
+        $groupId = $this->optionalId($request->input('customer_group_id'));
+
+        if ($groupId !== null && ! $this->ownsSegment($storeId, $groupId)) {
+            return $this->refuse($request, auth('web')->user(), self::OUTCOME_SEGMENT_FOREIGN, self::REFUSED_SEGMENT_FOREIGN);
+        }
+
+        $marketId = $this->optionalId($request->input('market_id'));
+
+        if ($marketId !== null && ! MarketDirectory::belongsTo($storeId, $marketId)) {
+            return $this->refuse($request, auth('web')->user(), self::OUTCOME_MARKET_FOREIGN, self::REFUSED_MARKET_FOREIGN);
+        }
+
+        /* ROUND TO 2 dp BEFORE STORING, exactly as the web twin: the column is decimal(14,4) but money
+           is 2-dp here, and a sub-cent unit price can flip `PriceExplanation` to `reconciled => false`.
+           The validator above only checked numeric/> 0. */
+        $id = PriceListDirectory::create(
+            $storeId,
+            $productId,
+            $groupId,
+            round($price, 2),
+            $this->intInput($request->input('priority'), 0),
+            $this->boolInput($request->input('is_active'), true),
+            $marketId,
+        );
+
+        if ($id <= 0) {
+            return $this->refuse($request, auth('web')->user(), self::OUTCOME_SAVE_FAILED, self::REFUSED_SAVE_FAILED);
+        }
+
+        return $this->success($this->listPayload($storeId, $request), 'price_list_saved');
+    }
+
+    /**
+     * `POST api/admin/price-lists/{priceList}` — re-price / re-target an existing row, the WRITE twin
+     * of {@see \App\Http\Controllers\PriceListController::update()}. The row id is taken from the
+     * ROUTE, never the body, and {@see PriceListDirectory::update()}'s own `where('store_id', ...)`
+     * means a foreign or missing id updates NOTHING and returns false — reported as "not found", never
+     * success, so the door cannot confirm a write it did not make.
+     *
+     * THE `market_id` KEY IS READ WITH `has()`, NOT `isset()`, and this is a money write. An absent
+     * key leaves the row's market alone; a PRESENT key (even empty = "every market") clears it. The
+     * `false` sentinel {@see PriceListDirectory::update()} carries is exactly that distinction, and
+     * the web twin's own comment records the regional-price-charged-store-wide defect that conflating
+     * the two caused. The admin app always sends the field when editing, so the merchant's "every
+     * market" choice clears it and an untouched field is impossible from the shipped client; the
+     * `has()` reading is what keeps a hand-built request honest.
+     */
+    public function update(Request $request, $priceList): JsonResponse
+    {
+        $resolved = $this->authorise($request, self::REFUSED_NOT_AUTHORISED_WRITE);
+
+        if ($resolved instanceof JsonResponse) {
+            return $resolved;
+        }
+
+        $storeId = $resolved;
+
+        $id = $this->strictInt($priceList);
+
+        if ($id === null) {
+            return $this->refuse($request, auth('web')->user(), self::OUTCOME_NOT_FOUND, self::REFUSED_NOT_FOUND);
+        }
+
+        $price = $this->validPrice($request->input('unit_price'));
+
+        if ($price === null) {
+            return $this->refuse($request, auth('web')->user(), self::OUTCOME_PRICE_INVALID, self::REFUSED_PRICE_INVALID);
+        }
+
+        $marketId = $this->optionalId($request->input('market_id'));
+
+        if ($marketId !== null && ! MarketDirectory::belongsTo($storeId, $marketId)) {
+            return $this->refuse($request, auth('web')->user(), self::OUTCOME_MARKET_FOREIGN, self::REFUSED_MARKET_FOREIGN);
+        }
+
+        $mentionsMarket = $request->has('market_id');
+
+        $ok = PriceListDirectory::update(
+            $storeId,
+            $id,
+            round($price, 2),
+            $this->intInput($request->input('priority'), 0),
+            $this->boolInput($request->input('is_active'), true),
+            $mentionsMarket ? $marketId : false,
+        );
+
+        if (! $ok) {
+            return $this->refuse($request, auth('web')->user(), self::OUTCOME_NOT_FOUND, self::REFUSED_NOT_FOUND);
+        }
+
+        return $this->success($this->listPayload($storeId, $request), 'price_list_updated');
+    }
+
+    /**
+     * `DELETE api/admin/price-lists/{priceList}` — remove a row, the WRITE twin of
+     * {@see \App\Http\Controllers\PriceListController::destroy()}. The id is from the ROUTE, and the
+     * directory's `where('store_id', ...)` is the whole tenancy control: a foreign or missing id
+     * deletes NOTHING and returns false, reported as "not found" rather than success.
+     */
+    public function destroy(Request $request, $priceList): JsonResponse
+    {
+        $resolved = $this->authorise($request, self::REFUSED_NOT_AUTHORISED_WRITE);
+
+        if ($resolved instanceof JsonResponse) {
+            return $resolved;
+        }
+
+        $storeId = $resolved;
+
+        $id = $this->strictInt($priceList);
+
+        if ($id === null) {
+            return $this->refuse($request, auth('web')->user(), self::OUTCOME_NOT_FOUND, self::REFUSED_NOT_FOUND);
+        }
+
+        $ok = PriceListDirectory::delete($storeId, $id);
+
+        if (! $ok) {
+            return $this->refuse($request, auth('web')->user(), self::OUTCOME_NOT_FOUND, self::REFUSED_NOT_FOUND);
+        }
+
+        return $this->success($this->listPayload($storeId, $request), 'price_list_removed');
+    }
+
+    /**
+     * The gate the read and write doors share, mirroring the web twin's three limbs exactly: operator
+     * first ({@see UserPolicy::isOperator()}, because `isAbleTo()` alone refuses the operator), then
+     * the type-`admin` tenant owner, then `Manage Product`. A non-`User` principal (a shopper's or
+     * driver's token through `custom.auth`) is refused before any store or row resolves. Returns the
+     * resolved store id, or a refusal `JsonResponse` — NEVER a 401. `$phrase` lets the read door say
+     * "view" and the write doors say "manage" while running the identical check.
+     */
+    private function authorise(Request $request, string $phrase): int|JsonResponse
+    {
         $principal = auth('web')->user();
 
-        /* A non-`User` principal (a shopper's or driver's token through `custom.auth`) learns
-           nothing: refused before any store or row is resolved. */
         if (! $principal instanceof User) {
-            return $this->refuse($request, null, self::OUTCOME_NOT_AUTHORISED, self::REFUSED_NOT_AUTHORISED);
+            return $this->refuse($request, null, self::OUTCOME_NOT_AUTHORISED, $phrase);
         }
 
         $isOperator = UserPolicy::isOperator($principal);
         $isTenantOwner = (int) $principal->creatorId() === (int) $principal->id;
 
         if (! $isOperator && ! $isTenantOwner && ! $principal->isAbleTo(self::PERMISSION)) {
-            return $this->refuse($request, $principal, self::OUTCOME_NOT_AUTHORISED, self::REFUSED_NOT_AUTHORISED);
+            return $this->refuse($request, $principal, self::OUTCOME_NOT_AUTHORISED, $phrase);
         }
 
         $storeId = AdminApiStore::forPrincipal($request, $principal);
@@ -120,21 +322,25 @@ class PriceListApiController extends Controller
             return $this->refuse($request, $principal, self::OUTCOME_NO_STORE, self::REFUSED_NO_STORE);
         }
 
+        return $storeId;
+    }
+
+    /**
+     * The read door's list envelope, extracted so a write can return the store's price lists as they
+     * now stand (first page) and the admin app shows the server's state after every write, never a
+     * client-side guess. Identical to what {@see index()} returns.
+     */
+    private function listPayload(int $storeId, Request $request): array
+    {
         $perPage = AdminApiStore::integer($request->query('per_page')) ?? self::DEFAULT_PER_PAGE;
         $perPage = max(1, min(100, $perPage));
         $page = max(1, AdminApiStore::integer($request->query('page')) ?? 1);
 
-        /* The web screen's own reader, verbatim: a single-table, store-scoped SELECT, newest first.
-           `price_lists` is in no `scoped_models` list, so that `store_id` predicate (inside
-           `forStore()`) is the whole tenancy control. */
         $all = PriceListDirectory::forStore($storeId);
         $total = $all->count();
         $lastPage = (int) max(1, (int) ceil($total / $perPage));
         $window = $all->slice(($page - 1) * $perPage, $perPage)->values();
 
-        /* Product, segment and market NAMES, resolved through the store's OWN catalogue so a row
-           naming a foreign id (from a restored dump) renders blank rather than leaking another
-           tenant's name — the same resolution the web `index()` performs. */
         $productIds = $window->pluck('product_id')->map(fn ($id) => (int) $id)->unique()->all();
         $productNames = Product::where('store_id', $storeId)
             ->whereIn('id', $productIds ?: [0])
@@ -156,12 +362,8 @@ class PriceListApiController extends Controller
                 'product_name' => (string) ($productNames[$productId] ?? ''),
                 'variant_id' => (int) $row->variant_id,
                 'customer_group_id' => $segmentId,
-                /* null segment = every customer; a named segment resolves through the store's own
-                   segments so a foreign id renders blank, never another tenant's segment name. */
                 'segment_name' => $segmentId === null ? null : (string) ($segmentNames[$segmentId] ?? ''),
                 'market_id' => $marketId,
-                /* null market = every market, which is what every row written before the market
-                   axis is (the `PRICE-002` default). */
                 'market_name' => $marketId === null ? null : (string) ($marketNames[$marketId] ?? ''),
                 'unit_price' => $this->price($row->unit_price),
                 'is_active' => (bool) $row->is_active,
@@ -169,13 +371,102 @@ class PriceListApiController extends Controller
             ];
         }
 
-        return $this->success([
+        return [
             'rows' => $rows,
             'page' => $page,
             'per_page' => $perPage,
             'total' => $total,
             'last_page' => $lastPage,
-        ], 'price_lists');
+        ];
+    }
+
+    /**
+     * A positive integer from a ROUTE segment, or null for anything else (an array, a bool, a float,
+     * a non-numeric string, or a value that is not a whole number). Copied from the warehouse write
+     * door's `strictInt`: a price-list id is a positive key, so `0`, `-1` and `1.5` are "not found",
+     * not a lookup.
+     */
+    private function strictInt($value): ?int
+    {
+        if (is_array($value) || is_bool($value) || $value === null) {
+            return null;
+        }
+
+        $int = filter_var($value, FILTER_VALIDATE_INT);
+
+        return ($int === false || $int < 1) ? null : $int;
+    }
+
+    /**
+     * An optional owned-entity id (segment or market): a positive integer, or null when the field is
+     * absent, empty or "every" (`0`/empty). A present-but-unparseable value also becomes null — the
+     * ownership check that follows is the real guard, and the admin app sends clean ids. Mirrors the
+     * web twin's `nullable|integer|min:1` collapse of "absent" and "every" onto null.
+     */
+    private function optionalId($value): ?int
+    {
+        if ($value === null || $value === '' || is_array($value)) {
+            return null;
+        }
+
+        $int = filter_var($value, FILTER_VALIDATE_INT);
+
+        return ($int === false || $int < 1) ? null : $int;
+    }
+
+    /**
+     * A strictly-positive price from request input, rounded nowhere yet, or null for anything the web
+     * twin's `required|numeric|gt:0` would reject (absent, non-numeric, zero or negative).
+     */
+    private function validPrice($value): ?float
+    {
+        if ($value === null || is_array($value) || is_bool($value) || ! is_numeric($value)) {
+            return null;
+        }
+
+        $price = (float) $value;
+
+        return $price > 0 ? $price : null;
+    }
+
+    /** An integer from request input with a default when absent/empty, mirroring the web twin's `(int) ($x ?? 0)`. */
+    private function intInput($value, int $default): int
+    {
+        if ($value === null || $value === '' || is_array($value) || is_bool($value)) {
+            return $default;
+        }
+
+        $int = filter_var($value, FILTER_VALIDATE_INT);
+
+        return $int === false ? $default : $int;
+    }
+
+    /**
+     * A boolean from request input with a default when absent, mirroring the web twin's
+     * `(bool) ($x ?? true)`. Accepts the JSON and form shapes the app sends (`true`/`false`, `1`/`0`,
+     * `"1"`/`"0"`, `"true"`/`"false"`); an unrecognised present value falls back to the default.
+     */
+    private function boolInput($value, bool $default): bool
+    {
+        if ($value === null) {
+            return $default;
+        }
+
+        $bool = filter_var($value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+
+        return $bool === null ? $default : $bool;
+    }
+
+    /** Is `$productId` one of this store's products? `Product` is unscoped, so the predicate is explicit. */
+    private function ownsProduct(int $storeId, int $productId): bool
+    {
+        return Product::where('store_id', $storeId)->where('id', $productId)->exists();
+    }
+
+    /** Is `$segmentId` one of this store's customer segments? */
+    private function ownsSegment(int $storeId, int $segmentId): bool
+    {
+        return CustomerSegment::forStore($storeId)->where('id', $segmentId)->exists();
     }
 
     /**

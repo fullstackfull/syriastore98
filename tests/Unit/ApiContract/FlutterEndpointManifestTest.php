@@ -108,7 +108,7 @@ class FlutterEndpointManifestTest extends TestCase
     public function test_the_endpoint_count_is_the_measured_one(): void
     {
         $this->assertCount(
-            136,
+            137,
             $this->manifest()['endpoints'],
             /*
              * 92 -> 94 on 2026-11-27 [SUPPORT-002], and it was a REGENERATION rather than an
@@ -839,6 +839,36 @@ class FlutterEndpointManifestTest extends TestCase
              * (`strictInt` + `WarehouseInventory::ownsWarehouse`, never request body), and the
              * default-while-others lock on remove. Pinned by repo A's `WarehousePlaceWriteDoorTest`
              * and the `Inv001WarehouseApiContractTest` round-trip.
+             *
+             * 136 -> 137 on 2026-12-18 [`PRICE-002` WRITE, the price-list write doors], and a
+             * REGENERATION rather than an edit:
+             * `php tests/Support/ApiContract/bin/generate-manifests.php --app-repo=<repo B>`
+             * against repo B on `claude/focused-shannon-23zfkl`.
+             *
+             * THE DELTA, ONE addition:
+             *     priceListRowUrl    /price-lists/{priceList}
+             *
+             * The create POST reuses the EXISTING `priceListsUrl` (`/price-lists`, already in the
+             * manifest from the read door), so only the re-price/remove selector is a new constant --
+             * the same shape as `warehousePlaceUrl` above it. `priceListRowUrl` is the ONE traceable
+             * path for both re-price (POST) and remove (DELETE); the `{priceList}` id is substituted
+             * inline with `.replaceFirst` in repo B's `price_list_repository.dart`, a PARAMETERISED
+             * endpoint whose placeholder rides the `fragments` list, not this count.
+             *
+             * **AND `server-api-routes.json` MOVED WITH IT -- 258 -> 259 -- the same SHAPE**: repo A
+             * declared `POST price-lists`, `POST price-lists/{priceList}` and
+             * `DELETE price-lists/{priceList}` onto `PriceListApiController::store`/`update`/`destroy`
+             * in the SAME change as the client callers (the create POST shares the already-declared
+             * `price-lists` path, so the dedup server list moves by one, not three). The WRITE half of
+             * the `PRICE-002` surface: the read door surfaced the store's price lists; these three let
+             * the merchant create, re-price and remove a row, reusing the web twin's own store-scoped
+             * `PriceListDirectory::create/update/delete` and its product/segment/market ownership
+             * checks. A `unit_price` travels (a merchant re-prices by typing one) but the server rounds
+             * it to 2 dp and `price_lists` is in no `scoped_models` list, so the writer's
+             * `where('store_id')` is the whole tenancy control; customer-segment targeting stays on the
+             * web (no segment catalogue on the admin API), so a row created in-app is every-customer.
+             * Pinned by repo A's `PriceListApiWriteDoorTest` and the `PriceListApiContractTest`
+             * round-trip.
              */
             'flutter-endpoints.json no longer holds the expected number of endpoints. That is not automatically '
             . 'wrong -- repo B may legitimately have added or removed one -- but it must be a '
@@ -859,7 +889,7 @@ class FlutterEndpointManifestTest extends TestCase
         $hash = hash('sha256', json_encode($actual, JSON_UNESCAPED_SLASHES));
 
         $this->assertSame(
-            '26f425d1830b74baeebf2c0b26b55242987bad1f9108ac35ac3301ed4886eef7',
+            '3f12d84e2bcb4b7013cc57b53cb55f672a743fd396154e4451c51dc0cbf4bf4f',
             $hash,
             "The committed field-to-path map has changed.\n\n"
             . "If you regenerated from repo B, this is expected: recompute the hash with\n"
