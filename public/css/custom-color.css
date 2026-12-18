@@ -235,7 +235,10 @@ body.custom-color .form-check .form-check-input.input-primary:checked {
 
 body.custom-color pre[class*="language-"] > code {
     border-left-color: var(--color-customColor);
-    background-image: linear-gradient(transparent 50%, rgba(146, 44, 136, 0.04) 50%);
+    /* Decorative alternating-line stripe. Was the WorkDo pre-rebrand tint; the store colour cannot
+       feed an alpha stop (it may be a gradient), so a hueless tint at the same 4% keeps the faint
+       zebra without imposing a hue, and reads the same under any store colour and in dark mode. */
+    background-image: linear-gradient(transparent 50%, rgba(0, 0, 0, 0.04) 50%);
 }
 
 body.custom-color .card .card-header h5:after, body.custom-color .card .card-header .h5:after,
