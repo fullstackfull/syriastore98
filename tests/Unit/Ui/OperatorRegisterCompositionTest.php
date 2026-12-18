@@ -80,6 +80,7 @@ final class OperatorRegisterCompositionTest extends TestCase
         '/platform/incidents' => 'resources/views/superadmin/platform_incidents/index.blade.php',
         '/platform/verification' => 'resources/views/kyc/queue.blade.php',
         '/platform/support-access' => 'resources/views/superadmin/support_access_queue.blade.php',
+        '/platform/operator-access' => 'resources/views/iam/operator-access.blade.php',
     ];
 
     /**
@@ -97,6 +98,7 @@ final class OperatorRegisterCompositionTest extends TestCase
         '/platform/incidents' => "__('What this log is for')",
         '/platform/verification' => "__('What this screen is for')",
         '/platform/support-access' => "__('What this screen is for')",
+        '/platform/operator-access' => "__('What this screen is for')",
     ];
 
     private const SHEET = 'public/css/store-syria-premium-operator.css';

@@ -663,10 +663,26 @@ class StatHintIsVisibleTest extends TestCase
            here. RE-MEASURED on this tree, not summed: 54 hits across 19 files (51 + 3 = 54,
            18 + 1 = 19), and the diff since the 51/18 commit shows only ADDITIONS on
            support_access_queue -- no view LOST a hint, so this is a pure rise, not a drop. */
-        $this->assertCount(54, $hits,
+        /* 54 -> 57 and 19 -> 20 files [2026-12-18, `P06-06` operator-access recompose]: THREE new
+           tiles on the operator-access register, `iam/operator-access.blade.php` -- a NEW file in
+           this census, which carried no summary band before the recompose. All three are COUNTS of
+           operator accounts in the states the controller already hands the view, so none carries a
+           money caveat and the hint is a DEFINITION:
+
+             Operator accounts   every Super Admin staff account; the hint says this screen can scope
+                                 any of them except your own, the one exclusion the page enforces.
+             Limited             accounts scoped to a set of areas or to none; the hint records that
+                                 "to none" is how a staff member is suspended without being deleted.
+             Full access         accounts with no limit set; the hint says this is the DEFAULT, so a
+                                 large number here is fail-open working as designed, not a gap.
+
+           RE-MEASURED on this tree, not summed: 57 hits across 20 files (54 + 3 = 57, 19 + 1 = 20),
+           and the diff since the 54/19 commit shows only ADDITIONS on iam/operator-access -- no view
+           LOST a hint, so this is a pure rise, not a drop. */
+        $this->assertCount(57, $hits,
             "x-ss.stat hint count moved. Found:\n  " . implode("\n  ", $hits));
 
-        $this->assertCount(19, array_unique($hits),
-            'x-ss.stat hints should span nineteen files: ' . implode(', ', array_unique($hits)));
+        $this->assertCount(20, array_unique($hits),
+            'x-ss.stat hints should span twenty files: ' . implode(', ', array_unique($hits)));
     }
 }

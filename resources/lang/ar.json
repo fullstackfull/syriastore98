@@ -8481,5 +8481,15 @@
     "Requests that nobody has agreed to or refused yet — waiting for the merchant, or for other operators to approve.": "طلبات لم يوافق عليها أحد ولم تُرفَض بعد — بانتظار التاجر، أو موافقة مشغّلين آخرين.",
     "Grants through which a merchant's data can be reached at this moment.": "المنح التي يمكن من خلالها الوصول إلى بيانات تاجر في هذه اللحظة.",
     "in the history kept": "ضمن السجل المحفوظ",
-    "Requests that have been answered, run out or been ended. Nothing can be reached through them.": "الطلبات التي تمت الإجابة عليها أو انتهت مدتها أو أُنهيت. لا يمكن الوصول إلى أي شيء من خلالها."
+    "Requests that have been answered, run out or been ended. Nothing can be reached through them.": "الطلبات التي تمت الإجابة عليها أو انتهت مدتها أو أُنهيت. لا يمكن الوصول إلى أي شيء من خلالها.",
+    "Scope a Super Admin staff account to the platform areas it may open. An account with no limit set reaches everything.": "قصر حساب موظف Super Admin على مناطق المنصة التي يجوز له فتحها. الحساب بلا حد مضبوط يصل إلى كل شيء.",
+    "Operator staff access": "وصول موظفي المشغّل",
+    "Operator accounts": "حسابات المشغّلين",
+    "Every Super Admin staff account. This screen can scope any of them except your own.": "كل حسابات موظفي Super Admin. تستطيع هذه الشاشة تقييد أي منها عدا حسابك.",
+    "Accounts scoped to a set of areas — or to none, which is how a staff member is suspended without being deleted.": "حسابات مقصورة على مجموعة من المناطق — أو على لا شيء، وهي طريقة تعليق موظف دون حذفه.",
+    "Accounts with no limit set. The default: a new operator reaches the whole platform until scoped here.": "حسابات بلا حد مضبوط. الوضع الافتراضي: المشغّل الجديد يصل إلى المنصة كاملة حتى يُقيَّد هنا.",
+    "Limited accounts": "حسابات مقيَّدة",
+    "Full-access accounts": "حسابات بوصول كامل",
+    "No account is limited. Every operator reaches the whole platform, which is the default.": "لا يوجد حساب مقيَّد. كل مشغّل يصل إلى المنصة كاملة، وهو الوضع الافتراضي.",
+    "No account has full access right now.": "لا يوجد حساب بوصول كامل الآن."
 }
