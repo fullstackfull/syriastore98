@@ -44,7 +44,7 @@ outside the count. Figures are the 2026-12-17 baseline; re-measure against
 | T04 | Phase 2.5 premium experience | both | DONE (P2.5-F-02 warehouses/index premium tile-grid recompose) |
 | T05 | Phase 03 storefront | web | DONE (CUST-005 no-script review + question submission) |
 | T06 | Official website + bilingual docs center | web | DONE (P03-D-02 bilingual article pair) |
-| T07 | Phase 04 commerce residuals | both | IN_PROGRESS (PRICE-006 full-stack done; INV-006(a) backorder-policy read door done, Flutter half next) |
+| T07 | Phase 04 commerce residuals | both | IN_PROGRESS (PRICE-006 + INV-006 backorder-policy both full-stack; next: another INV/PRICE residual) |
 | T08 | Phase 05 marketing | both | DONE (MKT-007 recovery-queue full-stack) |
 | T09 | Phase 05 analytics | both | **DONE** (ANA-002 order-status full-stack) |
 | T10 | Phase 06 SaaS | both | DONE (SAAS-001 subscription-invoices full-stack) |
@@ -241,12 +241,14 @@ T02 are complete — do not pre-expand the whole plan (that is the broad audit t
 **census corrections `b31f23493`** (declared the ANA-002 + PRICE-006 unscoped-model reads the three
 tenancy ratchets had been left red on — test dispositions only, no code; `tests/Unit/Tenancy`+
 `tests/Feature/Tenancy` 555 pass).
-Both repos are pushed to `claude/admiring-goldberg-74e7u4`; the Flutter manifest is synced (120
+Both repos are pushed to `claude/admiring-goldberg-74e7u4`; the Flutter manifest is synced (121
 endpoints, server 243).
 
-**IMMEDIATE NEXT:** INV-006(b) — the Flutter backorder-policy screen calling the `505441a37` door
-(a new caller → flutter manifest 120→121, repo B contract 119→120, register in the Flutter a11y +
-screen-state censuses).
+**INV-006 is now FULL-STACK:** read door `505441a37` + Flutter screen (repo B `a7ff644`) + repo A
+manifest sync `d469a44ae` (flutter 120→121, server unchanged at 243, contract 243 pass, repo B
+flutter test 3530 pass). **IMMEDIATE NEXT:** another T07 Phase-04 commerce residual with a shipped
+web surface but no admin-API door / Flutter screen (the RET/INV/PRICE pattern) — pick one not-yet-
+verified requirement from `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md`'s Phase-04 rows.
 
 **Then the next unblocked slices, each scoped in the T03–T11 table above** (pick by lowest risk /
 readiness, do not pre-expand all): the read-door family (T07/T08/T09/T10) is worked through, so the
