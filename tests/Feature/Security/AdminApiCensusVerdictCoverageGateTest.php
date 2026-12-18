@@ -943,6 +943,47 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . 'authorised product. READ ONLY -- no money is written; the breakdown it reads '
                 . 'carries money because that is the feature it explains.',
         ],
+        'backorder-policy' => [
+            'file' => 'tests/Feature/Commerce/BackorderPolicyApiDoorTest.php',
+            'class' => \Tests\Feature\Commerce\BackorderPolicyApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_products_is_refused',
+            'owner' => 'test_the_owning_merchant_reads_the_backorder_policy',
+            'tenancy' => 'test_a_foreign_merchant_sees_only_their_own_policy',
+            'reason' => '2026-12-18. `INV-006`\'s READ -- the store\'s backorder default and the '
+                . 'promised dates, the admin-API door onto `BackorderPromises::defaultChoiceFor()` '
+                . 'and `::promises()`, the SAME readers the web backorder screen '
+                . '(`BackorderPolicyController::index`) renders. Added long after the four censuses '
+                . 'were written, which is why it lands here. STORE-anchored: the store is resolved '
+                . 'from the PRINCIPAL by `AdminApiStore::forPrincipal()` and never from request '
+                . 'input, and the explicit `products.store_id` predicate (plus the `store_id` the '
+                . 'readers name inside the `settings` document) is the whole tenancy control, '
+                . 'because `Product` and `Setting` are both in no `scoped_models` list and carry no '
+                . 'effective global scope. The gate is operator-first then `Manage Products` -- the '
+                . 'SAME permission the web twin\'s read screen requires; no new name. The web twin '
+                . 'has NO operator limb because its `getCurrentStore()` answers a literal 1 for an '
+                . 'operator who has chosen no store, a door into a real merchant\'s store; this '
+                . 'door does not share that hazard, because `forPrincipal()` refuses an operator who '
+                . 'has named no store (→ `no_store`) and never returns store 1 by a literal. The '
+                . 'verdict leg is an unpermissioned staff member OF THE OWNING STORE, so `Manage '
+                . 'Products` is a question that can be asked of them and the answer is no; the owner '
+                . 'leg reads the policy and finds the store\'s own default, the choice set and ONLY '
+                . 'the products whose own `stock_order_status` permits a backorder (the strict and '
+                . 'the legacy NULL-equivalent rows absent, exactly as the web screen lists them), '
+                . 'with a promised date travelling on the one that has one and null on the one that '
+                . 'does not -- so the read is proved to return the policy and not merely to be '
+                . 'unrefused; the tenancy leg is another tenant\'s merchant holding a valid `web` '
+                . 'token and `Manage Products`, who reads THEIR OWN strict floor and empty product '
+                . 'list and never this store\'s default or promise, because the store comes from '
+                . 'the principal. Beyond the three: an operator who has selected no store is refused '
+                . '`no_store` (a different fact from `not_authorised`, never store 1 by a literal), '
+                . 'a shopper\'s and a driver\'s token each pass `custom.auth` and are refused by '
+                . '`instanceof User` on the named `web` guard, pagination bounds the page, and a '
+                . 'GET writes NO `settings` row -- a read must not change whether any product may '
+                . 'oversell, which is the whole safety property of the slice (the write half -- the '
+                . 'store default and the promised date -- stays with the web screen\'s own `Edit '
+                . 'Products`-gated handlers). READ ONLY; every refusal is `status: 0` at HTTP 200 '
+                . 'and anything but 401.',
+        ],
         'recovery-queue' => [
             'file' => 'tests/Feature/Marketing/RecoveryQueueApiDoorTest.php',
             'class' => \Tests\Feature\Marketing\RecoveryQueueApiDoorTest::class,
