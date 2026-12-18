@@ -44,7 +44,7 @@ outside the count. Figures are the 2026-12-17 baseline; re-measure against
 | T04 | Phase 2.5 premium experience | both | DONE (P2.5-F-02 warehouses/index premium tile-grid recompose) |
 | T05 | Phase 03 storefront | web | DONE (CUST-005 no-script review + question submission) |
 | T06 | Official website + bilingual docs center | web | DONE (P03-D-02 bilingual article pair) |
-| T07 | Phase 04 commerce residuals | both | IN_PROGRESS (PRICE-006, INV-006 backorder-policy, PRICE-002 price-lists/store-markets, INV-009 stock-levels, INV-003 stock-history all full-stack; next: another INV/PRICE read-door or a warehouse WRITE surface's parity) |
+| T07 | Phase 04 commerce residuals | both | IN_PROGRESS (PRICE-006, INV-006 backorder-policy, PRICE-002 price-lists/store-markets, INV-009 stock-levels, INV-003 stock-history, ORD-009 follow-up centre all full-stack; next: another INV/PRICE read-door or a warehouse WRITE surface's parity) |
 | T08 | Phase 05 marketing | both | DONE (MKT-007 recovery-queue full-stack) |
 | T09 | Phase 05 analytics | both | **DONE** (ANA-002 order-status full-stack) |
 | T10 | Phase 06 SaaS | both | DONE (SAAS-001 subscription-invoices full-stack) |
@@ -106,7 +106,7 @@ T02 are complete — do not pre-expand the whole plan (that is the broad audit t
 | T04 | 2.5 | Premium UI — `docs/development/phase-2.5/` (34/52 verified); automated visual verification only | **DONE** | **P2.5-F-02** `warehouses/index.blade.php` recomposed from an `ss-table` into the premium tile grid (`.ssp-tiles`/`.ssp-tile`, reusing `store-syria-premium-merchant.css` — no new CSS): one card per place, name a real link to edit, `is_active`-keyed in-use badge, `ss-deflist` facts, `<x-ss.empty>` empty state. Preserved the `@if (! $installed)` notice (P04 roster arm #24), the destroy confirm contract, the add form + required marker, the hidden `is_active`, every `__()` string (+2 new, en/ar). New `WarehouseIndexCompositionTest` (7 methods); 10 mutations added to `mutate-p25-f02-premium-merchant.py` (roster 31→41, all ALL CAUGHT), surface added to the stylesheet-scope include list. **Also repaired a T11 fallout**: the KYC-queue recompose had moved anchors in `mutate-kyc-roster.py` (M7) and `mutate-j31-approvers.py` (A11); both re-pointed at the current markup and re-verified ALL CAUGHT, restoring `MutationHarnessAnchorsResolveTest` (81). Human visual acceptance deferred; automated checks in scope. Next T04 slice: another merchant surface (shipping twin or warehouses/stock) |
 | T05 | 03 | Storefront themes/editor/checkout — `PHASE-03-M2-PREMIUM-STOREFRONTS.md`; 23/38 verified | **DONE** | **CUST-005** no-script review + question submission — `ProductReviewController` forwarding-door → `Api\ApiController::add_review()`; server review form in `reviews.blade.php`; server question form in `theme_common_table.blade.php`; `product_question()` hardened (store-not-found guard + `products.store_id` predicate, cross-tenant/500 fix); en/ar; `ShopperReviewsAndQuestionsWithoutJavascriptTest` (16 cases). tenant-authz review CLEAN. Next T05 slice: no-JS review LIST paging or another storefront journey |
 | T06 | 03 | Official website + bilingual docs center — `DocumentationCorpusLinkTest`, CMS/WorkDo | **DONE** | **P03-D-02** bilingual AR+EN article pair `02-keeping-your-channels-in-step` in `15-other-sales-channels` — `fe957fcad`, full docs suite green (622). Next T06 slice: another bilingual article pair in a non-money category |
-| T07 | 04 | Commerce residuals — gap register RET/INV/PRICE families; 28/55 verified | **DONE** | **INV-006(a)** `GET api/admin/backorder-policy` read door — `505441a37`, twin of the web `BackorderPolicyController`, both read `BackorderPromises`; tenant-authz-reviewer CLEAN; server-route manifest 242→243. PRICE-006 full-stack done (`5407023c5` + `806477d`). Also `b31f23493`: declared the ANA-002 + PRICE-006 unscoped-model reads in the three tenancy censuses they had left red (AnalyticsEloquent, BareKeyProductRead/Resolution). **PRICE-002(a)** `GET api/admin/price-lists` read door this session — twin of the web `PriceListController::index`, both onto `PriceListDirectory::forStore()`; tenant-authz-reviewer CLEAN; server-route manifest 243→244. **INV-003** `GET api/admin/inventory-history` product stock-movement history full-stack — Laravel `5c385a24a`, Flutter `1d07118`, a second method on `InventoryApiController` onto the web `history()`'s `StockHistory::forProduct` reader; NO balance/total/money; tenant-authz-reviewer CLEAN; server manifest 248→249. Next T07 slice: another INV/PRICE read-door or a warehouse WRITE surface's Flutter parity |
+| T07 | 04 | Commerce residuals — gap register RET/INV/PRICE families; 28/55 verified | **DONE** | **INV-006(a)** `GET api/admin/backorder-policy` read door — `505441a37`, twin of the web `BackorderPolicyController`, both read `BackorderPromises`; tenant-authz-reviewer CLEAN; server-route manifest 242→243. PRICE-006 full-stack done (`5407023c5` + `806477d`). Also `b31f23493`: declared the ANA-002 + PRICE-006 unscoped-model reads in the three tenancy censuses they had left red (AnalyticsEloquent, BareKeyProductRead/Resolution). **PRICE-002(a)** `GET api/admin/price-lists` read door this session — twin of the web `PriceListController::index`, both onto `PriceListDirectory::forStore()`; tenant-authz-reviewer CLEAN; server-route manifest 243→244. **INV-003** `GET api/admin/inventory-history` product stock-movement history full-stack — Laravel `5c385a24a`, Flutter `1d07118`, a second method on `InventoryApiController` onto the web `history()`'s `StockHistory::forProduct` reader; NO balance/total/money; tenant-authz-reviewer CLEAN; server manifest 248→249. **ORD-009** `GET api/admin/order-follow-up` the "needs follow-up" centre full-stack — Laravel `68a58dc80`, Flutter `23216df`, twin of the web `OrderFollowUpController::index` onto the same `OrderFollowUp::reasonsFor` authority; NO money; a review found and the fix closed an intra-tenant widening (store-scoped `MerchantPermissions::allows` not the store-unaware `isAbleTo`, resolving the store first); server manifest 249→250, flutter 127→128. Next T07 slice: another INV/PRICE read-door or a warehouse WRITE surface's Flutter parity |
 | T08 | 05 | Marketing — recovered Marketing decision IDs, loyalty/VIP/referral/segmentation/recovery/campaign | **DONE** | **MKT-005(a)** loyalty-programme read full-stack — Laravel `c0bfaf4e1`, Flutter `27a69f7` (prior: **MKT-007** recovery-queue — Laravel `978f4341f` + manifest-sync `d5e91bd00`, Flutter `3971959`). Next T08 slice: a Marketing WRITE surface (loyalty config / segmentation) or another read half |
 | T09 | 05 | Analytics — merchant-facing reports/filters/exports/mobile; not internal counters | **DONE** | ANA-002 order-status full-stack (see §T09 above). Next: ANA report-export or filter-preset parity |
 | T10 | 06 | SaaS subscription/billing/entitlement/plan/platform ops | **DONE** | **SAAS-001** subscription-invoices full-stack (list + single read doors) — Laravel `d7754f06e`, Flutter `6f6b5c8`. Next T10 slice: a SaaS read surface (entitlement/usage) or its Flutter half |
@@ -418,8 +418,31 @@ FlutterEndpointManifestTest count+hash+changelog; Contract suite 269 pass). **A 
 the app can now read a product's stock-movement history**; the stocktake and hold WRITE surfaces stay
 their own `Edit Products`-gated screens.
 
+**ORD-009(a) — the "needs follow-up" centre, now FULL-STACK** (this session, T07): Laravel read door
+`68a58dc80` (`GET api/admin/order-follow-up`, the admin-app twin of the web `OrderFollowUpController::
+index` onto the SAME `App\Support\Orders\OrderFollowUp::reasonsFor` authority over the web
+controller's own `candidates()` superset query — every order waiting on the merchant grouped by the
+reason each one is; no age threshold and no `payment_status` normalisation invented on this surface,
+both being owner decisions the engine refuses; NO MONEY — a reason is a fact about `delivered_status`/
+`return_status`; reason headings and next steps composed and translated server-side keyed on `?lang=`;
+13-case door + 4-case contract + verdict census; server manifest 249→250). **An independent
+tenant-authz review found and the fix closed an intra-tenant widening**: limb 3 first used the
+store-unaware `isAbleTo()` (as the sibling inventory/stock-hold doors do) where the web twin's
+`permits()` is store-scoped — so a staff member permissioned in one of a multi-store merchant's shops
+could read another of that merchant's shops. Resolved by resolving the store FIRST and checking
+`MerchantPermissions::allows($principal, 'Manage Order', $storeId)` exactly as the web twin does
+(the P2-07-13 control); a new door-test case pins it (admit via `isAbleTo` premise, refuse via the
+store-scoped grant). Reviewer otherwise CLEAN on all seven questions. + Flutter screen repo B
+`23216df` (model/repository/controller/screen fail-closed, `API.orderFollowUpUrl`, an orders app-bar
+"needs follow-up" action, 7 en+ar keys, dark+RTL, a collection grouped by reason in the server's
+urgency order with loading/empty/error; contract 126→127, a11y breadth +1, screen-state navigable
+55→56; analyze clean; affected suites pass) + repo A manifest sync folded into `68a58dc80`
+(flutter-endpoints.json 127→128 + FlutterEndpointManifestTest count+hash+changelog; Contract suite
+273 pass). **A merchant holding only the app can now see which orders need a human and what to do
+about each**; the order status/return WRITE controls stay on the order itself.
+
 **IMMEDIATE NEXT:** another T07 Phase-04 commerce residual with a shipped web surface but no admin-API
-door / Flutter screen (the RET/INV/PRICE pattern) — pick one not-yet-verified requirement from the
+door / Flutter screen (the RET/INV/PRICE/ORD pattern) — pick one not-yet-verified requirement from the
 Phase-04 traceability rows.
 
 **Then the next unblocked slices, each scoped in the T03–T11 table above** (pick by lowest risk /
