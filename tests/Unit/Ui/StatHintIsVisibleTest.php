@@ -621,10 +621,30 @@ class StatHintIsVisibleTest extends TestCase
            RE-MEASURED on this tree, not summed: 48 hits across 17 files, and both arithmetics agree
            (36 + 12 = 48, 14 + 3 = 17). A RISE is fine -- update the figures and say which views. A
            DROP means a hint was removed, which is what this ratchet exists to make somebody read. */
-        $this->assertCount(48, $hits,
+        /* 48 -> 51 and 17 -> 18 files [2026-12-18, `P06-06` KYC-roster recompose, re-anchor]: THREE
+           new tiles on the operator KYC queue, `kyc/queue.blade.php` -- a NEW file in this census,
+           which carried no summary band before the recompose. All three are COUNTS, so none carries
+           a money caveat and the hint is a DEFINITION, the register-count lesson above applied once
+           more because the three counts are near-synonyms in English and are not interchangeable:
+
+             Waiting for review   records a merchant submitted that nobody has decided yet, SCOPED to
+                                  the verification kinds the reader may review -- not every pending
+                                  record on the platform.
+             Stores waiting       one store may have several kinds waiting, so this is never more
+                                  than "Waiting for review" -- the hint says so, because a smaller
+                                  number below a larger reads as a discrepancy and is not one.
+             Renewals due         approved verifications that have run out or will soon; the hint
+                                  records that a delegate reviews but does not manage renewal, the
+                                  `KycStanding` distinction the screen exists to surface.
+
+           The drift was this slice's own census gap: the recompose added the band and not the
+           figure here. RE-MEASURED on this tree, not summed: 51 hits across 18 files
+           (48 + 3 = 51, 17 + 1 = 18), and the diff since the 48/17 commit shows only ADDITIONS on
+           kyc/queue -- no view LOST a hint, so this is a pure rise, not a drop hidden inside one. */
+        $this->assertCount(51, $hits,
             "x-ss.stat hint count moved. Found:\n  " . implode("\n  ", $hits));
 
-        $this->assertCount(17, array_unique($hits),
-            'x-ss.stat hints should span seventeen files: ' . implode(', ', array_unique($hits)));
+        $this->assertCount(18, array_unique($hits),
+            'x-ss.stat hints should span eighteen files: ' . implode(', ', array_unique($hits)));
     }
 }
