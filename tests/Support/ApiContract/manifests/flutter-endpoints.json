@@ -617,6 +617,11 @@
             "field": "storeMarketsUrl",
             "path": "/store-markets",
             "commented": false
+        },
+        {
+            "field": "inventoryUrl",
+            "path": "/inventory",
+            "commented": false
         }
     ],
     "fragments": [

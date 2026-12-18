@@ -108,7 +108,7 @@ class FlutterEndpointManifestTest extends TestCase
     public function test_the_endpoint_count_is_the_measured_one(): void
     {
         $this->assertCount(
-            123,
+            124,
             $this->manifest()['endpoints'],
             /*
              * 92 -> 94 on 2026-11-27 [SUPPORT-002], and it was a REGENERATION rather than an
@@ -564,6 +564,31 @@ class FlutterEndpointManifestTest extends TestCase
              * `max_price` constant -- and the NO-MONEY guarantee (a market is a name, a handle and two
              * flags; the only number is a price-row count) and the no-naming guarantee (no `market_id`
              * is sent) are pinned by `StoreMarketApiContractTest`, written before this half.
+             *
+             * 123 -> 124 on 2026-12-18 [`INV-009(a)`], and a REGENERATION rather than an edit:
+             * `php tests/Support/ApiContract/bin/generate-manifests.php --app-repo=<repo B>`
+             * against repo B on `claude/admiring-goldberg-74e7u4`.
+             *
+             * THE DELTA, one addition, a GET:
+             *     inventoryUrl   /inventory   (the store's stock-levels catalogue)
+             *
+             * **AND `server-api-routes.json` MOVED WITH IT -- 245 -> 246 -- the same SHAPE as
+             * `PRICE-002(c)` above**: repo A declared the new server route `GET api/admin/inventory`
+             * (`INV-009(a)`) in the SAME change as the client caller, so both manifests move together.
+             * A new DOOR, not a client catching up to an existing one. The web panel has shown the
+             * stock-levels screen since `INV-002`; a merchant holding only repo B could read a
+             * reserved-stock ledger (`stock-holds`) but not the whole catalogue of
+             * recorded/held/available figures a reorder decision needs.
+             *
+             * NO NEW FRAGMENT: `per_page`, `page` and `lang` all ride the query, built inline in repo
+             * B's `inventory_repository.dart`, so its `expectedFragments` does not move. The door
+             * REUSES the `StockHoldPayload::line()` shape the stock-holds door already emits -- the
+             * admin app reads a line with the SAME `StockHoldLine` class, not a second parser. The
+             * envelope -- `products` rows each carrying a `product` line and its `variants`, the
+             * sixteen line keys, the `warehouses_installed`/`ledger_installed` flags, the page window
+             * and the `max_price` constant -- plus the `INV-009` clamp (a negative recorded reads as
+             * zero available) and the no-steering guarantee (no store id is sent) are pinned by
+             * `InventoryApiContractTest`, written before this half.
              */
             'flutter-endpoints.json no longer holds the expected number of endpoints. That is not automatically '
             . 'wrong -- repo B may legitimately have added or removed one -- but it must be a '
@@ -584,7 +609,7 @@ class FlutterEndpointManifestTest extends TestCase
         $hash = hash('sha256', json_encode($actual, JSON_UNESCAPED_SLASHES));
 
         $this->assertSame(
-            'fe3f3223c28f46ccd1bbb3d32b3274a80693c3fedbdfeb427b0fb2319d9e6616',
+            '86e49f652b44dc97780daa30c43c470f8d3a34c3d969e4ceb7cb5d1a3eccac05',
             $hash,
             "The committed field-to-path map has changed.\n\n"
             . "If you regenerated from repo B, this is expected: recompute the hash with\n"
