@@ -108,7 +108,7 @@ class FlutterEndpointManifestTest extends TestCase
     public function test_the_endpoint_count_is_the_measured_one(): void
     {
         $this->assertCount(
-            120,
+            121,
             $this->manifest()['endpoints'],
             /*
              * 92 -> 94 on 2026-11-27 [SUPPORT-002], and it was a REGENERATION rather than an
@@ -499,6 +499,27 @@ class FlutterEndpointManifestTest extends TestCase
              * does not move. The envelope -- `product`, `explanation` with its eleven documented keys,
              * `notes`, the money that legitimately travels and the `reconciled` flag -- is pinned by
              * `ProductPriceExplanationApiContractTest`, written before this client half.
+             *
+             * 120 -> 121 on 2026-12-18 [`INV-006`], and a REGENERATION rather than an edit:
+             * `php tests/Support/ApiContract/bin/generate-manifests.php --app-repo=<repo B>`
+             * against repo B on `claude/admiring-goldberg-74e7u4`.
+             *
+             * THE DELTA, one addition, a GET:
+             *     backorderPolicyUrl   /backorder-policy   (which products accept backorders, and when they restock)
+             *
+             * **AND `server-api-routes.json` DID NOT MOVE -- it stayed at 243 -- WHICH IS THE WHOLE
+             * SHAPE OF THIS DELTA**, the same as `PRICE-006` above. Repo A declared
+             * `GET api/admin/backorder-policy` under `INV-006(a)` ITSELF (which moved the server
+             * count 242 -> 243), with the note that no installed copy of the app called it yet. So
+             * the route already existed and this is a CLIENT closing a gap against an existing door.
+             * The web panel has shown the backorder policy since `INV-006`; a merchant holding only
+             * repo B could not see which products accept backorders or when they restock.
+             *
+             * NO NEW FRAGMENT: `per_page`, `page` and `lang` all ride the query, built inline in repo
+             * B's `backorder_policy_repository.dart`, so its `expectedFragments` does not move. The
+             * envelope -- `store_default`, `choices`, `products` with their four keys, the page window
+             * and the `max_price` constant -- and the NO-MONEY guarantee (a backorder is a permission
+             * and a date) are pinned by `BackorderPolicyApiContractTest`, written before this half.
              */
             'flutter-endpoints.json no longer holds the expected number of endpoints. That is not automatically '
             . 'wrong -- repo B may legitimately have added or removed one -- but it must be a '
@@ -519,7 +540,7 @@ class FlutterEndpointManifestTest extends TestCase
         $hash = hash('sha256', json_encode($actual, JSON_UNESCAPED_SLASHES));
 
         $this->assertSame(
-            'a3a3c9261b94443afdc9824d4ec24e81547896174cbf6d04a114d5b47aa62882',
+            'a3ab96a2dc744dba1e4e1c3f81079b3e8af2faddb9ef1dffb3927fefa7a60aa8',
             $hash,
             "The committed field-to-path map has changed.\n\n"
             . "If you regenerated from repo B, this is expected: recompute the hash with\n"
