@@ -1396,14 +1396,20 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
         ->middleware(['custom.auth', 'AdminApiLog']);
 
     /*
-     * `RET-02` — the return window, READ ONLY. The web panel
+     * `RET-02` — the return window. The web panel
      * (`routes/web.php` `POST return-policy.update`, `ReturnPolicySettingController::update`) WRITES
-     * the figure; this door only reads it, so the shipped Flutter app can show a merchant their
-     * configured window and the reasons it can never bound. One GET, store from the principal, no
-     * money: a window is a number of days and a policy. Store-UNAWARE authorization, mirroring the web
-     * twin's own `StoreSettingsAccess::permits()` gate exactly.
+     * the figure; the GET door reads it and the POST door sets it, so the shipped Flutter app can both
+     * show a merchant their configured window (and the reasons it can never bound) and change it. Store
+     * from the principal, never the request body; no money travels: a window is a number of days and a
+     * policy. Store-UNAWARE authorization on both verbs, mirroring the web twin's own
+     * `StoreSettingsAccess::permits()` gate exactly, and the POST carries the web twin's own
+     * `integer|min:0|max:365` validator. `GET`/`POST return-policy` share neither verb nor handler with
+     * any other admin route.
+     * See {@see \App\Http\Controllers\Api\ReturnPolicyApiController}.
      */
     Route::get('return-policy', [\App\Http\Controllers\Api\ReturnPolicyApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    Route::post('return-policy', [\App\Http\Controllers\Api\ReturnPolicyApiController::class, 'update'])
         ->middleware(['custom.auth', 'AdminApiLog']);
 
     /*

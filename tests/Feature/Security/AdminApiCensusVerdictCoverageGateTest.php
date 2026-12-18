@@ -1556,8 +1556,20 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . 'a driver\'s token each pass `custom.auth` and are refused by `instanceof User` on '
                 . 'the named `web` guard. **NO MONEY travels** -- a return window is a number of days '
                 . 'and a policy, the body carries no price or currency, and the contract pins '
-                . '`max_price => 0` so a figure cannot slip in. READ ONLY; the door writes no setting '
-                . 'and every refusal is `status: 0` at HTTP 200 and anything but 401.',
+                . '`max_price => 0` so a figure cannot slip in. The GET door writes no setting. **The '
+                . 'POST door (`ReturnPolicyApiController::update`, `ReturnPolicyApiWriteDoorTest`) sets '
+                . 'the window and shares this path** -- same store-UNAWARE `permits()` gate checked '
+                . 'FIRST, same `AdminApiStore::forPrincipal()` store resolution from the principal (a '
+                . 'foreign or body `store_id` resolves nothing and writes nothing -- the store comes '
+                . 'from `query()`, never the POST body), and the web twin\'s own '
+                . '`integer|min:0|max:365` validator expressed as a parse (`invalid_window` on absent, '
+                . 'non-integer, decimal, negative or over-ceiling; 0 and 365 storable). It writes the '
+                . 'SAME `Setting::updateOrCreate` keyed on `(name, store_id)` the web twin writes and '
+                . '`configuredDaysFor()` reads back through Eloquent (model cache flushed), and answers '
+                . 'the read envelope with `outcome: saved`; it cannot remove the statutory carve-out '
+                . '(a constant) nor move an order already placed (terms snapshotted at creation). '
+                . 'Every refusal on BOTH verbs is `status: 0` at HTTP 200 and anything but 401; the one '
+                . '401 is `custom.auth`\'s missing-token refusal before either handler.',
         ],
         'sales-channels' => [
             'file' => 'tests/Feature/Commerce/SalesChannelApiDoorTest.php',

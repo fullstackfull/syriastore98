@@ -27,7 +27,13 @@ use Tests\Feature\Security\SecurityTestCase;
  *      reasons a window can never bound.
  *   4. **A REFUSAL CARRIES `data.outcome` AND NEVER A 401.**
  *
- * READ ONLY, AND NO MONEY TRAVELS. A return window is a number of days and a policy; the ONLY numeric
+ * THE WRITE DOOR SHARES THE SHAPE. `POST api/admin/return-policy` answers the SAME `data` envelope the
+ * GET door does, with `outcome: saved` and a `message` the app flashes, so the client adopts the
+ * authoritative figure rather than echoing what it posted. A write refusal (`invalid_window`,
+ * `not_authorised`, `no_store`) carries `data.outcome` and is never a 401 either. Both verbs are pinned
+ * here so a server-side rename of the write envelope reddens CI exactly as the read one does.
+ *
+ * NO MONEY TRAVELS ON EITHER VERB. A return window is a number of days and a policy; the ONLY numeric
  * on the raw envelope is `ApiResponser::success()`'s own `max_price => 0`, pinned here as a constant
  * so a real figure cannot slip in beside it unseen — the same control the sibling doors keep.
  */
@@ -126,6 +132,59 @@ class Ret02ReturnPolicyApiContractTest extends SecurityTestCase
         $this->assertSame('not_authorised', $response->json('data.outcome'));
         $this->assertIsString($response->json('message'));
         $this->assertNotSame(401, $response->status());
+    }
+
+    public function test_the_write_door_answers_the_same_envelope_with_a_saved_outcome(): void
+    {
+        $response = $this->bearer(User::find(self::MERCHANT_A))
+            ->postJson(self::URI, ['return_window_days' => 21]);
+
+        $response->assertOk();
+        $response->assertJsonPath('status', 1);
+        $response->assertJsonPath('data.outcome', 'saved');
+        $this->assertIsString($response->json('data.message'));
+        $this->assertIsString($response->json('message'));
+
+        foreach (self::DATA_KEYS as $key) {
+            $this->assertTrue(array_key_exists($key, $response->json('data')),
+                "the write envelope is missing `$key`, which the app reads");
+        }
+
+        $this->assertIsInt($response->json('data.window_days'));
+        $this->assertSame(21, $response->json('data.window_days'));
+        $this->assertSame(self::STORE_A, (int) $response->json('data.store_id'));
+    }
+
+    public function test_a_write_refusal_carries_the_outcome_and_is_never_a_401(): void
+    {
+        /* A driver's token PASSES `custom.auth` but is not a `User`, so the write is refused with an
+           outcome and no 401 — the shipped app force-clears its session on a 401. */
+        $driver = DeliveryBoy::create([
+            'name' => 'Driver', 'email' => 'driver-ret02cw@example.test',
+            'password' => bcrypt('secret'), 'store_id' => self::STORE_A, 'created_by' => self::MERCHANT_A,
+        ]);
+
+        $response = $this->bearer($driver)->postJson(self::URI, ['return_window_days' => 10]);
+
+        $response->assertOk();
+        $response->assertJsonPath('status', 0);
+        $this->assertSame('not_authorised', $response->json('data.outcome'));
+        $this->assertIsString($response->json('message'));
+        $this->assertNotSame(401, $response->status());
+    }
+
+    public function test_no_money_travels_on_the_write_body_beyond_max_price(): void
+    {
+        $response = $this->bearer(User::find(self::MERCHANT_A))
+            ->postJson(self::URI, ['return_window_days' => 14]);
+        $response->assertOk();
+
+        $this->assertSame(0, $response->json('max_price'));
+
+        foreach (['price', 'total', 'amount', 'currency', 'currency_code', 'cost'] as $money) {
+            $this->assertArrayNotHasKey($money, $response->json('data'),
+                "the return-policy write envelope carried a money key `$money`");
+        }
     }
 
     // =============================================================================================
