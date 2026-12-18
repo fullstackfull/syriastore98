@@ -8446,5 +8446,14 @@
     "One store may have more than one kind of verification waiting, so this is never more than the rows above.": "قد يكون لمتجر واحد أكثر من نوع توثيق في الانتظار، لذا لا يتجاوز هذا العدد الصفوف أعلاه أبدًا.",
     "Approved verifications that have run out or will soon. Shown to the platform operator only; a delegate reviews, and does not manage renewal.": "عمليات التوثيق المعتمدة التي انتهت صلاحيتها أو ستنتهي قريبًا. تظهر لمشغّل المنصّة وحده؛ أمّا المندوب فيراجع ولا يدير التجديد.",
     "Opening a document is on the record": "فتح وثيقة يُسجَّل",
-    "How documents are stored": "كيفية تخزين الوثائق"
+    "How documents are stored": "كيفية تخزين الوثائق",
+    "Write a review": "اكتب تقييمًا",
+    "Your rating": "تقييمك",
+    "Select a rating": "اختر تقييمًا",
+    "Review title": "عنوان التقييم",
+    "Your review": "تقييمك",
+    "Submit review": "إرسال التقييم",
+    "Sign in to review :name": "سجّل الدخول لتقييم :name",
+    "Your question": "سؤالك",
+    "Submit question": "إرسال السؤال"
 }

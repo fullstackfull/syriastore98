@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Product;
 use App\Models\ProductQuestion;
 use App\Models\Store;
 use Illuminate\Http\Request;
@@ -180,37 +181,67 @@ class ProductQuestionController extends Controller
         return response()->json($return);
     }
 
+    /**
+     * `CUST-005` «الأسئلة» — a shopper asks a question about a product, with or without JavaScript.
+     *
+     * A STOREFRONT WRITER, reached at `POST {storeSlug?}/product-question` with a cookie session and
+     * no bearer token. The storefront offers a server-rendered form in the product page's Q&A tab
+     * (`theme_common_table.blade.php`), so this door works with scripting off; the shipped modal
+     * posts to the same door when scripting is on. A guest may ask — the auth check that used to sit
+     * here is intentionally absent, and `customer_id` stays null for one.
+     *
+     * THREE PREDICATES THIS HANDLER MUST OWN, because no scope supplies them (2026-12-18 hardening):
+     *
+     *   * the STORE. `getStore()` returns null for a slug that is not a store, and the previous
+     *     version dereferenced `$store->id` straight away — an HTTP 500 on any bad slug. Refused in
+     *     the store's absence with the writer family's own sentence.
+     *   * the PRODUCT belongs to THIS store. `product_id` came from the caller and was written
+     *     unchecked, so a question could be filed against ANOTHER tenant's product — `Product` is
+     *     absent from `config/tenancy.php`'s `scoped_models`, so `Product::find($id)` reaches every
+     *     tenant's catalogue (the S19 shape). The row is now keyed on a product proven to be this
+     *     store's, exactly as `Api\ApiController::add_review()` does it, and the id written is the
+     *     verified product's own — never the request's.
+     *   * the PRINCIPAL. `customer_id` is merged from `auth('customers')` and never from the body,
+     *     so a posted `customer_id` cannot attribute a question to another shopper.
+     */
     public function product_question(Request $request ,$storeSlug){
-        // if(auth()->check()){
-            $validator = \Validator::make(
-                $request->all(),
-                [
-                    'question' => 'required',
-                ]
-            );
-            if($validator->fails())
-            {
-                $messages = $validator->getMessageBag();
-                return redirect()->back()->with('error', $messages->first());
-            }
+        $store = getStore($storeSlug);
 
-            $product            = new ProductQuestion();
-            $product->question  = $request->question;
-            $product->customer_id = null;
-            if(auth('customers')->user())
-            {
-                $product->customer_id = auth('customers')->user()->id ?? null;
-            }
-            $store = getStore($storeSlug);
-            $product->store_id  =  $store->id;
-            $product->product_id  = $request->product_id;
-            $product->save();
+        if (empty($store)) {
+            return redirect()->back()->with('error', __('Store not found.'));
+        }
 
-        // }
-        // else{
-        //     return redirect()->back()->with('error', __('login or  Register to submit your questions.'));
+        $validator = \Validator::make(
+            $request->all(),
+            [
+                'question' => 'required',
+                'product_id' => 'required',
+            ]
+        );
+        if($validator->fails())
+        {
+            $messages = $validator->getMessageBag();
+            return redirect()->back()->with('error', $messages->first());
+        }
 
-        // }
+        $target = Product::where('id', $request->product_id)
+            ->where('store_id', $store->id)
+            ->first();
+
+        if (empty($target)) {
+            return redirect()->back()->with('error', __('Product not found.'));
+        }
+
+        $product            = new ProductQuestion();
+        $product->question  = $request->question;
+        $product->customer_id = null;
+        if(auth('customers')->user())
+        {
+            $product->customer_id = auth('customers')->user()->id ?? null;
+        }
+        $product->store_id  =  $store->id;
+        $product->product_id  = $target->id;
+        $product->save();
 
         return redirect()->back()->with('success', __('Question successfully Created.'));
 
