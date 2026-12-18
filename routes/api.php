@@ -1352,6 +1352,19 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
     Route::get('sales-channels', [\App\Http\Controllers\Api\SalesChannelApiController::class, 'index'])
         ->middleware(['custom.auth', 'AdminApiLog']);
 
+    /*
+     * `TAX-RATES` — the store's tax classes and their RATES, READ ONLY. The web panel exposes these
+     * over two screens (`routes/web.php` `GET taxes` -> `TaxController::index` lists the classes,
+     * `GET taxes/{tax}` -> `TaxController::show` lists one class's methods via `TaxMethodDataTable`);
+     * the admin API exposed only the bare class names (`taxlist`) and never the rates. This door
+     * reads both in one request, with the SAME store-scoped method query the web datatable uses. NO
+     * money: a tax rate is a percentage, a policy parameter, not a currency amount. `Tax`/`TaxMethod`
+     * are in no `scoped_models` list, so an explicit `store_id` from the principal is the whole
+     * tenancy control; every write stays on the web panel. Store from the principal, no `store_id`.
+     */
+    Route::get('tax-rates', [\App\Http\Controllers\Api\TaxRateApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
 });
 
 

@@ -1453,6 +1453,50 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . 'the contract pins `max_price => 0`. READ ONLY; the door writes no channel and '
                 . 'every refusal is `status: 0` at HTTP 200 and anything but 401.',
         ],
+        'tax-rates' => [
+            'file' => 'tests/Feature/Commerce/TaxRateApiDoorTest.php',
+            'class' => \Tests\Feature\Commerce\TaxRateApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_tax_is_refused',
+            'owner' => 'test_the_owning_merchant_reads_its_tax_rates',
+            'tenancy' => 'test_a_foreign_merchants_tax_rates_never_appear',
+            'reason' => '2026-12-18. `TAX-RATES` -- the store\'s tax CLASSES and their RATES on a '
+                . 'phone, READ ONLY, the admin-API twin of the web `taxes.index` (the classes) + '
+                . '`taxes.show` (one class\'s methods via `TaxMethodDataTable`) rendered in ONE read. '
+                . 'The admin API exposed only the bare class NAMES (`taxlist`) and never the rates, so '
+                . 'a merchant on a phone saw that a "VAT" class existed and not what percentage it '
+                . 'charges or where it applies. Each class carries its methods inline: the rate (a '
+                . 'trimmed percentage string), the priority, whether shipping is taxed, and the '
+                . 'country/state/city jurisdiction resolved from the GLOBAL reference tables (null = '
+                . 'applies everywhere, the datatable\'s `*`). **TENANCY IS THE EXPLICIT `store_id` '
+                . 'PREDICATE, STATED BECAUSE IT HAS TO BE: `Tax` and `TaxMethod` register NO global '
+                . 'scope and are absent from `config/tenancy.php`\'s `scoped_models`, so a bare '
+                . '`Tax::find()` reaches every tenant (the cross-tenant leak `TaxController::'
+                . 'callerOwnsTax()` and the F263 docblock on `TaxMethod::tax_methods()` both record).** '
+                . 'BOTH queries carry `->where(\'store_id\', $storeId)` where `$storeId` comes from the '
+                . 'PRINCIPAL (`AdminApiStore::forPrincipal()`), never request input; the method query '
+                . 'mirrors `TaxMethodDataTable::query()` exactly (strict `store_id`, so a null-store '
+                . 'legacy row or an injected foreign row the web screen does not show never travels). '
+                . 'Authorization is the web `index()` gate, three limbs: operator first (store from '
+                . '`forPrincipal`, no literal store 1), then the type-`admin` tenant owner (admitted to '
+                . 'their OWN taxes without a `Manage Tax` row), then `Manage Tax` (the seeded web '
+                . 'permission, no new name). The verdict leg is a staff member of the owning merchant '
+                . 'without `Manage Tax` (refused `not_authorised`); the owner leg is the owning merchant '
+                . '(a tenant owner, NOT granted the permission, so it proves limb 2) reading a class '
+                . 'with two rate methods and an empty exempt class; the tenancy leg registers a class '
+                . 'in another store and proves it never appears for merchant A, having first asserted '
+                . 'the foreign class exists. Beyond the three: a staff member WITH `Manage Tax` reads; '
+                . 'a `store_id` naming another tenant resolves `no_store`; a method row owned by store '
+                . 'B but naming store A\'s class id is dropped; an operator with no `current_store` is '
+                . 'refused `no_store`; a shopper\'s and a driver\'s token each pass `custom.auth` and '
+                . 'are refused by the non-User check on the `web` guard; the `tax_enabled` flag '
+                . 'reflects the store setting while the classes travel either way (the opposite of the '
+                . 'web screen, which redirects when tax is off); and pagination bounds the page in name '
+                . 'order. **NO MONEY travels** -- a tax rate is a percentage, a policy parameter, not a '
+                . 'currency amount; no price, order total or computed tax figure is surfaced, and the '
+                . 'contract pins `max_price => 0` plus a regex that no money-shaped key rode into '
+                . '`data`. READ ONLY; the door writes no class and no method, and every refusal is '
+                . '`status: 0` at HTTP 200 and anything but 401.',
+        ],
         'subscription-invoice' => [
             'file' => 'tests/Feature/Security/SubscriptionInvoiceApiDoorTest.php',
             'class' => \Tests\Feature\Security\SubscriptionInvoiceApiDoorTest::class,

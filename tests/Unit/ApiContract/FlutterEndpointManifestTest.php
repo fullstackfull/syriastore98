@@ -108,7 +108,7 @@ class FlutterEndpointManifestTest extends TestCase
     public function test_the_endpoint_count_is_the_measured_one(): void
     {
         $this->assertCount(
-            131,
+            132,
             $this->manifest()['endpoints'],
             /*
              * 92 -> 94 on 2026-11-27 [SUPPORT-002], and it was a REGENERATION rather than an
@@ -750,6 +750,33 @@ class FlutterEndpointManifestTest extends TestCase
              * travel as machine KEYS, not web-locale prose, so the app owns its own labels and no
              * SetLocate runs. The permission gate is STORE-UNAWARE (faithful parity with the web twin's
              * `ReportAccess`), and the store is resolved from the authenticated principal, never input.
+             *
+             * 131 -> 132 on 2026-12-18 [`TAX-RATES`], and a REGENERATION rather than an edit:
+             * `php tests/Support/ApiContract/bin/generate-manifests.php --app-repo=<repo B>`
+             * against repo B on `claude/admiring-goldberg-74e7u4`.
+             *
+             * THE DELTA, one addition, a GET:
+             *     taxRatesUrl   /tax-rates   (the store's tax classes and their rates, READ ONLY)
+             *
+             * **AND `server-api-routes.json` MOVED WITH IT -- 253 -> 254 -- the same SHAPE as the
+             * `ANA-SUMMARY` delta above**: repo A declared the new server route
+             * `GET api/admin/tax-rates` (`TAX-RATES`) in the SAME change as the client caller, so both
+             * manifests move together. A new DOOR, the Flutter READ twin of the web `TaxController::
+             * index` (the classes) + `::show` (one class's rate methods) rendered in one list, onto the
+             * SAME store-scoped `taxes`/`tax_methods` tables. The admin API exposed only the bare class
+             * NAMES (`taxlist`) and never the rates, so a merchant holding only repo B saw that a "VAT"
+             * class existed and not what percentage it charges or where it applies.
+             *
+             * NOT PARAMETERISED, so the parameterised count stays at FOUR. Only `lang` rides the query,
+             * built inline in repo B's `tax_rate_repository.dart`, so its `expectedFragments` does not
+             * move. The envelope -- `tax_enabled`, a `classes` list each carrying its `methods` (rate,
+             * priority, shipping flag, country/state/city jurisdiction), the page window and
+             * `store_id`/`locale` -- is pinned by `TaxRateApiContractTest`. **NO money travels**: a tax
+             * rate is a percentage, a policy parameter, not a currency amount; the contract pins
+             * `max_price => 0` and a money-key regex over the body. `Tax`/`TaxMethod` are in no
+             * `scoped_models` list, so an explicit `store_id` from the principal is the whole tenancy
+             * control, and the gate is `Manage Tax` (the web twin's own, operator-first with a
+             * tenant-owner limb). READ ONLY; every tax write stays on the web panel.
              */
             'flutter-endpoints.json no longer holds the expected number of endpoints. That is not automatically '
             . 'wrong -- repo B may legitimately have added or removed one -- but it must be a '
@@ -770,7 +797,7 @@ class FlutterEndpointManifestTest extends TestCase
         $hash = hash('sha256', json_encode($actual, JSON_UNESCAPED_SLASHES));
 
         $this->assertSame(
-            'ac357f418cbe92d1be2cfb0d730d07a7045d67790494d34f4a91cfb410e0f680',
+            'c218fa39f243468b7e66cab7544d4ce01f75103aced88cb47650c1511e654585',
             $hash,
             "The committed field-to-path map has changed.\n\n"
             . "If you regenerated from repo B, this is expected: recompute the hash with\n"
