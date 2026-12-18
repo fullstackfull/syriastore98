@@ -25,6 +25,30 @@ unavailable live-provider verification.
 
 ---
 
+## Owner directive 2026-12-17 (expanded) — standing priority order
+
+The owner widened the mandate: do not stop at any single read-door, and do not spend another
+extended cycle exclusively on T07. Execute independent tasks across all Master Plan phases in
+parallel where safe. **Do not limit implementation to GET endpoints / read-only screens** — where
+the approved plan requires management functionality, deliver the complete authorised journey (list,
+details, create, edit, delete/deactivate, validation, authorisation, error handling, Laravel+Flutter
+parity where required), reusing existing business rules and services. Financially-related
+engineering is authorised within previously-approved owner decisions; H2 remains mandatory for
+release but does not block approved implementation and automated testing. Loop every batch:
+TEST → COMMIT → PUSH → UPDATE TASKS → NEXT.
+
+| # | Priority | Status | Notes |
+|---|----------|--------|-------|
+| 1 | Fix the two existing Flutter `fixed_header` test failures without weakening assertions | **DONE** | Root cause was NOT the body header/list shape (already repaired) but a horizontal app-bar overflow: the order screen is the first `simpleAppBar` caller with both a `new_order` label pill AND three `actions` icons (ORD-009/RET-002/ANA-002), and at text scale 2.0 on 320dp the pill+icons were 3.4dp wider than the row. Fix made the label pill `Flexible` (loose, ellipsizing) in `common_appbar_widget.dart` so it yields width as a last resort; title `Expanded` still ellipsizes first; the other 27 callers unchanged at natural width. Repo B `d5211ae`. No assertion changed. Full `flutter test` = **3530 passed / 80 skipped / 0 failed** (count rose by exactly the 2 formerly-failing cases); a11y+ui 884 green; analyze clean |
+| 2 | Warehouse + inventory WRITE-operation parity (full CRUD journeys) | TODO | INV write halves — warehouse create/edit/deactivate, stock allocate/transfer/adjust where an approved web writer + service exists to reuse; Laravel door + Flutter form, validation, authorisation, error handling |
+| 3 | Tax-management WRITE operations (class + method CRUD) | TODO | Reuse `TaxController::store/update/destroy` + `callerOwnsTax()` and the TaxMethod writers; seeded `Create/Edit/Delete Tax` + Tax-Method permissions; `Tax`/`TaxMethod` unscoped so explicit `store_id` + ownership guard is the whole tenancy control |
+| 4 | Remaining approved pricing / shipping / commerce functionality | TODO | PRICE-002 write, SHIP-ZONES write, CHAN write, order-management writes — each only where an approved service exists to reuse |
+| 5 | Premium merchant + Super Admin interface (T04/T11) | TODO | continue premium recompositions; automated visual verification only (human acceptance deferred) |
+| 6 | Storefront themes / visual editor / official website / docs center (T05/T06) | TODO | continue bilingual article pairs + storefront journeys |
+| 7 | Marketing / Analytics / SaaS workstreams (T08/T09/T10) | TODO | continue read/write halves per family |
+
+---
+
 ## Baseline (historical — read current evidence before changing a status)
 
 394 tracked requirements · 221 VERIFIED COMPLETE · 134 engineering-classified residual · 39
