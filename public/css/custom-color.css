@@ -77,7 +77,10 @@ body.custom-color .progress-bar:not([class*="bg-"]),
     --bs-btn-hover-color: #ffffff;
     --bs-btn-hover-bg: var(--color-customColor);
     --bs-btn-hover-border-color: var(--color-customColor);
-    --bs-btn-focus-shadow-rgb: 162, 76, 154;
+    /* P2.5-WAVE-4 (shell hygiene): the PRIMARY button focus ring was another pre-rebrand tint
+       (162, 76, 154). Same brand value as .btn-outline-primary below — the DS logo blue
+       --ss-blue-600 = #335da8 — so a focused primary CTA haloes brand, not WorkDo purple. */
+    --bs-btn-focus-shadow-rgb: 51, 93, 168;
     --bs-btn-active-color: #ffffff;
     --bs-btn-active-bg: var(--color-customColor);
     --bs-btn-active-border-color: var(--color-customColor);
@@ -93,7 +96,11 @@ body.custom-color .btn-outline-primary {
     --bs-btn-hover-color: #ffffff;
     --bs-btn-hover-bg: var(--color-customColor);
     --bs-btn-hover-border-color: var(--color-customColor);
-    --bs-btn-focus-shadow-rgb: 146, 44, 136;
+    /* P2.5-WAVE-4 (shell hygiene): the keyboard focus ring was the WorkDo pre-rebrand magenta.
+       A focus ring must stay a visible colour (so not the hueless --ss-shadow-md), and
+       --color-customColor may be a gradient, so this is the design system's own logo blue
+       --ss-blue-600 = #335da8, written as the rgb triple Bootstrap's rgba(var(...), .5) needs. */
+    --bs-btn-focus-shadow-rgb: 51, 93, 168;
     --bs-btn-active-color: #ffffff;
     --bs-btn-active-bg: var(--color-customColor);
     --bs-btn-active-border-color: var(--color-customColor);
