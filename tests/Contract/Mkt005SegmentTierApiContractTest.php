@@ -318,6 +318,128 @@ class Mkt005SegmentTierApiContractTest extends SecurityTestCase
         $this->postJson($this->path($segment), ['tier_benefit' => 'x'])->assertStatus(401);
     }
 
+    /*
+     * ============================================================================================
+     * `MKT-004` — THE CREATE AND DELETE DOORS' WIRE CONTRACT.
+     * `POST api/admin/customer-segments` (upsert) and `DELETE api/admin/customer-segments/{id}`.
+     * ============================================================================================
+     */
+
+    /** The create reply's top-level keys, exactly. `created` and `message` are what the read lacks. */
+    private const CREATE_ENVELOPE = ['store_id', 'created', 'message', 'segment'];
+
+    /** The create reply's segment block — the INDEX row shape (its `tier` is nested, not top-level). */
+    private const CREATE_SEGMENT = ['id', 'name', 'kind', 'kind_label', 'is_dynamic', 'customers_count', 'tier'];
+
+    /** The create reply's nested tier summary — the INDEX row's, which omits `benefit` by design. */
+    private const CREATE_TIER = ['published', 'public_name', 'rank', 'shown_to_shoppers'];
+
+    /** The delete reply's keys, exactly. */
+    private const DELETE_ENVELOPE = ['store_id', 'deleted', 'message'];
+
+    public function test_the_create_envelope_carries_exactly_these_keys(): void
+    {
+        [$merchant] = $this->scenario();
+
+        $response = $this->bearer($merchant)->postJson('api/admin/customer-segments', [
+            'name' => 'Loyal locals',
+            'kind' => CustomerSegment::KIND_STATIC,
+        ]);
+
+        $response->assertStatus(200);
+        $this->assertSame(1, $response->json('status'));
+
+        $payload = $response->json('data');
+
+        $this->assertSame(self::CREATE_ENVELOPE, array_keys($payload));
+        $this->assertSame(self::CREATE_SEGMENT, array_keys($payload['segment']));
+        $this->assertSame(self::CREATE_TIER, array_keys($payload['segment']['tier']));
+
+        /* TYPES THE CLIENT PARSES: a real bool and real ints, not `"0"` (truthy in both languages). */
+        $this->assertIsBool($payload['created']);
+        $this->assertIsInt($payload['segment']['id']);
+        $this->assertIsInt($payload['segment']['customers_count']);
+        $this->assertIsBool($payload['segment']['tier']['published']);
+    }
+
+    public function test_create_reports_created_true_for_a_new_name_and_false_for_an_upsert(): void
+    {
+        [$merchant] = $this->scenario();
+
+        $first = $this->bearer($merchant)->postJson('api/admin/customer-segments', [
+            'name' => 'Repeat buyers',
+            'kind' => CustomerSegment::KIND_STATIC,
+        ]);
+        $this->assertTrue($first->json('data.created'));
+        $this->assertSame('Segment created.', $first->json('data.message'));
+
+        $second = $this->bearer($merchant)->postJson('api/admin/customer-segments', [
+            'name' => 'Repeat buyers',
+            'kind' => CustomerSegment::KIND_STATIC,
+        ]);
+        $this->assertFalse($second->json('data.created'), 'the second save of a name must be an update, not a second row');
+        $this->assertSame('Segment updated.', $second->json('data.message'));
+        $this->assertSame($first->json('data.segment.id'), $second->json('data.segment.id'));
+    }
+
+    public function test_the_delete_envelope_carries_exactly_these_keys(): void
+    {
+        [$merchant, , $segment] = $this->scenario();
+
+        $response = $this->bearer($merchant)->deleteJson('api/admin/customer-segments/' . (int) $segment->id);
+
+        $response->assertStatus(200);
+        $this->assertSame(1, $response->json('status'));
+
+        $payload = $response->json('data');
+        $this->assertSame(self::DELETE_ENVELOPE, array_keys($payload));
+        $this->assertSame((int) $segment->id, $payload['deleted']);
+        $this->assertIsInt($payload['deleted']);
+    }
+
+    public function test_no_money_travels_on_the_create_or_delete_envelope(): void
+    {
+        /*
+         * A SEGMENT IS A NAME, A KIND AND A TIER LABEL — no currency amount belongs on either door.
+         * The guarantee is pinned over the WHOLE body (not just `data`), because `ApiResponser::success()`
+         * puts `max_price` on every envelope: it must be the pinned constant 0 and the only money-shaped
+         * key anywhere in the response.
+         */
+        [$merchant, , $segment] = $this->scenario();
+
+        $create = $this->bearer($merchant)->postJson('api/admin/customer-segments', [
+            'name' => 'Money check',
+            'kind' => CustomerSegment::KIND_STATIC,
+        ]);
+        $delete = $this->bearer($merchant)->deleteJson('api/admin/customer-segments/' . (int) $segment->id);
+
+        foreach (['create' => $create, 'delete' => $delete] as $label => $response) {
+            $this->assertSame(0, $response->json('max_price'), "max_price is not the pinned 0 on the {$label} body");
+
+            $money = [];
+            $body = $response->json();
+            array_walk_recursive(
+                $body,
+                static function ($value, $key) use (&$money): void {
+                    if (is_string($key) && $key !== 'max_price'
+                        && preg_match('/price|amount|cost|total|currency|balance|unit_price/i', $key)) {
+                        $money[] = $key;
+                    }
+                }
+            );
+            $this->assertSame([], $money, "a money-shaped key travelled on the {$label} body: " . implode(', ', $money));
+        }
+    }
+
+    public function test_a_missing_token_on_the_create_or_delete_is_the_familys_own_401(): void
+    {
+        [, , $segment] = $this->scenario();
+
+        $this->postJson('api/admin/customer-segments', ['name' => 'x', 'kind' => CustomerSegment::KIND_STATIC])
+            ->assertStatus(401);
+        $this->deleteJson('api/admin/customer-segments/' . (int) $segment->id)->assertStatus(401);
+    }
+
     private function bearer(object $owner)
     {
         return $this->withHeader(

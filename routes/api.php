@@ -934,6 +934,33 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
         ->middleware(['custom.auth', 'AdminApiLog']);
 
     /*
+     * `MKT-004` -- THE SEGMENT LIFECYCLE'S CREATE AND DELETE, FOR THE SHIPPED ADMIN APP.
+     *
+     * The list, the tier read and the tier WRITE above let a merchant SEE their segments and publish a
+     * tier from the phone; they could not CREATE a segment or REMOVE one -- those two web screens
+     * (`CustomerSegmentController::store()`/`destroy()`) had no `api/admin` door, so the segment
+     * lifecycle was whole on a laptop and a two-thirds screen on the device. These close it.
+     *
+     * POST `customer-segments` shares the GET's URI, DIFFERENT VERB, so it shadows nothing: Laravel
+     * keys a route on method+URI. It is the web UPSERT -- create, or re-save a name -- and POST is what
+     * the web form already posts. DELETE `customer-segments/{id}` is a new URI AND a new verb; every one
+     * of the 82 routes this file registers before `Route::prefix('admin')` is a `Route::post`, so no
+     * earlier declaration can match a DELETE at all, and `{id}` is read as a METHOD ARGUMENT in the
+     * handler, never from request input.
+     *
+     * `['custom.auth','AdminApiLog']`, the family pair. **`custom.auth` IS NOT THE GATE** (it passes a
+     * shopper's and a driver's token): the handler asks the EXISTING seeded `Manage Customer`
+     * operator-first and resolves every segment through `CustomerSegment::forStore()`, the whole of the
+     * isolation for a table in no `scoped_models` list. Every refusal is HTTP 200 `status: 0` with the
+     * web screen's own sentence; never a 401, because the shipped app force-clears its session on one.
+     */
+    Route::post('customer-segments', [\App\Http\Controllers\Api\CustomerSegmentTierApiController::class, 'store'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    Route::delete('customer-segments/{id}', [\App\Http\Controllers\Api\CustomerSegmentTierApiController::class, 'destroy'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
      * `ORD-008` -- THE WAREHOUSE WAVE ON A PHONE, AND THE ONLY ORDER DOCUMENT THAT IS NOT PER ORDER.
      *
      * WHY IT HAD TO BE DECLARED HERE, MEASURED: four sibling order documents ship on the web -- the
