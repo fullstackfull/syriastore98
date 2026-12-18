@@ -1071,6 +1071,51 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . 'at it (not a figure a shopper is charged). READ ONLY; every refusal is '
                 . '`status: 0` at HTTP 200 and anything but 401.',
         ],
+        'inventory' => [
+            'file' => 'tests/Feature/Commerce/InventoryApiDoorTest.php',
+            'class' => \Tests\Feature\Commerce\InventoryApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_products_is_refused',
+            'owner' => 'test_the_owning_merchant_reads_the_catalogue',
+            'tenancy' => 'test_a_foreign_merchant_reads_only_their_own_catalogue',
+            'reason' => '2026-12-18. `INV-002`/`INV-009`\'s stock-levels CATALOGUE on a phone -- a '
+                . 'paged walk of the store\'s whole product list, each product and variant carrying '
+                . 'the three quantities a reorder decision needs (recorded / available / held / '
+                . 'over-committed / reserved / on-hand), the admin-API door onto the SAME engine the '
+                . 'web stock-levels screen (`InventoryController::index`) renders -- '
+                . '`InventoryFigures::forLine()` over `InventoryQuantities::forProduct()`, serialised '
+                . 'by the SAME `StockHoldPayload::line()` shape the `stock-holds` door emits. Distinct '
+                . 'from the existing `stock-holds` door, which lists the HELD ledger or one named '
+                . 'product rather than the catalogue; this one does not replace it. Added long after '
+                . 'the four censuses were written, which is why it lands here. STORE-anchored: the '
+                . 'store is resolved from the PRINCIPAL by `AdminApiStore::forPrincipal()` and never '
+                . 'from request input, and `Product`\'s own `where(\'store_id\', ...)` is the whole '
+                . 'tenancy control because `Product` is in no `scoped_models` list and its '
+                . '`StoreScope` short-circuits; the variant read names BOTH `store_id` and '
+                . '`product_id`, and `product_id` is already a store-owned product, so a variant '
+                . 'cannot surface under another store\'s product. The gate mirrors the web twin\'s '
+                . 'three limbs exactly -- operator-first (`isAbleTo()` alone refuses the operator '
+                . 'under `permissions_as_gates => false`), then the type-`admin` tenant owner '
+                . '(`creatorId() === id`, which a self-demoted merchant FAILS because `creatorId()` '
+                . 'then drops to `created_by`), then `Manage Products` (the web twin\'s seeded name, '
+                . 'plural; no new row). The verdict leg is an unpermissioned staff member OF THE '
+                . 'OWNING STORE, so `Manage Products` is a question that can be asked of them and the '
+                . 'answer is no; the owner leg is a type-`admin` merchant who is NOT granted the '
+                . 'permission (so it also proves limb 2) reading their own catalogue -- including that '
+                . 'a negative `recorded` clamps `available` to 0, which is `INV-009`; the tenancy leg '
+                . 'is another tenant\'s merchant holding a valid `web` token who reads THEIR OWN empty '
+                . 'catalogue and never this store\'s products or figures, because the store comes from '
+                . 'the principal. Beyond the three: a foreign `store_id` in the query resolves nothing '
+                . '(`forPrincipal` selects only among the principal\'s own stores → `no_store`), a '
+                . 'variant row naming another store is proved NOT to list under this store\'s product, '
+                . 'a variant product lists its own variant lines, an operator who has selected no '
+                . 'store is refused `no_store` (never store 1 by a literal), a shopper\'s and a '
+                . 'driver\'s token each pass `custom.auth` and are refused by `instanceof User` on '
+                . 'the named `web` guard, pagination bounds the page, and a GET writes no stock '
+                . 'column -- a read must not move `product_stock`, the only figure the oversell gate '
+                . 'reads; the write surfaces (stocktake, stock holds) stay with their own `Edit '
+                . 'Products` doors. NO money travels on this door at all -- every figure is a unit '
+                . 'count. READ ONLY; every refusal is `status: 0` at HTTP 200 and anything but 401.',
+        ],
         'recovery-queue' => [
             'file' => 'tests/Feature/Marketing/RecoveryQueueApiDoorTest.php',
             'class' => \Tests\Feature\Marketing\RecoveryQueueApiDoorTest::class,

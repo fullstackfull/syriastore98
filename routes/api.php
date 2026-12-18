@@ -1188,6 +1188,26 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
         ->middleware(['custom.auth', 'AdminApiLog']);
 
     /*
+     * `INV-002` / `INV-009` — THE STOCK-LEVELS CATALOGUE, FROM THE ADMIN APP. READ ONLY.
+     *
+     * The web twin is `InventoryController::index` (`routes/web.php` `GET inventory`), gated by
+     * operator -> tenant owner -> `Manage Products`. This mirrors it onto the SAME engine
+     * ({@see \App\Support\Commerce\InventoryFigures::forLine()} over
+     * {@see \App\Support\Commerce\InventoryQuantities::forProduct()}): the store's whole catalogue,
+     * paged, each product and variant carrying the three quantities (recorded / available / held /
+     * over-committed / reserved / on-hand) in the SAME `StockHoldPayload::line()` shape the
+     * `stock-holds` door emits, plus each product's backorder promise date. The store comes from the
+     * PRINCIPAL ({@see \App\Support\Api\AdminApiStore}), never the request; `Product` is in no
+     * `scoped_models` list, so the reader's `where('store_id', ...)` is the whole tenancy control.
+     * It writes nothing — the stocktake and hold write surfaces stay with their own `Edit Products`
+     * doors. NEVER a 401: every refusal is HTTP 200 + `status: 0` keyed on `data.outcome`. Distinct
+     * from `stock-holds` (the held ledger / one named product), which it does not replace, and shares
+     * neither method nor URI with any other admin route.
+     */
+    Route::get('inventory', [\App\Http\Controllers\Api\InventoryApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
      * `MKT-007` — THE RECOVERY QUEUE, FROM THE ADMIN APP. READ ONLY.
      *
      * The web twin is `RecoveryQueueController::index` (`routes/web.php` `GET recovery-queue`),
