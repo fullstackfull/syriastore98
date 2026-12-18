@@ -8502,5 +8502,13 @@
     "The first one you add becomes your default, and it holds whatever you have not placed somewhere else.": "The first one you add becomes your default, and it holds whatever you have not placed somewhere else.",
     "A warehouse needs a name.": "A warehouse needs a name.",
     "A warehouse name, code or address is longer than this screen can save.": "A warehouse name, code or address is longer than this screen can save.",
-    "Priority must be a whole number from 0 to 9,999.": "Priority must be a whole number from 0 to 9,999."
+    "Priority must be a whole number from 0 to 9,999.": "Priority must be a whole number from 0 to 9,999.",
+    "Order note updated successfully.": "Order note updated successfully.",
+    "Accept all": "Accept all",
+    "Reject all": "Reject all",
+    "Cookie preferences": "Cookie preferences",
+    "Save settings": "Save settings",
+    "More information": "More information",
+    "Let me choose": "Let me choose",
+    "contact us": "contact us"
 }

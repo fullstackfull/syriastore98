@@ -1,50 +1,12 @@
 @php
     $setting = getSuperAdminAllSetting();
+    // Drive the modal's language from the document's own locale so an Arabic (RTL) admin gets an
+    // Arabic banner. The previous version pinned this to English with an English-only label map.
+    $ccLang = app()->getLocale() ?: 'en';
 @endphp
 <link rel='stylesheet' href='{{ asset('css/cookieconsent.css') }}' media="screen" />
 <script src="{{ asset('js/cookieconsent.js') }}"></script>
 
-<script>
-    let language_code = document.documentElement.getAttribute('lang');
-    let languages = {};
-
-    languages[language_code] = {
-        consent_modal: {
-            title: 'hello',
-            description: 'description',
-            primary_btn: {
-                text: 'primary_btn text',
-                role: 'accept_all'
-            },
-            secondary_btn: {
-                text: 'secondary_btn text',
-                role: 'accept_necessary'
-            }
-        },
-        settings_modal: {
-            title: 'settings_modal',
-            save_settings_btn: 'save_settings_btn',
-            accept_all_btn: 'accept_all_btn',
-            reject_all_btn: 'reject_all_btn',
-            close_btn_label: 'close_btn_label',
-            blocks: [{
-                    title: 'block title',
-                    description: 'block description'
-                },
-
-                {
-                    title: 'title',
-                    description: 'description',
-                    toggle: {
-                        value: 'necessary',
-                        enabled: true,
-                        readonly: false
-                    }
-                },
-            ]
-        }
-    };
-</script>
 <script>
     function setCookie(cname, cvalue, exdays) {
         const d = new Date();
@@ -72,11 +34,63 @@
 
     if (typeof initCookieConsent === 'function') {
         var cc = initCookieConsent();
+
+        // One language entry, keyed by the live locale, so current_lang always has a match whatever
+        // the admin's language is. Every label is a translated, JSON-encoded string literal, which
+        // also fixes the old apostrophe-breaks-the-string hazard on the operator's settings.
+        var ccLang = @json($ccLang);
+        var ccLanguages = {};
+        ccLanguages[ccLang] = {
+            consent_modal: {
+                title: @json($setting['cookie_title'] ?? ''),
+                description: @json($setting['cookie_description'] ?? '') + '. <button type="button" data-cc="c-settings" class="cc-link">' + @json(__('Let me choose')) + '</button>',
+                primary_btn: {
+                    text: @json(__('Accept all')),
+                    role: 'accept_all'
+                },
+                secondary_btn: {
+                    text: @json(__('Reject all')),
+                    role: 'accept_necessary'
+                }
+            },
+            settings_modal: {
+                title: @json(__('Cookie preferences')),
+                save_settings_btn: @json(__('Save settings')),
+                accept_all_btn: @json(__('Accept all')),
+                reject_all_btn: @json(__('Reject all')),
+                close_btn_label: @json(__('Close')),
+                cookie_table_headers: [
+                    { col1: @json(__('Name')) },
+                    { col2: @json(__('Domain')) },
+                    { col3: @json(__('Expiration')) },
+                    { col4: @json(__('Description')) }
+                ],
+                blocks: [
+                    {
+                        title: @json($setting['cookie_title'] ?? ''),
+                        description: @json($setting['cookie_description'] ?? '')
+                    },
+                    {
+                        title: @json($setting['strictly_cookie_title'] ?? ''),
+                        description: @json($setting['strictly_cookie_description'] ?? ''),
+                        toggle: {
+                            value: 'necessary',
+                            enabled: true,
+                            readonly: true
+                        }
+                    },
+                    {
+                        title: @json(__('More information')),
+                        description: @json($setting['more_information_description'] ?? '') + ' <a class="cc-link" href="' + @json($setting['contactus_url'] ?? '#') + '">' + @json(__('contact us')) + '</a>.'
+                    }
+                ]
+            }
+        };
+
         cc.run({
-            current_lang: 'en',
+            current_lang: ccLang,
             autoclear_cookies: true, // default: false
             page_scripts: true,
-            // ...
             gui_options: {
                 consent_modal: {
                     layout: 'cloud', // box/cloud/bar
@@ -86,7 +100,6 @@
                 },
                 settings_modal: {
                     layout: 'box', // box/bar
-                    // position: 'left',           // left/right
                     transition: 'slide' // zoom/slide
                 }
             },
@@ -106,57 +119,7 @@
                 }
             },
 
-            languages: {
-                'en': {
-                    consent_modal: {
-                        title: "{{ $setting['cookie_title'] }}",
-                        description: '{{ $setting['cookie_description'] }}. <button type="button" data-cc="c-settings" class="cc-link">Let me choose</button>',
-                        primary_btn: {
-                            text: 'Accept all',
-                            role: 'accept_all' // 'accept_selected' or 'accept_all'
-                        },
-                        secondary_btn: {
-                            text: 'Reject all',
-                            role: 'accept_necessary' // 'settings' or 'accept_necessary'
-                        },
-                    },
-                    settings_modal: {
-                        title: 'Cookie preferences',
-                        save_settings_btn: 'Save settings',
-                        accept_all_btn: 'Accept all',
-                        reject_all_btn: 'Reject all',
-                        close_btn_label: 'Close',
-                        cookie_table_headers: [{
-                                col1: 'Name'
-                            },
-                            {
-                                col2: 'Domain'
-                            },
-                            {
-                                col3: 'Expiration'
-                            },
-                            {
-                                col4: 'Description'
-                            }
-                        ],
-                        blocks: [{
-                            title: '{{ $setting['cookie_title'] }}',
-                            description: "{{ $setting['cookie_description'] }}",
-                        }, {
-                            title: "{{ $setting['strictly_cookie_title'] }}",
-                            description: "{{ $setting['strictly_cookie_description'] }}",
-                            toggle: {
-                                value: 'necessary',
-                                enabled: true,
-                                readonly: true // cookie categories with readonly=true are all treated as "necessary cookies"
-                            }
-                        }, {
-                            title: 'More information',
-                            description: '{{ $setting['more_information_description'] }} <a class="cc-link" href="{{ $setting['contactus_url'] }}">contact us</a>.',
-                        }]
-                    }
-                }
-            }
+            languages: ccLanguages
         });
     }
 </script>
