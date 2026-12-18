@@ -49,6 +49,31 @@ TEST → COMMIT → PUSH → UPDATE TASKS → NEXT.
 
 ---
 
+## Session log — 2026-12-18 integration + stabilization
+
+Resumed under the permanent autonomous directive (CLAUDE.md §2 extension). Non-feature work this
+session, recorded for continuity:
+
+- **Integration (both repos).** `claude/admiring-goldberg-74e7u4` fast-forwarded to
+  `claude/focused-shannon-23zfkl`'s head — repo A to `c74dc4289`, repo B to `3d0cb19af` — after
+  verifying strict-ancestor (`git merge-base --is-ancestor`). Non-destructive; no force-push, no
+  history rewrite, no merge to `main`. Both branches now carry the full warehouse/price-list/
+  backorder/return-policy/order-note write-door batch and the P5 shell-hygiene sweep.
+- **Six out-of-slice census reds fixed** on the integrated head (the CLAUDE.md §3 hazard — censuses
+  outside a slice's own test set). Each extended/corrected the census; none weakened: `Phase05`
+  bilingual-appearance gate (declared the `ANA-SUMMARY` API door as a metric reader, `b38a34212`);
+  then `ClaudeConfigurationTest` (CLAUDE.md over its 310-line ceiling — the §2.1 policy folded into
+  §2, file back to 308, ceiling not raised), `Ord004Ord005OrderEditContractTest` (note-edit API
+  half now built → repointed to a positive ratchet), `ConsentLedgerCensusTest`
+  (`RecoveryQueueApiController` added to `GATE_MODE_READERS`), `ProductLineKeySpellingCensusTest`
+  (`product_id` 222→228, `variant_id` 106→111 re-measured in both quoting files),
+  `ContextualHelpTest` (CHAN-001 article mapped onto the `channels` help surface) — all in
+  `c74dc4289`.
+- **Both blocking gates green on `c74dc4289`:** Unit 10,973 passed / 1 skipped / 0 failed
+  (441,481 assertions), Contract 302 passed. Flutter `pub get --enforce-lockfile` clean.
+
+---
+
 ## Baseline (historical — read current evidence before changing a status)
 
 394 tracked requirements · 221 VERIFIED COMPLETE · 134 engineering-classified residual · 39
