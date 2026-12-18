@@ -108,7 +108,7 @@ class FlutterEndpointManifestTest extends TestCase
     public function test_the_endpoint_count_is_the_measured_one(): void
     {
         $this->assertCount(
-            144,
+            146,
             $this->manifest()['endpoints'],
             /*
              * 92 -> 94 on 2026-11-27 [SUPPORT-002], and it was a REGENERATION rather than an
@@ -980,6 +980,30 @@ class FlutterEndpointManifestTest extends TestCase
              * Pinned by repo B's `endpoint_contract_test` (142 -> 143), `client-endpoints.json`, the
              * orphan-constant call-site census, and the `screen_state_census`/`semantics_breadth`
              * screen censuses.
+             *
+             * 144 -> 146 on 2026-12-18 [`MKT-004`, static-segment member management client half], a
+             * REGENERATION rather than an edit:
+             * `php tests/Support/ApiContract/bin/generate-manifests.php --app-repo=<repo B>`
+             * against repo B on `claude/focused-shannon-23zfkl`.
+             *
+             * THE DELTA, TWO additions, both PARAMETERISED:
+             *     customerSegmentMembersUrl   /customer-segments/{segment}/members              (GET+POST)
+             *     customerSegmentMemberUrl    /customer-segments/{segment}/members/{customer}   (DELETE)
+             *
+             * The members-curation client half of the `MKT-004` doors shipped server-side on
+             * `7462f1fc3`. The LIST (GET) and ADD (POST) share the first constant, the server keying
+             * them by method; the REMOVE selector is the second. Both carry the server's
+             * `{segment}`/`{customer}` placeholders verbatim (`.replaceFirst` in
+             * `segment_member_repository`), so they are repo B's fourth and fifth parameterised
+             * constants and `ContractChecker::resolve()` matches the registered URIs.
+             *
+             * **`server-api-routes.json` DID NOT MOVE HERE -- it stayed at 266 -- because the three
+             * routes were declared in the SERVER half (`7462f1fc3`, 264 -> 266) and this is the CLIENT
+             * catching up.** NO new fragment: the add's customer id rides the POST body, the remove's
+             * is a PATH segment, and `store_id`/`lang` ride the query. NO money and NO e-mail travel
+             * (the members list is id + name only). Pinned by repo B's `endpoint_contract_test`
+             * (143 -> 145), `client-endpoints.json`, the orphan-constant call-site census, and the
+             * `screen_state_census`/`semantics_breadth` screen censuses.
              */
             'flutter-endpoints.json no longer holds the expected number of endpoints. That is not automatically '
             . 'wrong -- repo B may legitimately have added or removed one -- but it must be a '
@@ -1000,7 +1024,7 @@ class FlutterEndpointManifestTest extends TestCase
         $hash = hash('sha256', json_encode($actual, JSON_UNESCAPED_SLASHES));
 
         $this->assertSame(
-            '58f2b073f47347a99700ff565ec94d1e2c0140098d8801567e0d45b3a6c55b88',
+            '5924d2ec98f9eaf556aa4b64f78f25d874d08e25ce48364b0a962b710aa4323c',
             $hash,
             "The committed field-to-path map has changed.\n\n"
             . "If you regenerated from repo B, this is expected: recompute the hash with\n"
