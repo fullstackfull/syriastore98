@@ -13,6 +13,7 @@ use App\Support\Api\AdminApiStore;
 use App\Support\Api\StockHoldPayload;
 use App\Support\Commerce\InventoryFigures;
 use App\Support\Commerce\InventoryQuantities;
+use App\Support\Commerce\StockHistory;
 use App\Traits\ApiResponser;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -104,9 +105,17 @@ class InventoryApiController extends Controller
 
     private const OUTCOME_NOT_AUTHORISED = 'not_authorised';
     private const OUTCOME_NO_STORE = 'no_store';
+    private const OUTCOME_NOT_FOUND = 'not_found';
+    private const OUTCOME_FOREIGN = 'foreign_product';
 
     private const REFUSED_NOT_AUTHORISED = 'You do not have permission to view stock levels.';
     private const REFUSED_NO_STORE = 'Choose a store first.';
+    private const REFUSED_NOT_FOUND = 'That product was not found.';
+    private const REFUSED_FOREIGN = 'That product belongs to another store.';
+
+    /** `history`: the web screen reads 100; this bounds a client page at the same ceiling. */
+    private const HISTORY_LIMIT = 100;
+    private const HISTORY_MAX_LIMIT = 200;
 
     /**
      * `GET api/admin/inventory` — the store's catalogue with every product's three quantities.
@@ -200,6 +209,148 @@ class InventoryApiController extends Controller
             'total' => $total,
             'last_page' => $lastPage,
         ], 'inventory');
+    }
+
+    /**
+     * `GET api/admin/inventory-history` — ONE product's stock-movement history, read-only.
+     *
+     *     product    required; the product id. Non-positive or absent → `not_found`.
+     *     limit      optional; clamped to 1..200, defaults to 100 (the web screen's own ceiling).
+     *     store_id   optional; selects among the PRINCIPAL's own stores only {@see AdminApiStore}.
+     *     lang       optional; the language the refusal sentences come back in.
+     *
+     * The admin-app twin of {@see \App\Http\Controllers\InventoryController::history()}: the
+     * time-ordered answer to *"why is this 7 and not 9"* -- what orders TOOK and GAVE BACK
+     * ({@see \App\Services\StockMovement}) interleaved with what a person or an import SET
+     * ({@see \App\Services\StockCorrections}), through the one reader {@see StockHistory::forProduct()}.
+     *
+     * FOUR PROPERTIES CARRIED FROM THE TWIN, each one a thing this project has got wrong before:
+     *   - NO BALANCE AND NO TOTAL travel. `StockHistory` computes none (D-15 forbids inferring stock
+     *     from anything but `products.product_stock`); this door adds no sum of its own.
+     *   - ABSENCE IS REPORTED AS ABSENCE: `records_available` carries the two tables' three-state
+     *     reader so the client says *"no history is available"* and not *"nothing happened"* on an
+     *     installation where the dev-only tables do not exist.
+     *   - THE TWO KINDS STAY DISTINGUISHABLE: a movement has `direction`/`quantity`, a correction has
+     *     `before`/`after`; they are not flattened into one signed number somebody would add up.
+     *   - THE VARIANT IDS ARE PASSED, not derived: a variant's movement row carries `variant_id` with
+     *     `product_id` NULL, so a history keyed on `product_id` alone returns nothing for a variant
+     *     product -- the ones whose history matters most ({@see StockHistory::forProduct()}).
+     *
+     * NO MONEY on this door: a movement is a direction and a quantity, a correction a pair of counts;
+     * no price, cost or currency is read or emitted. READ ONLY -- it writes no column.
+     *
+     * Authorisation, store resolution and the never-401 rule are {@see index()}'s exactly; the one
+     * addition is the product refusal, which reads the row WITHOUT a store filter and compares
+     * `store_id` itself so that *"no such product"* and *"another store's product"* are different
+     * sentences -- the same shape {@see StockHoldApiController} uses for its `?product=`.
+     */
+    public function history(Request $request): JsonResponse
+    {
+        $principal = auth('web')->user();
+
+        if (! $principal instanceof User) {
+            return $this->refuse($request, null, self::OUTCOME_NOT_AUTHORISED, self::REFUSED_NOT_AUTHORISED);
+        }
+
+        $isOperator = UserPolicy::isOperator($principal);
+        $isTenantOwner = (int) $principal->creatorId() === (int) $principal->id;
+
+        if (! $isOperator && ! $isTenantOwner && ! $principal->isAbleTo(self::PERMISSION)) {
+            return $this->refuse($request, $principal, self::OUTCOME_NOT_AUTHORISED, self::REFUSED_NOT_AUTHORISED);
+        }
+
+        $storeId = AdminApiStore::forPrincipal($request, $principal);
+
+        if ($storeId === null) {
+            return $this->refuse($request, $principal, self::OUTCOME_NO_STORE, self::REFUSED_NO_STORE);
+        }
+
+        $locale = AdminApiStore::locale($request, $principal);
+
+        $productId = AdminApiStore::integer($request->query('product'));
+
+        if ($productId === null || $productId <= 0) {
+            return $this->refuse($request, $principal, self::OUTCOME_NOT_FOUND, self::REFUSED_NOT_FOUND);
+        }
+
+        /* READ WITHOUT A STORE FILTER, THEN COMPARE — the family convention. `Product` is in no
+           `scoped_models` list, so the comparison on the next lines is the whole tenancy control;
+           a bare `whereKey()->first()` reaches every tenant's catalogue and the explicit `store_id`
+           check is what confines it. Mirrors the web twin's own read. */
+        $row = Product::query()
+            ->whereKey($productId)
+            ->first(['id', 'name', 'product_stock', 'variant_product', 'store_id']);
+
+        if ($row === null) {
+            return $this->refuse($request, $principal, self::OUTCOME_NOT_FOUND, self::REFUSED_NOT_FOUND);
+        }
+
+        if ((int) $row->store_id !== $storeId) {
+            /* A DIFFERENT SENTENCE FROM "not found", exactly as the web twin and the stock-holds door
+               do: the two facts are opposite and the never-401 rule means the status cannot carry the
+               difference. */
+            return $this->refuse($request, $principal, self::OUTCOME_FOREIGN, self::REFUSED_FOREIGN);
+        }
+
+        $limit = AdminApiStore::integer($request->query('limit')) ?? self::HISTORY_LIMIT;
+        $limit = max(1, min(self::HISTORY_MAX_LIMIT, $limit));
+
+        /* THE VARIANT IDS ARE READ AND PASSED — see the method docblock. `DB::table()` read so a large
+           variant set is not pulled through the model cache; both ids are named. */
+        $variants = DB::table('product_variants')
+            ->where('store_id', $storeId)
+            ->where('product_id', (int) $row->id)
+            ->orderBy('id')
+            ->get(['id', 'variant', 'sku', 'stock']);
+
+        $variantLines = [];
+        $variantIds = [];
+
+        foreach ($variants as $variant) {
+            $label = trim((string) ($variant->variant ?? '')) !== ''
+                ? (string) $variant->variant
+                : (string) ($variant->sku ?? '');
+
+            $variantIds[] = (int) $variant->id;
+            $variantLines[] = [
+                'id' => (int) $variant->id,
+                'label' => $label,
+                'stock' => (int) $variant->stock,
+            ];
+        }
+
+        $available = StockHistory::available();
+
+        $history = StockHistory::forProduct($storeId, (int) $row->id, $variantIds, $limit);
+
+        /* Normalise `at` to a string so the envelope shape is stable whatever the driver hands back,
+           and never expose a stored English reason the client cannot translate — `reason`, `outcome`,
+           `source`, `event` and `note` are machine keys or free text the merchant already owns. */
+        $rows = array_map(static function (array $r): array {
+            $r['at'] = $r['at'] !== null ? (string) $r['at'] : null;
+
+            return $r;
+        }, $history);
+
+        return $this->success([
+            'product' => [
+                'id' => (int) $row->id,
+                'name' => (string) $row->name,
+                'variant_product' => (bool) $row->variant_product,
+                'product_stock' => (int) $row->product_stock,
+            ],
+            'variants' => $variantLines,
+            /* WHICH HALVES CAN SPEAK AT ALL — the web screen's own `recordsAvailable`, so a zero-row
+               history reads as "no record is available" rather than "nothing happened". */
+            'records_available' => [
+                'movements' => (bool) $available['movements'],
+                'corrections' => (bool) $available['corrections'],
+            ],
+            'history' => $rows,
+            'store_id' => $storeId,
+            'locale' => $locale,
+            'limit' => $limit,
+        ], 'inventory_history');
     }
 
     /**

@@ -108,7 +108,7 @@ class FlutterEndpointManifestTest extends TestCase
     public function test_the_endpoint_count_is_the_measured_one(): void
     {
         $this->assertCount(
-            126,
+            127,
             $this->manifest()['endpoints'],
             /*
              * 92 -> 94 on 2026-11-27 [SUPPORT-002], and it was a REGENERATION rather than an
@@ -636,6 +636,28 @@ class FlutterEndpointManifestTest extends TestCase
              * and the only money (the point value and the outstanding value) is a server-composed
              * STRING; the authz door carries NO tenant-owner pass, mirroring the web twin's
              * `MarketingScreenAccess`.
+             *
+             * 126 -> 127 on 2026-12-18 [`INV-003`], and a REGENERATION rather than an edit:
+             * `php tests/Support/ApiContract/bin/generate-manifests.php --app-repo=<repo B>`
+             * against repo B on `claude/admiring-goldberg-74e7u4`.
+             *
+             * THE DELTA, one addition, a GET:
+             *     inventoryHistoryUrl   /inventory-history   (one product's stock-movement history)
+             *
+             * **AND `server-api-routes.json` MOVED WITH IT -- 248 -> 249 -- the same SHAPE as
+             * `MKT-005(a)` above**: repo A declared the new server route
+             * `GET api/admin/inventory-history` (`INV-003`) in the SAME change as the client caller,
+             * so both manifests move together. A new DOOR, the Flutter twin of the web history screen,
+             * onto the same `StockHistory::forProduct` reader; a merchant holding only repo B could
+             * not read a product's stock-movement history at all.
+             *
+             * NO NEW FRAGMENT: `lang`, `limit` and the `product` id all ride the query, built inline
+             * in repo B's `stock_history_repository.dart`, so `expectedFragments` does not move. The
+             * envelope -- a `product` header, a `variants` list, a three-state `records_available`
+             * flag and a `history` list whose rows keep movements and corrections distinguishable --
+             * is pinned by `Inv003StockHistoryApiContractTest`. NO balance, NO total and NO money
+             * travel; a foreign product id is a refusal (`foreign_product`), never another store's
+             * history.
              */
             'flutter-endpoints.json no longer holds the expected number of endpoints. That is not automatically '
             . 'wrong -- repo B may legitimately have added or removed one -- but it must be a '
@@ -656,7 +678,7 @@ class FlutterEndpointManifestTest extends TestCase
         $hash = hash('sha256', json_encode($actual, JSON_UNESCAPED_SLASHES));
 
         $this->assertSame(
-            '244f56206199e87be3c6dc5422d24c01a54ae70c002ba6e4e3b730d45fbadf3b',
+            '9ca3f1860e922f60a3df016646281d8c61288c7b78483cdf2429357c2039f15c',
             $hash,
             "The committed field-to-path map has changed.\n\n"
             . "If you regenerated from repo B, this is expected: recompute the hash with\n"

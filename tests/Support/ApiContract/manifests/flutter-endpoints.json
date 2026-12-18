@@ -624,6 +624,11 @@
             "commented": false
         },
         {
+            "field": "inventoryHistoryUrl",
+            "path": "/inventory-history",
+            "commented": false
+        },
+        {
             "field": "shippingZonesUrl",
             "path": "/shipping-zones",
             "commented": false

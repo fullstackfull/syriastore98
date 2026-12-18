@@ -1116,6 +1116,43 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . 'Products` doors. NO money travels on this door at all -- every figure is a unit '
                 . 'count. READ ONLY; every refusal is `status: 0` at HTTP 200 and anything but 401.',
         ],
+        'inventory-history' => [
+            'file' => 'tests/Feature/Commerce/InventoryHistoryApiDoorTest.php',
+            'class' => \Tests\Feature\Commerce\InventoryHistoryApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_products_is_refused',
+            'owner' => 'test_the_owning_merchant_reads_the_history',
+            'tenancy' => 'test_a_foreign_products_history_is_refused',
+            'reason' => '2026-12-18. `INV-003`\'s product stock-movement HISTORY on a phone -- the '
+                . 'time-ordered answer to "why is this 7 and not 9", what orders TOOK and GAVE BACK '
+                . '(`StockMovement`) interleaved with what a person or an import SET '
+                . '(`StockCorrections`) through the one reader `StockHistory::forProduct()`, the '
+                . 'admin-API door onto the SAME surface the web `InventoryController::history()` '
+                . 'renders. Added long after the four censuses were written, which is why it lands '
+                . 'here, and on the SAME controller as `inventory` (`InventoryApiController::history`) '
+                . 'so the authz is `index()`\'s exactly. STORE-anchored: the store is resolved from '
+                . 'the PRINCIPAL by `AdminApiStore::forPrincipal()`, never request input. The product '
+                . 'is read WITHOUT a store filter and its `store_id` compared -- the family convention '
+                . '`StockHoldApiController` uses for `?product=` -- so "no such product" (`not_found`) '
+                . 'and "another store\'s product" (`foreign_product`) are DIFFERENT sentences, and '
+                . '`Product` being in no `scoped_models` list the comparison is the whole tenancy '
+                . 'control. The gate mirrors the web twin\'s three limbs: operator-first, then the '
+                . 'type-`admin` tenant owner (`creatorId() === id`), then `Manage Products` (the web '
+                . 'twin\'s seeded name, plural; no new row). The verdict leg is an unpermissioned '
+                . 'staff member of the owning store; the owner leg a type-`admin` merchant (not '
+                . 'granted the permission, so it also proves limb 2) reading their own product\'s '
+                . 'history -- a movement and a correction, each keeping its own half and nulls in the '
+                . 'other\'s columns, with NO balance and NO total on the envelope (D-15 forbids '
+                . 'inferring stock from anything but `products.product_stock`); the tenancy leg is '
+                . 'merchant A naming store B\'s product id and getting `foreign_product`, never its '
+                . 'history. Beyond the three: a missing/invalid/absent `product` is `not_found`, a '
+                . 'foreign `store_id` selector resolves `no_store` before the product, a variant '
+                . 'product\'s movement (carried with `variant_id` and `product_id` NULL) IS listed '
+                . 'because the variant ids are read and passed, an operator with no store selected is '
+                . 'refused `no_store`, a shopper\'s and a driver\'s token each pass `custom.auth` and '
+                . 'are refused by `instanceof User`, NO money key travels in any row, and a GET writes '
+                . 'no stock column and mints no movement row. READ ONLY; every refusal is `status: 0` '
+                . 'at HTTP 200 and anything but 401.',
+        ],
         'shipping-zones' => [
             'file' => 'tests/Feature/Commerce/ShippingZoneApiDoorTest.php',
             'class' => \Tests\Feature\Commerce\ShippingZoneApiDoorTest::class,

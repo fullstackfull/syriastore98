@@ -1208,6 +1208,26 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
         ->middleware(['custom.auth', 'AdminApiLog']);
 
     /*
+     * `INV-003` -- ONE PRODUCT'S STOCK-MOVEMENT HISTORY ON A PHONE, READ-ONLY.
+     *
+     * The admin-app twin of {@see \App\Http\Controllers\InventoryController::history()}: the
+     * time-ordered answer to *"why is this 7 and not 9"* -- what orders TOOK and GAVE BACK
+     * interleaved with what a person or an import SET, through the one reader
+     * {@see \App\Support\Commerce\StockHistory::forProduct()}. It computes NO balance and NO total
+     * (D-15), reports absence as absence (`records_available`), keeps movements and corrections
+     * distinguishable, and passes the variant ids so a variant product's history is not empty. NO
+     * MONEY travels; it writes nothing. The store comes from the PRINCIPAL
+     * ({@see \App\Support\Api\AdminApiStore}); the product is read WITHOUT a store filter and its
+     * `store_id` compared, so *"no such product"* and *"another store's product"* are different
+     * sentences -- the `?product=` shape {@see \App\Http\Controllers\Api\StockHoldApiController}
+     * already uses. NEVER a 401: every refusal is HTTP 200 + `status: 0` keyed on `data.outcome`.
+     * A FLAT first segment (not `inventory/{product}/history`), so there is no placeholder to read as
+     * an id and the parameterised-route census is unmoved.
+     */
+    Route::get('inventory-history', [\App\Http\Controllers\Api\InventoryApiController::class, 'history'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
      * `SHIP-ZONES(a)` — THE STORE'S SHIPPING ZONES, FROM THE ADMIN APP. READ ONLY.
      *
      * The web twin is `ShippingZoneController::index` (`routes/web.php` `shipping-zone.index`), gated
