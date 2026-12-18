@@ -108,7 +108,7 @@ class FlutterEndpointManifestTest extends TestCase
     public function test_the_endpoint_count_is_the_measured_one(): void
     {
         $this->assertCount(
-            128,
+            129,
             $this->manifest()['endpoints'],
             /*
              * 92 -> 94 on 2026-11-27 [SUPPORT-002], and it was a REGENERATION rather than an
@@ -678,6 +678,29 @@ class FlutterEndpointManifestTest extends TestCase
              * composed and translated server-side, plus `counts`/`reasons`/the page window -- is pinned
              * by `Ord009FollowUpApiContractTest`. NO money travels (a reason is a fact about the order's
              * status columns), and the permission gate is STORE-SCOPED.
+             *
+             * 128 -> 129 on 2026-12-18 [`RET-02`], and a REGENERATION rather than an edit:
+             * `php tests/Support/ApiContract/bin/generate-manifests.php --app-repo=<repo B>`
+             * against repo B on `claude/admiring-goldberg-74e7u4`.
+             *
+             * THE DELTA, one addition, a GET:
+             *     returnPolicyUrl   /return-policy   (the return window, READ ONLY)
+             *
+             * **AND `server-api-routes.json` MOVED WITH IT -- 250 -> 251 -- the same SHAPE as the three
+             * above**: repo A declared the new server route `GET api/admin/return-policy` (`RET-02`) in
+             * the SAME change as the client caller, so both manifests move together. A new DOOR, the
+             * Flutter READ twin of the web Refund-tab panel, onto the same `ReturnWindowPolicy`
+             * authority the storefront refund gate uses; a merchant holding only repo B could not see
+             * the window a shopper's return is measured against or the reasons it can never bound.
+             *
+             * NO NEW FRAGMENT: only `lang` rides the query, built inline in repo B's
+             * `return_policy_repository.dart`, so `expectedFragments` does not move. The envelope --
+             * `window_days` (with the authorised fallback already applied), `default_window_days`,
+             * `max_window_days`, `basis`, `terms_version`, a `protected_reasons` list of the exact
+             * stored carve-out strings, plus `store_id`/`locale` -- is pinned by
+             * `Ret02ReturnPolicyApiContractTest`. NO money travels (a window is a number of days and a
+             * policy), and the permission gate is STORE-UNAWARE (faithful parity with the web twin's
+             * own gate).
              */
             'flutter-endpoints.json no longer holds the expected number of endpoints. That is not automatically '
             . 'wrong -- repo B may legitimately have added or removed one -- but it must be a '
@@ -698,7 +721,7 @@ class FlutterEndpointManifestTest extends TestCase
         $hash = hash('sha256', json_encode($actual, JSON_UNESCAPED_SLASHES));
 
         $this->assertSame(
-            'b24f8101f12848a926219f693c4f7db142a79c7c47de7650ac8d224c5be5114d',
+            '84a3e40c2bf1c0ac4e9205f61acf08940172282387ac695a48b307320fedce48',
             $hash,
             "The committed field-to-path map has changed.\n\n"
             . "If you regenerated from repo B, this is expected: recompute the hash with\n"

@@ -1339,6 +1339,45 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . 'and the contract pins `max_price => 0` so a figure cannot slip in. READ ONLY; every '
                 . 'refusal is `status: 0` at HTTP 200 and anything but 401.',
         ],
+        'return-policy' => [
+            'file' => 'tests/Feature/Commerce/ReturnPolicyApiDoorTest.php',
+            'class' => \Tests\Feature\Commerce\ReturnPolicyApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_setting_is_refused',
+            'owner' => 'test_the_owning_merchant_reads_the_window',
+            'tenancy' => 'test_a_foreign_store_id_resolves_no_store',
+            'reason' => '2026-12-18. `RET-02` -- the return window READ on a phone, the admin-API twin '
+                . 'of the web Refund-tab control (`ReturnPolicySettingController::update`, Owner '
+                . 'Decision 10). The web panel WRITES the figure; this door only reads it, so the '
+                . 'shipped Flutter app can show a merchant their configured window plus the reasons it '
+                . 'can never bound. It reads the SAME single authority the web panel and the storefront '
+                . 'refund gate use -- `App\\Services\\ReturnWindowPolicy::configuredDaysFor()` for the '
+                . 'window (so an unusable stored value falls back to the authorised default in the one '
+                . 'place that decision lives, never a second parse here) plus the service\'s own '
+                . 'constants for the ceiling, default, basis, terms version and the statutory '
+                . 'carve-out. The authz is the web twin\'s gate called DIRECTLY '
+                . '(`App\\Services\\StoreSettingsAccess::permits()`: operator-first, then '
+                . '`creatorId() === id`, then seeded `Manage Setting`) and is deliberately '
+                . 'STORE-UNAWARE, which is FAITHFUL PARITY because the web twin is itself store-unaware '
+                . '(it gates on `permits(Auth::user())` with no store argument and resolves the store '
+                . 'only afterwards) -- the opposite of the `order-follow-up` door, whose web twin gates '
+                . 'store-scoped and whose API twin therefore must too. The rule is to mirror EACH web '
+                . 'twin\'s own gate, and a dedicated case asserts `permits()` takes one parameter so a '
+                . 'later tightening of one surface and not the other reddens CI. The store is still '
+                . 'resolved from the PRINCIPAL by `AdminApiStore::forPrincipal()` and never from '
+                . 'request input, so a foreign `store_id` resolves nothing. The verdict leg is an '
+                . 'unpermissioned staff member of the owning merchant (refused `not_authorised`); the '
+                . 'owner leg is the owning merchant reading a configured 30-day window with the default '
+                . 'and ceiling constants; the tenancy leg names another merchant\'s store and gets '
+                . '`no_store` fail-closed. Beyond the three: an unconfigured store reads the authorised '
+                . 'default not zero, an unusable stored value falls back, a window of 0 is read as 0 '
+                . 'not defaulted, an operator naming a store reads its window while one naming none is '
+                . 'refused `no_store`, a staff member WITH `Manage Setting` reads, and a shopper\'s and '
+                . 'a driver\'s token each pass `custom.auth` and are refused by `instanceof User` on '
+                . 'the named `web` guard. **NO MONEY travels** -- a return window is a number of days '
+                . 'and a policy, the body carries no price or currency, and the contract pins '
+                . '`max_price => 0` so a figure cannot slip in. READ ONLY; the door writes no setting '
+                . 'and every refusal is `status: 0` at HTTP 200 and anything but 401.',
+        ],
         'subscription-invoice' => [
             'file' => 'tests/Feature/Security/SubscriptionInvoiceApiDoorTest.php',
             'class' => \Tests\Feature\Security\SubscriptionInvoiceApiDoorTest::class,

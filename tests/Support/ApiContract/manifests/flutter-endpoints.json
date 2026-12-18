@@ -642,6 +642,11 @@
             "field": "orderFollowUpUrl",
             "path": "/order-follow-up",
             "commented": false
+        },
+        {
+            "field": "returnPolicyUrl",
+            "path": "/return-policy",
+            "commented": false
         }
     ],
     "fragments": [
