@@ -108,7 +108,7 @@ class FlutterEndpointManifestTest extends TestCase
     public function test_the_endpoint_count_is_the_measured_one(): void
     {
         $this->assertCount(
-            139,
+            140,
             $this->manifest()['endpoints'],
             /*
              * 92 -> 94 on 2026-11-27 [SUPPORT-002], and it was a REGENERATION rather than an
@@ -894,6 +894,22 @@ class FlutterEndpointManifestTest extends TestCase
              * `fragments` list, not this count -- so a body `product` key could never redirect the write.
              * NO money travels (a backorder is a permission and a date, not a figure). Pinned by repo A's
              * `BackorderPolicyApiWriteDoorTest` and the `BackorderPolicyApiContractTest` round-trip.
+             *
+             * 139 -> 140 on 2026-12-18 [`ORD-005` note EDIT door], REGENERATION as above.
+             *
+             * THE DELTA, ONE addition, a POST:
+             *     editOrderNoteUrl   /orders/notes/update
+             *
+             * **AND `server-api-routes.json` MOVED WITH IT -- 261 -> 262 -- ONE new path.** The EDIT twin
+             * of the existing create/delete note doors: `Api\DashboardController::UpdateOrderNote`
+             * reproduces `OrderNotePolicy::update()` (author-only -- the operator included; both
+             * `Create` AND `Delete Order Note`; a generated note uneditable; the note the caller's store's)
+             * and rewrites the `notes` text column ALONE. `note_type`/`order_id`/`store_id`/`created_by`
+             * are not accepted, so a `to_customer` note cannot be silently disclosed by an edit. The store
+             * rides the body (`resolveOwnedStore`), the sibling shape, so `editOrderNoteUrl` is a plain
+             * endpoint, not a parameterised one, and `fragments` does not move. NO money travels (a note is
+             * free text). Pinned by repo A's `OrderNoteAuthorizationTest` (API edit cases), the Census4
+             * behavioural case, and the repo B `order_note_update_write_test`.
              */
             'flutter-endpoints.json no longer holds the expected number of endpoints. That is not automatically '
             . 'wrong -- repo B may legitimately have added or removed one -- but it must be a '
@@ -914,7 +930,7 @@ class FlutterEndpointManifestTest extends TestCase
         $hash = hash('sha256', json_encode($actual, JSON_UNESCAPED_SLASHES));
 
         $this->assertSame(
-            'e054514ecd1a4a6cd7724c0e6dc64fd1f622214924fa3fd5d6c8c4ad36adcdfd',
+            '05e03e16100451c901ef82906494d61c4eb73e8b1653a42f65e11fabb9952223',
             $hash,
             "The committed field-to-path map has changed.\n\n"
             . "If you regenerated from repo B, this is expected: recompute the hash with\n"

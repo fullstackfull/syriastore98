@@ -509,6 +509,11 @@
             "commented": false
         },
         {
+            "field": "editOrderNoteUrl",
+            "path": "/orders/notes/update",
+            "commented": false
+        },
+        {
             "field": "updateFulfilmentStageUrl",
             "path": "/orders/fulfilment-stage",
             "commented": false

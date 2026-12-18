@@ -446,6 +446,17 @@ Route::post('assignOrders', [DashboardController::class, 'assignOrder'])->middle
         [DashboardController::class, 'DeleteOrderNote']
     )->middleware(['custom.auth','AdminApiLog']);
 
+    /*
+     * ORD-005 — correct a note's WORDING (text only). The edit twin of the two
+     * doors above; the write-vs-read split is the same family, so it carries
+     * their middleware. Author-only, both Create+Delete Order Note; see
+     * DashboardController::UpdateOrderNote.
+     */
+    Route::post(
+        '/orders/notes/update',
+        [DashboardController::class, 'UpdateOrderNote']
+    )->middleware(['custom.auth','AdminApiLog']);
+
 Route::post('update-customer', [DashboardController::class, 'updateCustomerInfo'])->middleware(['custom.auth', 'AdminApiLog']);
 Route::get('customerlist', [DashboardController::class, 'CustomerList'])->middleware(['custom.auth', 'AdminApiLog']);
 Route::delete('destroyCustomer', [DashboardController::class, 'destroy'])->middleware(['custom.auth', 'AdminApiLog']);

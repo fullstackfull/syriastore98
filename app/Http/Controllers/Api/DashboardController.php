@@ -380,6 +380,131 @@ public function DeleteOrderNote(Request $request)
 }
 
 
+/**
+ * `ORD-005` — CORRECT THE WORDING OF A NOTE SOMEBODY TYPED, FROM THE ADMIN APP.
+ *
+ * The web panel has been able to correct a note's wording since `ORD-005`
+ * ({@see \App\Http\Controllers\OrderNoteController::update()}, authorised by
+ * {@see \App\Policies\OrderNotePolicy::update()}); the admin app could only ADD
+ * ({@see AddOrderNote}) and REMOVE ({@see DeleteOrderNote}) a note, so a merchant
+ * away from a desk could fix a typo only by deleting the note and writing a new
+ * one — which moves it to the bottom of the timeline and changes its timestamp,
+ * so the record stops matching when the thing was said, and a `to_customer` note
+ * the shopper has already seen is retracted and re-posted. This is the EDIT twin,
+ * and it invents no rule: every condition below is {@see OrderNotePolicy::update()}
+ * reproduced in this controller's own sibling shape (see {@see AddOrderNote}).
+ *
+ * ONLY THE TEXT MOVES. `note_type` IS NOT ACCEPTED, and that is a rule rather than
+ * an omission — the two values differ in WHO CAN SEE the note (`to_customer` is
+ * read back on the shopper's own order page, `private_note` is not), so flipping
+ * it is a disclosure or a retraction, not a correction of wording. `order_id`,
+ * `store_id` and `created_by` are not accepted either: this door rewrites one
+ * column.
+ *
+ * FOUR CONDITIONS, each refusing something a looser rule would allow:
+ *
+ *   1. BOTH `Create Order Note` AND `Delete Order Note`, and no new permission
+ *      name. An edit IS a delete and a rewrite: it destroys the words that were
+ *      stored. `callerMayActInStore()` is `allowsAny`, so each permission is
+ *      required in its OWN call (a store owner short-circuits both). This matches
+ *      the policy's two-`isAbleTo` guard; a fourth `Edit Order Note` name would
+ *      exist in no merchant's seeded role and lock everyone out.
+ *   2. ONLY THE AUTHOR — the platform operator included. The operator keeps the
+ *      cross-store hatch for `create`/`delete` (`resolveOwnedStore` admits them),
+ *      but `order_notes` records no editor, so letting a non-author rewrite a
+ *      note would attribute somebody else's words to the person named beside it.
+ *      The operator is refused as a non-author, like anybody else; a note the
+ *      operator wrote themselves they may still correct.
+ *   3. A HUMAN TYPED IT. `created_by` is NULL for generated notes (event
+ *      descriptions), which are uneditable; the column is unfillable so an author
+ *      cannot be invented.
+ *   4. THE NOTE IS THIS STORE'S — the `resolveOwnedStore()` result scopes the
+ *      lookup, the whole tenancy control, and not-found and not-yours answer
+ *      alike so the door cannot probe which note ids exist in other stores.
+ *
+ * There is no status condition: unlike delivery data, correcting a typo in a note
+ * after dispatch misleads nobody (see the policy's own note). 403 for every
+ * denial, NEVER 401 — a 401 logs the shipped app out (`network.dart:285`).
+ */
+public function UpdateOrderNote(Request $request)
+{
+    $validator = \Validator::make($request->all(), [
+        'store_id' => 'required|integer',
+        'note_id'  => 'required|integer',
+        'note'     => 'required|string|max:5000',
+        // note_type is DELIBERATELY ABSENT -- ORD-005: only the text moves.
+    ]);
+
+    if ($validator->fails()) {
+        return $this->error([
+            'message' => $validator->errors()->first(),
+        ]);
+    }
+
+    // Store from the caller's OWN set, 403 (never 401) on denial -- the sibling
+    // AddOrderNote/DeleteOrderNote convention. resolveOwnedStore() scopes to
+    // created_by = creatorId() for everyone except a super admin.
+    $store = $this->resolveOwnedStore($request->store_id);
+
+    if (!$store) {
+        return $this->storeAccessDenied();
+    }
+
+    /*
+     * ORD-005 condition 1: BOTH grants, each its own allowsAny call. An edit is a
+     * delete AND a rewrite, so a holder of one alone must not gain the other in a
+     * single step. A store owner passes both via callerIsStoreOwner().
+     * ABOVE THE NOTE LOOKUP, so an unpermitted caller cannot probe note ids.
+     */
+    if (! $this->callerMayActInStore(['Create Order Note'], $store->id)
+        || ! $this->callerMayActInStore(['Delete Order Note'], $store->id)) {
+        return $this->storePermissionDenied();
+    }
+
+    // ORD-005 condition 4: scoped to the resolved store, the whole tenancy
+    // control (OrderNote is scoped, but the explicit predicate is reproduced for
+    // the same reason the web twin and the siblings carry it). Not-found and
+    // not-yours answer alike.
+    $note = OrderNote::query()
+        ->where('id', $request->note_id)
+        ->where('store_id', $store->id)
+        ->first();
+
+    if (!$note) {
+        return $this->error([
+            'message' => __('Order note not found!'),
+        ]);
+    }
+
+    /*
+     * ORD-005 conditions 2 and 3, reproduced from OrderNotePolicy::update():
+     *  - a generated note has no author (created_by NULL) and is uneditable;
+     *  - only the author may correct their own words -- the operator included,
+     *    who gets a cross-store hatch for create/delete but NOT to put words in a
+     *    merchant's mouth. storePermissionDenied() is 403, never 401.
+     */
+    if (empty($note->created_by) || (int) $note->created_by !== (int) \Auth::id()) {
+        return $this->storePermissionDenied();
+    }
+
+    $note->notes = trim((string) $request->note);
+    $note->save();
+
+    return $this->success([
+        'message' => __('Order note updated successfully.'),
+        'note' => [
+            'id' => $note->id,
+            'order_id' => $note->order_id,
+            'customer_id' => $note->customer_id,
+            'note' => $note->notes,
+            'note_type' => $note->note_type,
+            'status' => $note->status,
+            'created_at' => $note->created_at?->toISOString(),
+        ],
+    ]);
+}
+
+
 
 
 
