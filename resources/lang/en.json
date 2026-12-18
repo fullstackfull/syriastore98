@@ -6880,6 +6880,8 @@
     "That date is too far ahead to promise a shopper.": "That date is too far ahead to promise a shopper.",
     "That product no longer exists.": "That product no longer exists.",
     "Give a date as a real calendar day.": "Give a date as a real calendar day.",
+    "You do not have permission to change the backorder policy.": "You do not have permission to change the backorder policy.",
+    "Choose one of the backorder options.": "Choose one of the backorder options.",
     "Backorder policy": "Backorder policy",
     "What new products start with": "What new products start with",
     "The choice a new product begins with when nobody states one — on the web form, in the app, or over the API.": "The choice a new product begins with when nobody states one — on the web form, in the app, or over the API.",

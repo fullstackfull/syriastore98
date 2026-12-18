@@ -614,6 +614,16 @@
             "commented": false
         },
         {
+            "field": "backorderPolicyDefaultUrl",
+            "path": "/backorder-policy/default",
+            "commented": false
+        },
+        {
+            "field": "backorderPolicyPromiseUrl",
+            "path": "/backorder-policy/products/{product}/promise",
+            "commented": false
+        },
+        {
             "field": "priceListsUrl",
             "path": "/price-lists",
             "commented": false

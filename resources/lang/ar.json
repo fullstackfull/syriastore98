@@ -6829,6 +6829,8 @@
     "That date is too far ahead to promise a shopper.": "هذا التاريخ أبعد من أن تَعِد به مشترياً.",
     "That product no longer exists.": "هذا المنتج لم يعد موجوداً.",
     "Give a date as a real calendar day.": "أدخل تاريخاً يوماً حقيقياً في التقويم.",
+    "You do not have permission to change the backorder policy.": "ليس لديك إذن لتغيير سياسة الطلبات الخلفية.",
+    "Choose one of the backorder options.": "اختر أحد خيارات الطلبات الخلفية.",
     "Backorder policy": "سياسة الطلبات الخلفية",
     "What new products start with": "ما تبدأ به المنتجات الجديدة",
     "The choice a new product begins with when nobody states one — on the web form, in the app, or over the API.": "الخيار الذي يبدأ به المنتج الجديد حين لا يحدّده أحد — في نموذج الويب أو في التطبيق أو عبر الواجهة البرمجية.",

@@ -736,6 +736,60 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . 'that AGREED still writes a row, stating one position twice, because the table has no'
                 . 'direction and no quantity column (`D-15`) and the row answers *"when was this last counted"*.',
         ],
+        'backorder-policy/default' => [
+            'file' => 'tests/Feature/Commerce/BackorderPolicyApiWriteDoorTest.php',
+            'class' => \Tests\Feature\Commerce\BackorderPolicyApiWriteDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_edit_products_is_refused_and_writes_nothing',
+            'owner' => 'test_the_owning_merchant_sets_the_store_default',
+            'tenancy' => 'test_a_body_store_id_cannot_redirect_the_write',
+            'reason' => '2026-12-18. `INV-006`\'s WRITE half -- the store default door, the phone\'s twin of the'
+                . ' web `BackorderPolicyController::storeDefault`, gated by `Edit Products` where the READ beside'
+                . ' it (`backorder-policy`, in a census) asks only `Manage Products`: an employee who may LOOK at'
+                . ' the policy may not RAISE the store\'s floor, which no single route can express. The gate is'
+                . ' the shared `BackorderPolicyApiController::resolve()`, limb-for-limb the read door\'s own:'
+                . ' `instanceof User` first (so a shopper\'s or driver\'s token that passed `custom.auth` is'
+                . ' refused), then operator-first `isAbleTo($permission)` (because `permissions_as_gates => false`'
+                . ' makes `isAbleTo()` ALONE refuse the operator), then `AdminApiStore::forPrincipal()`, which'
+                . ' INTERSECTS the asked store with the principal\'s own -- so the store is from the PRINCIPAL and'
+                . ' never the request. It reuses `BackorderPromises::rememberDefault()` and invents no rule: the'
+                . ' default applies to products CREATED FROM HERE ON and touches no existing'
+                . ' `products.stock_order_status`, so it is not the live stock-rule change CLAUDE.md s2 reserves'
+                . ' to the owner. The verdict leg is an employee of the owning store holding no role, refused by'
+                . ' reason with BOTH the settings-row count and `defaultChoiceFor()` asserted afterwards so a'
+                . ' refusal that still wrote would be caught; the owner leg sets the default and reads it back'
+                . ' through the one authority; the tenancy leg names a FOREIGN `store_id` in the BODY and proves'
+                . ' the merchant\'s own store took the default while the named store stayed on its strict floor,'
+                . ' which is the whole control since `Setting` is in no `scoped_models` list. Beyond the three: an'
+                . ' invalid or absent choice is refused as `invalid_choice` and writes nothing, an operator naming'
+                . ' no store is `no_store`, an operator naming one is served, and a missing bearer token is the'
+                . ' one 401 `custom.auth` answers before the handler runs.',
+        ],
+        'backorder-policy/products/{product}/promise' => [
+            'file' => 'tests/Feature/Commerce/BackorderPolicyApiWriteDoorTest.php',
+            'class' => \Tests\Feature\Commerce\BackorderPolicyApiWriteDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_edit_products_is_refused_and_writes_nothing',
+            'owner' => 'test_a_date_is_promised_on_an_owned_product',
+            'tenancy' => 'test_a_foreign_product_is_refused_as_foreign',
+            'reason' => '2026-12-18. `INV-006`\'s second WRITE door -- the per-product promised-date, twin of the'
+                . ' web `BackorderPolicyController::promise`, sharing the `resolve()` gate and therefore the three'
+                . ' limbs with the default door above, and gated by the same `Edit Products`. THE PRODUCT ID IS'
+                . ' THE ROUTE PARAMETER, NEVER A BODY KEY: `Request::__get` reads `all()` ahead of route'
+                . ' parameters, so a posted `product` would authorise one row while the handler mutated another --'
+                . ' `promise()` takes it as a method argument and `BackorderPromises::rememberPromise()` re-checks'
+                . ' the product\'s own store (a foreign id refused AS foreign, an unknown one AS unknown) BEFORE'
+                . ' storing, which is possible only because `Product` is outside `scoped_models` so the lookup'
+                . ' reaches every tenant by design. A promised date is INFORMATION about an already-permitted'
+                . ' sale, never a permission: the two readers that decide whether a sale happens'
+                . ' (`ProductStockService::mustNotOversell()` and `PaymentController::assertStockAvailable()`) read'
+                . ' neither the list nor this document. The verdict leg is the owning store\'s unpermissioned'
+                . ' employee refused by reason; the owner leg promises a future date on an owned permissive'
+                . ' product and reads it back off `promisedDateFor()` AND the refreshed envelope; the tenancy leg'
+                . ' promises a date on ANOTHER store\'s product and proves the writer refused it `product_not_in'
+                . '_store` while that store\'s promise stayed null. Beyond the three: an empty date CLEARS a'
+                . ' promise (the screen\'s one control is a date input), an unknown id is `unknown_product`, a'
+                . ' past date `date_in_past`, one past the `HORIZON_DAYS` ceiling `date_too_far`, a malformed'
+                . ' calendar day `invalid_date`, and a body `product` key cannot redirect the route\'s own target.',
+        ],
         'orders/pick-list' => [
             'file' => 'tests/Feature/Commerce/Ord008PickListApiDoorTest.php',
             'class' => \Tests\Feature\Commerce\Ord008PickListApiDoorTest::class,

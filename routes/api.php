@@ -1184,15 +1184,16 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
         ->middleware(['custom.auth', 'AdminApiLog']);
 
     /*
-     * `INV-006` — THE STORE'S BACKORDER POLICY, FROM THE ADMIN APP. READ ONLY.
+     * `INV-006` — THE STORE'S BACKORDER POLICY, FROM THE ADMIN APP. A `Manage Products` READ AND
+     * TWO `Edit Products` WRITES.
      *
-     * The web twin is `BackorderPolicyController::index` (`routes/web.php` `GET backorder-policy`),
-     * gated by `Manage Products`. This mirrors it onto the SAME readers
+     * The read's web twin is `BackorderPolicyController::index` (`routes/web.php` `GET backorder-policy`),
+     * gated by `Manage Products`. It mirrors that onto the SAME readers
      * ({@see \App\Services\Commerce\BackorderPromises::defaultChoiceFor()} and `::promises()`): the
      * store's default backorder choice, the choice set, and the products that already permit a
-     * backorder with the date each is promised for. It WRITES NOTHING — the store default and the
-     * promised date stay with the web screen's own `Edit Products`-gated handlers — and it cannot
-     * change any product's permission. The store comes from the PRINCIPAL
+     * backorder with the date each is promised for. The READ itself WRITES NOTHING and cannot change
+     * any product's permission; the store default and promised date are set by the two POST doors
+     * below. The store comes from the PRINCIPAL
      * ({@see \App\Support\Api\AdminApiStore}), never the request; `Product` and `Setting` are in no
      * `scoped_models` list, so the explicit `store_id` on the products query and inside the readers is
      * the whole tenancy control. Every refusal is HTTP 200 + `status: 0` keyed on `data.outcome` —
@@ -1200,8 +1201,20 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
      * pair every sibling carries; `custom.auth` is NOT the gate (it admits a shopper's and a driver's
      * token), the controller's operator-first → `Manage Products` → store-predicate chain is.
      * `GET backorder-policy` shares neither method nor URI with any other admin route.
+     *
+     * The two POST doors beside it set the store default and promise/clear a product's date — the
+     * write twins of `BackorderPolicyController::storeDefault`/`::promise`, gated by `Edit Products`,
+     * reusing `BackorderPromises::rememberDefault`/`::rememberPromise`. Neither changes a product's
+     * oversell permission: the default applies to future products only, and a promise is a date, not a
+     * permission. The product id is a ROUTE parameter (`whereNumber`), never a body key — the writer
+     * re-checks its store. Store from the principal; never a 401.
      */
     Route::get('backorder-policy', [\App\Http\Controllers\Api\BackorderPolicyApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    Route::post('backorder-policy/default', [\App\Http\Controllers\Api\BackorderPolicyApiController::class, 'storeDefault'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    Route::post('backorder-policy/products/{product}/promise', [\App\Http\Controllers\Api\BackorderPolicyApiController::class, 'promise'])
+        ->whereNumber('product')
         ->middleware(['custom.auth', 'AdminApiLog']);
 
     /*

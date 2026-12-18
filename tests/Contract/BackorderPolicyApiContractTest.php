@@ -13,7 +13,7 @@ use Tests\Feature\Security\SecurityTestCase;
  * `INV-006` — THE SHAPE REPO B WILL PARSE FOR THE BACKORDER-POLICY SCREEN, FIELD BY FIELD.
  * =================================================================================================
  *
- * `GET api/admin/backorder-policy` is new, so nothing is installed against it yet — which is exactly
+ * The `backorder-policy` doors are new, so nothing is installed against them yet — which is exactly
  * when the contract is worth pinning. The admin app reads keys through helpers that do not throw on
  * a missing one, so a server-side rename yields a NULL, a ZERO or an empty list rather than an
  * error, and a merchant is shown a blank policy when a real one is waiting. This file holds the
@@ -26,9 +26,11 @@ use Tests\Feature\Security\SecurityTestCase;
  *      cannot drift from the server's vocabulary.
  *   3. **A PRODUCT ROW** — `id`, `name`, `stock_order_status`, `promised_date` (a `Y-m-d` string or
  *      null; a promise is NOT money, so no amount key rides with it).
- *   4. **A REFUSAL CARRIES `data.outcome` AND NEVER A 401.**
+ *   4. **A REFUSAL CARRIES `data.outcome` AND NEVER A 401** — on the read and on the two writes.
+ *   5. **A WRITE ANSWERS THE SAME ENVELOPE** with `outcome: saved`, so the app adopts the
+ *      authoritative state the gate read back rather than the value it posted.
  *
- * READ ONLY: no money travels on this door (a backorder policy is permissions and dates, not a
+ * No money travels on any of these doors (a backorder policy is permissions and dates, not a
  * figure), and `ApiResponser::success()`'s own `max_price => 0` is the only numeric on the raw
  * envelope — pinned as a constant so a future figure cannot slip in beside it.
  */
@@ -42,6 +44,7 @@ class BackorderPolicyApiContractTest extends SecurityTestCase
     private const PRODUCT_A = 501;
 
     private const URI = '/api/admin/backorder-policy';
+    private const DEFAULT_URI = '/api/admin/backorder-policy/default';
 
     /** The top-level keys under `data`. A rename of any one reddens this file. */
     private const DATA_KEYS = ['store_default', 'choices', 'products', 'page', 'per_page', 'total', 'last_page'];
@@ -143,6 +146,66 @@ class BackorderPolicyApiContractTest extends SecurityTestCase
         $this->assertNotSame(401, $response->status());
     }
 
+    public function test_a_default_write_answers_the_policy_envelope_with_outcome_saved(): void
+    {
+        $response = $this->bearer(User::find(self::MERCHANT_A))
+            ->postJson(self::DEFAULT_URI, ['choice' => BackorderPolicy::ALLOW]);
+
+        $response->assertOk();
+        $response->assertJsonPath('status', 1);
+        $this->assertSame('saved', $response->json('data.outcome'));
+        $this->assertIsString($response->json('data.message'));
+
+        foreach (self::DATA_KEYS as $key) {
+            $this->assertTrue(array_key_exists($key, $response->json('data')),
+                "a write envelope is missing `$key`, which the app reads back");
+        }
+        $this->assertSame(BackorderPolicy::ALLOW, $response->json('data.store_default'));
+    }
+
+    public function test_a_promise_write_answers_the_policy_envelope_with_outcome_saved(): void
+    {
+        $date = now()->addDays(40)->format('Y-m-d');
+
+        $response = $this->bearer(User::find(self::MERCHANT_A))->postJson(
+            '/api/admin/backorder-policy/products/' . self::PRODUCT_A . '/promise',
+            ['available_from' => $date]
+        );
+
+        $response->assertOk();
+        $response->assertJsonPath('status', 1);
+        $this->assertSame('saved', $response->json('data.outcome'));
+
+        $row = collect($response->json('data.products'))->firstWhere('id', self::PRODUCT_A);
+        $this->assertNotNull($row, 'the promised product must appear in the refreshed envelope');
+        $this->assertSame($date, $row['promised_date'], 'the new date did not travel back as Y-m-d');
+    }
+
+    public function test_a_write_refusal_carries_the_outcome_and_is_never_a_401(): void
+    {
+        $driver = \App\Models\DeliveryBoy::create([
+            'name' => 'Driver', 'email' => 'driver-w@example.test',
+            'password' => bcrypt('secret'), 'store_id' => self::STORE_A, 'created_by' => self::MERCHANT_A,
+        ]);
+
+        $response = $this->bearer($driver)->postJson(self::DEFAULT_URI, ['choice' => BackorderPolicy::ALLOW]);
+
+        $response->assertOk();
+        $response->assertJsonPath('status', 0);
+        $this->assertSame('not_authorised', $response->json('data.outcome'));
+        $this->assertNotSame(401, $response->status());
+    }
+
+    public function test_a_write_envelope_carries_no_money_beyond_the_frameworks_max_price(): void
+    {
+        $response = $this->bearer(User::find(self::MERCHANT_A))
+            ->postJson(self::DEFAULT_URI, ['choice' => BackorderPolicy::ALLOW]);
+
+        $response->assertOk();
+        $this->assertSame(0, $response->json('max_price'),
+            'a write envelope must carry no money beyond the framework max_price default');
+    }
+
     // =============================================================================================
 
     private function bearer(object $owner)
@@ -165,10 +228,15 @@ class BackorderPolicyApiContractTest extends SecurityTestCase
             'store_id' => null, 'created_by' => null, 'created_at' => now(), 'updated_at' => now(),
         ]);
         DB::table('permissions')->insert([
-            'id' => 4, 'name' => 'Manage Products', 'display_name' => 'Manage Products',
-            'created_at' => now(), 'updated_at' => now(),
+            ['id' => 4, 'name' => 'Manage Products', 'display_name' => 'Manage Products',
+                'created_at' => now(), 'updated_at' => now()],
+            ['id' => 5, 'name' => 'Edit Products', 'display_name' => 'Edit Products',
+                'created_at' => now(), 'updated_at' => now()],
         ]);
-        DB::table('permission_role')->insert(['permission_id' => 4, 'role_id' => 3]);
+        DB::table('permission_role')->insert([
+            ['permission_id' => 4, 'role_id' => 3],
+            ['permission_id' => 5, 'role_id' => 3],
+        ]);
         DB::table('role_user')->insert([
             'role_id' => 3, 'user_id' => self::MERCHANT_A, 'user_type' => User::class,
         ]);

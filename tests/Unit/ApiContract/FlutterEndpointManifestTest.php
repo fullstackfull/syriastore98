@@ -108,7 +108,7 @@ class FlutterEndpointManifestTest extends TestCase
     public function test_the_endpoint_count_is_the_measured_one(): void
     {
         $this->assertCount(
-            137,
+            139,
             $this->manifest()['endpoints'],
             /*
              * 92 -> 94 on 2026-11-27 [SUPPORT-002], and it was a REGENERATION rather than an
@@ -869,6 +869,31 @@ class FlutterEndpointManifestTest extends TestCase
              * web (no segment catalogue on the admin API), so a row created in-app is every-customer.
              * Pinned by repo A's `PriceListApiWriteDoorTest` and the `PriceListApiContractTest`
              * round-trip.
+             *
+             * 137 -> 139 on 2026-12-18 [`INV-006` WRITE, the backorder-policy write doors], and a
+             * REGENERATION rather than an edit:
+             * `php tests/Support/ApiContract/bin/generate-manifests.php --app-repo=<repo B>`
+             * against repo B on `claude/focused-shannon-23zfkl`.
+             *
+             * THE DELTA, TWO additions, both POSTs:
+             *     backorderPolicyDefaultUrl   /backorder-policy/default
+             *     backorderPolicyPromiseUrl   /backorder-policy/products/{product}/promise
+             *
+             * **AND `server-api-routes.json` MOVED WITH IT -- 259 -> 261 -- TWO new paths**: unlike the
+             * `PRICE-002` delta above (whose create POST shared an existing path), both backorder write
+             * doors are NEW paths, so the dedup server list moves by two. Repo A declared
+             * `POST backorder-policy/default` and `POST backorder-policy/products/{product}/promise`
+             * onto `Api\BackorderPolicyApiController::storeDefault`/`promise`, reusing the web twin's own
+             * `Edit Products`-gated `BackorderPromises::rememberDefault`/`rememberPromise` and its store +
+             * product-ownership checks; the client invents no rule. The WRITE half of the `INV-006`
+             * surface: the read door surfaced which products accept backorders and their promised dates;
+             * these two let the merchant raise the store default (future products only, no existing row
+             * touched) and promise or clear one product's restock date. `backorderPolicyPromiseUrl`
+             * carries a `{product}` PATH placeholder substituted inline with `.replaceFirst` in repo B's
+             * `backorder_policy_repository.dart` -- a PARAMETERISED endpoint whose placeholder rides the
+             * `fragments` list, not this count -- so a body `product` key could never redirect the write.
+             * NO money travels (a backorder is a permission and a date, not a figure). Pinned by repo A's
+             * `BackorderPolicyApiWriteDoorTest` and the `BackorderPolicyApiContractTest` round-trip.
              */
             'flutter-endpoints.json no longer holds the expected number of endpoints. That is not automatically '
             . 'wrong -- repo B may legitimately have added or removed one -- but it must be a '
@@ -889,7 +914,7 @@ class FlutterEndpointManifestTest extends TestCase
         $hash = hash('sha256', json_encode($actual, JSON_UNESCAPED_SLASHES));
 
         $this->assertSame(
-            '3f12d84e2bcb4b7013cc57b53cb55f672a743fd396154e4451c51dc0cbf4bf4f',
+            'e054514ecd1a4a6cd7724c0e6dc64fd1f622214924fa3fd5d6c8c4ad36adcdfd',
             $hash,
             "The committed field-to-path map has changed.\n\n"
             . "If you regenerated from repo B, this is expected: recompute the hash with\n"
