@@ -108,7 +108,7 @@ class FlutterEndpointManifestTest extends TestCase
     public function test_the_endpoint_count_is_the_measured_one(): void
     {
         $this->assertCount(
-            119,
+            120,
             $this->manifest()['endpoints'],
             /*
              * 92 -> 94 on 2026-11-27 [SUPPORT-002], and it was a REGENERATION rather than an
@@ -476,6 +476,29 @@ class FlutterEndpointManifestTest extends TestCase
              * `ContractChecker::resolve()` never sees -- the list/single envelopes, the money-IS-
              * present guarantee (an invoice is a statement, quoted as a two-place string) and the
              * never-401 refusal are pinned by `Saas001SubscriptionInvoicesApiContractTest` instead.
+             *
+             * 119 -> 120 on 2026-12-18 [`PRICE-006`], and a REGENERATION rather than an edit:
+             * `php tests/Support/ApiContract/bin/generate-manifests.php --app-repo=<repo B>`
+             * against repo B on `claude/admiring-goldberg-74e7u4`.
+             *
+             * THE DELTA, one addition, a GET:
+             *     priceExplanationUrl   /product-price-explanation   (explain how a price is calculated)
+             *
+             * **AND `server-api-routes.json` DID NOT MOVE -- it stayed at 242 -- WHICH IS THE WHOLE
+             * SHAPE OF THIS DELTA.** Every delta since `MKT-005` moved both counts because the route
+             * was new; this one moves only the client count, because repo A declared
+             * `GET api/admin/product-price-explanation` under `PRICE-006` ITSELF, with the note that
+             * no installed copy of the app called it yet. So the route already existed and this is a
+             * CLIENT closing a gap against an existing door -- the pair of counts says which, the
+             * same rule the `SUPPORT-002` and stock-hold deltas wrote down. The web panel has shown
+             * the price-explanation preview since `PRICE-006`; a merchant holding only repo B could
+             * not ask a product why it costs what it costs.
+             *
+             * NO NEW FRAGMENT: `id`, the optional `variant_id`/`qty` and `lang` all ride the query,
+             * built inline in repo B's `price_explanation_repository.dart`, so its `expectedFragments`
+             * does not move. The envelope -- `product`, `explanation` with its eleven documented keys,
+             * `notes`, the money that legitimately travels and the `reconciled` flag -- is pinned by
+             * `ProductPriceExplanationApiContractTest`, written before this client half.
              */
             'flutter-endpoints.json no longer holds the expected number of endpoints. That is not automatically '
             . 'wrong -- repo B may legitimately have added or removed one -- but it must be a '
@@ -496,7 +519,7 @@ class FlutterEndpointManifestTest extends TestCase
         $hash = hash('sha256', json_encode($actual, JSON_UNESCAPED_SLASHES));
 
         $this->assertSame(
-            '73dc3b5ffe82f41b79d174aeffc16ac552c2fdce2a4875312f266c19625905d9',
+            'a3a3c9261b94443afdc9824d4ec24e81547896174cbf6d04a114d5b47aa62882',
             $hash,
             "The committed field-to-path map has changed.\n\n"
             . "If you regenerated from repo B, this is expected: recompute the hash with\n"

@@ -597,6 +597,11 @@
             "field": "subscriptionInvoiceUrl",
             "path": "/subscription-invoice",
             "commented": false
+        },
+        {
+            "field": "priceExplanationUrl",
+            "path": "/product-price-explanation",
+            "commented": false
         }
     ],
     "fragments": [
