@@ -323,6 +323,29 @@ joins the reserved-stock ledger (INV-002) on the phone** — a merchant holding 
 the whole recorded/held/available picture a reorder decision needs, not just what is reserved; the
 stocktake and hold WRITE surfaces stay their own screens.
 
+**SHIP-ZONES(a) — shipping-zones configuration, now FULL-STACK** (this session, T07/T12): Laravel
+read door `78d7a2bcc` (`GET api/admin/shipping-zones`, `ShippingZoneApiController::index`, the
+admin-app twin of the web shipping-zone screen the WorkDo base has shown since launch; a paged
+`DB::table('shipping_zones')->where('store_id', …)->orderBy('id')`, each zone carrying its name, a
+resolved country/state region, the `method_names` list in CSV order and a `method_count`; method
+names confined through the store's OWN zone ids (`shipping_methods.zone_id IN (store's zone ids)`)
+not the nullable `shipping_methods.store_id`, so a foreign zone's method name cannot leak;
+`shipping_zones`/`shipping_methods` are unscoped so the explicit `where('store_id', …)` is the whole
+tenant control; three-limb authz operator-first / tenant-owner / seeded `Manage Shipping Zone`; store
+resolved from the principal, never request input; NO MONEY read or emitted (a zone is a name, a
+region and a list of method NAMES; no `cost` column touched); writes no zone row; 11-case Feature
+door test + 4-case Contract test + verdict-coverage census; server manifest 246→247;
+tenant-authz-reviewer CLEAN) + Flutter screen repo B `4fd07ae` (model/repository/controller/screen,
+`ShippingZonePage` fail-closed, `API.shippingZonesUrl`, new `Permissions.manageShippingZone`
+constant + settings tile, 9 en+ar keys, dark+RTL; contract 123→124, a11y breadth + screen-state
+censuses navigable 52→53; analyze clean; contract/a11y/screen-state/parser-handoff/translations/
+setting-gate suites 102 pass) + repo A manifest sync `844b43620` (flutter-endpoints.json 124→125 +
+FlutterEndpointManifestTest count+hash+changelog; server unchanged at 247 — it moved with the Laravel
+half; Contract suite 260 pass). **A merchant holding only the app can now read which zones and
+methods their store ships to**; the zone/method WRITE surfaces stay their `Manage Shipping Zone`-gated
+web handlers. Traceability: dated bullet on `P04-P8-03` (parity gap, moves none of the six defect
+rows' verdicts; no counted figure moves).
+
 **IMMEDIATE NEXT:** another T07 Phase-04 commerce residual with a shipped web surface but no admin-API
 door / Flutter screen (the RET/INV/PRICE pattern) — pick one not-yet-verified requirement from the
 Phase-04 traceability rows.
