@@ -108,11 +108,16 @@ class TaxRateApiDoorTest extends SecurityTestCase
         $this->assertSame('Syria', $standard['country'], 'the jurisdiction country name is resolved');
         $this->assertNull($standard['state']);
         $this->assertNull($standard['city']);
+        /* The raw ids beside the names, so the edit write door can round-trip the jurisdiction. */
+        $this->assertSame(101, $standard['country_id'], 'the raw country id travels for the edit round-trip');
+        $this->assertNull($standard['state_id']);
+        $this->assertNull($standard['city_id']);
 
         $reduced = $methods['Reduced'];
         $this->assertSame('7.5', $reduced['tax_rate']);
         $this->assertFalse($reduced['shipping_taxed'], 'a null enable_shipping reads false');
         $this->assertNull($reduced['country'], 'no jurisdiction reads null (applies everywhere)');
+        $this->assertNull($reduced['country_id'], 'a method with no jurisdiction carries a null country id');
 
         $exemptClass = $classes[$empty];
         $this->assertSame(0, $exemptClass['method_count'], 'a class with no methods lists an empty array');

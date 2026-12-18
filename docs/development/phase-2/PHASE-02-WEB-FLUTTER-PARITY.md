@@ -38,10 +38,18 @@ it is better than the web panel.
 
 ## 2. The shared API surface
 
-**119 endpoint fields** are declared in `lib/utils/base_api.dart` — **118 the app calls and 1
+**135 endpoint fields** are declared in `lib/utils/base_api.dart` — **134 the app calls and 1
 commented out** — all under `routes/api.php`'s single `Route::prefix('admin')->as('admin.')->group(...)`
 declaration. The storefront API (`api/{slug}/...`)
 is called by **no client in either repository**.
+
+**THIS READ "119 endpoint fields … 118 the app calls and 1" UNTIL 2026-12-18, AND IT HAD DRIFTED
+ACROSS SEVERAL READ-DOOR SLICES — the figure-keyed-document hazard CLAUDE.md §3 names.** The
+`FlutterParityDocumentIsNotStaleTest` reads the generated manifest and asserts this sentence against
+it, so the drift was always a red test, not a silent stale: the recent read doors (INV/PRICE/ORD/
+RET/CHAN/ANA-SUMMARY/TAX-RATES read, then the TAX-RATES method WRITE doors) each regenerated the
+manifest, and this sentence is reconciled to the measured 135/134/1 in the same commit as the last
+of them. Re-measure against the manifest rather than quoting this number; nothing else states it.
 
 **THIS READ "91 distinct endpoint paths … at `routes/api.php:133-387`" UNTIL 2026-12-13, AND BOTH
 HALVES WERE WRONG IN THE WAY CLAUDE.md §3 NAMES.** The count was four low — seven live constants

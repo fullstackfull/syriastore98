@@ -108,7 +108,7 @@ class FlutterEndpointManifestTest extends TestCase
     public function test_the_endpoint_count_is_the_measured_one(): void
     {
         $this->assertCount(
-            132,
+            135,
             $this->manifest()['endpoints'],
             /*
              * 92 -> 94 on 2026-11-27 [SUPPORT-002], and it was a REGENERATION rather than an
@@ -777,6 +777,36 @@ class FlutterEndpointManifestTest extends TestCase
              * `scoped_models` list, so an explicit `store_id` from the principal is the whole tenancy
              * control, and the gate is `Manage Tax` (the web twin's own, operator-first with a
              * tenant-owner limb). READ ONLY; every tax write stays on the web panel.
+             *
+             * 132 -> 135 on 2026-12-18 [`TAX-RATES`, the tax-method WRITE doors], and a REGENERATION
+             * rather than an edit:
+             * `php tests/Support/ApiContract/bin/generate-manifests.php --app-repo=<repo B>`
+             * against repo B on `claude/admiring-goldberg-74e7u4`.
+             *
+             * THE DELTA, three additions -- two POSTs and a DELETE:
+             *     addTaxMethodUrl      /addtaxmethod      POST
+             *     updateTaxMethodUrl   /updatetaxmethod   POST
+             *     deleteTaxMethodUrl   /deletetaxmethod   DELETE
+             *
+             * **AND `server-api-routes.json` MOVED WITH IT -- 254 -> 257 -- the same SHAPE as the
+             * read-door deltas above**: repo A declared all three server routes onto
+             * `DashboardController::AddTaxMethod` / `UpdateTaxMethod` / `DeleteTaxMethod` in the SAME
+             * change as the client callers, so both manifests move together. The WRITE half of the
+             * `TAX-RATES` surface: the read door surfaced the classes and their rates; these three let
+             * the merchant create, edit and delete a RATE (a tax method) in the app. The tax CLASSES
+             * themselves are still managed on the web.
+             *
+             * ONE NEW FRAGMENT (`taxMethodIdUrl`, `&tax_method_id=`), the DELETE's row selector, built
+             * inline in repo B's `tax_rate_repository.dart` beside the existing `storeIdUrl`; it rides
+             * the `fragments` list this count does not cover. **NO money travels** on any of the three:
+             * a rate is a percentage, and the POST bodies carry name, rate, priority, a shipping flag
+             * and the round-tripped jurisdiction ids, never a currency amount. The doors follow the
+             * admin-API WRITE convention: ownership via `resolveOwnedStore` (operator-first, else the
+             * caller's own tenant store, else refused HTTP 200 `{status:0}`), the `Manage Tax` /
+             * `Create|Edit|Delete Tax Method` permission via `callerMayActInStore`, the F263
+             * `tax_id`-through-the-caller's-store rule on create, and the AUD-4 jurisdiction rule;
+             * `UpdateTaxMethod` never reassigns `store_id`/`tax_id` (no row theft). Pinned by repo A's
+             * `AdminApiTaxMethodWritePermissionTest` and the `TaxRateApiContractTest` round-trip ids.
              */
             'flutter-endpoints.json no longer holds the expected number of endpoints. That is not automatically '
             . 'wrong -- repo B may legitimately have added or removed one -- but it must be a '
@@ -797,7 +827,7 @@ class FlutterEndpointManifestTest extends TestCase
         $hash = hash('sha256', json_encode($actual, JSON_UNESCAPED_SLASHES));
 
         $this->assertSame(
-            'c218fa39f243468b7e66cab7544d4ce01f75103aced88cb47650c1511e654585',
+            '6d0d2021110d52a5bff9fb0aa12f8d182686b62f7e9c701e3f564536ba8811b6',
             $hash,
             "The committed field-to-path map has changed.\n\n"
             . "If you regenerated from repo B, this is expected: recompute the hash with\n"

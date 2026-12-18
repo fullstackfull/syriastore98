@@ -45,7 +45,7 @@ class TaxRateApiContractTest extends SecurityTestCase
     private const CLASS_KEYS = ['id', 'name', 'method_count', 'methods'];
 
     /** The keys on one tax method (a rate). */
-    private const METHOD_KEYS = ['id', 'name', 'tax_rate', 'priority', 'shipping_taxed', 'country', 'state', 'city'];
+    private const METHOD_KEYS = ['id', 'name', 'tax_rate', 'priority', 'shipping_taxed', 'country', 'state', 'city', 'country_id', 'state_id', 'city_id'];
 
     protected function setUp(): void
     {
@@ -111,6 +111,13 @@ class TaxRateApiContractTest extends SecurityTestCase
         $this->assertSame('Syria', $method['country']);
         $this->assertNull($method['state']);
         $this->assertNull($method['city']);
+
+        /* AND THE RAW IDS beside the names, so the edit write door (TAX-RATES(b)) can round-trip the
+           jurisdiction rather than resetting a regional rate to "everywhere". An id is an int or
+           null, never a money figure. */
+        $this->assertSame(self::COUNTRY_A, $method['country_id']);
+        $this->assertNull($method['state_id']);
+        $this->assertNull($method['city_id']);
     }
 
     public function test_the_raw_envelope_carries_no_money(): void

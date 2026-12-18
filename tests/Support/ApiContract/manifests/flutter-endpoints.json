@@ -662,6 +662,21 @@
             "field": "taxRatesUrl",
             "path": "/tax-rates",
             "commented": false
+        },
+        {
+            "field": "addTaxMethodUrl",
+            "path": "/addtaxmethod",
+            "commented": false
+        },
+        {
+            "field": "updateTaxMethodUrl",
+            "path": "/updatetaxmethod",
+            "commented": false
+        },
+        {
+            "field": "deleteTaxMethodUrl",
+            "path": "/deletetaxmethod",
+            "commented": false
         }
     ],
     "fragments": [
@@ -683,6 +698,7 @@
         "deliveryBoyIdUrl",
         "langUrl",
         "andSurfaceUrl",
-        "andOrdersUrl"
+        "andOrdersUrl",
+        "taxMethodIdUrl"
     ]
 }

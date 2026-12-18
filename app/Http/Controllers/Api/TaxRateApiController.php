@@ -182,6 +182,15 @@ class TaxRateApiController extends Controller
                 'country' => $countryId === null ? null : ($countryNames[$countryId] ?? null),
                 'state' => $stateId === null ? null : ($stateNames[$stateId] ?? null),
                 'city' => $cityId === null ? null : ($cityNames[$cityId] ?? null),
+                /* THE RAW JURISDICTION IDS, null = everywhere. The NAMES above are for display; these
+                   are what the edit WRITE door (TAX-RATES(b) UpdateTaxMethod) must round-trip, because
+                   that handler writes `country_id = $request->country_id ?: null` — so an edit form
+                   that re-saved without them would silently reset a regional rate to "everywhere", a
+                   money-path data loss. No store_id is carried (these are global reference ids), and
+                   no money travels (an id is not a currency amount). */
+                'country_id' => $countryId,
+                'state_id' => $stateId,
+                'city_id' => $cityId,
             ];
         }
 
