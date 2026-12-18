@@ -454,6 +454,16 @@
             "commented": false
         },
         {
+            "field": "getCountriesUrl",
+            "path": "/countries",
+            "commented": false
+        },
+        {
+            "field": "getCitiesUrl",
+            "path": "/getCitiesByState",
+            "commented": false
+        },
+        {
             "field": "updateCustomerUrl",
             "path": "/update-customer",
             "commented": false
@@ -720,6 +730,7 @@
         "pageUrl",
         "andPageUrl",
         "customerIdUrl",
+        "countryQueryUrl",
         "deliveryBoyIdUrl",
         "langUrl",
         "andSurfaceUrl",

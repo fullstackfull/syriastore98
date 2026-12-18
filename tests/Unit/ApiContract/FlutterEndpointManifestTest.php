@@ -108,7 +108,7 @@ class FlutterEndpointManifestTest extends TestCase
     public function test_the_endpoint_count_is_the_measured_one(): void
     {
         $this->assertCount(
-            140,
+            142,
             $this->manifest()['endpoints'],
             /*
              * 92 -> 94 on 2026-11-27 [SUPPORT-002], and it was a REGENERATION rather than an
@@ -910,6 +910,33 @@ class FlutterEndpointManifestTest extends TestCase
              * endpoint, not a parameterised one, and `fragments` does not move. NO money travels (a note is
              * free text). Pinned by repo A's `OrderNoteAuthorizationTest` (API edit cases), the Census4
              * behavioural case, and the repo B `order_note_update_write_test`.
+             *
+             * 140 -> 142 on 2026-12-18 [`TAX-RATES(b)`, the Flutter tax-rate region picker], and a
+             * REGENERATION rather than an edit:
+             * `php tests/Support/ApiContract/bin/generate-manifests.php --app-repo=<repo B>`
+             * against repo B on `claude/focused-shannon-23zfkl`.
+             *
+             * THE DELTA, TWO additions, both GETs:
+             *     getCountriesUrl   /countries
+             *     getCitiesUrl      /getCitiesByState
+             *
+             * **AND `server-api-routes.json` DID NOT MOVE -- it stayed at 262 -- WHICH IS THE WHOLE
+             * SHAPE OF THIS DELTA**, the same as the `PRICE-006`/`INV-006` client-catch-up deltas
+             * above: the three geo READ doors (`/countries`, `/getStatesByCountry`,
+             * `/getCitiesByState`) already existed on `api/admin` and already validated AUD-4, so this
+             * is a CLIENT closing a gap against existing doors, not a new surface. `getStatesByCountry`
+             * was already in the manifest (the customer address flow calls it); the two added here are
+             * the countries list and the cities-by-country list the tax-method FORM now needs. Before
+             * this slice a merchant could create a tax RATE in-app (the `TAX-RATES` write doors above)
+             * but could not choose WHERE it applies -- the jurisdiction was web-only.
+             *
+             * ONE NEW FRAGMENT (`countryQueryUrl`, `?country_id=`), the states/cities selector, built
+             * inline in repo B's `geo_repository.dart`; it rides the `fragments` list this count does
+             * not cover (20 -> 21). NO money travels: a region is an id and a name. The form rounds no
+             * figure and the server re-checks AUD-4 (state needs country, city needs state) and F263
+             * store ownership regardless of what the client sends. Pinned by repo B's
+             * `endpoint_contract_test` (139 -> 141 / 20 -> 21), `client-endpoints.json`, the orphan-
+             * constant call-site census, and `tax_rate_region_picker_test` + `geo_region_test`.
              */
             'flutter-endpoints.json no longer holds the expected number of endpoints. That is not automatically '
             . 'wrong -- repo B may legitimately have added or removed one -- but it must be a '
@@ -930,7 +957,7 @@ class FlutterEndpointManifestTest extends TestCase
         $hash = hash('sha256', json_encode($actual, JSON_UNESCAPED_SLASHES));
 
         $this->assertSame(
-            '05e03e16100451c901ef82906494d61c4eb73e8b1653a42f65e11fabb9952223',
+            'fe3334e51b7efea0c985535ffb93a6bfbf5905c6141b1a75a27f134e02fe115f',
             $hash,
             "The committed field-to-path map has changed.\n\n"
             . "If you regenerated from repo B, this is expected: recompute the hash with\n"
