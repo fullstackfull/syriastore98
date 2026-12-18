@@ -416,6 +416,10 @@ Route::post(
     Route::post('addtax', [DashboardController::class, 'AddTax'])->middleware(['custom.auth','AdminApiLog']);
     Route::post('updatetax', [DashboardController::class, 'UpdateTax'])->middleware(['custom.auth','AdminApiLog']);
     Route::delete('deletetax', [DashboardController::class, 'DeleteTax'])->middleware(['custom.auth','AdminApiLog']);
+    // TAX-RATES(b) — the tax-METHOD (rate) writers, the WRITE twin of the web TaxMethodController.
+    Route::post('addtaxmethod', [DashboardController::class, 'AddTaxMethod'])->middleware(['custom.auth','AdminApiLog']);
+    Route::post('updatetaxmethod', [DashboardController::class, 'UpdateTaxMethod'])->middleware(['custom.auth','AdminApiLog']);
+    Route::delete('deletetaxmethod', [DashboardController::class, 'DeleteTaxMethod'])->middleware(['custom.auth','AdminApiLog']);
     
     Route::post('addvariant', [DashboardController::class, 'AddVariant'])->middleware(['custom.auth','AdminApiLog']);
     Route::post('updatevariant', [DashboardController::class, 'UpdateVariant'])->middleware(['custom.auth','AdminApiLog']);

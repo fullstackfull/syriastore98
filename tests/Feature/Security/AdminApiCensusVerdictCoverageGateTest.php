@@ -876,6 +876,69 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . '403. The only write is `ReturnInspection::record()`; it invents no stock or refund '
                 . 'semantics. Never a 401 on any path.',
         ],
+        /*
+         * TAX-RATES(b) -- the three tax-METHOD (rate) WRITE doors, declared 2026-12-18, the WRITE
+         * twin of the web `TaxMethodController` and the write half of the TAX-RATES(a) read door.
+         * One door test carries all three; the three entries differ only in the positive-control
+         * method each names, because the gate, the tenancy control and the refusal shape are one.
+         */
+        'addtaxmethod' => [
+            'file' => 'tests/Feature/Security/AdminApiTaxMethodWritePermissionTest.php',
+            'class' => \Tests\Feature\Security\AdminApiTaxMethodWritePermissionTest::class,
+            'verdict' => 'test_a_staff_member_without_a_tax_method_permission_cannot_mint_a_rate',
+            'owner' => 'test_the_store_owner_mints_a_rate',
+            'tenancy' => 'test_a_foreign_tax_id_cannot_be_targeted_on_create',
+            'reason' => '2026-12-18. `TAX-RATES(b)` CREATE -- mint a tax rate from the phone, the WRITE '
+                . 'twin of `TaxMethodController::store()` on the admin-API write convention '
+                . '(`resolveOwnedStore` then `callerMayActInStore`, never a 401). A TAX RATE IS A '
+                . 'MONEY INPUT -- `TaxMethod::tax_rate` feeds `Cart::getProductTaxAmount()` -- so this '
+                . 'reproduces the web writer\'s F263 controls: the store is resolved through the '
+                . 'CALLER and the `tax_id` is resolved THROUGH that store before assignment, so a '
+                . 'foreign class cannot be targeted (the verdict\'s own tenancy leg mints nothing '
+                . 'against another tenant\'s class), and AUD-4 jurisdiction (a city needs a state) is '
+                . 'refused before the write. The verdict leg is an unpermissioned staff member of the '
+                . 'owning store refused 403 with no row minted; the owner leg mints a rate and the '
+                . 'row is counted present, so the gate is not short-circuiting the handler. '
+                . '`TaxMethod` is `Cachable` and in no `scoped_models` list, so every read here is '
+                . 'the query builder, not Eloquent. Never a 401.',
+        ],
+        'updatetaxmethod' => [
+            'file' => 'tests/Feature/Security/AdminApiTaxMethodWritePermissionTest.php',
+            'class' => \Tests\Feature\Security\AdminApiTaxMethodWritePermissionTest::class,
+            'verdict' => 'test_a_staff_member_without_a_tax_method_permission_cannot_change_a_rate',
+            'owner' => 'test_the_store_owner_changes_a_rate',
+            'tenancy' => 'test_another_tenants_member_is_refused_and_changes_no_rate',
+            'reason' => '2026-12-18. `TAX-RATES(b)` UPDATE -- change a tax rate, the WRITE twin of '
+                . '`TaxMethodController::update()`. The row is found BY this store\'s id '
+                . '(`where(store_id)`), so `store_id` and `tax_id` are never reassigned -- the line '
+                . 'that was the F258/F263 row theft is simply absent. The verdict leg is an '
+                . 'unpermissioned staff member refused 403 with the rate AND the name unchanged (a '
+                . 'status-only assertion could not tell admitted from refused, since '
+                . '`ApiResponser::error()` is HTTP 200 `{status:0}`); the owner leg changes the rate '
+                . 'and reads the new value from `tax_methods` itself; the tenancy leg is another '
+                . 'tenant\'s member holding `Edit Tax Method` in their OWN store, answered a success '
+                . 'envelope (`status:0`) for THIS store\'s rate and changing none of it. The operator '
+                . 'is admitted here as on the tax-class sibling -- a recorded pending-owner divergence '
+                . 'from the web, not a side effect. Never a 401.',
+        ],
+        'deletetaxmethod' => [
+            'file' => 'tests/Feature/Security/AdminApiTaxMethodWritePermissionTest.php',
+            'class' => \Tests\Feature\Security\AdminApiTaxMethodWritePermissionTest::class,
+            'verdict' => 'test_a_staff_member_without_a_tax_method_permission_cannot_delete_a_rate',
+            'owner' => 'test_the_store_owner_deletes_a_rate',
+            'tenancy' => 'test_another_tenants_member_is_refused_and_changes_no_rate',
+            'reason' => '2026-12-18. `TAX-RATES(b)` DELETE -- remove a tax rate, the WRITE twin of '
+                . '`TaxMethodController::destroy()`. Store-scoped lookup first, so a foreign or absent '
+                . 'id resolves to null and refuses with the same message (not an existence oracle). '
+                . 'The verdict leg is an unpermissioned staff member refused 403 with the row still '
+                . 'present; the owner leg deletes the rate and the row is gone from `tax_methods`; the '
+                . 'tenancy leg (shared with UPDATE, because one cross-tenant member drives both write '
+                . 'URIs) is another tenant\'s member holding `Delete Tax Method` in their OWN store, '
+                . 'answered a `status:0` envelope for THIS store\'s rate and deleting none of it. '
+                . 'Unlike the tax CLASS delete there is no cascade below this row -- a `tax_method` is '
+                . 'a leaf -- so the money at stake is the single rate, not a class\'s worth. Never a '
+                . '401.',
+        ],
         'order-status-report' => [
             'file' => 'tests/Feature/Commerce/OrderStatusAnalyticsApiDoorTest.php',
             'class' => \Tests\Feature\Commerce\OrderStatusAnalyticsApiDoorTest::class,

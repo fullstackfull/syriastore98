@@ -3822,6 +3822,190 @@ public function UpdateCoupon(Request $request)
         }
     }
 
+    /**
+     * TAX-RATES(b) — THE ADMIN-API WRITERS FOR A TAX METHOD (a rate), the WRITE twin of the web
+     * `TaxMethodController::store/update/destroy`.
+     * =============================================================================================
+     *
+     * The admin app could READ a store's tax classes and their rates (`TaxRateApiController`,
+     * TAX-RATES(a)) and could create/rename/delete the CLASSES (`AddTax`/`UpdateTax`/`DeleteTax`
+     * above), but it had no way to add, edit or remove the RATES themselves — a merchant on a phone
+     * saw "VAT charges 15%" and could not change it. These three doors close that, reusing the web
+     * controller's own business rules verbatim rather than a second engine.
+     *
+     * A TAX RATE IS A MONEY INPUT. `TaxMethod::tax_rate` feeds the cart's tax calculation
+     * (`Cart::getProductTaxAmount()` → `Product::ProductPrice()`), so these writers reproduce the
+     * web controller's F263 controls exactly, because each one closed a measured cross-tenant
+     * money defect:
+     *
+     *   - TENANCY: `TaxMethod` registers no `StoreScope` and is absent from `scoped_models`, so a
+     *     bare id reaches every tenant. The store is resolved through the CALLER first
+     *     (`resolveOwnedStore`, which validates ownership — never a raw request store_id), and both
+     *     the group lookup (create) and the row lookup (update/delete) carry
+     *     `where('store_id', $store->id)`, so a foreign id resolves to null and refuses.
+     *   - `tax_id` THROUGH THE STORE (create): the group is found by the caller's own store before
+     *     it is assigned, so a `tax_id` naming another tenant's class cannot be written — the F263
+     *     "create that was a cross-tenant write" is closed here the same way the web writer closes
+     *     it.
+     *   - `store_id`/`tax_id` ARE NEVER REASSIGNED ON UPDATE: the row is found BY this store's id,
+     *     so writing them back is at best a no-op and at worst the F258/F263 row theft.
+     *   - JURISDICTION: a state needs a country and a city needs a state, or the row is charged to
+     *     nobody (AUD-4). Same `?: null` reads as the web writer, so "empty" means the same thing.
+     *
+     * AUTHORIZATION mirrors the sibling tax-class doors (`callerMayActInStore`, operator-or
+     * store-scoped permission), not a 401: `ApiResponser::error()` is HTTP 200 `{status:0}` for a
+     * not-found/validation refusal, and `storePermissionDenied()` is a 403 for a permission refusal
+     * (never 401 — the shipped app force-logs-out on 401). The seeded names are the web
+     * controller's own `Create/Edit/Delete Tax Method`.
+     */
+    public function AddTaxMethod(Request $request)
+    {
+        $store = $this->resolveOwnedStore($request->store_id);
+        if (empty($store)) {
+            return $this->error(['message' => __('Store not found!')]);
+        }
+
+        if (! $this->callerMayActInStore(['Create Tax Method', 'Manage Tax'], $store->id)) {
+            return $this->storePermissionDenied();
+        }
+
+        $validator = \Validator::make(
+            $request->all(),
+            [
+                'tax_id' => 'required',
+                'name' => 'required',
+                'tax_rate' => 'required',
+            ]
+        );
+
+        if ($validator->fails()) {
+            return $this->error(['message' => $validator->getMessageBag()->first()]);
+        }
+
+        if ($message = $this->taxMethodJurisdictionError($request)) {
+            return $this->error(['message' => $message]);
+        }
+
+        // `tax_id` RESOLVED THROUGH THE CALLER'S STORE — the F263 create-injection control. Only a
+        // class this store owns can be written, so a foreign `tax_id` refuses here.
+        $group = Tax::where('store_id', $store->id)->find($request->tax_id);
+
+        if ($group === null) {
+            return $this->error(['message' => __('Tax data not found.')]);
+        }
+
+        $taxmethod = new \App\Models\TaxMethod();
+        $taxmethod->name = $request->name;
+        $taxmethod->tax_rate = $request->tax_rate;
+        $taxmethod->tax_id = $group->id;
+        $taxmethod->country_id = $request->country_id ?: null;
+        $taxmethod->state_id = $request->state_id ?: null;
+        $taxmethod->city_id = $request->city_id ?: null;
+        $taxmethod->priority = $request->priority;
+        $taxmethod->enable_shipping = $request->enable_shipping;
+        $taxmethod->store_id = $store->id;
+        $taxmethod->save();
+
+        return $this->success(['message' => __('Tax-method successfully created.')]);
+    }
+
+    public function UpdateTaxMethod(Request $request)
+    {
+        $store = $this->resolveOwnedStore($request->store_id);
+        if (empty($store)) {
+            return $this->error(['message' => __('Store not found!')]);
+        }
+
+        if (! $this->callerMayActInStore(['Edit Tax Method', 'Manage Tax'], $store->id)) {
+            return $this->storePermissionDenied();
+        }
+
+        $validator = \Validator::make(
+            $request->all(),
+            [
+                'tax_method_id' => 'required',
+                'name' => 'required',
+                'tax_rate' => 'required',
+            ]
+        );
+
+        if ($validator->fails()) {
+            return $this->error(['message' => $validator->getMessageBag()->first()]);
+        }
+
+        if ($message = $this->taxMethodJurisdictionError($request)) {
+            return $this->error(['message' => $message]);
+        }
+
+        // SCOPED BY THIS STORE'S ID — a foreign or absent id resolves to null and refuses with the
+        // same message, so it is not an existence oracle.
+        $taxmethod = \App\Models\TaxMethod::where('store_id', $store->id)->find($request->tax_method_id);
+
+        if ($taxmethod === null) {
+            return $this->error(['message' => __('Tax-method not found.')]);
+        }
+
+        $taxmethod->name = $request->name;
+        $taxmethod->tax_rate = $request->tax_rate;
+        $taxmethod->country_id = $request->country_id ?: null;
+        $taxmethod->state_id = $request->state_id ?: null;
+        $taxmethod->city_id = $request->city_id ?: null;
+        $taxmethod->priority = $request->priority;
+        $taxmethod->enable_shipping = $request->enable_shipping;
+        // `store_id` and `tax_id` are NOT reassigned — the row is found by this store, so writing
+        // them back is the F258/F263 row theft the web writer also refuses to perform.
+        $taxmethod->save();
+
+        return $this->success(['message' => __('Tax-method successfully updated.')]);
+    }
+
+    public function DeleteTaxMethod(Request $request)
+    {
+        $store = $this->resolveOwnedStore($request->store_id);
+        if (empty($store)) {
+            return $this->error(['message' => __('Store not found!')]);
+        }
+
+        if (! $this->callerMayActInStore(['Delete Tax Method', 'Manage Tax'], $store->id)) {
+            return $this->storePermissionDenied();
+        }
+
+        $validator = \Validator::make($request->all(), ['tax_method_id' => 'required']);
+
+        if ($validator->fails()) {
+            return $this->error(['message' => $validator->getMessageBag()->first()]);
+        }
+
+        $taxmethod = \App\Models\TaxMethod::where('store_id', $store->id)->find($request->tax_method_id);
+
+        if ($taxmethod === null) {
+            return $this->error(['message' => __('Tax-method not found.')]);
+        }
+
+        $taxmethod->delete();
+
+        return $this->success(['message' => __('Tax-method delete successfully.')]);
+    }
+
+    /**
+     * A state needs a country and a city needs a state, or the row matches no shopper and is charged
+     * to nobody (AUD-4). The web `TaxMethodController::jurisdictionRefusal()`'s rule, verbatim,
+     * reusing the same `?: null` reads so the `0` placeholder and an empty string both count as
+     * unset. Returns the error message, or null when the jurisdiction is well-formed.
+     */
+    private function taxMethodJurisdictionError(Request $request): ?string
+    {
+        $country = $request->country_id ?: null;
+        $state = $request->state_id ?: null;
+        $city = $request->city_id ?: null;
+
+        if (($state && ! $country) || ($city && ! $state)) {
+            return __('Choose a country before a state, and a state before a city.');
+        }
+
+        return null;
+    }
+
     public function AddVariant(Request $request)
     {
         $store = $this->resolveOwnedStore($request->store_id);
