@@ -108,7 +108,7 @@ class FlutterEndpointManifestTest extends TestCase
     public function test_the_endpoint_count_is_the_measured_one(): void
     {
         $this->assertCount(
-            124,
+            125,
             $this->manifest()['endpoints'],
             /*
              * 92 -> 94 on 2026-11-27 [SUPPORT-002], and it was a REGENERATION rather than an
@@ -589,6 +589,29 @@ class FlutterEndpointManifestTest extends TestCase
              * and the `max_price` constant -- plus the `INV-009` clamp (a negative recorded reads as
              * zero available) and the no-steering guarantee (no store id is sent) are pinned by
              * `InventoryApiContractTest`, written before this half.
+             *
+             * 124 -> 125 on 2026-12-18 [`SHIP-ZONES(a)`], and a REGENERATION rather than an edit:
+             * `php tests/Support/ApiContract/bin/generate-manifests.php --app-repo=<repo B>`
+             * against repo B on `claude/admiring-goldberg-74e7u4`.
+             *
+             * THE DELTA, one addition, a GET:
+             *     shippingZonesUrl   /shipping-zones   (the store's shipping zones + method names)
+             *
+             * **AND `server-api-routes.json` MOVED WITH IT -- 246 -> 247 -- the same SHAPE as
+             * `INV-009(a)` above**: repo A declared the new server route `GET api/admin/shipping-zones`
+             * (`SHIP-ZONES(a)`) in the SAME change as the client caller, so both manifests move
+             * together. A new DOOR, not a client catching up to an existing one. The web panel has
+             * configured shipping zones since the WorkDo base; a merchant holding only repo B had no
+             * way to read which zones and methods their store ships to.
+             *
+             * NO NEW FRAGMENT: `per_page`, `page` and `lang` all ride the query, built inline in repo
+             * B's `shipping_zone_repository.dart`, so its `expectedFragments` does not move. The
+             * envelope -- `shipping_zones` rows each carrying a zone name, a resolved country/state
+             * region, the `method_names` list in CSV order, a `method_count`, the page window and the
+             * `max_price` constant -- plus the NO-MONEY guarantee (a zone is a name, a region and a
+             * list of method NAMES; no `cost` key travels) and the no-steering guarantee (no store id
+             * is sent, method names confined through the store's own zone ids) are pinned by
+             * `ShippingZoneApiContractTest`, written before this half.
              */
             'flutter-endpoints.json no longer holds the expected number of endpoints. That is not automatically '
             . 'wrong -- repo B may legitimately have added or removed one -- but it must be a '
@@ -609,7 +632,7 @@ class FlutterEndpointManifestTest extends TestCase
         $hash = hash('sha256', json_encode($actual, JSON_UNESCAPED_SLASHES));
 
         $this->assertSame(
-            '86e49f652b44dc97780daa30c43c470f8d3a34c3d969e4ceb7cb5d1a3eccac05',
+            '48eac2f28bd32c134bb7b832271efdce3da52ef53aa1990e38be90974eff8635',
             $hash,
             "The committed field-to-path map has changed.\n\n"
             . "If you regenerated from repo B, this is expected: recompute the hash with\n"

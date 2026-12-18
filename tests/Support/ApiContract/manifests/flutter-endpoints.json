@@ -622,6 +622,11 @@
             "field": "inventoryUrl",
             "path": "/inventory",
             "commented": false
+        },
+        {
+            "field": "shippingZonesUrl",
+            "path": "/shipping-zones",
+            "commented": false
         }
     ],
     "fragments": [
