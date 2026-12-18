@@ -108,7 +108,7 @@ class FlutterEndpointManifestTest extends TestCase
     public function test_the_endpoint_count_is_the_measured_one(): void
     {
         $this->assertCount(
-            129,
+            130,
             $this->manifest()['endpoints'],
             /*
              * 92 -> 94 on 2026-11-27 [SUPPORT-002], and it was a REGENERATION rather than an
@@ -701,6 +701,29 @@ class FlutterEndpointManifestTest extends TestCase
              * `Ret02ReturnPolicyApiContractTest`. NO money travels (a window is a number of days and a
              * policy), and the permission gate is STORE-UNAWARE (faithful parity with the web twin's
              * own gate).
+             *
+             * 129 -> 130 on 2026-12-18 [`CHAN-001`], and a REGENERATION rather than an edit:
+             * `php tests/Support/ApiContract/bin/generate-manifests.php --app-repo=<repo B>`
+             * against repo B on `claude/admiring-goldberg-74e7u4`.
+             *
+             * THE DELTA, one addition, a GET:
+             *     salesChannelsUrl   /sales-channels   (the store's sales channels, READ ONLY)
+             *
+             * **AND `server-api-routes.json` MOVED WITH IT -- 251 -> 252 -- the same SHAPE as the ones
+             * above**: repo A declared the new server route `GET api/admin/sales-channels` (`CHAN-001`)
+             * in the SAME change as the client caller, so both manifests move together. A new DOOR, the
+             * Flutter READ twin of the web `MerchantChannelController::index` screen, onto the SAME
+             * channel services through `MerchantChannelAccess`; a merchant holding only repo B could not
+             * see which channels were in step or failing, or the external orders claimed.
+             *
+             * NO NEW FRAGMENT: only `lang` rides the query, built inline in repo B's
+             * `sales_channel_repository.dart`, so `expectedFragments` does not move. The envelope -- a
+             * `channels` list (id/code/name/is_enabled/is_ready/catalogue_authority/default_publication/
+             * rule_count and a `sync` tally {synced,failed,refused}), an `imports` list projected to the
+             * web table's five columns, the server's `authorities`/`publication_states`/`sync_states`
+             * vocabularies, `available`/`sync_available`, plus `store_id`/`locale` -- is pinned by
+             * `Chan001SalesChannelApiContractTest`. NO money travels, and the permission gate is
+             * STORE-UNAWARE (faithful parity with the web twin's own `MerchantChannelAccess` gate).
              */
             'flutter-endpoints.json no longer holds the expected number of endpoints. That is not automatically '
             . 'wrong -- repo B may legitimately have added or removed one -- but it must be a '
@@ -721,7 +744,7 @@ class FlutterEndpointManifestTest extends TestCase
         $hash = hash('sha256', json_encode($actual, JSON_UNESCAPED_SLASHES));
 
         $this->assertSame(
-            '84a3e40c2bf1c0ac4e9205f61acf08940172282387ac695a48b307320fedce48',
+            '620e8301de19f3c5e6c090f6756f32c5086da014fcda262492994a69d110cd2b',
             $hash,
             "The committed field-to-path map has changed.\n\n"
             . "If you regenerated from repo B, this is expected: recompute the hash with\n"

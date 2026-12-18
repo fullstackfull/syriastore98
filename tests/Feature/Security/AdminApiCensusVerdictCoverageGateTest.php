@@ -1378,6 +1378,46 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . '`max_price => 0` so a figure cannot slip in. READ ONLY; the door writes no setting '
                 . 'and every refusal is `status: 0` at HTTP 200 and anything but 401.',
         ],
+        'sales-channels' => [
+            'file' => 'tests/Feature/Commerce/SalesChannelApiDoorTest.php',
+            'class' => \Tests\Feature\Commerce\SalesChannelApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_products_is_refused',
+            'owner' => 'test_the_owning_merchant_reads_its_channels',
+            'tenancy' => 'test_a_foreign_stores_channels_never_appear',
+            'reason' => '2026-12-18. `CHAN-001` -- the sales-channel list READ on a phone, the '
+                . 'admin-API twin of the web channel screen (`MerchantChannelController::index`). '
+                . 'Every channel this store registered, its two switches, the catalogue authority, '
+                . 'the default publication, the product-rule count and the per-channel sync tally '
+                . '(in step / failed / held back), plus the ledger of external orders claimed. It '
+                . 'reads the SAME services the web screen renders -- `App\\Support\\Channels\\'
+                . 'ChannelCatalogue`, `ChannelSyncLedger` and `ExternalOrderImport` -- and the '
+                . 'authorization is `App\\Support\\Channels\\MerchantChannelAccess` called WHOLE '
+                . '(`refusalFor()` then `storeIdFor()`), not reproduced: that service answers the '
+                . 'panel-principal question first (a `Customer` has no `isAbleTo()`), the '
+                . 'operator-first permission question second (`Manage Products`, store-UNAWARE, '
+                . 'exactly as the web screen gates), and resolves the store from the PRINCIPAL\'s '
+                . '`current_store` within their owned set -- never from request input, so this door '
+                . 'takes NO `?store_id` (the web twin does not). Its three refusal reasons map onto '
+                . 'this API\'s outcome vocabulary: not-a-panel-principal and no-permission -> '
+                . '`not_authorised`, no-store -> `no_store`. The verdict leg is a staff member of the '
+                . 'owning merchant without `Manage Products` (refused `not_authorised`); the owner '
+                . 'leg is the owning merchant reading a registered channel with its switches, '
+                . 'authority, rule count, full sync tally and a claimed import; the tenancy leg '
+                . 'registers a channel in another store and proves it never appears for merchant A, '
+                . 'having first asserted the foreign channel really exists through the raw table. '
+                . 'Beyond the three: a staff member WITH `Manage Products` reads; an operator whose '
+                . '`current_store` points at the store reads it while one with no pointer is refused '
+                . '`no_store` (no tenant guess, no literal store 1); the whole enumerated vocabulary '
+                . '(authorities / publication states / sync states) travels; a shopper\'s and a '
+                . 'driver\'s token each pass `custom.auth` and are refused by the non-User check on '
+                . 'the named `web` guard; and when the channel tables are not installed the door '
+                . 'answers a SUCCESS with `available: false` and empty lists (the web twin\'s '
+                . '`channels.unavailable`), a stated absence rather than an error. **NO MONEY '
+                . 'travels** -- a channel is a code, switches, an authority and a sync tally; an '
+                . 'import is a code, the channel shop id, the external reference and two timestamps; '
+                . 'the contract pins `max_price => 0`. READ ONLY; the door writes no channel and '
+                . 'every refusal is `status: 0` at HTTP 200 and anything but 401.',
+        ],
         'subscription-invoice' => [
             'file' => 'tests/Feature/Security/SubscriptionInvoiceApiDoorTest.php',
             'class' => \Tests\Feature\Security\SubscriptionInvoiceApiDoorTest::class,

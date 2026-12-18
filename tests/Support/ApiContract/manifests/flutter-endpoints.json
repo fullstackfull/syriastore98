@@ -647,6 +647,11 @@
             "field": "returnPolicyUrl",
             "path": "/return-policy",
             "commented": false
+        },
+        {
+            "field": "salesChannelsUrl",
+            "path": "/sales-channels",
+            "commented": false
         }
     ],
     "fragments": [

@@ -1326,6 +1326,18 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
     Route::get('return-policy', [\App\Http\Controllers\Api\ReturnPolicyApiController::class, 'index'])
         ->middleware(['custom.auth', 'AdminApiLog']);
 
+    /*
+     * `CHAN-001` — the sales-channel list, READ ONLY. The web panel
+     * (`routes/web.php` `GET merchant/channels`, `MerchantChannelController::index`) renders the
+     * channels, their sync state and the import ledger; every write stays there behind
+     * `OperatorCatalogueWrite` (F206). This door reads the SAME `ChannelCatalogue`/`ChannelSyncLedger`/
+     * `ExternalOrderImport` services and reuses `MerchantChannelAccess` whole for authz. No money:
+     * a channel is a code, two switches, an authority and a sync tally. Store from the principal, no
+     * `store_id`.
+     */
+    Route::get('sales-channels', [\App\Http\Controllers\Api\SalesChannelApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
 });
 
 
