@@ -1244,6 +1244,28 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
         ->middleware(['custom.auth', 'AdminApiLog']);
 
     /*
+     * `MKT-005(a)` — THE LOYALTY PROGRAMME, FROM THE ADMIN APP. READ ONLY.
+     *
+     * The web twin is `LoyaltyProgrammeController::index` (`routes/web.php` `GET marketing/loyalty`),
+     * gated through `MarketingScreenAccess` on `Manage Loyalty`. This mirrors it onto the SAME single
+     * authority ({@see \App\Support\Loyalty\LoyaltyProgramme::forStore()} for the rules and
+     * {@see \App\Support\Loyalty\LoyaltyProgramme::summaryFor()} for the totals), computing nothing of
+     * its own so the app, the web screen and a shopper's panel cannot disagree. The store comes from
+     * the PRINCIPAL ({@see \App\Support\Api\AdminApiStore}), never the request, and this door takes no
+     * id of any kind. **The authz has NO tenant-owner pass** — that absence is an owner decision the
+     * web `MarketingScreenAccess` records and `SavedViewPolicy` pins, so this door mirrors it exactly
+     * (operator-first then `Manage Loyalty`) rather than adding the `creatorId()` limb the
+     * inventory/pricing/shipping doors carry. No point transaction and no per-shopper balance travels;
+     * the only money figures are the merchant's own point value and the outstanding balance's value,
+     * as the web screen shows them, quoted to the minor unit. It writes nothing (switch/rules/redeem
+     * stay with their own web handlers). NEVER a 401: every refusal is HTTP 200 + `status: 0` keyed on
+     * `data.outcome`. `GET loyalty-programme` shares neither method nor URI with any other admin route.
+     * See {@see \App\Http\Controllers\Api\LoyaltyProgrammeApiController}.
+     */
+    Route::get('loyalty-programme', [\App\Http\Controllers\Api\LoyaltyProgrammeApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
      * SAAS-001 — the merchant's own subscription invoices, read-only, mirroring the web billing
      * screen (`routes/web.php` `GET subscription` list and `GET subscription/invoice/{number}`).
      * Two GET doors, identifier in the QUERY STRING (`subscription-invoice?number=`) like the rest

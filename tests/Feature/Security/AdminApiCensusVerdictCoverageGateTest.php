@@ -1194,6 +1194,43 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . 'body by the contract suite. READ ONLY; every refusal is `status: 0` at HTTP 200 '
                 . 'and anything but 401.',
         ],
+        'loyalty-programme' => [
+            'file' => 'tests/Feature/Marketing/LoyaltyProgrammeApiDoorTest.php',
+            'class' => \Tests\Feature\Marketing\LoyaltyProgrammeApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_loyalty_is_refused',
+            'owner' => 'test_the_entitled_merchant_reads_the_programme',
+            'tenancy' => 'test_a_foreign_merchant_reads_only_their_own_programme',
+            'reason' => '2026-12-18. `MKT-005(a)` -- the merchant\'s loyalty programme on a phone, the '
+                . 'admin-API twin of the web loyalty screen (`LoyaltyProgrammeController::index`). It '
+                . 'reuses the SAME single authority the web screen reads -- `LoyaltyProgramme::forStore()` '
+                . 'for the rules and `::summaryFor()` for the totals -- and computes nothing of its own, '
+                . 'so the app, the web screen and a shopper\'s panel cannot disagree (the one-authority '
+                . 'invariant the programme was built around). STORE-anchored: the store is resolved from '
+                . 'the PRINCIPAL by `AdminApiStore::forPrincipal()` and never from request input, and the '
+                . 'service\'s own `store_id` predicates are the whole tenancy control. **THE AUTHZ HAS NO '
+                . 'TENANT-OWNER PASS, and that is the decisive difference from the inventory/pricing/'
+                . 'shipping doors**: the web twin gates through `MarketingScreenAccess`, which is '
+                . 'operator-first then `isAbleTo(\'Manage Loyalty\')` with NO `creatorId() === id` limb -- '
+                . 'an owner decision recorded in `MarketingScreenAccess`\'s docblock and pinned by '
+                . '`SavedViewPolicy` (admitting a marketing screen\'s owner would make configuring more '
+                . 'permissive than seeing). So this door mirrors that exactly rather than adding the '
+                . 'owner-pass. The verdict leg is an unpermissioned staff member of the owning store; the '
+                . 'owner leg is a merchant HOLDING `Manage Loyalty` reading their switched-on programme '
+                . 'with a non-trivial ledger summary; the tenancy leg is another tenant\'s merchant '
+                . 'reading THEIR OWN (off) programme, never this store\'s switched-on state. Beyond the '
+                . 'three, and proving the no-owner-pass directly: a type-`admin` tenant owner WITHOUT the '
+                . 'permission is REFUSED `not_authorised` (the leg that would fail if the door copied the '
+                . 'other doors\' owner-limb). Also: a foreign `store_id` resolves `no_store` fail-closed, '
+                . 'an operator who selected no store is refused `no_store`, a shopper\'s and a driver\'s '
+                . 'token each pass `custom.auth` and are refused by `instanceof User`, the vendored '
+                . 'reward-club add-on is reported as `vendored_elsewhere` rather than a broken feature, '
+                . 'and a GET writes neither a setting nor a ledger row. **The only money is the '
+                . 'merchant\'s OWN point value and the value of their OWN outstanding balance**, as the '
+                . 'web screen shows them, each quoted to the minor unit as a string; no point transaction '
+                . 'and no per-shopper balance travels, and the contract pins `max_price => 0` so a '
+                . 'per-order figure cannot slip in. The switch/rules/redeem WRITES stay with their own '
+                . 'web handlers. READ ONLY; every refusal is `status: 0` at HTTP 200 and anything but 401.',
+        ],
         'subscription-invoices' => [
             'file' => 'tests/Feature/Security/SubscriptionInvoiceApiDoorTest.php',
             'class' => \Tests\Feature\Security\SubscriptionInvoiceApiDoorTest::class,

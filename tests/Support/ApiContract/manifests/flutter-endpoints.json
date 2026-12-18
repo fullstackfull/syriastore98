@@ -627,6 +627,11 @@
             "field": "shippingZonesUrl",
             "path": "/shipping-zones",
             "commented": false
+        },
+        {
+            "field": "loyaltyProgrammeUrl",
+            "path": "/loyalty-programme",
+            "commented": false
         }
     ],
     "fragments": [

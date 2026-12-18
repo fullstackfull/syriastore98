@@ -108,7 +108,7 @@ class FlutterEndpointManifestTest extends TestCase
     public function test_the_endpoint_count_is_the_measured_one(): void
     {
         $this->assertCount(
-            125,
+            126,
             $this->manifest()['endpoints'],
             /*
              * 92 -> 94 on 2026-11-27 [SUPPORT-002], and it was a REGENERATION rather than an
@@ -612,6 +612,30 @@ class FlutterEndpointManifestTest extends TestCase
              * list of method NAMES; no `cost` key travels) and the no-steering guarantee (no store id
              * is sent, method names confined through the store's own zone ids) are pinned by
              * `ShippingZoneApiContractTest`, written before this half.
+             *
+             * 125 -> 126 on 2026-12-18 [`MKT-005(a)`], and a REGENERATION rather than an edit:
+             * `php tests/Support/ApiContract/bin/generate-manifests.php --app-repo=<repo B>`
+             * against repo B on `claude/admiring-goldberg-74e7u4`.
+             *
+             * THE DELTA, one addition, a GET:
+             *     loyaltyProgrammeUrl   /loyalty-programme   (the merchant's loyalty rules + summary)
+             *
+             * **AND `server-api-routes.json` MOVED WITH IT -- 247 -> 248 -- the same SHAPE as
+             * `SHIP-ZONES(a)` above**: repo A declared the new server route
+             * `GET api/admin/loyalty-programme` (`MKT-005(a)`) in the SAME change as the client
+             * caller, so both manifests move together. A new DOOR, the Flutter twin of the web
+             * loyalty screen, onto the same first-party `LoyaltyProgramme` authority; a merchant
+             * holding only repo B had no way to read their loyalty rules or performance summary.
+             *
+             * NO NEW FRAGMENT: `lang` rides the query, built inline in repo B's
+             * `loyalty_programme_repository.dart`, so `expectedFragments` does not move. The
+             * envelope -- a `programme` block (configured flag, points-per-unit, point value and
+             * redemption rules) and a `summary` block (members, earned/redeemed/outstanding and the
+             * outstanding balance's value) plus `availability` in words -- is pinned by
+             * `LoyaltyProgrammeApiContractTest`. NO per-shopper balance and NO ledger row travels,
+             * and the only money (the point value and the outstanding value) is a server-composed
+             * STRING; the authz door carries NO tenant-owner pass, mirroring the web twin's
+             * `MarketingScreenAccess`.
              */
             'flutter-endpoints.json no longer holds the expected number of endpoints. That is not automatically '
             . 'wrong -- repo B may legitimately have added or removed one -- but it must be a '
@@ -632,7 +656,7 @@ class FlutterEndpointManifestTest extends TestCase
         $hash = hash('sha256', json_encode($actual, JSON_UNESCAPED_SLASHES));
 
         $this->assertSame(
-            '48eac2f28bd32c134bb7b832271efdce3da52ef53aa1990e38be90974eff8635',
+            '244f56206199e87be3c6dc5422d24c01a54ae70c002ba6e4e3b730d45fbadf3b',
             $hash,
             "The committed field-to-path map has changed.\n\n"
             . "If you regenerated from repo B, this is expected: recompute the hash with\n"

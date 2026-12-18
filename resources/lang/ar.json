@@ -6903,6 +6903,7 @@
     "Choose at least one order to pick.": "اختر طلبًا واحدًا على الأقل للسحب.",
     "You do not have permission to view this.": "ليس لديك صلاحية لعرض هذا.",
     "You do not have permission to view shipping zones.": "ليس لديك صلاحية لعرض مناطق الشحن.",
+    "You do not have permission to view the loyalty programme.": "ليس لديك صلاحية لعرض برنامج الولاء.",
     "{1} :count order you asked for is not in this store and was left out.|[2,*] :count orders you asked for are not in this store and were left out.": "{1} طلب واحد (:count) طلبته ليس في هذا المتجر فتم استثناؤه.|{2} طلبان (:count) طلبتهما ليسا في هذا المتجر فتم استثناؤهما.|[3,10] :count طلبات طلبتها ليست في هذا المتجر فتم استثناؤها.|[11,99] :count طلبًا طلبته ليس في هذا المتجر فتم استثناؤه.|[100,*] :count طلب طلبته ليس في هذا المتجر فتم استثناؤه.",
     "Email address": "البريد الإلكتروني",
     "This coupon does not apply to items on sale.": "هذا الكوبون لا ينطبق على العناصر المعروضة للبيع بسعر مخفض.",
