@@ -612,6 +612,11 @@
             "field": "priceListsUrl",
             "path": "/price-lists",
             "commented": false
+        },
+        {
+            "field": "storeMarketsUrl",
+            "path": "/store-markets",
+            "commented": false
         }
     ],
     "fragments": [
