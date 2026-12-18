@@ -49,7 +49,10 @@
     <link rel="stylesheet" href="{{ asset('assets/css/plugins/datepicker-bs5.min.css') }}" >
     <link rel="stylesheet" href="{{ asset('assets/css/plugins/flatpickr.min.css') }}" >
     <link rel="stylesheet" href="{{ asset('assets/css/customizer.css') }}">
-    <link rel="stylesheet" href="{{ asset('css/custome.css') }}">
+    {{-- P2.5-WAVE-4 (shell hygiene): the overrides sheet is public/css/custom.css; the prior
+         `css/custome.css` was a misspelling that 404'd on every operator page and loaded none of
+         the overrides this link meant to apply. --}}
+    <link rel="stylesheet" href="{{ asset('css/custom.css') }}">
     @if ((isset($company_settings['site_rtl']) ? $company_settings['site_rtl'] : 'off')== 'on')
         <link rel="stylesheet" href="{{ asset('assets/css/style-rtl.css') }}">
     @endif
