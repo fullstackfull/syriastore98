@@ -67,8 +67,17 @@ use Illuminate\Support\Facades\DB;
  * quoted literal equal to the key is followed by `=>` — the WRITER position, comments excluded
  * because the tokenizer sees them as comments:
  *
- *     `product_id` = 222, `price` = 81, `final_price` = 64, `variant_id` = 106,
+ *     `product_id` = 228, `price` = 81, `final_price` = 64, `variant_id` = 111,
  *     **`quantity` = 75 and `qty` = 53**, in 39 and 24 distinct files respectively.
+ *
+ * (RE-MEASURED 2026-12-18 -- THE EIGHTH TIME, THE SAME TWO KEYS AGAIN. `product_id` 222 -> 228 in
+ * 84 -> 89 files and `variant_id` 106 -> 111 in 44 -> 48 files; the other four unmoved. The new
+ * sites are the admin-API inventory and price-list door payloads integrated 2026-12-13..18, which
+ * echo the product and variant a stock or price row is for -- `StockHoldPayload` (2 each),
+ * `PriceListApiController` and `WarehouseApiController` (1 each) and their siblings. Re-measured in
+ * ONE pass, not bumped: both keys moved, so correcting only the one the ratchet named first would
+ * have gone red on the next run -- this docblock's standing lesson. The red landed in
+ * `tests/Unit/Metrics`, outside the door lanes' per-slice set, which is the CLAUDE.md §3 hazard.)
  *
  * (RE-MEASURED 2026-12-16 -- THE SEVENTH TIME, THE SAME TWO KEYS AGAIN, AND THIS TIME THE CAUSE IS
  * WORTH NAMING: `product_id` 221 -> 222 and `variant_id` 105 -> 106, the other four unmoved. Both

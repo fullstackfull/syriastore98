@@ -1146,14 +1146,19 @@ class TopSellersRevenueAccuracyTest extends SecurityTestCase
      *
      * Census, 2026-12-01, every `*.php` under `app/` and `packages/workdo/`, tokenised, counting
      * each place a quoted literal equal to the key is followed by `=>` (the writer position, so
-     * comments do not count): `product_id` = 222, `price` = 81, `final_price` = 64,
+     * comments do not count): `product_id` = 228, `price` = 81, `final_price` = 64,
      *
      * (`P05-04`, 2026-12-06: `final_price` 60 -> 61 and nothing else moved. The one new site is
      * `CustomerOrderValue::forOrders()`'s `'final_price' => $amount`, the argument shape
      * `ReportCurrencyNarrowing::accepts()` takes -- a customer's denominated spend for one
      * currency, not a product line. Per-file attribution is in `TopSellersByRevenue`'s docblock,
      * which this one deliberately does not duplicate.)
-     * `variant_id` = 106, `quantity` = 75, `qty` = 53.
+     * `variant_id` = 111, `quantity` = 75, `qty` = 53.
+     *
+     * (RE-MEASURED 2026-12-18, the eighth time and the same two keys: `product_id` 222 -> 228 and
+     * `variant_id` 106 -> 111, the other four unchanged. The new sites are the admin-API inventory
+     * and price-list door payloads integrated 2026-12-13..18; per-file attribution is in
+     * `TopSellersByRevenue`'s docblock, which this one deliberately does not duplicate.)
      *
      * (RE-MEASURED 2026-12-16, the seventh time and the same two keys: `product_id` 221 -> 222 and
      * `variant_id` 105 -> 106, the other four unchanged, the FILE counts unchanged at 84 and 44.

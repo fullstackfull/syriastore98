@@ -376,6 +376,12 @@ class ConsentLedgerCensusTest extends TestCase
     private const GATE_MODE_READERS = [
         'app/Console/Commands/DetectRecoveryCandidates.php',
         'app/Http/Controllers/RecoveryQueueController.php',
+        // The admin-API sibling of the web RecoveryQueueController above (MKT-007's read door), added
+        // 2026-12-18. It names the gate only for `mode()` (the `consent_enforced` flag in its JSON) and
+        // sends nothing -- its imports carry no SENDER_MARKER, which the assertion below enforces -- so
+        // it is a mode reader, not a seam. Putting it in GATE_CALLERS would have been the wrong fix for
+        // the same reason the web controller is not there.
+        'app/Http/Controllers/Api/RecoveryQueueApiController.php',
         'app/Support/Marketing/RecoveryRelease.php',
         /*
          * `resources/views/recovery_queue/index.blade.php` WAS HERE AND WAS REMOVED after review.

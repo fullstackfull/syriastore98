@@ -225,6 +225,7 @@ final class ContextualHelp
         ],
         'channels' => [
             'other-sales-channels/shops-you-run-elsewhere',
+            'other-sales-channels/keeping-your-channels-in-step',
         ],
         'storefront' => [
             'your-storefront/choose-a-theme',

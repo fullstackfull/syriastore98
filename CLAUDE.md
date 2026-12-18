@@ -145,44 +145,13 @@ The ELEVEN that *do* filter matter for **assertions** (this said "two"): a plain
 2. Preserve Flutter and Lynomia Chat compatibility, including their API contracts, and existing WorkDo functionality.
 3. Green CI is necessary evidence, not proof that a production release is ready.
 
-**Autonomous execution:** Phase 02 Merchant Experience design and isolated engineering are authorised. Review existing Discovery/design work, implement small coherent slices, run relevant tests, perform independent review on risky changes, and commit/push to a dedicated Phase 02 branch **without repeated owner check-ins**. Prefer targeted UI/contract tests per slice; run the complete required CI gates at integration milestones and final review. Do not manufacture green results or weaken checks.
+**Autonomous execution:** Phase 02 Merchant Experience design and isolated engineering are authorised. Review existing Discovery/design work, implement small coherent slices, run relevant tests, perform independent review on risky changes, and commit/push to a dedicated Phase 02 branch **without repeated owner check-ins**. Prefer targeted UI/contract tests per slice; run the complete required CI gates at integration milestones and final review. Do not manufacture green results or weaken checks. **Extended 2026-12-18 (owner instruction) to standing autonomous execution of ALL remaining approved Master-Plan engineering across every phase, no per-batch check-in and no "what next?": work the single queue `docs/development/MASTER-PLAN-EXECUTION-TASKS.md` (the loop read→pick highest-priority unblocked→implement→test/visual-verify→commit→push→update, plus the priority order, phase sweep, statuses, continuity and stop condition all live in its header), and integrate tested batches into `claude/admiring-goldberg-74e7u4` as a fast-forward / non-destructive merge only — never force-push, rewrite history, duplicate merged work, or merge to `main` without the required gates. Blockers are recorded and skipped; human security/financial review, human acceptance and production ops stay deferred.**
 
 **Only escalate genuine decisions:** ask the owner for production deployment, merges to `main`, persistent migrations or destructive live-data operations, secret/credential rotation, material changes to prices/payments/stock/business rules or public API compatibility, vendor licence issues, or departures from the six-phase approved scope. Existing approved decisions need no repeated approval.
 
 **Safety boundaries:** Keep tenant isolation, permissions, payments and personal data protected. Do not rewrite history or force-push. Never commit secrets, dumps, or real customer data. Do not edit vendored `packages/workdo/` (except first-party `LynomiaChat`) as a shortcut. Coordinate security incident P1-SEC-40 (#120) independently; UI work does not remediate the database dump exposure. No production access, migration or deployment is implied by this Phase 02 authorisation.
 
 **Scope precedence:** The owner-approved six-phase Master Product Plan / Decision Register v1.0 (2026-10-14) defines the product scope. Phase 02 is Merchant Experience for both merchant web and Flutter; Phase 03 is Storefront, Phase 04 Commerce, Phase 05 Marketing & Analytics, Phase 06 SaaS & Super Admin. Discovery and `docs/design-system/` supply evidence and reusable foundations; older differently numbered roadmaps do not override the approved plan.
-
-### 2.1 Permanent autonomous Master-Plan execution (owner instruction, 2026-12-18)
-
-The owner authorised standing, autonomous execution of **all remaining approved, independently
-executable Master-Plan engineering** across every phase — no per-batch check-in, no "what next?".
-The loop is **read the plan → pick the highest-priority unblocked task → implement real source
-changes → test + visual-verify where applicable → fix regressions → commit → push → update the
-plan → start the next task**, without stopping between tasks.
-
-- **The one plan is `docs/development/MASTER-PLAN-EXECUTION-TASKS.md`.** Do not start a competing
-  plan. Every task row carries: Requirement ID · scope · priority · dependencies · acceptance
-  criteria · status · verification evidence · commit ref.
-- **Order of priorities:** missing product functionality · complete user journeys · premium design ·
-  responsive layout · AR/EN + RTL/LTR · dark/light · accessibility · Laravel↔Flutter parity · real
-  regression fixes. Do **not** sink time into reports, re-audits, counters or mutation
-  infrastructure in place of shipping product.
-- **Phase sweep when a scan is exhausted:** continue through 01 → 02 → 2.5 → 03 → 04 → 05 → 06 and
-  Laravel↔Flutter parity. Closing one scan/page/workstream is not Master-Plan completion.
-- **Branches.** Active work: `claude/focused-shannon-23zfkl` (both repos). Integration branch:
-  `claude/admiring-goldberg-74e7u4` (both repos; carries PR #154 Laravel / #13 Flutter). Integrate
-  compatible, tested batches into the integration branch **only as a fast-forward / non-destructive
-  merge** — never force-push, rewrite history, duplicate merged work, or merge to `main` without the
-  required gates. Verify the ancestry (`git merge-base --is-ancestor`) before any integration push.
-- **Blockers:** record the exact blocker, preserve the task's unfinished status, move on. Human
-  security review, independent financial review, human acceptance and production ops stay deferred —
-  that deferral does not bar approved engineering or automated verification. Escalate only a
-  genuinely new business decision or authorization not resolvable from the plan and Decision Register.
-- **Continuity:** before any session interruption, persist the current task, completed work,
-  remaining queue and the exact continuation point in the plan. The next session resumes from the
-  first unblocked unfinished task. **Stop only** when every approved independently-executable task is
-  complete, verified, committed and pushed, and each remaining blocked task has a documented reason.
 
 ---
 
