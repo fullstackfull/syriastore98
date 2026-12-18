@@ -652,6 +652,11 @@
             "field": "salesChannelsUrl",
             "path": "/sales-channels",
             "commented": false
+        },
+        {
+            "field": "merchantAnalyticsUrl",
+            "path": "/merchant-analytics",
+            "commented": false
         }
     ],
     "fragments": [

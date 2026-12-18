@@ -1115,6 +1115,20 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
         ->middleware(['custom.auth', 'AdminApiLog']);
 
     /*
+     * `ANA-SUMMARY` — the merchant analytics headline, the admin-API READ twin of the web
+     * `/analytics` screen ({@see \App\Http\Controllers\MerchantAnalyticsController::index()}). It
+     * reuses the screen's own reader {@see \App\Support\Metrics\MerchantAnalyticsFigures::forStore()}
+     * and surfaces ONLY the five operational KPIs (orders, visits, conversion, customers, retention),
+     * each with its caveat keys — NO money (payments/profit stay on the web dashboard, pending the
+     * owner's deferred financial review). Gate is `ReportAccess::permits(.., 'Manage Reports')`, the
+     * web `index` action's own predicate, store-unaware in faithful parity; the store comes from the
+     * principal via `AdminApiStore`. READ ONLY.
+     * {@see \App\Http\Controllers\Api\MerchantAnalyticsSummaryApiController::index()}.
+     */
+    Route::get('merchant-analytics', [\App\Http\Controllers\Api\MerchantAnalyticsSummaryApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
      * `PRICE-006` — "explain how this price was calculated", the admin-API twin of
      * `GET product-price-explanation/{id}` in `routes/web.php`. READ ONLY: it reads an already
      * computed, charge-reconciled breakdown from the shipped pricing engine and writes nothing.

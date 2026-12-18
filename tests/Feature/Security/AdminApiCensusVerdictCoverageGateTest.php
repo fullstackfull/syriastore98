@@ -909,6 +909,41 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . 'by the contract suite. READ ONLY; every refusal is `status: 0` at HTTP 200 and '
                 . 'anything but 401.',
         ],
+        'merchant-analytics' => [
+            'file' => 'tests/Feature/Commerce/MerchantAnalyticsSummaryApiDoorTest.php',
+            'class' => \Tests\Feature\Commerce\MerchantAnalyticsSummaryApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_the_permission_is_refused',
+            'owner' => 'test_the_owning_merchant_reads_its_kpis',
+            'tenancy' => 'test_a_foreign_merchant_resolves_only_their_own_store',
+            'reason' => '2026-12-18. `ANA-SUMMARY`\'s READ -- the merchant analytics headline for one '
+                . 'store, the admin-API door onto `MerchantAnalyticsFigures::forStore()`, the SAME '
+                . 'aggregator the web `/analytics` screen (`MerchantAnalyticsController::index`) renders, '
+                . 'so the panel and the phone cannot disagree about a figure. Added long after the four '
+                . 'censuses were written, which is why it lands here. It surfaces ONLY the five '
+                . 'operational KPIs -- orders, visits, conversion, customers, retention -- each as a '
+                . '`{value, caveats, authoritative}` triple with the caveat MACHINE KEYS (the app '
+                . 'translates, because the admin API does not run `SetLocate`); the money tiles '
+                . '(`payments`, `profit`) and currency stay on the web dashboard pending the owner\'s '
+                . 'deferred financial review, so NO money travels -- asserted recursively over `data` at '
+                . 'the door and over the raw body (`max_price` pinned to 0) by the contract suite. '
+                . 'STORE-anchored: the store is resolved from the PRINCIPAL by '
+                . '`AdminApiStore::forPrincipal()` and never from request input. The gate is '
+                . '`ReportAccess::permits()`, the web `index` action\'s own predicate -- operator-first, '
+                . 'then the tenant owner (`creatorId() === id`), then `Manage Reports` -- STORE-UNAWARE '
+                . 'in faithful parity with the `ReportPermission` middleware. The verdict leg is an '
+                . 'unpermissioned staff member of the owning store, so the report permission is a '
+                . 'question that can be asked of them and the answer is no; the owner leg reads the KPIs '
+                . 'and finds the triple-shaped tiles with a non-null orders value, so the read is proved '
+                . 'to return figures and not merely to be unrefused; the tenancy leg is another tenant\'s '
+                . 'merchant holding a valid `web` token who resolves THEIR OWN store, never this one. '
+                . 'Beyond the three: a tenant owner with no report role still reads (the owner limb), an '
+                . 'operator who has selected no store is refused `no_store` (a different fact from '
+                . '`not_authorised`, never store 1 by a literal), a shopper\'s and a driver\'s token each '
+                . 'pass `custom.auth` and are refused by `instanceof User` on the named `web` guard, the '
+                . 'period is OPT-IN (absent means the screen\'s default window) and is echoed when a key '
+                . 'is given, and the door writes nothing. READ ONLY; every refusal is `status: 0` at '
+                . 'HTTP 200 and anything but 401.',
+        ],
         'product-price-explanation' => [
             'file' => 'tests/Feature/Security/ProductPriceExplanationApiDoorTest.php',
             'class' => \Tests\Feature\Security\ProductPriceExplanationApiDoorTest::class,

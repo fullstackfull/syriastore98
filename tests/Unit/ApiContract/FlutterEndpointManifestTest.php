@@ -108,7 +108,7 @@ class FlutterEndpointManifestTest extends TestCase
     public function test_the_endpoint_count_is_the_measured_one(): void
     {
         $this->assertCount(
-            130,
+            131,
             $this->manifest()['endpoints'],
             /*
              * 92 -> 94 on 2026-11-27 [SUPPORT-002], and it was a REGENERATION rather than an
@@ -724,6 +724,32 @@ class FlutterEndpointManifestTest extends TestCase
              * vocabularies, `available`/`sync_available`, plus `store_id`/`locale` -- is pinned by
              * `Chan001SalesChannelApiContractTest`. NO money travels, and the permission gate is
              * STORE-UNAWARE (faithful parity with the web twin's own `MerchantChannelAccess` gate).
+             *
+             * 130 -> 131 on 2026-12-18 [`ANA-SUMMARY`], and a REGENERATION rather than an edit:
+             * `php tests/Support/ApiContract/bin/generate-manifests.php --app-repo=<repo B>`
+             * against repo B on `claude/admiring-goldberg-74e7u4`.
+             *
+             * THE DELTA, one addition, a GET:
+             *     merchantAnalyticsUrl   /merchant-analytics   (the five operational KPIs, READ ONLY)
+             *
+             * **AND `server-api-routes.json` MOVED WITH IT -- 252 -> 253 -- the same SHAPE as the ones
+             * above**: repo A declared the new server route `GET api/admin/merchant-analytics`
+             * (`ANA-SUMMARY`) in the SAME change as the client caller, so both manifests move together.
+             * A new DOOR, the Flutter READ twin of the web `/analytics` summary, onto the SAME
+             * `MerchantAnalyticsFigures::forStore()` reader the web screen uses, gated by the SAME
+             * `ReportAccess::permits()` predicate the `ReportPermission` middleware enforces; a merchant
+             * holding only repo B could not read their orders/visits/conversion/customers/retention KPIs.
+             *
+             * NO NEW FRAGMENT: only `lang` and the opt-in `ss_period` ride the query, built inline in
+             * repo B's `merchant_analytics_repository.dart`, so `expectedFragments` does not move. The
+             * envelope -- a `kpis` block of five {value,caveats,authoritative} figures, a `period` block
+             * (key/from/to/days/was_asked_for/clamped) and `store_id`/`locale` -- is pinned by
+             * `AnaSummaryMerchantAnalyticsApiContractTest`. **NO money travels**: the five surfaced
+             * figures are operational counts and ratios, and the web reader's `payments`/`profit` money
+             * tiles are deliberately NOT projected (the H2 financial-review gate is deferred). Caveats
+             * travel as machine KEYS, not web-locale prose, so the app owns its own labels and no
+             * SetLocate runs. The permission gate is STORE-UNAWARE (faithful parity with the web twin's
+             * `ReportAccess`), and the store is resolved from the authenticated principal, never input.
              */
             'flutter-endpoints.json no longer holds the expected number of endpoints. That is not automatically '
             . 'wrong -- repo B may legitimately have added or removed one -- but it must be a '
@@ -744,7 +770,7 @@ class FlutterEndpointManifestTest extends TestCase
         $hash = hash('sha256', json_encode($actual, JSON_UNESCAPED_SLASHES));
 
         $this->assertSame(
-            '620e8301de19f3c5e6c090f6756f32c5086da014fcda262492994a69d110cd2b',
+            'ac357f418cbe92d1be2cfb0d730d07a7045d67790494d34f4a91cfb410e0f680',
             $hash,
             "The committed field-to-path map has changed.\n\n"
             . "If you regenerated from repo B, this is expected: recompute the hash with\n"

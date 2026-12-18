@@ -93,6 +93,8 @@ web screen's own aggregation (no second engine); no money travels (a status is a
 |----|-----|-------|-----------|------|------|------------|--------|-----------------|
 | T09a | ANA-002 | 05 | Shared reader `OrderStatusAnalytics::countsFor()` (web `showOrderStatusReport` delegates to it = one engine); `GET api/admin/order-status-report` authorising with the web report's own `ReportAccess::permits()` (operator→owner→`Manage Order Reports`); store from principal; opt-in period; never-401; no money | web | — | door test (owner, tenant-owner-without-permission parity, staff, foreign, operator no-store, shopper/driver tokens, opt-in period, other-bucket, no-money) + contract test; verdict-coverage census; manifests; tenant-authz-reviewer clears it | DONE | repo A `dab0bd196`. 16 door+contract green; reviewer CLEAN (switched to `ReportAccess::permits` for true web parity on its note) |
 | T09b | ANA-002 | 05 | Flutter order-status screen reading T09a: counts-by-status (app's own `StatusBadgeHelper` label map), total, opt-in period selector, `-1` other bucket, fails closed; app-bar entry on `Manage Order Reports` | app | T09a | model+contract+screen-state(collection,45)+a11y(semantics-breadth, fixed-header 17) censuses; `flutter analyze` clean; affected suite 2114 passed; manifest sync | DONE | repo B `385ffe6` + repo A manifest sync `451205b13`. analyze clean; 2114 affected tests pass |
+| T09c | ANA-SUMMARY | 05 | `GET api/admin/merchant-analytics` summary door onto the SAME `MerchantAnalyticsFigures::forStore()` reader the web `/analytics` screen uses; surface the five OPERATIONAL KPIs only (orders/visits/conversion/customers/retention) as `{value,caveats,authoritative}`; money tiles (`payments`/`profit`) NOT projected (deferred H2); caveats as machine keys not web prose; authorise with the web report's own `ReportAccess::permits('Manage Reports')`; store from principal; opt-in `ss_period`; never-401; no money | web | — | 11-case door (3 census legs) + 4-case contract (`max_price===0` on raw body, no money in data) + verdict census + route-coverage; tenant-authz-reviewer clears it | DONE | repo A (this session). 15 door+contract+census green (99+68 assertions); reviewer CLEAN all six; server manifest 252→253 |
+| T09d | ANA-SUMMARY | 05 | Flutter merchant-analytics screen reading T09c: five KPI cards with a "Qualified" marker when `!authoritative`/caveats present, opt-in period card, read-only note, fails closed; Settings-hub `Manage Reports` tile; app owns labels (caveats are keys) | app | T09c | model+repository+controller+screen; contract+screen-state(form,59)+a11y(+1)+parser-handoff+`.tr`-dynamic(15) censuses; `flutter analyze` clean; manifest sync | DONE | repo B (this session) + repo A manifest sync (flutter 130→131, count+hash+changelog). analyze clean; affected suite green |
 
 ### T03–T14 — seeded workstreams (expand into concrete tasks on selection, from existing evidence)
 
@@ -491,6 +493,40 @@ per-channel enabled/ready chips and a three-way sync tally; a11y breadth +1, scr
 + repo A manifest sync folded into `7935330cb` (flutter-endpoints.json 129→130 +
 FlutterEndpointManifestTest count+hash+changelog). **A merchant holding only the app can now see which
 channels are in step or failing and the external orders claimed**; all channel writes stay on the web panel.
+
+**ANA-SUMMARY(a) — the merchant analytics summary, now FULL-STACK READ** (this session, T09): Laravel read
+door (`GET api/admin/merchant-analytics`, the admin-app READ twin of the web `/analytics` summary) onto the
+SAME `App\Support\Analytics\MerchantAnalyticsFigures::forStore()` reader the web screen uses — a `kpis` block
+of the five OPERATIONAL figures (orders, visits, conversion, customers, retention), each a
+`{value, caveats, authoritative}` projection of the web reader's `CaveatedFigure`, plus a `period` block
+(key/from/to/days/was_asked_for/clamped) and `store_id`/`locale`. **The period is opt-in**: with no
+`?ss_period=` the door answers the default 30-day window (`was_asked_for:false`); `AnalyticsPeriod::fromRequest`
+parses it only when present, and a clamp is REPORTED (`clamped:true`) not hidden. **NO MONEY** — the web
+reader's `payments`/`profit` money tiles are deliberately NOT projected (the H2 financial-review gate is
+deferred, and surfacing a figure is not the same as acting on it); the five surfaced figures are counts and
+ratios. **Caveats travel as machine KEYS** (`array_values($figure->caveats())`), not the web reader's locale
+prose `hint`/`period`, so the app owns its own labels and no SetLocate runs on this door. **Authorization reuses
+the report gate whole**: `App\Services\ReportAccess::permits($principal, 'Manage Reports')` — the EXACT predicate
+the `ReportPermission` middleware enforces for the web `/analytics` route (null→false, operator→true, tenant
+owner→true, else `isAbleTo('Manage Reports')`) — after refusing a non-`User` principal first (a shopper/driver
+token passes `custom.auth` but `auth('web')` is null); STORE-UNAWARE in faithful parity with the web gate, and
+the store resolved from the authenticated principal via `AdminApiStore::forPrincipal` (the attacker-writable
+`current_store` only CHOOSES within owned stores), never request input. Every refusal is HTTP 200 + `status:0`
+keyed on `data.outcome`, never a 401. **tenant-authz-reviewer CLEAN on all six questions** (no findings; the one
+nuance — `ApiResponser::success()` stamps a `max_price:0` constant on every envelope — is already pinned by the
+contract test on the RAW body, not scoped to `data`). 11-case door (99 assertions, incl. the three census legs:
+owning-merchant-reads, staff-without-permission-refused, foreign-merchant-resolves-own-store) + 4-case contract
+(68 assertions, `max_price===0` pinned on the raw body + no money key in `data`) + verdict census +
+route-coverage gate; server manifest 252→253.
++ Flutter screen repo B (model/repository/controller/screen fail-closed, `API.merchantAnalyticsUrl`,
+`MerchantPermissions.manageReports` constant, a Settings-hub `Manage Reports` tile → `MerchantAnalyticsScreen`,
+12 en+ar keys, dark+RTL, a FORM screen — loading + error-with-retry + a period card + a read-only note + five KPI
+cards each marking "Qualified" when `!authoritative` or caveats are present; a11y breadth +1, screen-state form
+navigable 58→59, client contract 129→130, `kpis['orders']` etc. wrapped in `jsonMap()` for the parser-handoff
+ratchet, `.tr` dynamic-sites ratchet 14→15 for the five label keys)
++ repo A manifest sync (flutter-endpoints.json 130→131 + FlutterEndpointManifestTest count 130→131 + new hash
+`ac357f418…` + changelog). **A merchant holding only the app can now read their store's operational KPIs**; the
+money tiles stay on the web analytics screen behind the deferred H2 gate.
 
 **IMMEDIATE NEXT:** another T07 Phase-04 commerce residual with a shipped web surface but no admin-API
 door / Flutter screen (the RET/INV/PRICE/ORD/CHAN pattern) — pick one not-yet-verified requirement from the
