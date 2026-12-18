@@ -564,6 +564,11 @@
             "commented": false
         },
         {
+            "field": "customerSegmentUrl",
+            "path": "/customer-segments/{segment}",
+            "commented": false
+        },
+        {
             "field": "orderPickListUrl",
             "path": "/orders/pick-list",
             "commented": false
