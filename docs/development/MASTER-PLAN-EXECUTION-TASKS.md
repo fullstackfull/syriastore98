@@ -44,7 +44,7 @@ outside the count. Figures are the 2026-12-17 baseline; re-measure against
 | T04 | Phase 2.5 premium experience | both | DONE (P2.5-F-02 warehouses/index premium tile-grid recompose) |
 | T05 | Phase 03 storefront | web | DONE (CUST-005 no-script review + question submission) |
 | T06 | Official website + bilingual docs center | web | DONE (P03-D-02 bilingual article pair) |
-| T07 | Phase 04 commerce residuals | both | IN_PROGRESS (scoped: PRICE-006 price-explanation door, agent) |
+| T07 | Phase 04 commerce residuals | both | IN_PROGRESS (PRICE-006 price-explanation now full-stack: read door + Flutter screen) |
 | T08 | Phase 05 marketing | both | DONE (MKT-007 recovery-queue full-stack) |
 | T09 | Phase 05 analytics | both | **DONE** (ANA-002 order-status full-stack) |
 | T10 | Phase 06 SaaS | both | DONE (SAAS-001 subscription-invoices full-stack) |
@@ -168,7 +168,19 @@ T02 are complete — do not pre-expand the whole plan (that is the broad audit t
   strict `filter_var` id, variant-belongs-to-product check, never-401, no money written. Read door
   10 + contract 4 + verdict-coverage census + 50 route/behavioural/never-401 censuses green on the
   merged tree; manifests regenerated (server 238→239, flutter stays 116 — no Flutter constant this
-  slice). **tenant-authz-reviewer CLEAN point-by-point.** No Flutter half yet (API-only slice).
+  slice). **tenant-authz-reviewer CLEAN point-by-point.**
+- **T07 (PRICE-006(b)) — price-explanation Flutter half (completes the full-stack slice).** Repo B
+  `806477d`: `PriceExplanationScreen` reading `GET api/admin/product-price-explanation` (the door
+  above) — model/repository/GetX controller + an "explain the price" entry on product detail gated
+  on `Manage Products`. Parses through `jsonMap()`/`jsonList()` (no raw subscript cast), draws its
+  own AppBar with `Semantics(header: true)`, owns loading/empty/error, dark+RTL; it is the one read
+  screen that shows the money (a breakdown with figures stripped explains nothing). `base_api`
+  `priceExplanationUrl`, 15 en/ar keys. Contract bumped 118→119 (new caller of an existing door);
+  a11y-covered + screen-state 47→48 censuses registered. Repo A `4983a0959`: flutter manifest
+  119→120, `FlutterEndpointManifestTest` count+hash — server-api-routes.json unchanged (new caller,
+  not a new surface). No backend authz/tenancy change this slice, so no re-review triggered.
+  Verified green: `flutter test` full suite 3530 pass / 0 fail; repo A Contract 238 pass earlier on
+  the door, manifest unit re-pinned.
 - **T09 (ANA-002) — order-status analytics admin journey (full-stack).** Laravel `dab0bd196`
   (shared reader `OrderStatusAnalytics::countsFor()` that the web `showOrderStatusReport` now
   delegates to — one engine — plus `GET api/admin/order-status-report` authorising with the web
@@ -199,10 +211,10 @@ T02 are complete — do not pre-expand the whole plan (that is the broad audit t
 ## Continuation point
 
 **DONE and pushed:** T01 (RET-002 full-stack read+write), T02a (safe Flutter rename), **T09
-(ANA-002 order-status full-stack)**, **T07 (PRICE-006 price-explanation read door, `5407023c5`)**,
+(ANA-002 order-status full-stack)**, **T07 (PRICE-006 price-explanation FULL-STACK — read door `5407023c5` + Flutter screen `806477d`/manifest `4983a0959`)**,
 **T08 (MKT-007 recovery-queue full-stack, Laravel `978f4341f`+`d5e91bd00`, Flutter `3971959`)**,
 **T10 (SAAS-001 subscription-invoices full-stack, Laravel `d7754f06e`, Flutter `6f6b5c8`)**.
-Both repos are pushed to `claude/admiring-goldberg-74e7u4`; the Flutter manifest is synced (119
+Both repos are pushed to `claude/admiring-goldberg-74e7u4`; the Flutter manifest is synced (120
 endpoints, server 242).
 
 **Then the next unblocked slices, each scoped in the T03–T11 table above** (pick by lowest risk /
