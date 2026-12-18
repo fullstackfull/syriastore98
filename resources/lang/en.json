@@ -8510,5 +8510,11 @@
     "Save settings": "Save settings",
     "More information": "More information",
     "Let me choose": "Let me choose",
-    "contact us": "contact us"
+    "contact us": "contact us",
+    "Every request to reach a merchant's data, and where each one has got to. Asking is not being granted: a request waits for the merchant or for other operators.": "Every request to reach a merchant's data, and where each one has got to. Asking is not being granted: a request waits for the merchant or for other operators.",
+    "Where requests have got to": "Where requests have got to",
+    "Requests that nobody has agreed to or refused yet — waiting for the merchant, or for other operators to approve.": "Requests that nobody has agreed to or refused yet — waiting for the merchant, or for other operators to approve.",
+    "Grants through which a merchant's data can be reached at this moment.": "Grants through which a merchant's data can be reached at this moment.",
+    "in the history kept": "in the history kept",
+    "Requests that have been answered, run out or been ended. Nothing can be reached through them.": "Requests that have been answered, run out or been ended. Nothing can be reached through them."
 }

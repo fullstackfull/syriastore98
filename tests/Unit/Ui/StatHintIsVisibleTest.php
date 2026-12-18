@@ -641,10 +641,32 @@ class StatHintIsVisibleTest extends TestCase
            figure here. RE-MEASURED on this tree, not summed: 51 hits across 18 files
            (48 + 3 = 51, 17 + 1 = 18), and the diff since the 48/17 commit shows only ADDITIONS on
            kyc/queue -- no view LOST a hint, so this is a pure rise, not a drop hidden inside one. */
-        $this->assertCount(51, $hits,
+        /* 51 -> 54 and 18 -> 19 files [2026-12-18, `P06-06` support-access queue recompose]: THREE
+           new tiles on the operator support-access queue, `superadmin/support_access_queue.blade.php`
+           -- a NEW file in this census, which carried no summary band before the recompose. All
+           three are COUNTS of grants in the three states the queue already groups them into, so none
+           carries a money caveat and the hint is a DEFINITION, the register-count lesson above
+           applied once more because the three counts are near-synonyms in English and are not
+           interchangeable:
+
+             Waiting for an answer   requests nobody has agreed to or refused yet -- waiting for the
+                                     merchant, or for other operators to approve; not every grant
+                                     that is not yet open.
+             Open now                grants through which a merchant's data can be reached AT THIS
+                                     MOMENT -- the hint says "at this moment" because a grant that
+                                     has run out is neither open nor finished until it is read.
+             Finished                answered, run out or ended; the hint records that nothing can be
+                                     reached through them, the distinction that makes this count the
+                                     complement of the other two rather than a fourth state.
+
+           The drift was this slice's own census gap: the recompose added the band and not the figure
+           here. RE-MEASURED on this tree, not summed: 54 hits across 19 files (51 + 3 = 54,
+           18 + 1 = 19), and the diff since the 51/18 commit shows only ADDITIONS on
+           support_access_queue -- no view LOST a hint, so this is a pure rise, not a drop. */
+        $this->assertCount(54, $hits,
             "x-ss.stat hint count moved. Found:\n  " . implode("\n  ", $hits));
 
-        $this->assertCount(18, array_unique($hits),
-            'x-ss.stat hints should span eighteen files: ' . implode(', ', array_unique($hits)));
+        $this->assertCount(19, array_unique($hits),
+            'x-ss.stat hints should span nineteen files: ' . implode(', ', array_unique($hits)));
     }
 }

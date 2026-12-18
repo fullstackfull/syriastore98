@@ -8475,5 +8475,11 @@
     "Save settings": "حفظ الإعدادات",
     "More information": "مزيد من المعلومات",
     "Let me choose": "دعني أختار",
-    "contact us": "اتصل بنا"
+    "contact us": "اتصل بنا",
+    "Every request to reach a merchant's data, and where each one has got to. Asking is not being granted: a request waits for the merchant or for other operators.": "كل طلب للوصول إلى بيانات تاجر، وإلى أين وصل كل منها. الطلب ليس منحًا: الطلب ينتظر التاجر أو مشغّلين آخرين.",
+    "Where requests have got to": "إلى أين وصلت الطلبات",
+    "Requests that nobody has agreed to or refused yet — waiting for the merchant, or for other operators to approve.": "طلبات لم يوافق عليها أحد ولم تُرفَض بعد — بانتظار التاجر، أو موافقة مشغّلين آخرين.",
+    "Grants through which a merchant's data can be reached at this moment.": "المنح التي يمكن من خلالها الوصول إلى بيانات تاجر في هذه اللحظة.",
+    "in the history kept": "ضمن السجل المحفوظ",
+    "Requests that have been answered, run out or been ended. Nothing can be reached through them.": "الطلبات التي تمت الإجابة عليها أو انتهت مدتها أو أُنهيت. لا يمكن الوصول إلى أي شيء من خلالها."
 }
