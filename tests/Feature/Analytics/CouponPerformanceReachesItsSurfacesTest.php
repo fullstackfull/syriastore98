@@ -57,6 +57,25 @@ final class CouponPerformanceReachesItsSurfacesTest extends SecurityTestCase
         parent::setUp();
 
         config(['app.debug' => false]);
+
+        /*
+         * FREEZE THE CLOCK TO THE FIXTURE'S OWN `now()`. The figure helpers below inject
+         * `$this->now()`, but the HTTP screens and downloads resolve their window from
+         * `CarbonImmutable::now()` (the `$now === null` branch of `forStore()`/`forPlatform()`),
+         * so without this the seeded redemptions two days before a FIXED 2026-11-20 drift out of
+         * "last 30 days" as the real wall clock advances -- the ANA-005 date-rot hazard CLAUDE.md
+         * §3 records, which reads as a money regression on a correct product. Pinning the global
+         * clock makes both paths share one "now" and makes the withheld-state case empty for its
+         * real reason (incomplete records) rather than by accident of the date.
+         */
+        $this->travelTo($this->now());
+    }
+
+    protected function tearDown(): void
+    {
+        $this->travelBack();
+
+        parent::tearDown();
     }
 
     private function now(): CarbonImmutable
