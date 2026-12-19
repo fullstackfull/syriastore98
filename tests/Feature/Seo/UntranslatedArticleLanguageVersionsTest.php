@@ -126,17 +126,20 @@ class UntranslatedArticleLanguageVersionsTest extends TestCase
             . 'assertion is the record: add the counterpart or state the asymmetry here.'
         );
 
-        $this->assertSame(75, count($ids['ar']),
+        $this->assertSame(80, count($ids['ar']),
             'the paired corpus size (67 on 2026-12-06; 72 on 2026-12-07 after the integration added '
             . 'five paired articles; 75 on 2026-12-16, when `402cc18c2` -- the `PRICE-003` priced '
             . 'customisation slice -- added the `17-prices` section: two articles and the '
-            . '`_category.md` the glob also counts, in BOTH locales. RE-DERIVED from the files, not '
+            . '`_category.md` the glob also counts, in BOTH locales; 80 on 2026-12-19, when the '
+            . 'Phase 02/03 documentation pairs landed -- `04-orders/04-orders-that-need-attention`, '
+            . '`04-orders/05-exchanges`, `04-orders/06-picking-packing-and-dispatch`, '
+            . '`07-customers/04-membership-tiers` and `15-other-sales-channels/02-keeping-your-'
+            . 'channels-in-step`, five articles in BOTH locales. RE-DERIVED from the files, not '
             . 'adjusted by the difference, and the pairing assertion above is the reason the figure '
-            . 'can be trusted: it measured 0 unpaired in either direction at the same time. That '
-            . 'slice moved this ratchet and the help-screen heading map and extended NEITHER, so '
-            . 'both arrived together in the REQUIRED Feature gate -- `tests/Feature/Seo` and '
-            . '`tests/Feature/Support` are in no lane per-slice set, which is the hazard CLAUDE.md '
-            . 'section 3 records for `tests/Feature/Tenancy`.)');
+            . 'can be trusted: it measured 0 unpaired in either direction at the same time. Those '
+            . 'doc slices moved this ratchet and extended it in no lane per-slice set -- '
+            . '`tests/Feature/Seo` is in none, which is the hazard CLAUDE.md section 3 records for '
+            . '`tests/Feature/Tenancy`.)');
     }
 
     /** PREMISE: the fixture really is one-language, or every assertion below is about nothing. */
