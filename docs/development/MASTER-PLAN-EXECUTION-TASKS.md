@@ -100,6 +100,13 @@ campaigns) are whole on the phone.
   "waiting to go out" view). Both written from the handlers, not invented. Laravel `2400f18cd`,
   `f2f8c37fa`. Docs gaps are now thin (reserved-stock sub-feature is the main one left; most probes
   return false positives from one-spelling matching).
+- **ROLE-001 store-roles roster — full-stack.** `GET api/admin/store-roles` lists the tenant's roles
+  with the permission names each grants (companion to STAFF-001: who is on the team vs what each role
+  may do). READ ONLY, NO PII. Same operator-safe discipline as STAFF-001 (operator refused up front
+  via `UserPolicy::isOperator`; `super admin` role excluded by name; scoped `created_by =
+  creatorId()`). Tenant-authz reviewed CLEAN. Flutter "Roles & permissions" screen from Settings hub.
+  Laravel `6cb713afd`, Flutter `134fcd8`. **The team-and-permissions picture is now complete on the
+  phone (STAFF-001 roster + ROLE-001 permissions), both READ ONLY — writes stay escalated.**
 
 **Next candidate batch (verify each is still unblocked before starting; none needs an owner gate):**
 
