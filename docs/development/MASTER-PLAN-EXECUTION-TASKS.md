@@ -89,13 +89,36 @@ CLEAN/certain — unique `reference` + ownership proven at `consumeForPlanBindin
 `GAP-762` **DONE** (`014f1fec5` — swept the doubled `public/` from the 10 first-party payment
 hand-off originals, 31 occ; every corrected path verified on disk; `PublicAssetPathDoublingTest`
 census lowered 109→78 occ / 23→13 files, vendor overrides untouched);
-`GAP-386` (pre-transaction stock give-back; register says
-independent review); `GAP-901`/`GAP-923` (net-new bundle line-item / Woo write client — XL, the Woo
-LIVE test needs a sandbox cred but the client build is unblocked); `GAP-1080` (Flutter orders gutter); `GAP-221` (extend the report-filter
-component to the remaining reachable report screens, 8/24 today); `P05-19` (tenancy census over
-ReportController reads outside the metric layer); `GAP-840` (clear module caches in the activating
-class teardown so the cross-tenant assertion keeps measuring in the full suite); citation hygiene
-`GAP-359/304/327/332/1400`; doc re-assessments `GAP-008/017/002`.
+`GAP-386` **→ WAVE 10 (human financial review, owner-reserved)** — the remedy is to give the LIVE
+`PaymentService::getProductStatus()` order-writer a stock give-back on the pre-transaction window;
+both the gap register and `REMAINING-ACTION-REGISTER` state it "is a payment-path change and
+therefore the owner's", "needs the independent review and none should be bundled", and (unlike
+`GAP-380`, which the owner approved by scope) it carries NO recorded owner authorization. The
+governing directive still defers human financial review and escalates material payment/stock
+changes, so this is isolated to Wave 10 and NOT self-shipped. `PreTransactionStockGiveBackTest`
+already holds the record. `GAP-901`/`GAP-923` (net-new bundle line-item / Woo write client — XL, the Woo
+LIVE test needs a sandbox cred but the client build is unblocked);
+`GAP-1080` **DONE** (`a395c08` Flutter — orders & products list headings given the 20.w leading-edge
+gutter at the call site; `flutter analyze` clean, `fixed_header_above_list_shape_test` +
+`semantics_breadth_census_test` green 45);
+`GAP-221` **DONE per its own register row** — re-verified 2026-12-19: all five filterable +
+suite-reachable report screens carry a period filter, the three chart handlers were rewritten to
+**zero** MySQL-only constructs (comment-stripped count 0, asserted by
+`InlineMoneyAccumulationCensusTest::test_no_handler_in_the_controller_carries_a_mysql_only_construct`,
+2 passed), the MySQL-harness disposition is discharged, and the 11 unfiltered views are the
+legitimately-excluded classes (point-in-time stock reports with no date dimension, AJAX fragments
+whose parent carries the filter, one partial). The "8/24 today" line was the stale register-lag the
+completion directive warns about. `P05-19` (tenancy census over
+ReportController reads outside the metric layer);
+`GAP-840` **DONE per its own register row** — re-verified 2026-12-19. The roadmap's "clear module
+caches in the activating class teardown" framing is the REFUTED mechanism: the register's 2026-12-02
+correction proves the cause was irreversible process-global Composer `ClassLoader` `addPsr4()`
+pollution (not module cache / `rememberForever`), so a cache flush "could not have worked". It was
+repaired schema-side via `tests/Support/ModuleSchemaInvariant`, and the reproduction
+`DigitalProductOwnershipTest` + `ShippingQuoteForeignProductTest` now runs **21 passed / 124
+assertions** (the register's documented "polluted 21" figure) with no 500 — i.e. the cross-tenant
+shipping-quote predicate IS measured in the combined run. Do NOT implement the module-cache flush.
+Citation hygiene `GAP-359/304/327/332/1400`; doc re-assessments `GAP-008/017/002`.
 **OUT OF APPROVED SCOPE:** `GAP-640/641/643/644/647/648` are ja/fr/de button-grammar fixes in the
 vendored lang JSON — the approved product is AR/EN only, so these carry no approved product value
 and are not worked. Executing the OPEN set now, highest value first.
