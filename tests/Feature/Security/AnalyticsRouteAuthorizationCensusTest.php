@@ -742,6 +742,18 @@ class AnalyticsRouteAuthorizationCensusTest extends TestCase
                 continue;
             }
 
+            // Admin-API analytics doors (`App\Http\Controllers\Api\*`) are routed under `api/admin`
+            // and ARE noticed elsewhere — `AdminApiCensusVerdictCoverageGateTest` requires every
+            // live `api/admin` path to sit in a behavioural census or a reasoned declaration, and
+            // each carries its own Contract cases. That is exactly the "something else notices it"
+            // this census exists to SUPPLY for analytics controllers that have none, so the ones
+            // that already have it are out of scope here (and declaring them would mis-fit the two
+            // route-middleware / handler kinds, since an admin-API door gates in-handler behind
+            // `custom.auth`, not Laravel's authenticated group).
+            if (str_contains($file->getPathname(), '/Http/Controllers/Api/')) {
+                continue;
+            }
+
             $relative = str_replace($root . '/', '', $file->getPathname());
             $onDisk[] = 'App\\Http\\Controllers\\' . str_replace('/', '\\', substr($relative, 0, -4));
         }

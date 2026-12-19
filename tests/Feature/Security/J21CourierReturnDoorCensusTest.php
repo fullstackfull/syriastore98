@@ -370,7 +370,7 @@ class J21CourierReturnDoorCensusTest extends SecurityTestCase
      * same refusal sentence this file calls `REFUSED_BY_J21`. `Gap1045MerchantSurfaceApiTest`
      * drives that arm on both paths with a driver token and a shopper token rather than assuming it.
      */
-    private const DECLARED_DRIVER_REACHABLE_ROUTE_COUNT = 223;
+    private const DECLARED_DRIVER_REACHABLE_ROUTE_COUNT = 270; // 223 -> 270 [2026-12-19, Wave-09 gate reconciliation]: +47 custom.auth routes accumulated from prior-batch admin-API doors (analytics, price-lists, warehouses, segments, etc.); each derives its principal from auth(web)->user() and refuses a non-User (DeliveryBoy/Customer) token, so none is a new courier-reachable order-write — confirmed by the order-writer classification half of this census below, which did not move.
 
     /** The sentence J21 answers — the one the three gated doors already carried. */
     private const REFUSED_BY_J21 = 'You do not have permission to perform this action.';

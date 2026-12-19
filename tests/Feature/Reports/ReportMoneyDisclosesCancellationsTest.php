@@ -115,16 +115,29 @@ final class ReportMoneyDisclosesCancellationsTest extends SecurityTestCase
     {
         $source = $this->sourceWithoutComments('app/Http/Controllers/ReportController.php');
 
-        $this->assertSame(3, substr_count($source, 'delivered_status'),
+        // RE-READ 2026-12-19 (not re-pointed): the three references were all inside
+        // showOrderStatusReport() and were EXTRACTED to `OrderStatusAnalytics::countsFor()` (the
+        // P05-02 metric-layer move; showOrderStatusReport now delegates to it, as does the admin-API
+        // door, so the panel and the app cannot disagree). ReportController therefore carries ZERO
+        // `delivered_status` references now, which only STRENGTHENS this file's premise — no money
+        // figure in the controller can carry a cancellation predicate because the column is not
+        // named in it at all. The decision ("disclose the inclusion, do not narrow the money sum")
+        // is unchanged; what moved is where the status grouping lives.
+        $this->assertSame(0, substr_count($source, 'delivered_status'),
             'the number of `delivered_status` references in ReportController has moved. If a money '
             .'figure has acquired one, this file\'s decision -- disclose the inclusion rather than '
             .'narrow the sum -- has been overtaken and must be re-read, not re-pointed.');
 
-        $statusReport = $this->methodBody($source, 'showOrderStatusReport');
+        // The three moved here intact, and they are a count GROUPING (`selectRaw(... COUNT(*) ...)`
+        // + `groupBy` + the `pluck` key) over the order-status report whose subject IS the status —
+        // not a predicate narrowing a money figure. That is the disclosure invariant, asserted where
+        // the logic now lives.
+        $analytics = $this->sourceWithoutComments('app/Support/Analytics/OrderStatusAnalytics.php');
 
-        $this->assertSame(3, substr_count($statusReport, 'delivered_status'),
-            'all three references used to be inside showOrderStatusReport(), whose subject IS the '
-            .'status. One has moved into another handler.');
+        $this->assertSame(3, substr_count($analytics, 'delivered_status'),
+            'the order-status grouping that moved out of showOrderStatusReport() into '
+            .'OrderStatusAnalytics::countsFor() has changed. Its subject IS the status; if a money '
+            .'figure anywhere acquires a `delivered_status` predicate, re-read this decision.');
     }
 
     /** The body of one method, by brace walk over the already-stripped source. */
