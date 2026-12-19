@@ -49,6 +49,37 @@ TEST → COMMIT → PUSH → UPDATE TASKS → NEXT.
 
 ---
 
+## CONTINUATION POINT — 2026-12-19 (resume here)
+
+This session shipped full-stack and integrated to goldberg: segment create/delete, segment member
+management, referral read door, marketing-campaigns list; confirmed tax CRUD complete; persisted
+Continuous Execution Mode to CLAUDE.md §2. Both repos clean, heads == goldberg. Priority rows #1–#4
+are DONE; the customer-segment workflow and the three marketing READ surfaces (loyalty, referral,
+campaigns) are whole on the phone.
+
+**Next candidate batch (verify each is still unblocked before starting; none needs an owner gate):**
+
+1. **MKT-overview (read, full-stack).** `GET api/admin/marketing-overview` — the marketing hub KPI
+   tiles (`MarketingOverviewController::index` via `MarketingSection`), gate `Manage Marketing`
+   operator-first no-owner-pass, the loyalty/referral door shape. Flutter hub screen. No money/PII.
+2. **Phase 2.5 premium recomposition (web, breadth).** Recompose a named unstyled merchant/operator
+   Blade screen onto `store-syria-ds.css` + the premium tile grid, the pattern of T04 P2.5-F-02
+   (`warehouses/index`) and T11 P06-06 (KYC roster). Verify with the contrast/semantics censuses
+   **APP_DEBUG off**, RTL/LTR + dark/light. Pick from `docs/development/phase-2.5/`'s unverified rows.
+3. **Phase 03 storefront / docs.** Another bilingual AR+EN docs article pair (`DocumentationCorpusLinkTest`
+   governs) or a storefront journey from `PHASE-03-M2-PREMIUM-STOREFRONTS.md`.
+4. **ANA (analytics) read parity.** A merchant-facing report/filter surface from T09's "Next" note,
+   no internal counters, no money beyond server-composed strings.
+
+**Known-blocked (record, do NOT work — owner/human gates):** P01-SEC-13 (migration window + APP_KEY
+rotation, `GAP-050`/`GAP-030`), partial-refund mutation (`GAP-139`), eSewa failure callback
+(`GAP-282`, owner URI decision), conversion-basis (`GAP-155` `D-N32`), LandingPage 37 routes
+(`GAP-319` owner `J22`), payment-gateway enrolment (`GAP-011`, needs sandbox credentials), and every
+row marked OWNER DECISION / OWNER-APPROVED DEFERRED in `MASTER-PLAN-GAP-REGISTER.md`. Human
+security/financial review, acceptance and production ops stay deferred.
+
+---
+
 ## Session log — 2026-12-18 integration + stabilization
 
 Resumed under the permanent autonomous directive (CLAUDE.md §2 extension). Non-feature work this
