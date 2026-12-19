@@ -81,12 +81,17 @@ latent-500s `GAP-267/523/1399/1430/1431/1438` done; `GAP-642` (AR keys) done; `G
 done; `GAP-1434/1085/P05-23` done. GATED: `GAP-318` (route-contract owner), `GAP-063` (token
 lifetime owner), `P05-05`/`P05-09` (owner ledger/D-N37). **The GENUINELY-OPEN executable set
 (evidence-backed), by value:**
-`GAP-408` (storefront checkout reads `payfast_mode`/currency with no store arg — store-scoping bug);
-`GAP-841` (Cashfree/Mollie never `attachOrder` at return → purchase unreconciled — money linkage,
-2 call sites, needs authz review); `GAP-386` (pre-transaction stock give-back; register says
+`GAP-408` **DONE** (`802701472` — checkout_js now reads `payfast_mode` store-scoped;
+`CheckoutJsReadsSettingsStoreScopedTest` red→green);
+`GAP-841` **DONE** (`e81956a04` — Cashfree & Mollie now `attachOrder` on the successful-assignPlan
+branch; `PlanIntentBindingBackfillsOrderTest` one-directional census red→green; tenant-authz review
+CLEAN/certain — unique `reference` + ownership proven at `consumeForPlanBinding` + `whereNull`);
+`GAP-762` **DONE** (`014f1fec5` — swept the doubled `public/` from the 10 first-party payment
+hand-off originals, 31 occ; every corrected path verified on disk; `PublicAssetPathDoublingTest`
+census lowered 109→78 occ / 23→13 files, vendor overrides untouched);
+`GAP-386` (pre-transaction stock give-back; register says
 independent review); `GAP-901`/`GAP-923` (net-new bundle line-item / Woo write client — XL, the Woo
-LIVE test needs a sandbox cred but the client build is unblocked); `GAP-762` (Braintree blade
-asset-404 → unstyled); `GAP-1080` (Flutter orders gutter); `GAP-221` (extend the report-filter
+LIVE test needs a sandbox cred but the client build is unblocked); `GAP-1080` (Flutter orders gutter); `GAP-221` (extend the report-filter
 component to the remaining reachable report screens, 8/24 today); `P05-19` (tenancy census over
 ReportController reads outside the metric layer); `GAP-840` (clear module caches in the activating
 class teardown so the cross-tenant assertion keeps measuring in the full suite); citation hygiene
