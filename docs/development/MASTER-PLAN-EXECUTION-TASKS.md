@@ -81,6 +81,18 @@ campaigns) are whole on the phone.
   language. Flutter: tapping a saved report opens a result-table sheet. Tenant-authz reviewed CLEAN.
   Door test +5, contract test +2; verdict gate + manifests + pins updated. Laravel `94db86d83`,
   Flutter `38488f2`. **ANA-003 is now a complete approved journey on the phone.**
+- **STAFF-001 store-staff roster — full-stack, and a REAL SECURITY DEFECT CAUGHT BY THE REVIEW.**
+  `GET api/admin/store-staff` lists the merchant's own team (name + role names + type + status,
+  NO contact PII); Flutter "My team" screen from the Settings hub. The mandatory tenant-authz review
+  found the first draft admitted the PLATFORM OPERATOR: `super admin` holds `Manage User` via
+  `Utility.php` seeding, so the permission limb let them in, and `AdminApiStore`'s unscoped operator
+  branch then exposed any tenant's owner-admin row by `?store_id=` (the `created_by = 1`
+  anti-pattern). Fixed by refusing the operator up front (`UserPolicy::isOperator`); the door test
+  was hardened to seed the operator WITH `Manage User` + a store so it fails without the guard
+  (verified red on revert). This is the review discipline working as intended — a false-green fixture
+  hid the defect until the review. Laravel `3774f64e5`, Flutter `65a5289`. **Staff WRITES (invite,
+  role assignment, enable login) are NOT done and should be ESCALATED, not self-executed** — they are
+  exactly the role/user-creation surface the demotion-to-1 account-takeover history makes sensitive.
 
 **Next candidate batch (verify each is still unblocked before starting; none needs an owner gate):**
 
