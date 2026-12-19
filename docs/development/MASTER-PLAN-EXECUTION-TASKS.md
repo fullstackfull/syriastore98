@@ -154,6 +154,27 @@ substantial product work is the wave-scale features (Wave 05 storefront/visual-e
 docs-centre, Wave 06 marketing/analytics, Wave 07 SaaS/super-admin), each a large multi-file journey
 best begun in a fresh focused session rather than at the tail of this one.
 
+**WAVE 09 — INTEGRATED GATES, PARTIAL RUN (2026-12-19).** Ran the Unit gate on the integration head
+`ed5d78f7c`: **10 census/governance failures surfaced — the integration head was NOT green** (the
+accumulated out-of-slice drift CLAUDE.md §3 predicts: `tests/Unit/Governance`, `tests/Unit/Payments`
+etc. are in no lane's per-slice set). **9 fixed and integrated** (`97c459adc`), none relaxed:
+`CitedMethodsExistTest` (two of this session's census notes cited non-existent methods —
+`countsByStatus`→`countsFor`, `marketPriceListCounts`→`priceCounts`); `PlanIntentAttachmentCensusTest`
+×2 (GAP-841 — Cashfree/Mollie moved to the attach set, Tap residual docblock updated);
+`GapRegisterConsistencyTest` ×2 (GAP-002 used a non-vocabulary status term and a 5-cell row; restored
+to a 6-cell `VERIFIED COMPLETE` row + resynced the summary table 26→27 / 99→98);
+`Phase05BilingualAppearanceGateTest` (declared `CustomReportDefinitionApiController` as an ANA-003
+metric-layer reader); `ContextualHelpTest` (mapped the four new doc articles to the orders/customers
+surfaces); `MutationHarnessAnchorsResolveTest` ×2 (re-pointed `mutate-g1` bladeFiles 1466→1467 and
+`mutate-p0514` loyalty heading h2→h3, both drifted by other lanes' later merges). **ONE RESIDUAL,
+an owner/integrator decision, not autonomous:** `ClaudeConfigurationTest` — CLAUDE.md is 312 lines
+against its `<310` ratchet, breached by persisting the owner's own three overlapping 2026-12-19
+directives (and already at 311 pre-session). The project discipline is to FOLD not raise the ratchet,
+but folding means consolidating the owner's GOVERNING directives — the owner's call. **Contract and
+the 89-minute Feature suite were NOT run: the Unit gate is red on that one residual, and Feature is
+skipped while Unit is red.** Next: owner resolves the CLAUDE.md-length tension (consolidate the three
+directives, or raise the cap), then re-run Unit→Contract→Feature→outcome-gate to certify green.
+
 ### 1. The ten waves and their schedule
 
 | Wave | Scope (phase) | Reqs | Done | IMPL | VERIFY | →W10 gated | Exit criterion |
