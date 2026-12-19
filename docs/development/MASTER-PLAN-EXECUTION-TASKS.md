@@ -75,6 +75,26 @@ execution is an H2 money rail). **The correct remaining engineering disposition 
 re-attestation (close stale PARTIAL rows against the code) + Wave-10 gates — not new building.**
 Measure each row before treating it as open.
 
+**BATCH TREE-VERIFICATION of the ~45 implementable-now gap-register items (2026-12-19).** Most were
+already DONE (registers lag): storefront scoping `GAP-233/234/235/238/241` done, `GAP-280` closed;
+latent-500s `GAP-267/523/1399/1430/1431/1438` done; `GAP-642` (AR keys) done; `GAP-227/219/1189`
+done; `GAP-1434/1085/P05-23` done. GATED: `GAP-318` (route-contract owner), `GAP-063` (token
+lifetime owner), `P05-05`/`P05-09` (owner ledger/D-N37). **The GENUINELY-OPEN executable set
+(evidence-backed), by value:**
+`GAP-408` (storefront checkout reads `payfast_mode`/currency with no store arg — store-scoping bug);
+`GAP-841` (Cashfree/Mollie never `attachOrder` at return → purchase unreconciled — money linkage,
+2 call sites, needs authz review); `GAP-386` (pre-transaction stock give-back; register says
+independent review); `GAP-901`/`GAP-923` (net-new bundle line-item / Woo write client — XL, the Woo
+LIVE test needs a sandbox cred but the client build is unblocked); `GAP-762` (Braintree blade
+asset-404 → unstyled); `GAP-1080` (Flutter orders gutter); `GAP-221` (extend the report-filter
+component to the remaining reachable report screens, 8/24 today); `P05-19` (tenancy census over
+ReportController reads outside the metric layer); `GAP-840` (clear module caches in the activating
+class teardown so the cross-tenant assertion keeps measuring in the full suite); citation hygiene
+`GAP-359/304/327/332/1400`; doc re-assessments `GAP-008/017/002`.
+**OUT OF APPROVED SCOPE:** `GAP-640/641/643/644/647/648` are ja/fr/de button-grammar fixes in the
+vendored lang JSON — the approved product is AR/EN only, so these carry no approved product value
+and are not worked. Executing the OPEN set now, highest value first.
+
 ### 1. The ten waves and their schedule
 
 | Wave | Scope (phase) | Reqs | Done | IMPL | VERIFY | →W10 gated | Exit criterion |

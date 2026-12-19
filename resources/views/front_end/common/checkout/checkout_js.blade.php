@@ -1,5 +1,5 @@
 @php
-    $payfast_mode = \App\Models\Utility::GetValueByName('payfast_mode');
+    $payfast_mode = \App\Models\Utility::GetValueByName('payfast_mode', $store->id);
     $pfHost = $payfast_mode == 'sandbox' ? 'sandbox.payfast.co.za' : 'www.payfast.co.za';
 @endphp
 @push('page-script')
