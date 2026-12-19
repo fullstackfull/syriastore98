@@ -1285,6 +1285,21 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
         ->middleware(['custom.auth', 'AdminApiLog']);
 
     /*
+     * `ROLE-001` — the tenant's ROLES and the permission names each grants, the admin-API READ twin
+     * of the web `roles` roster ({@see \App\Http\Controllers\RoleController::index()}) and the
+     * companion to `store-staff` (who is on the team vs what each role may do). READ ONLY: creating
+     * and editing a role stay on the web. NO PII — role and permission names only. Gate is
+     * `Manage Role` with the operator-excluded tenant-owner pass (the `super admin` holds every
+     * permission by seeding, so the operator is refused up front via `UserPolicy::isOperator`, and
+     * the `super admin` ROLE is excluded from the result by name); scoped by `created_by =
+     * creatorId()`, because `Role` is in no `scoped_models` list. Store from the principal; every
+     * refusal HTTP 200 + `status: 0`, never a 401.
+     * {@see \App\Http\Controllers\Api\StoreRoleApiController::index()}.
+     */
+    Route::get('store-roles', [\App\Http\Controllers\Api\StoreRoleApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
      * `PRICE-006` — "explain how this price was calculated", the admin-API twin of
      * `GET product-price-explanation/{id}` in `routes/web.php`. READ ONLY: it reads an already
      * computed, charge-reconciled breakdown from the shipped pricing engine and writes nothing.

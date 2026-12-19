@@ -93,6 +93,13 @@ campaigns) are whole on the phone.
   hid the defect until the review. Laravel `3774f64e5`, Flutter `65a5289`. **Staff WRITES (invite,
   role assignment, enable login) are NOT done and should be ESCALATED, not self-executed** — they are
   exactly the role/user-creation surface the demotion-to-1 account-takeover history makes sensitive.
+- **Two more Documentation Center pairs** (Phase 03, zero-risk, corpus suite green): order **exchanges**
+  (RET-003/004/J41 — swap a delivered item; the original order is never reopened; price difference via
+  real rails) and **picking/packing/dispatch** (ORD-008 fulfilment stages + INV-008 recorded shipments
+  — the two-track model, documents/label/invoice/barcode, parcels as independent records, the
+  "waiting to go out" view). Both written from the handlers, not invented. Laravel `2400f18cd`,
+  `f2f8c37fa`. Docs gaps are now thin (reserved-stock sub-feature is the main one left; most probes
+  return false positives from one-spelling matching).
 
 **Next candidate batch (verify each is still unblocked before starting; none needs an owner gate):**
 

@@ -1293,6 +1293,32 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . 'recursively); and the door writes nothing. Every refusal is `status: 0` at HTTP '
                 . '200 and anything but 401.',
         ],
+        'store-roles' => [
+            'file' => 'tests/Feature/Security/StoreRoleApiDoorTest.php',
+            'class' => \Tests\Feature\Security\StoreRoleApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_role_is_refused',
+            'owner' => 'test_the_owning_merchant_reads_their_roles_with_permissions',
+            'tenancy' => 'test_a_foreign_merchant_reads_only_their_own_roles',
+            'reason' => '2026-12-19. `ROLE-001` — the tenant\'s ROLES and the permission names each '
+                . 'grants, `GET store-roles`, the READ twin of the web `roles` roster '
+                . '(`RoleController::index`) and the companion to `store-staff` (who is on the team '
+                . 'vs what each role may do). READ ONLY. NO PII — role and permission names only. The '
+                . 'gate and operator boundary are the staff door\'s discipline exactly: `Manage Role` '
+                . 'with a type-`admin` tenant-owner pass, and the platform operator refused UP FRONT '
+                . 'via `UserPolicy::isOperator` because the `super admin` holds every permission by '
+                . 'seeding (so the permission limb would admit them) and `creatorId() === id` answers '
+                . 'true for a super admin (so the owner limb would too); the `super admin` ROLE is '
+                . 'also excluded from the result by name. The verdict leg is a staff member of the '
+                . 'owning store without `Manage Role`, refused; the owner leg reads the roles with '
+                . 'their permission names; the tenancy leg is a foreign merchant who reads only their '
+                . 'OWN tenant\'s roles, scoped by `created_by = creatorId()` because `Role` is in no '
+                . '`scoped_models` list. Beyond the three: the operator is refused EVEN HOLDING '
+                . '`Manage Role` and a selected store '
+                . '(`test_the_platform_operator_is_refused_even_holding_manage_role_and_a_store`), a '
+                . 'staff-WITH-`Manage Role` member reads the roles, a shopper\'s and a driver\'s token '
+                . 'are each refused, no PII travels (asserted recursively), and the door writes '
+                . 'nothing. Every refusal is `status: 0` at HTTP 200 and anything but 401.',
+        ],
         'product-price-explanation' => [
             'file' => 'tests/Feature/Security/ProductPriceExplanationApiDoorTest.php',
             'class' => \Tests\Feature\Security\ProductPriceExplanationApiDoorTest::class,
