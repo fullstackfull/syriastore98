@@ -73,6 +73,14 @@ campaigns) are whole on the phone.
   measured at raw-bootstrap ≈ 0); the earlier `grep -L store-syria-ds` instrument was the
   one-spelling trap (the DS classes are `ss-*` and the stylesheet is in the layout). No recompose
   rows remain.
+- **ANA-003 run door — the JOURNEY COMPLETION (build → run → see results).** `GET
+  api/admin/analytics-custom-report-run?report=<name>` runs a saved definition through
+  `CustomReportRun::compute` (the SAME computation the web screen and export run). THE ONE door of
+  this family that carries money, as a server-composed STRING never a float (counts as ints);
+  columns/rows/totals + partial-bucket flag + caveats/notes/population, rendered in the request's
+  language. Flutter: tapping a saved report opens a result-table sheet. Tenant-authz reviewed CLEAN.
+  Door test +5, contract test +2; verdict gate + manifests + pins updated. Laravel `94db86d83`,
+  Flutter `38488f2`. **ANA-003 is now a complete approved journey on the phone.**
 
 **Next candidate batch (verify each is still unblocked before starting; none needs an owner gate):**
 
