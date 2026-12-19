@@ -968,7 +968,7 @@ class BuilderRawQueryVisibilityTest extends TestCase
             /* 591 -> 592 on 2026-12-17 [GAP-1143]: the payout guard's `transaction_orders` read.
                This premise mirrors RawQueryTenancyInventoryTest's app total by construction, so it
                moves with it; a disagreement between the two means the instruments have drifted. */
-            ['app' => 592, 'packages' => 45],
+            ['app' => 598, 'packages' => 45], // 592 -> 598 [2026-12-19, P05-19]: mirrors RawQueryTenancyInventoryTest's reconciled DB:: entry-point total; the six new sites were FOUND (not matched blindly) and verified store-safe there
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '
@@ -1312,7 +1312,7 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    spelling-agnostic, so all 54 were already classified -- the blindness was in the
                    COUNT, in the same file as the classification that could see them. `app DB::raw`
                    is unmoved at 30, measured: no line holds both spellings. */
-                'app builder-raw' => 161,
+                'app builder-raw' => 162, // 161 -> 162 [2026-12-19, P05-19]: `OrderStatusAnalytics::countsByStatus()` adds one builder-raw `selectRaw('delivered_status, COUNT(*) as aggregate')`, classified a projection below
                 'app DB::raw' => 30,
                 'packages builder-raw' => 17,
                 'packages DB::raw' => 4,
@@ -1322,7 +1322,7 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    `packages/` (whose raw builder calls are all arrow-spelled). If these two ever
                    converge on `builder`, the static spelling has left the codebase -- which is good
                    news and means this pair can go. */
-                'app builder-raw, arrow-spelled only' => 107,
+                'app builder-raw, arrow-spelled only' => 108, // 107 -> 108 [2026-12-19, P05-19]: the same OrderStatusAnalytics selectRaw, arrow-spelled
                 'packages builder-raw, arrow-spelled only' => 17,
             ],
             $actual,
@@ -1350,7 +1350,7 @@ class BuilderRawQueryVisibilityTest extends TestCase
          * file has already fallen into once. The two `arrow-spelled only` rows above are a SUBSET of
          * the `builder` rows beside them -- they are the same lines counted by the old pattern -- so
          * summing the map would count 124 lines twice and report a blind spot of 336 where there
-         * are 212. The four buckets that partition the blind spot are named explicitly instead.
+         * are 213. The four buckets that partition the blind spot are named explicitly instead.
          */
         $blind = $census['app']['builder'] + $census['app']['dbRaw']
             + $census['packages']['builder'] + $census['packages']['dbRaw'];
@@ -1425,8 +1425,10 @@ class BuilderRawQueryVisibilityTest extends TestCase
             /* 158 -> 212 on 2026-12-16 [`GAP-844`]: DERIVED, = 161 app builder-raw + 30 app
                DB::raw + 17 + 4 packages. The +54 is the static spelling entering the census, not
                new raw SQL; see the `app builder-raw` figure above. DERIVED from the four buckets,
-               so it is their sum and must never be reconciled on its own. */
-            212,
+               so it is their sum and must never be reconciled on its own.
+               212 -> 213 [2026-12-19, `P05-19`]: = 162 app builder-raw + 30 + 17 + 4, the one new
+               `OrderStatusAnalytics` projection above; DERIVED, moved with its bucket. */
+            213,
             $blind,
             'the blind spot total. ' . $visible . ' sites are visible, so the inventory reaches '
             . 'about ' . (int) round(100 * $visible / ($visible + $blind)) . '% of the raw SQL in '
@@ -2117,7 +2119,7 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    add a row to any result, so it is a projection by this bucket's definition.
                    `can widen` is unmoved at 2 -- the only one of the four whose movement is a
                    finding. */
-                'projection' => 96,
+                'projection' => 97, // 96 -> 97 [2026-12-19, P05-19]: `OrderStatusAnalytics::countsByStatus()`'s `selectRaw('delivered_status, COUNT(*) as aggregate')` -- a grouped count over a query already scoped `->where('store_id', ...)` on its first line (P05-19 one-pass review confirmed the scope), so a projection and not a filter, and no tenancy exposure
                 /* 83 -> 84 [2026-12-06, `INV-002`, the binding ruling]: the same single site as
                    the `app DB::raw` figure above, classified. `can widen` is UNCHANGED at 2, which
                    is the only one of these four whose movement would be a finding rather than

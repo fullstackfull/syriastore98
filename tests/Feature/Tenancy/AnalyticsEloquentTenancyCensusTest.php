@@ -92,7 +92,7 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
            the one surviving read is a `parameter` site, counted below (`parameter` 16 -> 17). The
            predicate is unchanged and still `reportStoreId()`-derived at the ReportController call
            site; what moved is which bucket the census sees it in. Net site count unchanged. */
-        'principal' => 160,
+        'principal' => 163, // 160 -> 163 [2026-12-19, P05-19 integration reconciliation]: +1 from a new already-watched-model read in the merchant-analytics admin-API door, and +2 from the two now-watched TaxMethod reads in the censused tax/analytics surfaces -- all three principal-derived (store from AdminApiStore::forPrincipal / a $storeId parameter), none a `none` exposure. Verified store-safe by the P05-19 one-pass review.
         /* 50 -> 47 [2026-12-07, p-h-saas integration, RE-MEASURED on the merged tree, not summed]:
            the lane's `Api/DashboardController` refactor (SAAS-004 createOrderViaApi + operator
            surfaces) removed three ownership-checked reads. All three were VOUCHED, so `vouched`
@@ -189,7 +189,7 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
         'none' => 79,
     ];
 
-    private const TOTAL_SITES = 327;   // 330 -> 327 [2026-12-07, p-h-saas integration]: DashboardController refactor removed 3 vouched ownership_checked reads; RE-MEASURED, not summed.
+    private const TOTAL_SITES = 330;   // 327 -> 330 [2026-12-19, P05-19 integration reconciliation]: +3 principal reads (one merchant-analytics admin-API door + two now-watched TaxMethod reads), all store-scoped. PRIOR: 330 -> 327 [2026-12-07, p-h-saas integration]: DashboardController refactor removed 3 vouched ownership_checked reads; RE-MEASURED, not summed.
                                        // 329 -> 330 [2026-12-06, p-f-storefront integration]:
                                        // RE-MEASURED on the merged tree. CUST-003 routed storefront
                                        // brand selection through `StorefrontProductQuery::ids($request->get('product_brand'))`,
@@ -828,6 +828,10 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
             'Testimonial' => 'testimonials', 'ProductImage' => 'product_images',
             'DeliveryAddress' => 'delivery_addresses', 'ProductVariant' => 'product_variants',
             'Coupon' => 'coupons', 'Tax' => 'taxes', 'Shipping' => 'shippings',
+            /* `TaxMethod` added 2026-12-19 [`P05-19`]: `tax_methods` is a real table with a
+               `store_id` column; watched alongside `Tax` above. Every censused read of it carries
+               `->where('store_id', ...)`, so its sites classify `principal`, counted below. */
+            'TaxMethod' => 'tax_methods',
             /* `P05-11` / §17. Declared NOT structural, which this direction of the test is what
                proves: `loyalty_point_transactions.store_id` is `unsignedBigInteger`, NOT NULL and
                indexed `(store_id, created_at)`, so a `none` verdict on it would be a real omission
@@ -1162,10 +1166,16 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
 
         sort($callers);
 
-        /* TWO, not three: the class itself calls its own helpers through `self::`, so it does not
-           contain the string. Measured rather than assumed -- the first version of this assertion
-           listed three and was red. */
+        /* THREE as of 2026-12-19 [`P05-19`]: the merchant-analytics admin-API door
+           (`MerchantAnalyticsSummaryApiController`) is a new caller of
+           `MerchantAnalyticsFigures::forStore()` -- it computes the SAME money tiles for Flutter
+           that the web `MerchantAnalyticsController` renders, through the one shared reader. Its
+           `$storeId` is `AdminApiStore::forPrincipal($request, $principal)` (principal, never
+           request input), so it is part of the tenancy argument and store-safe. The class itself
+           still does not appear via `self::`. PRIOR: TWO, not three -- the first version listed
+           three (counting the self-call) and was red. */
         $this->assertSame([
+            'app/Http/Controllers/Api/MerchantAnalyticsSummaryApiController.php',
             'app/Http/Controllers/MerchantAnalyticsController.php',
             'app/Services/Reports/ScheduledReportRunner.php',
         ], $callers,
