@@ -17,11 +17,14 @@ use Illuminate\Support\Facades\DB;
  *
  * WHY THE FOUR TABLE ACCESSORS BELOW ARE THE ONLY RAW QUERIES IN THIS NAMESPACE **THAT A METRIC CAN REACH**.
  *
- * THERE ARE **THREE** OTHERS, DELIBERATELY OUTSIDE THIS CLASS, AND THIS PARAGRAPH SAID "ONE" UNTIL 2026-12-04 (P05-19).
- * The safety conclusion it drew was right and its ENUMERATION was wrong, which is the worse half: this docblock is where a
- * reader of the layer comes to learn the raw surface, so naming one of three told them the other two did not exist and they
- * would not have gone looking. Re-measured by enumerating `DB::table(` across `app/Support/Metrics/*.php` with comments
- * stripped (`token_get_all()`), because the earlier figure was a count held in prose:
+ * THERE ARE **FOUR** OTHERS, DELIBERATELY OUTSIDE THIS CLASS. THIS PARAGRAPH SAID "ONE" UNTIL 2026-12-04 AND "THREE" UNTIL
+ * 2026-12-19 (both P05-19) — each correction added a raw query that was ALREADY present and pinned but unnamed HERE, which
+ * is the drift this paragraph exists to warn about arriving in the paragraph itself. The safety conclusion it drew was right
+ * and its ENUMERATION was wrong, which is the worse half: this docblock is where a reader of the layer comes to learn the raw
+ * surface, so naming three of four told them the fourth did not exist and they would not have gone looking. The fourth was
+ * found by the P05-19 gap (2) one-pass tenant-authz review of the metric layer (`CouponRedemptionsByCoupon::forStore()`, added
+ * for `P05-10`/`MKT-001(d)` after the 2026-12-04 re-measurement). Re-measured by enumerating `DB::table(` across
+ * `app/Support/Metrics/*.php` with comments stripped (`token_get_all()`), because the earlier figure was a count held in prose:
  *
  *   - `LedgerCoverage::forStore()` (P5-16) reads `orders` LEFT JOINed to `store_order_financials` to find the day from
  *     which the ledger can vouch for every order, which no accessor here can express (an anti-join). Store predicate
@@ -36,11 +39,19 @@ use Illuminate\Support\Facades\DB;
  *     takes a scalar `int $storeId`, not a `MetricScope`, so it cannot use `wallets()` below; its predicate is
  *     hand-written in the same expression that names the table, and it is pinned by
  *     `FinanceLedgerFiguresTest::test_another_stores_wallet_never_reaches_this_stores_tile`.
+ *   - `CouponRedemptionsByCoupon::forStore()` (P05-10 / MKT-001(d)) counts, per coupon, the orders it was applied to, by
+ *     JOINing `order_coupon_details` to `orders` on `order_id` -- `order_coupon_details` has no `store_id` column of its
+ *     own, so the tenant predicate rides on `orders`: `->where('orders.store_id', $storeId)` in the same statement, with a
+ *     fail-closed `NONE` for `$storeId <= 0` ahead of the query. The raw SQL is fully static (no interpolation). Pinned by
+ *     `CouponRedemptionsByCouponTest::test_it_counts_only_this_store` (the cross-store case) and
+ *     `::test_an_unresolvable_store_yields_no_count_rather_than_another_stores` (the `<= 0` guard).
  *
- * NONE OF THE THREE IS PROTECTED BY CONSTRUCTION -- each predicate is hand-written and a deletion compiles. All three
- * pins were PROVED on 2026-12-04 by deleting the predicate and running the named case: each one reds, and the wallet case
- * reds on a SIBLING figure (`Pending Withdrawals`), which is what shows that pin reaches `siblings()` and not merely the
- * balance read above it. Both producers were restored byte-identical (md5 checked).
+ * NONE OF THE FOUR IS PROTECTED BY CONSTRUCTION -- each predicate is hand-written and a deletion compiles. The first three
+ * pins were PROVED on 2026-12-04 and the fourth on 2026-12-19 by deleting the predicate and running the named case: each one
+ * reds, and the wallet case reds on a SIBLING figure (`Pending Withdrawals`), which is what shows that pin reaches
+ * `siblings()` and not merely the balance read above it. The fourth was proved by deleting `->where('orders.store_id',
+ * $storeId)` and seeing `test_it_counts_only_this_store` red, then restoring byte-identical (md5 checked); the first three
+ * were restored byte-identical too.
  *
  * ANY FURTHER RAW QUERY IN THIS NAMESPACE MUST BE NAMED HERE, WITH ITS PREDICATE AND ITS PIN -- phrased as "any further"
  * rather than "a sixth" on purpose, because an ordinal is a second copy of a count and this paragraph has already been
