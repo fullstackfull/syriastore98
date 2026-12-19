@@ -108,8 +108,14 @@ suite-reachable report screens carry a period filter, the three chart handlers w
 2 passed), the MySQL-harness disposition is discharged, and the 11 unfiltered views are the
 legitimately-excluded classes (point-in-time stock reports with no date dimension, AJAX fragments
 whose parent carries the filter, one partial). The "8/24 today" line was the stale register-lag the
-completion directive warns about. `P05-19` (tenancy census over
-ReportController reads outside the metric layer);
+completion directive warns about.
+`P05-19` **gap (2) DONE** (`95681e902` — the one-pass `tenant-authz-reviewer` review of the whole
+metric layer came back CLEAN/certain: the layer holds by construction via `Metric`'s four `final`
+store-bound accessors and `MetricScope` throwing on empty; H2 fixed — `Metric`'s raw-query
+enumeration docblock now names the fourth producer `CouponRedemptionsByCoupon::forStore`, proved by
+delete-and-red. gap (3) is human acceptance → Wave 10);
+`GAP-002` **DONE** (`764742612` — A3 queue_refs: the eleven empty rows each originate a queue entry,
+dispositioned + asserted by `Phase01QueueRefDispositionTest`, 4 passed);
 `GAP-840` **DONE per its own register row** — re-verified 2026-12-19. The roadmap's "clear module
 caches in the activating class teardown" framing is the REFUTED mechanism: the register's 2026-12-02
 correction proves the cause was irreversible process-global Composer `ClassLoader` `addPsr4()`
@@ -121,7 +127,32 @@ shipping-quote predicate IS measured in the combined run. Do NOT implement the m
 Citation hygiene `GAP-359/304/327/332/1400`; doc re-assessments `GAP-008/017/002`.
 **OUT OF APPROVED SCOPE:** `GAP-640/641/643/644/647/648` are ja/fr/de button-grammar fixes in the
 vendored lang JSON — the approved product is AR/EN only, so these carry no approved product value
-and are not worked. Executing the OPEN set now, highest value first.
+and are not worked.
+
+**INTEGRATION-TREE REPAIR THIS SESSION (not a backlog row, recorded because it blocked Wave 09).**
+The shipping-zones / inventory / price-lists / merchant-analytics admin-API doors several lanes
+merged left THREE tenancy censuses red on `claude/admiring-goldberg-74e7u4`, because
+`tests/Feature/Tenancy` is in no lane's per-slice set (the drift CLAUDE.md records). Reconciled
+2026-12-19 (`3d60e5f02` + `6a115a010`), every new site verified store-safe by the `P05-19` pass and
+NOT relaxed: `RawQueryTenancyInventoryTest` (6 new raw `DB::table` entry points — 2 `product_variants`,
+`price_lists`, `shipping_zones`, `shipping_methods` via its zones, 1 variable reference read),
+`BuilderRawQueryVisibilityTest` (one `OrderStatusAnalytics` grouped-count projection over a
+store-scoped query), and `AnalyticsEloquentTenancyCensusTest` + `AnalyticsTenancyCensus` (watch
+`TaxMethod`; +3 principal reads; the merchant-analytics admin-API door as a third
+`MerchantAnalyticsFigures::forStore()` caller). **Full `tests/Feature/Tenancy` now 514 passed / 0
+failed.**
+
+**CONTINUATION POINT (2026-12-19).** The safely-autonomous quick-OPEN set is exhausted: everything
+above is DONE/integrated or has an evidence-backed disposition. What remains is genuinely gated:
+`GAP-008`/`GAP-017` (re-state the C5/E4 A–H acceptance verdicts — the engineering closing evidence
+is green, `ReturnRestoresExactlyWhatWasTakenTest` et al. 81 passed, but the A–H refresh is the
+Phase-01 **human-acceptance** artifact → Wave 10); `GAP-386` (payment-path stock give-back →
+Wave 10 human financial review); `GAP-332`/`GAP-327`/`GAP-304` (citation re-derivation where the
+register says a guess is worse than the status quo → owning-workstream, not autonomous); and
+`GAP-901`/`GAP-923` (XL net-new Woo write client; live test needs a provider sandbox). The next
+substantial product work is the wave-scale features (Wave 05 storefront/visual-editor/official-site/
+docs-centre, Wave 06 marketing/analytics, Wave 07 SaaS/super-admin), each a large multi-file journey
+best begun in a fresh focused session rather than at the tail of this one.
 
 ### 1. The ten waves and their schedule
 
