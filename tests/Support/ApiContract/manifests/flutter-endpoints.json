@@ -694,6 +694,11 @@
             "commented": false
         },
         {
+            "field": "marketingCampaignsUrl",
+            "path": "/marketing-campaigns",
+            "commented": false
+        },
+        {
             "field": "orderFollowUpUrl",
             "path": "/order-follow-up",
             "commented": false
