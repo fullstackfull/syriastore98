@@ -86,8 +86,8 @@ MUTATIONS = [
     Mutation(
         name='the Blade-file ceiling goes back to its stale value',
         path=UNESCAPED_TEST,
-        old='assertSame(1466, count(Census::bladeFiles',
-        new='assertSame(1465, count(Census::bladeFiles',
+        old='assertSame(1467, count(Census::bladeFiles',
+        new='assertSame(1466, count(Census::bladeFiles',
         test_file=UNESCAPED_TEST,
         filter=TOTALS_CASE,
     ),
