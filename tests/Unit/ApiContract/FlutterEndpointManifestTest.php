@@ -108,7 +108,7 @@ class FlutterEndpointManifestTest extends TestCase
     public function test_the_endpoint_count_is_the_measured_one(): void
     {
         $this->assertCount(
-            148,
+            149,
             $this->manifest()['endpoints'],
             /*
              * 92 -> 94 on 2026-11-27 [SUPPORT-002], and it was a REGENERATION rather than an
@@ -1035,6 +1035,21 @@ class FlutterEndpointManifestTest extends TestCase
              * filter and a name — so NO figure is computed and NO money or PII travels. Pinned by repo
              * B's `endpoint_contract_test` (146 -> 147), `client-endpoints.json`, the orphan-constant
              * call-site census, and the `screen_state_census`/`semantics_breadth` screen censuses.
+             *
+             * 148 -> 149 on 2026-12-19 [`ANA-003` run door, the client half], a REGENERATION rather
+             * than an edit:
+             * `php tests/Support/ApiContract/bin/generate-manifests.php --app-repo=<repo B>`.
+             *
+             * THE DELTA, ONE addition, a GET:
+             *     analyticsCustomReportRunUrl   /analytics-custom-report-run
+             *
+             * The COMPLETION of the ANA-003 journey (run a saved definition, see its result), reached
+             * by tapping a saved report on the custom-report screen. **`server-api-routes.json` moved
+             * in the SAME change (269 -> 270).** No new fragment (store from the principal; `lang`,
+             * `report` and the opt-in `ss_period` ride the query). THE ONE door of this family that
+             * carries money, as a SERVER-COMPOSED STRING never a float (counts as ints). Pinned by
+             * repo B's `endpoint_contract_test` (147 -> 148), `client-endpoints.json`, the
+             * orphan-constant call-site census, and the screen file it is reached from.
              */
             'flutter-endpoints.json no longer holds the expected number of endpoints. That is not automatically '
             . 'wrong -- repo B may legitimately have added or removed one -- but it must be a '
@@ -1055,7 +1070,7 @@ class FlutterEndpointManifestTest extends TestCase
         $hash = hash('sha256', json_encode($actual, JSON_UNESCAPED_SLASHES));
 
         $this->assertSame(
-            'ab6ce52a79ba617d2d3529069561540444ac2bcaeb31881cdced40ceb8af1679',
+            '2ecbb7039ac23a52119169928e07f60d1537e5fbb8ed224ee648efcc6fabc789',
             $hash,
             "The committed field-to-path map has changed.\n\n"
             . "If you regenerated from repo B, this is expected: recompute the hash with\n"

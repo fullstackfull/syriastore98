@@ -724,6 +724,11 @@
             "commented": false
         },
         {
+            "field": "analyticsCustomReportRunUrl",
+            "path": "/analytics-custom-report-run",
+            "commented": false
+        },
+        {
             "field": "taxRatesUrl",
             "path": "/tax-rates",
             "commented": false

@@ -4,15 +4,20 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\OrderPickListController;
+use App\Models\Setting;
 use App\Models\User;
 use App\Services\ReportAccess;
 use App\Services\Reports\CustomReportDefinitions;
+use App\Support\Analytics\AnalyticsPeriod;
 use App\Support\Api\AdminApiStore;
 use App\Support\Api\StockHoldPayload;
+use App\Support\Metrics\MoneyText;
 use App\Support\Reports\CustomReportDefinition;
+use App\Support\Reports\CustomReportRun;
 use App\Traits\ApiResponser;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\App;
 
 /**
  * `ANA-003` — CUSTOM REPORT DEFINITIONS, ON A PHONE. METADATA ONLY; NO MONEY, NO PII.
@@ -94,6 +99,9 @@ class CustomReportDefinitionApiController extends Controller
 
     /** The delete named a report this store does not hold. */
     private const OUTCOME_NOT_FOUND = 'not_found';
+
+    /** The run named a report this store does not hold. */
+    private const OUTCOME_REPORT_NOT_FOUND = 'report_not_found';
 
     /**
      * `GET api/admin/analytics-custom-reports` — this store's saved report definitions and the
@@ -261,6 +269,175 @@ class CustomReportDefinitionApiController extends Controller
             'name' => $name,
             'store_id' => $storeId,
         ], 'analytics_custom_report_deleted');
+    }
+
+    /**
+     * `GET api/admin/analytics-custom-report-run` — RUN a saved definition and return its result.
+     *
+     *     report     required; the name of a definition this store holds.
+     *     ss_period  optional; an {@see AnalyticsPeriod} key. ABSENT means the 30-day default the web
+     *                screen shows before its filter is touched, NEVER all time.
+     *     store_id   optional; selects among the PRINCIPAL's own stores only {@see AdminApiStore}.
+     *     lang       optional; the language the labels, caveats and notes come back in.
+     *
+     * THE ONE DOOR OF THIS FAMILY THAT CARRIES MONEY, and it does so by the same argument
+     * {@see ProductPriceExplanationApiController} makes: a report result with its figures removed
+     * explains nothing. Money travels as a SERVER-COMPOSED STRING ({@see MoneyText::amount}), never a
+     * float, so a client cannot re-derive or mis-round it; counts travel as integers. The window, the
+     * population (`Order::onlyNewSales()`), the currency single-denomination rule and every caveat are
+     * {@see CustomReportRun}'s own — one computation, the SAME the web screen and its export run, so
+     * the three surfaces cannot disagree about a number.
+     *
+     * THE PROSE IS RENDERED IN THE REQUEST'S LANGUAGE. Unlike the summary door's machine caveat keys,
+     * a custom report's caveats and notes are data-dependent SENTENCES with no stable key, so the
+     * locale is set around the computation (the admin API does not run `SetLocate`) and restored
+     * after, and the composed strings come back already worded for the merchant.
+     *
+     * READ ONLY. Every refusal is HTTP 200 + `status: 0` keyed on `data.outcome`, never a 401.
+     */
+    public function run(Request $request): JsonResponse
+    {
+        $principal = $this->authorisedPrincipal($request);
+
+        if (! $principal instanceof User) {
+            return $this->refuse($request, null, self::OUTCOME_NOT_AUTHORISED, OrderPickListController::REFUSED_NOT_AUTHORISED);
+        }
+
+        $storeId = AdminApiStore::forPrincipal($request, $principal);
+
+        if ($storeId === null) {
+            return $this->refuse($request, $principal, self::OUTCOME_NO_STORE, OrderPickListController::REFUSED_NO_STORE);
+        }
+
+        $definition = app(CustomReportDefinitions::class)->find($storeId, $request->query('report'));
+
+        if ($definition === null) {
+            return $this->error(
+                ['outcome' => self::OUTCOME_REPORT_NOT_FOUND],
+                __('That report no longer exists.', [], AdminApiStore::locale($request, $principal))
+            );
+        }
+
+        /*
+         * The store's own currency, read the way the web twin's `resolveStore()` reads it: the
+         * `defult_currancy` setting row, vendored misspelling and all, defaulting to USD. `CustomReportRun`
+         * normalises it through `CurrencySymbol::code()` and exposes the result as `currency()`.
+         */
+        $currencyCode = (string) (Setting::where('store_id', $storeId)
+            ->where('name', 'defult_currancy')
+            ->value('value') ?? 'USD');
+
+        $periodWasAskedFor = $request->query(AnalyticsPeriod::KEY_PERIOD) !== null;
+        $chosen = $periodWasAskedFor
+            ? AnalyticsPeriod::fromRequest($request->query())
+            : AnalyticsPeriod::default();
+
+        /*
+         * THE LABELS, CAVEATS AND NOTES ARE `__()` SENTENCES, so the locale is set for the whole
+         * computation and projection and restored afterwards — the admin API does not run `SetLocate`,
+         * and leaving the request locale changed would taint anything built after this handler.
+         */
+        $locale = AdminApiStore::locale($request, $principal);
+        $previousLocale = App::getLocale();
+        App::setLocale($locale);
+
+        try {
+            $payload = $this->projectRun(
+                CustomReportRun::compute($storeId, $currencyCode, $definition, $chosen),
+                $definition,
+                $chosen,
+                $periodWasAskedFor,
+                $storeId,
+                $locale,
+            );
+        } finally {
+            App::setLocale($previousLocale);
+        }
+
+        return $this->success($payload, 'analytics_custom_report_run');
+    }
+
+    /**
+     * One run as it travels. Money measures as server-composed STRINGS, counts as integers, nulls
+     * preserved (a null is "could not be read", not a confident zero).
+     *
+     * @return array<string, mixed>
+     */
+    private function projectRun(
+        CustomReportRun $run,
+        CustomReportDefinition $definition,
+        AnalyticsPeriod $period,
+        bool $periodWasAskedFor,
+        int $storeId,
+        string $locale,
+    ): array {
+        $currency = $run->currency();
+        $measureLabels = CustomReportDefinition::measures();
+
+        $columns = [];
+        foreach ($definition->measureKeys() as $measure) {
+            $columns[] = [
+                'key' => $measure,
+                'label' => $measureLabels[$measure] ?? $measure,
+                'is_money' => CustomReportRun::isMoney($measure),
+                'total_meaning' => CustomReportRun::totalMeaning($measure),
+            ];
+        }
+
+        $rows = [];
+        foreach ($run->rows() as $row) {
+            $rows[] = [
+                'key' => (string) ($row['key'] ?? ''),
+                'label' => (string) ($row['label'] ?? ''),
+                'partial' => (bool) ($row['partial'] ?? false),
+                'values' => $this->projectValues($definition, (array) ($row['values'] ?? []), $currency),
+            ];
+        }
+
+        return [
+            'report' => $this->projectDefinition($definition),
+            'columns' => $columns,
+            'rows' => $rows,
+            'totals' => $this->projectValues($definition, $run->totals(), $currency),
+            'currency' => $currency,
+            'caveats' => array_values($run->caveats()),
+            'notes' => array_values($run->notes()),
+            'population_note' => CustomReportDefinition::populationNote(),
+            'period' => [
+                'key' => $period->key(),
+                'from' => $period->from()->toDateString(),
+                'to' => $period->to()->toDateString(),
+                'days' => $period->days(),
+                'was_asked_for' => $periodWasAskedFor,
+                'clamped' => $period->clampNote() !== null,
+            ],
+            'store_id' => $storeId,
+            'locale' => $locale,
+        ];
+    }
+
+    /**
+     * A measure-keyed value map projected for the wire: a money measure to a composed string, a count
+     * to an int, a null left null.
+     *
+     * @param  array<string, float|int|null>  $values
+     * @return array<string, string|int|null>
+     */
+    private function projectValues(CustomReportDefinition $definition, array $values, string $currency): array
+    {
+        $out = [];
+        foreach ($definition->measureKeys() as $measure) {
+            $value = $values[$measure] ?? null;
+            if ($value === null) {
+                $out[$measure] = null;
+            } elseif (CustomReportRun::isMoney($measure)) {
+                $out[$measure] = MoneyText::amount((float) $value, $currency);
+            } else {
+                $out[$measure] = (int) $value;
+            }
+        }
+
+        return $out;
     }
 
     /**

@@ -53,6 +53,7 @@ class CustomReportDefinitionApiDoorTest extends SecurityTestCase
     private const MERCHANT_C = 12;
 
     private const URI = '/api/admin/analytics-custom-reports';
+    private const RUN_URI = '/api/admin/analytics-custom-report-run';
 
     protected function setUp(): void
     {
@@ -367,6 +368,128 @@ class CustomReportDefinitionApiDoorTest extends SecurityTestCase
         $this->bearer(User::find(self::MERCHANT_A))->getJson(self::URI)->assertOk();
 
         $this->assertSame($before, DB::table('settings')->count(), 'listing wrote no setting row');
+    }
+
+    // ---- the run door: compute a saved report -----------------------------------------------------
+
+    public function test_the_owner_runs_a_saved_report_and_money_travels_as_a_string(): void
+    {
+        app(CustomReportDefinitions::class)->remember(
+            self::STORE_A,
+            CustomReportDefinition::fromArray([
+                'name' => 'Daily value',
+                'dimension' => CustomReportDefinition::DIM_DAY,
+                'measures' => [CustomReportDefinition::MEASURE_ORDERS, CustomReportDefinition::MEASURE_ORDER_VALUE],
+            ]),
+            self::MERCHANT_A
+        );
+        $this->order(self::STORE_A, 100);
+        $this->order(self::STORE_A, 250);
+
+        $response = $this->bearer(User::find(self::MERCHANT_A))->getJson(self::RUN_URI . '?report=Daily+value');
+
+        $response->assertOk();
+        $response->assertJsonPath('status', 1);
+        $response->assertJsonPath('data.report.name', 'Daily value');
+
+        // Columns name which measure is money.
+        $columns = collect($response->json('data.columns'))->keyBy('key');
+        $this->assertTrue($columns[CustomReportDefinition::MEASURE_ORDER_VALUE]['is_money'], 'order_value is money');
+        $this->assertFalse($columns[CustomReportDefinition::MEASURE_ORDERS]['is_money'], 'orders is a count');
+
+        // The orders count is an INTEGER; the order value is a STRING (never a float on the wire).
+        $totals = $response->json('data.totals');
+        $this->assertIsInt($totals[CustomReportDefinition::MEASURE_ORDERS]);
+        $this->assertSame(2, $totals[CustomReportDefinition::MEASURE_ORDERS]);
+        $this->assertIsString($totals[CustomReportDefinition::MEASURE_ORDER_VALUE]);
+        $this->assertStringContainsString('350', $totals[CustomReportDefinition::MEASURE_ORDER_VALUE]);
+
+        $this->assertIsString($response->json('data.currency'));
+        $this->assertIsArray($response->json('data.caveats'));
+        $this->assertIsArray($response->json('data.rows'));
+    }
+
+    public function test_running_an_unknown_report_is_report_not_found(): void
+    {
+        $response = $this->bearer(User::find(self::MERCHANT_A))->getJson(self::RUN_URI . '?report=Does+not+exist');
+
+        $response->assertOk();
+        $response->assertJsonPath('status', 0);
+        $response->assertJsonPath('data.outcome', 'report_not_found');
+        $this->assertNotSame(401, $response->status());
+    }
+
+    public function test_a_foreign_merchant_cannot_run_this_stores_report(): void
+    {
+        app(CustomReportDefinitions::class)->remember(
+            self::STORE_A,
+            CustomReportDefinition::fromArray([
+                'name' => 'A only',
+                'dimension' => CustomReportDefinition::DIM_DAY,
+                'measures' => [CustomReportDefinition::MEASURE_ORDERS],
+            ]),
+            self::MERCHANT_A
+        );
+
+        // Merchant B drives run with store A's report name; the store resolves to B, where it does
+        // not exist → report_not_found. B never computes over A's orders.
+        $response = $this->bearer(User::find(self::MERCHANT_B))->getJson(self::RUN_URI . '?report=A+only');
+
+        $response->assertOk();
+        $response->assertJsonPath('status', 0);
+        $response->assertJsonPath('data.outcome', 'report_not_found');
+    }
+
+    public function test_a_staff_member_without_the_permission_cannot_run(): void
+    {
+        $response = $this->bearer(User::find(self::STAFF_A))->getJson(self::RUN_URI . '?report=anything');
+
+        $response->assertOk();
+        $response->assertJsonPath('status', 0);
+        $response->assertJsonPath('data.outcome', 'not_authorised');
+        $this->assertNotSame(401, $response->status());
+    }
+
+    public function test_the_run_door_writes_nothing(): void
+    {
+        app(CustomReportDefinitions::class)->remember(
+            self::STORE_A,
+            CustomReportDefinition::fromArray([
+                'name' => 'Run me',
+                'dimension' => CustomReportDefinition::DIM_DAY,
+                'measures' => [CustomReportDefinition::MEASURE_ORDERS],
+            ]),
+            self::MERCHANT_A
+        );
+        $this->order(self::STORE_A, 100);
+
+        $before = [
+            'orders' => DB::table('orders')->count(),
+            'settings' => DB::table('settings')->count(),
+        ];
+
+        $this->bearer(User::find(self::MERCHANT_A))->getJson(self::RUN_URI . '?report=Run+me')->assertOk();
+
+        $this->assertSame($before['orders'], DB::table('orders')->count(), 'the run wrote no order');
+        $this->assertSame($before['settings'], DB::table('settings')->count(), 'the run wrote no setting');
+    }
+
+    /** An order in the given store, dated now so it falls inside the default window. */
+    private function order(int $storeId, float $finalPrice): void
+    {
+        $order = new \App\Models\Order();
+        $order->forceFill([
+            'product_order_id' => 'ORD-' . uniqid('', false),
+            'order_date' => now(),
+            'customer_id' => 1,
+            'product_json' => json_encode([['product_id' => 501, 'variant_id' => 0, 'qty' => 1, 'name' => 'Line']]),
+            'product_id' => '501',
+            'final_price' => $finalPrice, 'product_price' => $finalPrice, 'delivery_price' => 0,
+            'tax_price' => 0, 'coupon_price' => 0, 'payment_type' => 'stripe',
+            'payment_status' => 'Paid', 'delivered_status' => 2,
+            'store_id' => $storeId,
+        ]);
+        $order->save();
     }
 
     // =============================================================================================

@@ -40,6 +40,7 @@ class Ana003CustomReportApiContractTest extends SecurityTestCase
     private const STAFF_A = 10;
 
     private const URI = '/api/admin/analytics-custom-reports';
+    private const RUN_URI = '/api/admin/analytics-custom-report-run';
 
     private const DATA_KEYS = ['reports', 'vocabulary', 'limits', 'store_id', 'locale'];
     private const VOCAB_KEYS = ['dimensions', 'measures', 'order_states', 'population_note'];
@@ -143,7 +144,68 @@ class Ana003CustomReportApiContractTest extends SecurityTestCase
         $this->assertNotSame(401, $response->status());
     }
 
+    public function test_the_run_envelope_carries_money_as_a_string_and_counts_as_ints(): void
+    {
+        // Two orders today so the default window has rows and the summed value is known.
+        $this->order(self::STORE_A, 100);
+        $this->order(self::STORE_A, 250);
+
+        $response = $this->bearer(User::find(self::MERCHANT_A))->getJson(self::RUN_URI . '?report=Weekly+sales');
+
+        $response->assertOk();
+        $response->assertJsonPath('status', 1);
+
+        // The columns name which measure is money so the app can format correctly.
+        $columns = collect($response->json('data.columns'))->keyBy('key');
+        $this->assertTrue($columns[CustomReportDefinition::MEASURE_ORDER_VALUE]['is_money']);
+        $this->assertFalse($columns[CustomReportDefinition::MEASURE_ORDERS]['is_money']);
+
+        // THE CONTRACT: a money measure travels as a STRING (never a float the app would re-round);
+        // a count as an int. The totals carry both.
+        $totals = $response->json('data.totals');
+        $this->assertIsString($totals[CustomReportDefinition::MEASURE_ORDER_VALUE]);
+        $this->assertStringContainsString('350', $totals[CustomReportDefinition::MEASURE_ORDER_VALUE]);
+        $this->assertIsInt($totals[CustomReportDefinition::MEASURE_ORDERS]);
+        $this->assertSame(2, $totals[CustomReportDefinition::MEASURE_ORDERS]);
+
+        // Every run row carries key/label/partial/values, and currency/caveats/notes/period ride too.
+        $this->assertSame(['key', 'label', 'partial', 'values'], array_keys($response->json('data.rows.0')));
+        foreach (['report', 'columns', 'rows', 'totals', 'currency', 'caveats', 'notes', 'period', 'store_id', 'locale'] as $key) {
+            $this->assertArrayHasKey($key, $response->json('data'), "run data.$key is part of the contract");
+        }
+    }
+
+    public function test_running_an_unknown_report_is_report_not_found_never_a_401(): void
+    {
+        $response = $this->bearer(User::find(self::MERCHANT_A))->getJson(self::RUN_URI . '?report=Nope');
+
+        $response->assertOk();
+        $response->assertJsonPath('status', 0);
+        $response->assertJsonPath('data.outcome', 'report_not_found');
+        $this->assertNotSame(401, $response->status());
+    }
+
     // =============================================================================================
+
+    /** An order in store A dated now so it falls inside the default window. */
+    private function order(int $storeId, float $finalPrice): void
+    {
+        $order = new \App\Models\Order();
+        $order->forceFill([
+            'product_order_id' => 'ORD-' . uniqid('', false),
+            'order_date' => now(),
+            'customer_id' => 1,
+            'product_json' => json_encode([['product_id' => 501, 'variant_id' => 0, 'qty' => 1, 'name' => 'Line']]),
+            'product_id' => '501',
+            'final_price' => $finalPrice, 'product_price' => $finalPrice, 'delivery_price' => 0,
+            'tax_price' => 0, 'coupon_price' => 0, 'payment_type' => 'stripe',
+            // The seeded `Weekly sales` report filters to DELIVERED, so the orders must be in that
+            // state to land in the result (ORDER_STATUS_DELIVERED is 1, not 2).
+            'payment_status' => 'Paid', 'delivered_status' => \App\Http\Controllers\HomeController::ORDER_STATUS_DELIVERED,
+            'store_id' => $storeId,
+        ]);
+        $order->save();
+    }
 
     private function assertNoKeys($data, array $keys): void
     {

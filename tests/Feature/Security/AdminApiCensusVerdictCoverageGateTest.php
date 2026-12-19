@@ -1240,6 +1240,31 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . 'at the cap updates, and the read door writes no setting row. Every refusal is '
                 . '`status: 0` at HTTP 200 and anything but 401.',
         ],
+        'analytics-custom-report-run' => [
+            'file' => 'tests/Feature/Analytics/CustomReportDefinitionApiDoorTest.php',
+            'class' => \Tests\Feature\Analytics\CustomReportDefinitionApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_the_permission_cannot_run',
+            'owner' => 'test_the_owner_runs_a_saved_report_and_money_travels_as_a_string',
+            'tenancy' => 'test_a_foreign_merchant_cannot_run_this_stores_report',
+            'reason' => '2026-12-19. `ANA-003` (run) — the door that RUNS a saved definition and '
+                . 'returns its result, `GET analytics-custom-report-run`, the completion of the '
+                . 'custom-report journey whose list/save/delete sibling is the `analytics-custom-reports` '
+                . 'entry above. THE ONE DOOR OF THIS FAMILY THAT CARRIES MONEY, by the '
+                . '`product-price-explanation` argument — a report result with its figures removed '
+                . 'explains nothing — and it carries it as a SERVER-COMPOSED STRING '
+                . '(`MoneyText::amount`), never a float, with counts as integers, which the owner leg '
+                . 'asserts by type (orders an int, order_value a string containing the summed amount). '
+                . 'It reuses `CustomReportRun::compute`, the SAME computation the web screen and export '
+                . 'run. The verdict leg is an unpermissioned staff member of the owning store refused; '
+                . 'the owner leg runs a real report over two seeded orders and reads the typed totals, '
+                . 'a positive control that goes all the way through; the tenancy leg drives run with '
+                . 'THIS store\'s report name as another tenant\'s merchant, resolves their own store, '
+                . 'and is `report_not_found` there — the definition resolved through '
+                . '`CustomReportDefinitions::find()` on the principal\'s own store, never request input, '
+                . 'and `Order` carries a named `store_id` predicate (it is in no `scoped_models` list). '
+                . 'The run writes nothing. Every refusal is `status: 0` at HTTP 200 and anything but '
+                . '401.',
+        ],
         'product-price-explanation' => [
             'file' => 'tests/Feature/Security/ProductPriceExplanationApiDoorTest.php',
             'class' => \Tests\Feature\Security\ProductPriceExplanationApiDoorTest::class,

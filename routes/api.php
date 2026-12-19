@@ -1255,6 +1255,21 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
         ->middleware(['custom.auth', 'AdminApiLog']);
 
     /*
+     * `ANA-003` (run) — RUN a saved definition and return its result table. The ONE door of this
+     * family that carries money, by the same argument `product-price-explanation` makes: a report
+     * result with its figures removed explains nothing. Money travels as a SERVER-COMPOSED STRING
+     * ({@see \App\Support\Metrics\MoneyText::amount}), never a float; counts as integers. Reuses the
+     * web screen's own `CustomReportRun::compute` (the SAME computation the web and the export run,
+     * so the three surfaces cannot disagree), with the definition resolved from THIS store's document
+     * by the `report` name in the query, the opt-in `ss_period`, and the labels/caveats/notes rendered
+     * in the request's `lang`. Same `ReportAccess::permits(.., 'Manage Reports')` gate and principal
+     * store resolution as the list/write doors; READ ONLY; every refusal HTTP 200 + `status: 0`.
+     * {@see \App\Http\Controllers\Api\CustomReportDefinitionApiController::run()}.
+     */
+    Route::get('analytics-custom-report-run', [\App\Http\Controllers\Api\CustomReportDefinitionApiController::class, 'run'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
      * `PRICE-006` — "explain how this price was calculated", the admin-API twin of
      * `GET product-price-explanation/{id}` in `routes/web.php`. READ ONLY: it reads an already
      * computed, charge-reconciled breakdown from the shipped pricing engine and writes nothing.
