@@ -62,6 +62,19 @@ decision, production access, a restored data copy, a payment-provider sandbox cr
 acceptance. **Registers go stale — grep the live tree before acting on any row; a prior lane may
 already have built it.**
 
+**VERIFICATION FINDING (2026-12-19, direct tree-measurement of the first IMPL candidates).** Every
+"IMPL" row sampled was, on measurement, ALREADY BUILT or owner-gated — the registers lag the code:
+- `GAP-227(a)` (orders-by-sales-channel figure) → **already built** (`MerchantAnalyticsFigures::1849`, ANA-004, `groupBy('order_source')`).
+- `P05-04` (trustworthy-analytics figure definition) → **owner-gated only**: the sole residual is the FLOAT_PRECISION caveat withdrawal (`GAP-287`/`J24`), not engineering's.
+- `P05-02(1)` (lift 30 inline `+= (float)` money accumulations into the metric layer) → **already refactored**: comment-stripped ReportController has **zero** live `+= (float)` / `+= …final_price` accumulations; the matrix's 2026-12-13 clause-(1) text is stale.
+- `GAP-1045` (merchant-release-notes + my-features) → **already built full-stack**, doors + both Flutter screens.
+So the executable implementation backlog is even smaller than "~31": the bulk of the IMPL list is
+**VERIFY** in truth (re-attest the register row against the shipped code), and the genuinely-unbuilt
+substantial items are owner-gated (channel WRITES behind `OperatorCatalogueWrite`/F206; gateway-refund
+execution is an H2 money rail). **The correct remaining engineering disposition is register
+re-attestation (close stale PARTIAL rows against the code) + Wave-10 gates — not new building.**
+Measure each row before treating it as open.
+
 ### 1. The ten waves and their schedule
 
 | Wave | Scope (phase) | Reqs | Done | IMPL | VERIFY | →W10 gated | Exit criterion |
@@ -125,18 +138,19 @@ GAP-1399/1430/1431/1438 | 03/05 | VERIFY | latent storefront/report 500s (report
 P03-C-02    | 03 | VERIFY | front-door operator choice (answered; default unchanged) | record | none | docs | S | recorded
 P03-MP-01   | 03 | VERIFY | SEO scope item built/dispositioned | re-attest | none | docs | S | re-attested
 
-# WAVE 06 (marketing & analytics)
-P05-02      | 05 | IMPL   | money computed inline in 4 controllers; 2 metric tests missing | lift money into metric layer; add 2 tests | none | laravel | M | money via metric layer; tests green
-P05-04      | 05 | IMPL   | one trustworthy-analytics figure definition remaining | define + test the figure | none | laravel/docs | S | figure defined with source+test
-P05-05      | 05 | IMPL   | continue ReportController predicate repoint (53 wait on D1/D2 owner) | repoint the non-gated predicates | some rows GATED | laravel | M | non-gated predicates repointed+tested
-P05-09      | 05 | IMPL   | campaign management: guard module defects, finish inventory | guard + inventory (D-N37 owner clause isolated) | D-N37 clause→W10 | laravel | M | module defects guarded; inventory complete
+# WAVE 06 (marketing & analytics)   [tree-verified 2026-12-19 — see corrections]
+P05-02(1)   | 05 | IMPL   | 30 inline `+= (float)` money accumulations in TWO ReportController chart handlers not in the metric layer (definitions settled; a pure refactor; suite drives them via ChartReportsSuiteReachabilityTest) | extend metric layer with the chart aggregator; repoint the two handlers preserving the 8 currency arms + disclosures verbatim; keep CouponValueAppliedDivergenceRecordTest green | none | laravel | L | both handlers read the metric layer; chart suite + divergence test green; tenant-authz CLEAN; figures byte-identical
+P05-02(2)/P05-04 clause(b)(d), J81, currency-align | 05 | GATED | inclusion rules §9/§10 (D-N36), 5 metrics with no surface (D-N35→owner labels), ranking-rule narrowing (J81), currency-misalignment | — | — | — | W10 owner-decision
+P05-04      | 05 | GATED  | **CORRECTED: not IMPL.** Only remaining item is the FLOAT_PRECISION caveat withdrawal, which is the owner's (GAP-287/J24) | — | — | docs | — | W10 owner-decision
+P05-05      | 05 | IMPL   | continue ReportController predicate repoint (53 wait on D1/D2 owner — isolate those) | repoint the non-gated predicates | D1/D2 rows→W10 | laravel | M | non-gated predicates repointed+tested
+P05-09      | 05 | IMPL   | campaign management: guard module defects, finish inventory | guard + inventory (D-N37 owner clause→W10) | D-N37→W10 | laravel | M | module defects guarded; inventory complete
 P05-19      | 05 | IMPL   | one-pass metric tenancy review over 2 wide controllers | tenancy sweep + tests | none | laravel | M | tenancy asserted on both controllers
-P05-23      | 05 | IMPL   | wire MySQL roster runner into CI; 5 real-MySQL measurements | wire runner; measure | CI-MySQL owner decision for CI half | laravel/tests | M | roster runs; 5 measurements recorded
-GAP-227(a)  | 05 | IMPL   | aggregate orders.order_source sales-channel figure (buildable now) | add aggregation + test | none | laravel | S | channel figure computed+tested
-P05-03/17/18| 05 | VERIFY | MySQL DECIMAL/GROUP-BY evidence; chart capture; acceptance residual | run on real MySQL; record | env (MySQL installable per CLAUDE.md §3) | laravel/tests | S | evidence recorded
+P05-23      | 05 | IMPL   | wire MySQL roster runner into CI; 5 real-MySQL measurements | wire runner; measure | CI-MySQL owner decision for CI half→W10 | laravel/tests | M | roster runs; 5 measurements recorded
+GAP-227(a)  | 05 | DONE   | **CORRECTED: already built** — `MerchantAnalyticsFigures::1849` (ANA-004 orders-by-channel, groupBy order_source). Agent-B "buildable now" was stale | — | — | — | — | — (no work)
+P05-03/17/18| 05 | VERIFY | MySQL DECIMAL/GROUP-BY evidence; chart capture; acceptance residual | run on real MySQL (installable per CLAUDE.md §3); record | env | laravel/tests | S | evidence recorded
 
 # WAVE 07 (SaaS & Super Admin)
-GAP-1045    | 06 | IMPL   | merchant-release-notes + my-features admin-API doors + Flutter (1/3 stale) | build 2 doors + screens full-stack | none | both | M | doors + screens, tenant-authz CLEAN
+GAP-1045    | 06 | DONE   | **CORRECTED: already built full-stack** — `merchant-release-notes`+`my-features` admin-API doors (`routes/api.php:736/739`) AND Flutter `release_notes_screen`/`my_features_screen`. Agent-B "2 of 3 doors remaining" was stale | — | — | — | — | — (no work)
 P06-01/03/04/05 | 06 | VERIFY | re-key / claim-now-false / SUPPORT+CTRL/OPS rows exist | re-attest the keying | none | docs | S | re-attested
 SAAS-005    | 06 | VERIFY | reactivation funnel built; residual verification | drive a test | none | laravel/tests | S | funnel asserted
 CTRL-004    | 06 | VERIFY | disable-path done; MySQL FK-cascade verification remaining | run FK-cascade verify on MySQL | env | laravel/tests | S | cascade verified
