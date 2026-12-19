@@ -57,6 +57,23 @@ Continuous Execution Mode to CLAUDE.md §2. Both repos clean, heads == goldberg.
 are DONE; the customer-segment workflow and the three marketing READ surfaces (loyalty, referral,
 campaigns) are whole on the phone.
 
+**UPDATE (2026-12-19, continuous run, both repos integrated to goldberg):**
+- **Membership-tiers Documentation Center article pair** (EN+AR, `07-customers/04-membership-tiers.md`)
+  — shipped-but-undocumented feature. Docs corpus suite 982 passed. Laravel `2426473dc`.
+- **ANA-003 custom report DEFINITIONS, full-stack** — the admin-API twin of the web
+  `analytics/reports` journey (GET list + vocabulary, POST save/replace, DELETE by name), reusing
+  `CustomReportDefinition`/`CustomReportDefinitions`; metadata only, no money/PII; gate
+  `ReportAccess::permits(..,'Manage Reports')`, store from principal. Flutter: model/repo/controller
+  + list-and-build-sheet-and-delete screen, reached from the Settings hub. Tenant-authz reviewed
+  CLEAN. Tests: door (15), contract (4); verdict-coverage gate extended with the ANA-003 path plus
+  **five earlier marketing doors** (MKT-004 segment destroy/members, MKT-005 referral, MKT-camp
+  campaigns) that had merged past that out-of-slice gate. Manifests regenerated + pins updated.
+  Laravel `783fe5706`, Flutter `f3a0efb`.
+- Phase 2.5 premium recomposition confirmed COMPLETE (every `superadmin/` + `platform/` register
+  measured at raw-bootstrap ≈ 0); the earlier `grep -L store-syria-ds` instrument was the
+  one-spelling trap (the DS classes are `ss-*` and the stylesheet is in the layout). No recompose
+  rows remain.
+
 **Next candidate batch (verify each is still unblocked before starting; none needs an owner gate):**
 
 1. **MKT-overview (read, full-stack).** `GET api/admin/marketing-overview` — the marketing hub KPI
