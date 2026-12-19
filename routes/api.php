@@ -1464,6 +1464,23 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
         ->middleware(['custom.auth', 'AdminApiLog']);
 
     /*
+     * `MKT-camp(a)` -- THE MERCHANT'S MARKETING CAMPAIGNS, READ-ONLY, FOR THE SHIPPED ADMIN APP.
+     *
+     * The third of the marketing read doors, built like the loyalty and referral ones. The web twin
+     * is `MarketingCampaignController::index` (`routes/web.php` `GET marketing/campaigns`), gated
+     * through `MarketingScreenAccess` on `Manage Campaigns`. This mirrors it onto the SAME authority
+     * ({@see \App\Support\Marketing\Campaigns::page()}) with the SAME status vocabulary
+     * ({@see \App\Support\Marketing\CampaignStatus}). The store comes from the PRINCIPAL, never the
+     * request, and this door takes no id. **The authz has NO tenant-owner pass** (the marketing owner
+     * decision). **READ ONLY and load-bearing**: the app LISTS campaigns and their send counts; it
+     * cannot compose, preview, schedule, SEND or cancel -- sending is consent-gated (`D8`) and stays
+     * on the web composer. NO message body travels. NEVER a 401: every refusal is HTTP 200 +
+     * `status: 0` keyed on `data.outcome`. See {@see \App\Http\Controllers\Api\MarketingCampaignApiController}.
+     */
+    Route::get('marketing-campaigns', [\App\Http\Controllers\Api\MarketingCampaignApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
      * SAAS-001 — the merchant's own subscription invoices, read-only, mirroring the web billing
      * screen (`routes/web.php` `GET subscription` list and `GET subscription/invoice/{number}`).
      * Two GET doors, identifier in the QUERY STRING (`subscription-invoice?number=`) like the rest
