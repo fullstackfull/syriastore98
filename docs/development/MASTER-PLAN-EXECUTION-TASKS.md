@@ -1,19 +1,29 @@
 # MASTER-PLAN-EXECUTION-TASKS
 
-**The active autonomous execution queue.** This file is the live work queue authorised by the owner
-directive "STORE SYRIA — PERSISTENT MASTER PLAN TASK EXECUTION" (2026-12-17). It does **not** replace
-the Master Plan, Decision Register, `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` or
-`MASTER-PLAN-GAP-REGISTER.md`; it is the queue a session works down, task by task, without waiting
-for an owner message between tasks. It must survive session termination, account transfers and
-context compaction, so it is committed and pushed with each batch.
+**THE COMPLETION ROADMAP (governing, owner directive 2026-12-19).** This file is the comprehensive,
+dependency-driven completion roadmap for the ENTIRE approved Master Plan. The objective is PRODUCT
+COMPLETION, not discovery of small improvements. It supersedes the opportunistic queue strategy
+(pick-lowest-risk, one-requirement-at-a-time, prefer-a-web-surface-missing-a-read-door,
+hunt-another-small-slice-after-each-task — all REVOKED as the governing strategy; CLAUDE.md §2
+"COMPLETION-ROADMAP EXECUTION STRATEGY" is the persisted directive). It does **not** replace the
+Master Plan, Decision Register, `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` (the authoritative
+status-of-record) or `MASTER-PLAN-GAP-REGISTER.md`; it organises their open items into executable
+waves. It must survive session termination, account transfers and context compaction, so it is
+committed and pushed with each batch. **The roadmap proper is the "## COMPLETION ROADMAP" section
+below; everything under "## Historical completion evidence (preserved)" is the prior opportunistic
+queue's record, kept verbatim as evidence and no longer the governing strategy.**
 
-**How to resume (next session, read this first):** pick the highest-priority task whose status is
-`TODO` and whose dependencies are `DONE`, mark it `IN_PROGRESS`, implement, test, commit+push, record
-the commit, mark `DONE`, select the next. A `BLOCKED`/`DEFERRED` task names its exact blocker and is
-skipped, not worked. Do not start another broad audit; build new tasks only from existing requirement
-evidence (traceability matrix, gap register, approved amendments, the §9 residual report).
+**How to resume (next session, read this first):** read the "## COMPLETION ROADMAP" section; work
+the current wave's `IMPL`/`VERIFY` rows in the stated execution order (critical path first,
+parallelisable streams in parallel), each row IMPLEMENT→TEST→REVIEW→COMMIT→PUSH→INTEGRATE→UPDATE
+ROADMAP→NEXT; **grep the live tree (view/route/controller/test) before acting on any row — the
+registers' rows go stale and a prior lane may already have built the thing.** A `GATED` row names its
+exact blocker and is NOT worked (it lives in Wave 10); if only one clause of a requirement is gated,
+isolate that clause to Wave 10 and implement the rest. Never ask which task to pick while an
+executable `IMPL`/`VERIFY` row remains.
 
-**Statuses:** `TODO` · `IN_PROGRESS` · `TESTING` · `DONE` · `BLOCKED` · `DEFERRED`.
+**Statuses:** `IMPL` (executable engineering now) · `VERIFY` (built; needs a test/re-measure/
+re-attest only) · `GATED:<reason>` (Wave 10; human/owner/production gate) · `DONE`.
 
 **Branch:** `claude/admiring-goldberg-74e7u4` (Laravel `syriastore98`, Flutter `StoreSyria_app98`).
 **PRs:** Laravel #154, Flutter #13. Never force-push, never rewrite history.
@@ -25,7 +35,162 @@ unavailable live-provider verification.
 
 ---
 
-## Owner directive 2026-12-17 (expanded) — standing priority order
+## COMPLETION ROADMAP
+
+### 0. Overall status (from `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md`, the status-of-record)
+
+**394 approved requirements · 221 VERIFIED COMPLETE (56%) · 173 open.** Plus **18 recovered
+Marketing/Analytics obligations** (`P05-MKT-ANA` group row — the 10 `MKT-*` + 10 `ANA-*` decision
+texts minus `MKT-005`/`MKT-006`; 17 PARTIAL, `ANA-010` a machine-verified prohibition), tracked
+OUTSIDE the controlled 394 denominator. *(A legacy note said "17 recovered obligations"; the matrix
+aggregate is 18 — the reconciled figure.)*
+
+**The decisive fact that shapes this roadmap:** of the 173 open requirements, the matrix records the
+ENGINEERING as discharged for the large majority and the residual as an owner/human/production gate.
+The genuinely executable set is small:
+
+| Class | Count | Meaning |
+|---|---|---|
+| **IMPL** | ~12 | executable engineering now (code/tests) |
+| **VERIFY** | ~19 | built; needs a test / re-measure / re-attest only |
+| **GATED** | ~139 | blocked on a human/owner/production gate → Wave 10, NOT engineering's to take |
+| **OOS** | 3 | accepted out of scope (resolved disposition) |
+
+So "product completion" of the remaining engineering is ~31 rows of work (IMPL + VERIFY) plus the
+executable half of the gap-register backlog; everything else is Wave-10 deferred and requires a human
+decision, production access, a restored data copy, a payment-provider sandbox credential, or human
+acceptance. **Registers go stale — grep the live tree before acting on any row; a prior lane may
+already have built it.**
+
+### 1. The ten waves and their schedule
+
+| Wave | Scope (phase) | Reqs | Done | IMPL | VERIFY | →W10 gated | Exit criterion |
+|---|---|---|---|---|---|---|---|
+| **01** Foundation prerequisites | Phase 01 | 70 | 26 | ~1 (`GAP-840` cache flush) | 3 (`P01-D2/G9/G10`) | ~40 | every open row is either DONE or a dated Wave-10 gate (most already are) |
+| **02** Merchant completion | Phase 02 | 114 | 103 | 1 (`P02-B4`) | 1 (`P02-XC-05`) | ~9 | merchant journeys complete; residual is golden-image/API-contract owner gates |
+| **03** Commerce | Phase 04 | 55 | 28 | ~6 (`CHAN-001..004`/`P04-CH-01`, `P04-P6-04/05`, `INV-006` shopper slice) | 3 (`P04-FL-02/P2-03/P7-01`) | ~18 | sales-channel family + gateway-refund execution built & tested; money/stock/migration residuals in W10 |
+| **04** Premium merchant UX | Phase 2.5 | 52 | 34 | 0 | 1 (`P2.5-F-03`) | ~17 | all premium surfaces built (they are); residual is human visual acceptance |
+| **05** Storefront & public ecosystem | Phase 03 | 38 | 23 | storefront gap-backlog (scoping below) | 2 (`P03-C-02/MP-01`) | ~11 | themes/editor/CMS/docs built; residual is human a11y/visual/content gates |
+| **06** Marketing & Analytics | Phase 05 | (of 66) | — | ~6 (`P05-02/04/05/09/19/23`, `GAP-227a`) | 3 (`P05-03/17/18`) | rest | analytics metric layer trustworthy & tested; MKT/ANA acceptance in W10 |
+| **07** SaaS & Premium Super Admin | Phase 06 | (of 66) | 7 (P05+P06) | `GAP-1045` 2 doors | ~6 (`P06-01/03/04/05`,`SAAS-005`,`CTRL-004`) | rest | operator surfaces built & re-keyed; residual human acceptance |
+| **08** Laravel↔Flutter integration | cross-cutting | — | — | the Flutter halves of W02–W07 + `P02-K17`/`GAP-063` ability enforcement | — | — | runs ALONGSIDE each product wave, not after; approved mobile scope only |
+| **09** Integrated engineering verification | cross-cutting | — | — | — | all VERIFY rows + the four blocking gates | — | Unit+Contract+Feature+outcome-gate green on the integration head; VERIFY rows closed |
+| **10** Deferred release readiness | all phases | — | — | — | — | ~139 | **NOT executed here** — human reviews, production ops, owner decisions; a separate register (§4) |
+
+### 2. Critical path and parallel streams
+
+**Critical path (the only substantial NEW build work):** Wave 03 commerce → the **sales-channels
+family** (`CHAN-001..004`: catalogue visibility/pricing per channel, two-way sync, conflict
+detection, order import) and the **gateway-refund execution path** (`P04-P6-05`/`P6-04`), then Wave 06
+the **analytics metric layer** (`P05-02/04/05/09/19/23`: inline-money extraction into the metric
+layer, predicate repointing, campaign-management inventory). These are the rows that are both IMPL
+and non-trivial; everything else is small or gated.
+
+**Parallelisable now (independent, safe in separate worktrees / agents):**
+- Stream A (Laravel commerce): Wave 03 IMPL rows.
+- Stream B (Laravel analytics): Wave 06 IMPL rows (ReportController metric layer — note MySQL-only constructs already removed, re-measure).
+- Stream C (Flutter parity, Wave 08): the mobile halves of A/B as their doors land.
+- Stream D (docs/i18n/governance hygiene): `GAP-642`/`640`/`641` key coverage, citation→symbol conversions, census hardening — zero cross-dependency.
+- Stream E (storefront, Wave 05): tenant-scoping of storefront reads (`GAP-233/234/235/238/280`), latent-500 fixes (`GAP-1399/1430/1431/1438`) — verify-first, many reported fixed.
+
+**Serialisation constraints:** one `php artisan test` process per worktree; never merge into a worktree mid-run; integrate to `claude/admiring-goldberg-74e7u4` as fast-forward only.
+
+### 3. The executable backlog (IMPL + VERIFY) — worked in wave order
+
+Each row: `ID | phase | status | what-is-missing | subtasks | deps | repo/surface | effort | acceptance`.
+**Verify the live tree first (many are stale / already landed by a lane).**
+
+```
+# WAVE 01 (foundation)
+GAP-840     | 01 | IMPL   | flush module caches between tests before candidate freeze | add cache flush in test teardown/helper | none | laravel/tests | S | module-dependent tests deterministic
+P01-D2      | 01 | VERIFY | idempotency re-assessment across 16 writers (found nothing absent) | re-run assessment, record | none | docs | S | disposition recorded
+P01-G9/G10  | 01 | VERIFY | re-run MySQL roster + re-attest green at the acceptance commit | run roster, record head | W09 | docs/tests | S | roster 0-fail on the offered head
+
+# WAVE 02 (merchant)
+P02-B4      | 02 | IMPL   | admin header styling not on design-system tokens | move header to ss-* tokens; contrast RTL/LTR+dark | none | laravel/blade | M | header on DS tokens, contrast AA both dirs
+P02-XC-05   | 02 | VERIFY | capability-level claim no route census can establish | drive capability test | none | laravel/tests | S | capability asserted by a driven test
+
+# WAVE 03 (commerce) — CRITICAL PATH
+P04-CH-01 / CHAN-001..004 | 04 | IMPL | 4/5 channel obligations: per-channel catalogue visibility+pricing, two-way sync, conflict detection, order import | build each against existing channel services; WooCommerce outbound client (GAP-923) may be net-new; full-stack doors + Flutter | none (own services) | both | XL | each obligation has a tested door + screen; tenant-authz CLEAN; no new money semantics
+P04-P6-05   | 04 | IMPL   | gateway-refund execution path (in scope, no sandbox cred needed) | wire execution onto existing refund rails | P04-P6-04 | laravel | L | refund executes through approved rail; H2 still required for release
+P04-P6-04   | 04 | IMPL   | promote refund work; GAP-261 negative-total residual | fix negative-total; promote | none | laravel | M | negative-total guarded + tested
+INV-006     | 04 | IMPL   | shopper-facing pre-order date storefront slice (merchant half done) | surface promised date on storefront product/cart | none | laravel/storefront | M | date shown; no oversell reader reads it
+P04-FL-02   | 04 | VERIFY | shared-writer transition rules (covered by P4-03) | confirm + record | none | docs | S | recorded
+P04-P2-03   | 04 | VERIFY | 7/7 pricing questions decided+implemented+tested | re-attest | none | docs | S | re-attested
+P04-P7-01   | 04 | VERIFY | per-ungated-verdict dispositions (prose mostly done) | finish prose | none | docs | S | dispositions complete
+
+# WAVE 05 (storefront) — verify-first; many reported fixed
+GAP-233/234/235/238/280 | 03/04 | IMPL | storefront-API reads not scoped to slug-resolved store | drive failing-first (customer+merchant+driver token); scope to slug store; refuse missing ids | none | laravel/storefront | M each | cross-tenant read refused by a driven test
+GAP-1399/1430/1431/1438 | 03/05 | VERIFY | latent storefront/report 500s (reported fixed) | reproduce, confirm fix or redo | none | laravel | S each | route green under a test
+P03-C-02    | 03 | VERIFY | front-door operator choice (answered; default unchanged) | record | none | docs | S | recorded
+P03-MP-01   | 03 | VERIFY | SEO scope item built/dispositioned | re-attest | none | docs | S | re-attested
+
+# WAVE 06 (marketing & analytics)
+P05-02      | 05 | IMPL   | money computed inline in 4 controllers; 2 metric tests missing | lift money into metric layer; add 2 tests | none | laravel | M | money via metric layer; tests green
+P05-04      | 05 | IMPL   | one trustworthy-analytics figure definition remaining | define + test the figure | none | laravel/docs | S | figure defined with source+test
+P05-05      | 05 | IMPL   | continue ReportController predicate repoint (53 wait on D1/D2 owner) | repoint the non-gated predicates | some rows GATED | laravel | M | non-gated predicates repointed+tested
+P05-09      | 05 | IMPL   | campaign management: guard module defects, finish inventory | guard + inventory (D-N37 owner clause isolated) | D-N37 clause→W10 | laravel | M | module defects guarded; inventory complete
+P05-19      | 05 | IMPL   | one-pass metric tenancy review over 2 wide controllers | tenancy sweep + tests | none | laravel | M | tenancy asserted on both controllers
+P05-23      | 05 | IMPL   | wire MySQL roster runner into CI; 5 real-MySQL measurements | wire runner; measure | CI-MySQL owner decision for CI half | laravel/tests | M | roster runs; 5 measurements recorded
+GAP-227(a)  | 05 | IMPL   | aggregate orders.order_source sales-channel figure (buildable now) | add aggregation + test | none | laravel | S | channel figure computed+tested
+P05-03/17/18| 05 | VERIFY | MySQL DECIMAL/GROUP-BY evidence; chart capture; acceptance residual | run on real MySQL; record | env (MySQL installable per CLAUDE.md §3) | laravel/tests | S | evidence recorded
+
+# WAVE 07 (SaaS & Super Admin)
+GAP-1045    | 06 | IMPL   | merchant-release-notes + my-features admin-API doors + Flutter (1/3 stale) | build 2 doors + screens full-stack | none | both | M | doors + screens, tenant-authz CLEAN
+P06-01/03/04/05 | 06 | VERIFY | re-key / claim-now-false / SUPPORT+CTRL/OPS rows exist | re-attest the keying | none | docs | S | re-attested
+SAAS-005    | 06 | VERIFY | reactivation funnel built; residual verification | drive a test | none | laravel/tests | S | funnel asserted
+CTRL-004    | 06 | VERIFY | disable-path done; MySQL FK-cascade verification remaining | run FK-cascade verify on MySQL | env | laravel/tests | S | cascade verified
+
+# WAVE 08 (Flutter integration) — runs alongside W03/W06/W07
+P02-K17 / GAP-063 | 02 | IMPL | wire imported-but-inert CheckAbilities ability middleware (token-lifetime clause is owner → W10) | enable CheckAbilities on the ability routes; isolate token-lifetime | token-lifetime→W10 | laravel | M | abilities enforced by a driven test
+(+ the Flutter half of every W03/W06/W07 door as it lands)
+
+# DOCS / I18N / GOVERNANCE HYGIENE (Stream D, any wave, zero cross-dependency)
+GAP-642           | 02/03 | IMPL | 251 first-party keys missing from en.json+ar.json (reported fixed) | verify; fill residue | none | laravel | M | both files symmetric; census green
+GAP-640/641/643/644/647/648/1189 | 02/03 | IMPL | action-label register / per-locale wording | fill keys | native-AR acceptance→W10 | laravel | S each | keys declared both files
+GAP-304/327/332/359/1400 | 01 | IMPL | convert file:line citations to method/symbol names | convert | none | docs/laravel | S each | citations are symbols
+GAP-1434 + §3.8e 55 files/110 ids | 01 | IMPL | repair blockquote/whitespace-wrapped id rows + add header/delimiter | one-line fixes | none | docs | M | id rows parse
+```
+
+### 4. Wave 10 — DEFERRED release-readiness register (NOT executed; each names its exact gate)
+
+These ~139 requirements have their engineering discharged (or genuinely cannot be built here); the
+remaining step is a human/owner/production action. **No row here is self-executed.** Grouped by gate
+(IDs from the traceability matrix + gap/remaining-action registers):
+
+- **Human security review (H1):** the `.github/SECURITY-DIFF-REVIEW.md` 18-item pack → PR #154.
+- **Independent human financial review (H2):** incl. `P04-COD-01`, `P04-P6-03` partial-refund, `GAP-1425/1426`, the `J24` FLOAT_PRECISION withdrawal.
+- **Incident #120 / .git+DB dump (never import/access):** `GOV-120`/`P1-SEC-40`, `P02-XC-04`, `P2.5-K-02`, `GAP-091`, `P01-RP-0`.
+- **APP_KEY / credential / secret rotation (owner auth + prod):** `GAP-030/050`, `P01-RP-2`, `P01-LEDGER-ORD-09`, `GAP-034/036/040/041/048`.
+- **Production reads / restored replica / business facts:** `P04-FIN-03/FIN-04`, `P01-G6/RP-5`, `PRD-005`, `P05-GATE-01`, `P01-LEDGER-*` (~11 read-only operator observations), `GAP-123/124/045/031`.
+- **Persistent/production migration:** `P01-D3` (`cod_collection_events`/GATE F), `ORD-008`, `CTRL-001`.
+- **Payment-provider sandbox credentials (externally blocked):** `P01-D4/G2/G3/G5/RP-3`, `P04-P5-02` (~42 types), `P2.5-J-02` (Shopify/Woo), `GAP-051/137/011/483/088`.
+- **Human visual / linguistic acceptance:** ~30 rows incl. `P02-K15/XC-02`, `P2.5-H-03/H-04/I-02/A-04/F-02`, `P03-A-02/A-04/B-06/D-03/D-07`, `P04-P4-03/P8-02/P9-02/GOV-01`, `P05-06/15/16`, `P05-MKT-ANA` group, `P06-06`, `ADM-001/002`, `SAAS-002/007`, `KYC-001/003`, `OPS-001`, `CTRL-002`, `SUPPORT-002`.
+- **Owner product/money/pricing/scope decisions (~65):** e.g. `P01-C1/C2/G4` cutover, `P04-P4-02` (INV-007 J170), `P04-P8-03` (F074/F078), `P04-P9-01` (5 journey names), `PRICE-001` (engine consolidation), `P05-07/08/10/11/13/14/20`, `SAAS-001`, `OPS-003`, `CTRL-003`, `MARKET-001/002/003/005`, `SUPPORT-001/003/004/005`, the field-help coverage targets `P02-D9/I2/I4/I5`, `P03-C-03/C-05` content.
+- **CI MySQL service decision:** `P05-03`(CI half)/`P05-GATE-01`/`GAP-151`.
+- **Owner-approved deferred (later phase / nothing owed now):** `P2.5-I-03/I-04/J-01/J-03/J-04`, `GOV-137`, `P05-22`.
+
+Wave 10 is maintained as the standing deferred register; when the owner clears a gate, the row moves
+to the relevant product wave.
+
+### 5. Progress reporting contract
+
+Report against this roadmap: overall requirement completion (221/394 + 18 recovered), current wave,
+rows completed this checkpoint, rows remaining in the current wave, blocked (Wave-10) rows touched,
+and the next executable `IMPL`/`VERIFY` row — never merely commit/endpoint/file/test counts, and
+never ask which row to pick while an executable one remains.
+
+---
+
+## Historical completion evidence (preserved)
+
+*Everything below is the record of the prior opportunistic queue (the "standing priority order"
+table, session logs and continuation points). It is kept verbatim as completion evidence and is
+**no longer the governing execution strategy** — the "## COMPLETION ROADMAP" above governs. Commit
+hashes, DONE rows and the 54 shipped doors/screens recorded here remain the authoritative record of
+what was built.*
+
+### Owner directive 2026-12-17 (expanded) — standing priority order
 
 The owner widened the mandate: do not stop at any single read-door, and do not spend another
 extended cycle exclusively on T07. Execute independent tasks across all Master Plan phases in
