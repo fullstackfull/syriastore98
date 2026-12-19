@@ -17,7 +17,7 @@
         $company_logo = $logo . '/' . (isset($company_logo) && !empty($company_logo) ? $company_logo : 'logo-dark.png');
     }
 @endphp
-<script src="{{ asset('public/js/jquery-3.6.0.min.js') }}"></script>
+<script src="{{ asset('js/jquery-3.6.0.min.js') }}"></script>
 <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
 {{-- Flutterwave JAVASCRIPT FUNCTION --}}
 <script>

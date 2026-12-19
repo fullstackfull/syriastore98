@@ -17,8 +17,8 @@
     $wts_number = $data['wts_number'] ?? '';
 @endphp
 <input type="hidden" id="return_url">
-<script src="{{ asset('public/js/jquery-3.6.0.min.js') }}"></script>
-<script src="{{ asset('public/js/jquery.form.js') }}"></script>
+<script src="{{ asset('js/jquery-3.6.0.min.js') }}"></script>
+<script src="{{ asset('js/jquery.form.js') }}"></script>
 <script src="{{ asset('assets/js/plugins/notifier.js') }}"></script>
 <script src="{{ asset('js/custom.js') }}" defer="defer"></script>
 <script>

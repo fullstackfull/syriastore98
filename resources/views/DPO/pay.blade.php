@@ -232,8 +232,8 @@
         }
     </style>
 
-<script src="{{ asset('public/js/jquery-3.6.0.min.js') }}"></script>
-<script src="{{ asset('public/js/jquery.form.js') }}"></script>
+<script src="{{ asset('js/jquery-3.6.0.min.js') }}"></script>
+<script src="{{ asset('js/jquery.form.js') }}"></script>
 <script src="{{ asset('js/custom.js') }}" defer="defer"></script>
     <script>
         document.getElementById('expiryDate').addEventListener('input', function (e) {
