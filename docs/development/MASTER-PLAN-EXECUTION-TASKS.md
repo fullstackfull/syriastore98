@@ -203,6 +203,16 @@ P02-B4      | 02 | IMPL   | admin header styling not on design-system tokens | m
 P02-XC-05   | 02 | VERIFY | capability-level claim no route census can establish | drive capability test | none | laravel/tests | S | capability asserted by a driven test
 
 # WAVE 03 (commerce) — CRITICAL PATH
+# VERIFIED 2026-12-19: tests/Feature/Commerce = 4932 passed / 0 failed / 88,065 assertions (845s),
+#   junit 0 failing testcases — the commerce surface is green on the integration head, no drift.
+#   Tree-verified the critical path is BUILT, not unbuilt: CHAN-001..004 (13 app/Support/Channels/
+#   classes + MerchantChannelController on 10 routes + 14 suites, 223 passed / 5,581 assertions — all
+#   five 04-G obligations; residual is the outward leg against a REAL provider (sandbox) + owner
+#   scoping of obligations 1&2 + human acceptance, all W10); P04-P6-05 Stripe refund rail built &
+#   driven (more of the ~50 rails need provider creds; execution release-gated by H2, human);
+#   P04-P6-04/GAP-261 negative-total clamp already FIXED (re-verified both directions); INV-006
+#   shopper pre-order handled by the vendored PreOrder module (not first-party; GAP-182 assessed &
+#   built). So Wave 03's residual is sandbox verification + owner/human gates, not autonomous build.
 P04-CH-01 / CHAN-001..004 | 04 | IMPL | 4/5 channel obligations: per-channel catalogue visibility+pricing, two-way sync, conflict detection, order import | build each against existing channel services; WooCommerce outbound client (GAP-923) may be net-new; full-stack doors + Flutter | none (own services) | both | XL | each obligation has a tested door + screen; tenant-authz CLEAN; no new money semantics
 P04-P6-05   | 04 | IMPL   | gateway-refund execution path (in scope, no sandbox cred needed) | wire execution onto existing refund rails | P04-P6-04 | laravel | L | refund executes through approved rail; H2 still required for release
 P04-P6-04   | 04 | IMPL   | promote refund work; GAP-261 negative-total residual | fix negative-total; promote | none | laravel | M | negative-total guarded + tested
