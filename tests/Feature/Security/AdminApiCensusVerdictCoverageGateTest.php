@@ -477,6 +477,102 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . 'nothing.',
         ],
         /*
+         * `MKT-004` / `MKT-005` / `MKT-camp` -- FIVE marketing doors that merged to the integration
+         * branch in an earlier session and never reached this gate, because `tests/Feature/Security`
+         * is in no lane's per-slice set (the blind spot CLAUDE.md §3 records). They were declared
+         * here on 2026-12-19 when a sibling ANA door turned the gate red on them; extending the
+         * declared set is the fix, never relaxing it. Each path's three legs live in its own door
+         * test under `tests/Feature/Marketing/`, which drives the three principals.
+         */
+        'customer-segments/{id}' => [
+            'file' => 'tests/Feature/Marketing/Mkt005SegmentTierApiDoorTest.php',
+            'class' => \Tests\Feature\Marketing\Mkt005SegmentTierApiDoorTest::class,
+            'verdict' => 'test_staff_without_the_permission_cannot_create_or_delete_and_is_refused_by_reason',
+            'owner' => 'test_the_owner_deletes_their_segment_and_its_memberships',
+            'tenancy' => 'test_another_tenants_segment_cannot_be_deleted_and_is_not_found',
+            'reason' => '2026-12-19. `MKT-004`\'s segment DELETE (`destroy`) door, `DELETE '
+                . 'customer-segments/{id}` (the POST `store` upsert shares the `customer-segments` '
+                . 'path already declared above, and the gate is method-agnostic). The verdict leg is '
+                . 'an unpermissioned staff member of the owning store refused BY REASON on both the '
+                . 'create and delete handlers, so `Manage Customer` is a question that can be asked of '
+                . 'them; the owner leg deletes their own segment AND its memberships, a positive '
+                . 'control that goes all the way through; the tenancy leg asks to delete ANOTHER '
+                . 'tenant\'s segment by id and is `not_found` rather than served, the segment resolved '
+                . 'through `CustomerSegment::forStore()` and never `find()` (the model is in neither '
+                . '`scoped_models` nor under any global scope). Beyond the three, a customer token and '
+                . 'a driver token each pass `custom.auth` and cannot create or delete, and the handler '
+                . 'never answers 401 (the shipped app force-clears its session on one).',
+        ],
+        'customer-segments/{id}/members' => [
+            'file' => 'tests/Feature/Marketing/Mkt005SegmentTierApiDoorTest.php',
+            'class' => \Tests\Feature\Marketing\Mkt005SegmentTierApiDoorTest::class,
+            'verdict' => 'test_a_customer_token_and_a_driver_token_cannot_manage_members',
+            'owner' => 'test_the_owner_adds_lists_and_removes_a_member',
+            'tenancy' => 'test_another_tenants_segment_members_are_not_found_for_list_add_or_remove',
+            'reason' => '2026-12-19. `MKT-004`\'s static-segment MEMBER management, `GET` (list) and '
+                . '`POST` (add) on `customer-segments/{id}/members`. THE VERDICT LEG IS A '
+                . 'TOKEN-BOUNDARY REFUSAL rather than a permission one, deliberately and like '
+                . '`cod-collection-confirm` above: the member doors share one gate with the '
+                . 'create/delete handlers (whose staff-permission verdict is named on the '
+                . '`customer-segments/{id}` entry), and the leg that drives the MEMBER path is the '
+                . 'customer/driver refusal -- each passes `custom.auth` while `auth(\'web\')` stays '
+                . 'null and is still refused. The owner leg adds, lists and removes a member, a '
+                . 'positive control across all three member verbs; the tenancy leg asks for ANOTHER '
+                . 'tenant\'s segment\'s members for list, add AND remove and is `not_found` for each. '
+                . 'A dynamic segment refuses hand-added members, and a customer of another store '
+                . 'cannot be added -- the cross-store control on the member rows themselves.',
+        ],
+        'customer-segments/{id}/members/{customer}' => [
+            'file' => 'tests/Feature/Marketing/Mkt005SegmentTierApiDoorTest.php',
+            'class' => \Tests\Feature\Marketing\Mkt005SegmentTierApiDoorTest::class,
+            'verdict' => 'test_a_customer_token_and_a_driver_token_cannot_manage_members',
+            'owner' => 'test_the_owner_adds_lists_and_removes_a_member',
+            'tenancy' => 'test_another_tenants_segment_members_are_not_found_for_list_add_or_remove',
+            'reason' => '2026-12-19. `MKT-004`\'s member REMOVE, `DELETE '
+                . 'customer-segments/{id}/members/{customer}`, sharing the file and the gate with the '
+                . 'list/add door above. All three named legs drive THIS path and not only the sibling: '
+                . 'the owner leg removes a member (so it hits `/members/{customer}`), the tenancy leg '
+                . 'asserts another tenant\'s segment is `not_found` for remove as well as list and add, '
+                . 'and the customer/driver verdict leg exercises the whole member surface. The '
+                . 'customer id travels in the PATH here because it is a numeric key, not merchant-typed '
+                . 'text; resolution is through the store\'s own segment, so another tenant\'s id '
+                . 'removes nothing.',
+        ],
+        'marketing-campaigns' => [
+            'file' => 'tests/Feature/Marketing/MarketingCampaignApiDoorTest.php',
+            'class' => \Tests\Feature\Marketing\MarketingCampaignApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_campaigns_is_refused',
+            'owner' => 'test_the_entitled_merchant_reads_their_campaigns_without_the_body',
+            'tenancy' => 'test_a_foreign_merchant_reads_only_their_own_campaigns',
+            'reason' => '2026-12-19. `MKT-camp`\'s campaigns LIST read door, `GET marketing-campaigns`, '
+                . 'reusing `Campaigns::page()` and `CampaignStatus` so the phone and the web campaign '
+                . 'list cannot disagree. READ ONLY, no body, no money -- status travels as a machine '
+                . 'key plus a label. The verdict leg is an unpermissioned staff member of the owning '
+                . 'store refused, so `Manage Marketing` is a question that can be asked of them; the '
+                . 'owner leg reads the campaigns and finds no money/body key; the tenancy leg is a '
+                . 'foreign merchant who reads only their own campaigns, the store resolved from the '
+                . 'PRINCIPAL. Beyond the three: a staff member WITH the permission is admitted, a '
+                . 'foreign `store_id` in the query resolves nothing, an operator who selected no store '
+                . 'is refused `no_store`, a shopper\'s and a driver\'s token are refused, and the read '
+                . 'writes nothing.',
+        ],
+        'referral-programme' => [
+            'file' => 'tests/Feature/Marketing/ReferralProgrammeApiDoorTest.php',
+            'class' => \Tests\Feature\Marketing\ReferralProgrammeApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_referrals_is_refused',
+            'owner' => 'test_the_entitled_merchant_reads_the_programme',
+            'tenancy' => 'test_a_foreign_merchant_reads_only_their_own_programme',
+            'reason' => '2026-12-19. `MKT-005`\'s referral-programme summary read door, `GET '
+                . 'referral-programme`, summary-only with money as server-composed strings. The '
+                . 'verdict leg is an unpermissioned staff member of the owning store refused, so '
+                . '`Manage Marketing` is a question that can be asked of them; the owner leg reads the '
+                . 'programme; the tenancy leg is a foreign merchant who reads only their own programme, '
+                . 'the store resolved from the PRINCIPAL. Beyond the three: a staff member WITH the '
+                . 'permission is admitted, a foreign `store_id` in the query resolves nothing, an '
+                . 'operator who selected no store is refused `no_store`, a shopper\'s and a driver\'s '
+                . 'token are refused, and the read writes nothing and carries no ledger row.',
+        ],
+        /*
          * `INV-001` / `INV-002` -- the two warehouse READ doors. ONE door test carries both, because
          * both evaluate ONE resolver (`WarehouseApiController::resolve()`) and every authorization
          * case below drives BOTH paths in a loop -- so splitting the verdict across two files would
@@ -1100,6 +1196,49 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . 'period is OPT-IN (absent means the screen\'s default window) and is echoed when a key '
                 . 'is given, and the door writes nothing. READ ONLY; every refusal is `status: 0` at '
                 . 'HTTP 200 and anything but 401.',
+        ],
+        'analytics-custom-reports' => [
+            'file' => 'tests/Feature/Analytics/CustomReportDefinitionApiDoorTest.php',
+            'class' => \Tests\Feature\Analytics\CustomReportDefinitionApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_the_permission_is_refused',
+            'owner' => 'test_the_owning_merchant_lists_builds_and_deletes',
+            'tenancy' => 'test_a_foreign_merchant_cannot_delete_this_stores_report',
+            'reason' => '2026-12-19. `ANA-003` -- custom report DEFINITIONS, the admin-API twin of the '
+                . 'web `analytics/reports` journey (`MerchantAnalyticsController::customReports`, '
+                . '`storeCustomReport`, `destroyCustomReport`), reusing the screen\'s own '
+                . '`CustomReportDefinition` value object and `CustomReportDefinitions` per-store '
+                . 'document, so the panel and the phone cannot disagree about what a definition is or '
+                . 'where it lives. Added long after the four censuses were written, which is why it '
+                . 'lands here. ONE PATH, THREE VERBS: GET lists this store\'s definitions plus the '
+                . 'closed vocabulary, POST saves or replaces one, DELETE removes one by name in the '
+                . 'BODY (merchant-typed text stays out of the URL, the web twin\'s own decision); the '
+                . 'gate is keyed on the path and is method-agnostic, and all three named legs drive the '
+                . 'path -- the verdict leg GET, the owner leg GET+POST+DELETE in one journey, the '
+                . 'tenancy leg DELETE. A definition is METADATA (one grouping, one-to-five measures, an '
+                . 'optional order-state filter, a name): no figure is computed here, so NO money and NO '
+                . 'PII travels -- asserted recursively over `data` for both money and customer keys. '
+                . 'STORE-anchored: the store is resolved from the PRINCIPAL by '
+                . '`AdminApiStore::forPrincipal()` and never from request input, and '
+                . '`CustomReportDefinitions` reads no request input and writes onto `Setting` through '
+                . 'its tenant-safe `booted()` hook. The gate is `ReportAccess::permits(.., '
+                . '\'Manage Reports\')`, the web routes\' own predicate -- operator-first, then the '
+                . 'tenant owner (`creatorId() === id`), then the named permission -- STORE-UNAWARE in '
+                . 'faithful parity. The verdict leg is an unpermissioned staff member of the owning '
+                . 'store, so the report permission is a question that can be asked of them and the '
+                . 'answer is no; the owner leg goes all the way through -- empty list with vocabulary '
+                . 'present, build one, list it back, delete it -- so the doors are proved to act and '
+                . 'not merely to be unrefused; the tenancy leg drives DELETE with THIS store\'s report '
+                . 'name as ANOTHER tenant\'s merchant, resolves their own store, is `not_found` there, '
+                . 'and store A keeps its report. Beyond the three: a tenant owner with no report role '
+                . 'still builds (the owner limb), an operator who has selected no store is refused '
+                . '`no_store` (a different fact from `not_authorised`, never store 1 by a literal), a '
+                . 'shopper\'s and a driver\'s token each pass `custom.auth` and are refused by '
+                . '`instanceof User` on the named `web` guard, a foreign merchant LISTS only their own '
+                . 'store, the three input refusals are named apart on `data.field` (name, dimension, '
+                . 'measures), a measure outside the closed set is DROPPED rather than accepted as text '
+                . '(the injection direction), the per-store cap holds while re-saving an existing name '
+                . 'at the cap updates, and the read door writes no setting row. Every refusal is '
+                . '`status: 0` at HTTP 200 and anything but 401.',
         ],
         'product-price-explanation' => [
             'file' => 'tests/Feature/Security/ProductPriceExplanationApiDoorTest.php',

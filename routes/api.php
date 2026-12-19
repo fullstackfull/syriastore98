@@ -1231,6 +1231,30 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
         ->middleware(['custom.auth', 'AdminApiLog']);
 
     /*
+     * `ANA-003` — CUSTOM REPORT DEFINITIONS, the admin-API twin of the web `analytics/reports`
+     * journey ({@see \App\Http\Controllers\MerchantAnalyticsController::customReports()},
+     * `storeCustomReport()`, `destroyCustomReport()}). A merchant lists their saved report
+     * definitions, builds a new one (one grouping, one-to-five measures, an optional order-state
+     * filter) and deletes one — METADATA ONLY: a definition is choices and a name, so NO figure is
+     * computed here and NO money or PII travels (running a definition into figures is a later,
+     * separate slice). It reuses the web screen's own value object and store
+     * ({@see \App\Support\Reports\CustomReportDefinition}, {@see \App\Services\Reports\CustomReportDefinitions}),
+     * so the panel and the phone cannot disagree about what a definition is. Gate is
+     * `ReportAccess::permits(.., 'Manage Reports')` — the web routes' own predicate, operator-first
+     * then tenant-owner then the named permission, store-unaware in faithful parity; the store comes
+     * from the principal via `AdminApiStore` and never the body. The deletable/replaceable name
+     * travels in the BODY, never a path segment (merchant-typed text). READ door + two WRITE doors;
+     * every refusal is HTTP 200 + `status: 0` keyed on `data.outcome`, never a 401.
+     * {@see \App\Http\Controllers\Api\CustomReportDefinitionApiController}.
+     */
+    Route::get('analytics-custom-reports', [\App\Http\Controllers\Api\CustomReportDefinitionApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    Route::post('analytics-custom-reports', [\App\Http\Controllers\Api\CustomReportDefinitionApiController::class, 'store'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    Route::delete('analytics-custom-reports', [\App\Http\Controllers\Api\CustomReportDefinitionApiController::class, 'destroy'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
      * `PRICE-006` — "explain how this price was calculated", the admin-API twin of
      * `GET product-price-explanation/{id}` in `routes/web.php`. READ ONLY: it reads an already
      * computed, charge-reconciled breakdown from the shipped pricing engine and writes nothing.
