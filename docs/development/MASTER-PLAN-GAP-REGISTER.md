@@ -285,9 +285,9 @@ their own category **R** below precisely so that the two sets stay distinguishab
 
 | status | count |
 |---|---|
-| PARTIALLY IMPLEMENTED | 99 |
+| PARTIALLY IMPLEMENTED | 98 |
 | NOT IMPLEMENTED | 0 |
-| VERIFIED COMPLETE | 26 |
+| VERIFIED COMPLETE | 27 |
 | IMPLEMENTED - VERIFICATION INCOMPLETE | 17 |
 | OWNER-APPROVED DEFERRED | 17 |
 | OWNER DECISION REQUIRED | 14 |
@@ -311,7 +311,7 @@ their own category **R** below precisely so that the two sets stay distinguishab
 | gap | requirement | phase | status | what remains | next action |
 |---|---|---|---|---|---|
 | `GAP-001` | `P01-A1` | 01 Foundation — ar | PARTIALLY IMPLEMENTED | 6 rows are in statuses the criterion does not admit, one of which (PARTIAL) was never owner-authorised; 2 BLOCKED rows name no owner decision; milestone agreement unverified. | Either obtain an owner decision admitting PARTIAL/BACKLOG as closing states for those 6 rows, or resolve each to DONE/BLOCKED-with-named-decision; reconcile with the GitHub milestone. |
-| `GAP-002` | `P01-A3` | 01 Foundation — ar | **IMPLEMENTED (re-verified 2026-12-19).** The second branch of the next action was taken and is the measured-correct one: all eleven empty-`queue_refs` rows ORIGINATED a queue entry (found by this phase's own review of other work) rather than correcting one, so none corrects an S-row, and a sentinel value would make the field mean two things at once. Dispositioned in `docs/development/phase-1/PHASE-01-A3-QUEUE-REF-DISPOSITIONS.md` (each of the eleven named with what found it) and asserted both directions by `tests/Unit/Governance/Phase01QueueRefDispositionTest` — 4 passed / 27 assertions: the empty-`queue_refs` set is exactly the dispositioned eleven, every row carries its `issue` cross-link, and the document names those eleven and no others. The issue half of A3 holds for all 109 rows. | **DONE.** Recorded, not filled with a sentinel; the ratchet stops the drift (8→11) recurring. |
+| `GAP-002` | `P01-A3` | 01 Foundation — ar | VERIFIED COMPLETE | Re-verified 2026-12-19. The second branch of the next action was taken and is the measured-correct one: all eleven empty-`queue_refs` rows ORIGINATED a queue entry (found by this phase's own review of other work) rather than correcting one, so none corrects an S-row, and a sentinel value would make the field mean two things at once. Dispositioned in `docs/development/phase-1/PHASE-01-A3-QUEUE-REF-DISPOSITIONS.md` (each of the eleven named with what found it) and asserted both directions by `tests/Unit/Governance/Phase01QueueRefDispositionTest` — 4 passed / 27 assertions: the empty-`queue_refs` set is exactly the dispositioned eleven, every row carries its `issue` cross-link, and the document names those eleven and no others. The issue half of A3 holds for all 109 rows. | **DONE.** Recorded, not filled with a sentinel; the ratchet stops the drift (8→11) recurring. |
 | `GAP-003` | `P01-B1` | 01 Foundation — ar | PARTIALLY IMPLEMENTED | AddCustomer permission gate unfixed (owner decision pending because it would make a shipped Flutter endpoint start refusing); the order-status webhook store-selection leak unfixed. | Obtain the owner decision on the AddCustomer gate (403, operator-first), then fix; fix the webhook sink selection to the order's store. |
 | `GAP-004` | `P01-B2` | 01 Foundation — ar | PARTIALLY IMPLEMENTED | Product is unscoped platform-wide; the Final Decision Report's §F.2 proposed adding it to scoped_models as "one change that closes a whole class" and that was not done. One operator-reachable cross-store webhook disclosure remains. | Decide whether Product joins scoped_models (broad behavioural change) or whether per-handler predicates remain the control, and record it; close the webhook sink row. |
 | `GAP-005` | `P01-B6` | 01 Foundation — ar | PARTIALLY IMPLEMENTED | Open rows exist that are recorded but not decided; the queue has demonstrably lagged behind escalations at least once. | Walk the queue head-to-tail and give every open row either closure evidence or a dated owner decision. |

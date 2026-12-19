@@ -2802,7 +2802,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            is what this file asks for in so many words; satisfying it with a comment naming the
            column would have been the comment-census trap. */
         /* [7, 0] -> [8, 0] [2026-12-19, `PRICE-002`/`P05-19` integration reconciliation, MEASURED
-           on the merged tree not summed]: `Api\StoreMarketApiController::marketPriceListCounts()`
+           on the merged tree not summed]: `Api\StoreMarketApiController::priceCounts()`
            reads `DB::table('price_lists')->where('store_id', $storeId)->whereNotNull('market_id')`
            to count each market's price lists on the store-markets admin-API door. SCOPED -- it names
            `store_id` and `$storeId` is the id `AdminApiStore::forPrincipal()` resolved from the

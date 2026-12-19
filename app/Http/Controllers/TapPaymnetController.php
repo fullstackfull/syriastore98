@@ -913,9 +913,12 @@ class TapPaymnetController extends Controller
              * **A COUNT IN PROSE IS WHAT THIS REPOSITORY HAS WATCHED ROT ELEVEN TIMES IN ONE
              * FIGURE**, so the census is `tests/Unit/Payments/PlanIntentAttachmentCensusTest` and
              * no number is written here. The SUBSTANTIVE claim is unaffected and is measured
-             * there: Cashfree and Mollie consume an intent and never attach, so they report every
-             * successful purchase as unreconciled. Adding Tap's attachment is not a fix for them;
-             * it is reported rather than swept in.
+             * there. Cashfree and Mollie USED to consume an intent and never attach, reporting every
+             * successful purchase as unreconciled; `GAP-841` closed both (2026-12-19) — they now call
+             * `attachOrder()` on their successful-assignPlan branch, so the census's
+             * consume-without-attaching set is empty and no first-party plan rail is left in that
+             * state. Adding Tap's attachment was not a fix for them; they were reported until fixed
+             * in their own change rather than swept in here.
              *
              * THE ORDER OF THESE TWO LINES IS LOAD-BEARING AND IT IS NOT MINE — `PaytmPayment
              * Controller` had it wrong and an independent review corrected it there:

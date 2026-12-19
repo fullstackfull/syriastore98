@@ -1312,7 +1312,7 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    spelling-agnostic, so all 54 were already classified -- the blindness was in the
                    COUNT, in the same file as the classification that could see them. `app DB::raw`
                    is unmoved at 30, measured: no line holds both spellings. */
-                'app builder-raw' => 162, // 161 -> 162 [2026-12-19, P05-19]: `OrderStatusAnalytics::countsByStatus()` adds one builder-raw `selectRaw('delivered_status, COUNT(*) as aggregate')`, classified a projection below
+                'app builder-raw' => 162, // 161 -> 162 [2026-12-19, P05-19]: `OrderStatusAnalytics::countsFor()` adds one builder-raw `selectRaw('delivered_status, COUNT(*) as aggregate')`, classified a projection below
                 'app DB::raw' => 30,
                 'packages builder-raw' => 17,
                 'packages DB::raw' => 4,
@@ -2119,7 +2119,7 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    add a row to any result, so it is a projection by this bucket's definition.
                    `can widen` is unmoved at 2 -- the only one of the four whose movement is a
                    finding. */
-                'projection' => 97, // 96 -> 97 [2026-12-19, P05-19]: `OrderStatusAnalytics::countsByStatus()`'s `selectRaw('delivered_status, COUNT(*) as aggregate')` -- a grouped count over a query already scoped `->where('store_id', ...)` on its first line (P05-19 one-pass review confirmed the scope), so a projection and not a filter, and no tenancy exposure
+                'projection' => 97, // 96 -> 97 [2026-12-19, P05-19]: `OrderStatusAnalytics::countsFor()`'s `selectRaw('delivered_status, COUNT(*) as aggregate')` -- a grouped count over a query already scoped `->where('store_id', ...)` on its first line (P05-19 one-pass review confirmed the scope), so a projection and not a filter, and no tenancy exposure
                 /* 83 -> 84 [2026-12-06, `INV-002`, the binding ruling]: the same single site as
                    the `app DB::raw` figure above, classified. `can widen` is UNCHANGED at 2, which
                    is the only one of these four whose movement would be a finding rather than
