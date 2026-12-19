@@ -69,6 +69,13 @@
             'subscription' => __('Your subscription'),
             'account' => __('Your account'),
             'messaging' => __('Communication and marketing'),
+            /* `prices` arrived with the PRICE-002 markets axis and PRICE-003's price lists
+               and this map did not move with it, so the screen printed the raw key `prices`
+               to a merchant -- the exact failure the two cases above exist to catch, caught
+               by them, in the REQUIRED Feature gate rather than by the slice that caused it.
+               Declared LAST because the comparison is an ORDERED set against
+               `ContextualHelp::SURFACES`, which carries `prices` last. */
+            'prices' => __('Prices and markets'),
         ];
     @endphp
 

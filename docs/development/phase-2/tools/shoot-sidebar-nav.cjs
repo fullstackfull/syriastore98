@@ -12,7 +12,7 @@
  */
 const { chromium } = require('playwright');
 const path = require('path');
-const OUT = '/home/user/syriastore98/docs/development/phase-2/screenshots/p2-01-sidebar-nav';
+const OUT = path.join(path.resolve(__dirname, '../../../..'), 'docs/development/phase-2/screenshots/p2-01-sidebar-nav');
 const shots = [
   ['nav3-en-light-flat', 'z01-zones-disabled-en-light.png', 1440, 900],
   ['nav3-en-light-full', 'z02-after-zones-en-light.png', 1440, 900],

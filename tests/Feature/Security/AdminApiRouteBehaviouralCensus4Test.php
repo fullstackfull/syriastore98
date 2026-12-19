@@ -515,6 +515,61 @@ class AdminApiRouteBehaviouralCensus4Test extends SecurityTestCase
         );
     }
 
+    // ═══════════════════════════════════════════════════════════════════════ 1b. orders/notes/update
+
+    /**
+     * ORD-005. GATED. `UpdateOrderNote` → `resolveOwnedStore()`, then BOTH
+     * `Create` AND `Delete Order Note`, then AUTHOR-ONLY (the operator included).
+     * 403 for unpermissioned staff and NO text change; a foreign merchant
+     * refused; the owner, who authored their own note, admitted.
+     */
+    public function test_orders_notes_update_POST(): void
+    {
+        [$merchant, $store] = $this->owningTenant();
+        $order = $this->makeOrder($store);
+        [$foreign] = $this->foreignTenant();
+
+        // The owner authors a note through the create door, so the author axis is
+        // satisfied for the owner and this case isolates permission and tenancy.
+        $noteId = $this->as($merchant)->postJson('/api/admin/orders/notes/create', [
+            'store_id' => $store->id,
+            'order_id' => $order->id,
+            'note' => 'original wording',
+            'note_type' => 'private_note',
+        ])->json('data.note.id');
+        $this->assertNotNull($noteId, 'The owner must be able to author the note under test.');
+
+        $call = fn (User $u) => $this->as($u)->postJson('/api/admin/orders/notes/update', [
+            'store_id' => $store->id,
+            'note_id' => $noteId,
+            'note' => self::ATTACKER_MARK,
+        ]);
+
+        $staff = $this->staffIn($merchant, $store);
+        $staffResponse = $call($staff);
+        $this->assertRefused($staffResponse, 'unpermissioned staff');
+        $this->assertSame(403, $staffResponse->status());
+        $this->assertSame(
+            'original wording',
+            DB::table('order_notes')->where('id', $noteId)->value('notes'),
+            'NO edit must have landed for unpermissioned staff.'
+        );
+
+        $this->assertRefused($call($foreign), 'a foreign-tenant merchant');
+        $this->assertSame(
+            'original wording',
+            DB::table('order_notes')->where('id', $noteId)->value('notes'),
+            'NO cross-tenant edit must have landed.'
+        );
+
+        $this->assertAdmitted($call($merchant), 'the store owner and author');
+        $this->assertSame(
+            self::ATTACKER_MARK,
+            DB::table('order_notes')->where('id', $noteId)->value('notes'),
+            'the owner-author correction must land.'
+        );
+    }
+
     // ═══════════════════════════════════════════════════════════════════════ 2. orders/update-status
 
     /**

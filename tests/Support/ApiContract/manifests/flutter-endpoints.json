@@ -104,6 +104,11 @@
             "commented": false
         },
         {
+            "field": "warehousePlaceUrl",
+            "path": "/warehouses/{warehouse}",
+            "commented": false
+        },
+        {
             "field": "stocktakeUrl",
             "path": "/stocktake",
             "commented": false
@@ -449,6 +454,16 @@
             "commented": false
         },
         {
+            "field": "getCountriesUrl",
+            "path": "/countries",
+            "commented": false
+        },
+        {
+            "field": "getCitiesUrl",
+            "path": "/getCitiesByState",
+            "commented": false
+        },
+        {
             "field": "updateCustomerUrl",
             "path": "/update-customer",
             "commented": false
@@ -504,6 +519,11 @@
             "commented": false
         },
         {
+            "field": "editOrderNoteUrl",
+            "path": "/orders/notes/update",
+            "commented": false
+        },
+        {
             "field": "updateFulfilmentStageUrl",
             "path": "/orders/fulfilment-stage",
             "commented": false
@@ -544,8 +564,198 @@
             "commented": false
         },
         {
+            "field": "customerSegmentUrl",
+            "path": "/customer-segments/{segment}",
+            "commented": false
+        },
+        {
+            "field": "customerSegmentMembersUrl",
+            "path": "/customer-segments/{segment}/members",
+            "commented": false
+        },
+        {
+            "field": "customerSegmentMemberUrl",
+            "path": "/customer-segments/{segment}/members/{customer}",
+            "commented": false
+        },
+        {
             "field": "orderPickListUrl",
             "path": "/orders/pick-list",
+            "commented": false
+        },
+        {
+            "field": "merchantReleaseNotesUrl",
+            "path": "/merchant-release-notes",
+            "commented": false
+        },
+        {
+            "field": "myFeaturesUrl",
+            "path": "/my-features",
+            "commented": false
+        },
+        {
+            "field": "orderExchangesUrl",
+            "path": "/order-exchanges",
+            "commented": false
+        },
+        {
+            "field": "recordOrderExchangeUrl",
+            "path": "/order-exchange",
+            "commented": false
+        },
+        {
+            "field": "orderReturnsUrl",
+            "path": "/order-returns",
+            "commented": false
+        },
+        {
+            "field": "orderReturnInspectionUrl",
+            "path": "/order-return-inspection",
+            "commented": false
+        },
+        {
+            "field": "orderStatusReportUrl",
+            "path": "/order-status-report",
+            "commented": false
+        },
+        {
+            "field": "recoveryQueueUrl",
+            "path": "/recovery-queue",
+            "commented": false
+        },
+        {
+            "field": "subscriptionInvoicesUrl",
+            "path": "/subscription-invoices",
+            "commented": false
+        },
+        {
+            "field": "subscriptionInvoiceUrl",
+            "path": "/subscription-invoice",
+            "commented": false
+        },
+        {
+            "field": "priceExplanationUrl",
+            "path": "/product-price-explanation",
+            "commented": false
+        },
+        {
+            "field": "backorderPolicyUrl",
+            "path": "/backorder-policy",
+            "commented": false
+        },
+        {
+            "field": "backorderPolicyDefaultUrl",
+            "path": "/backorder-policy/default",
+            "commented": false
+        },
+        {
+            "field": "backorderPolicyPromiseUrl",
+            "path": "/backorder-policy/products/{product}/promise",
+            "commented": false
+        },
+        {
+            "field": "priceListsUrl",
+            "path": "/price-lists",
+            "commented": false
+        },
+        {
+            "field": "priceListRowUrl",
+            "path": "/price-lists/{priceList}",
+            "commented": false
+        },
+        {
+            "field": "storeMarketsUrl",
+            "path": "/store-markets",
+            "commented": false
+        },
+        {
+            "field": "inventoryUrl",
+            "path": "/inventory",
+            "commented": false
+        },
+        {
+            "field": "inventoryHistoryUrl",
+            "path": "/inventory-history",
+            "commented": false
+        },
+        {
+            "field": "shippingZonesUrl",
+            "path": "/shipping-zones",
+            "commented": false
+        },
+        {
+            "field": "loyaltyProgrammeUrl",
+            "path": "/loyalty-programme",
+            "commented": false
+        },
+        {
+            "field": "referralProgrammeUrl",
+            "path": "/referral-programme",
+            "commented": false
+        },
+        {
+            "field": "marketingCampaignsUrl",
+            "path": "/marketing-campaigns",
+            "commented": false
+        },
+        {
+            "field": "orderFollowUpUrl",
+            "path": "/order-follow-up",
+            "commented": false
+        },
+        {
+            "field": "returnPolicyUrl",
+            "path": "/return-policy",
+            "commented": false
+        },
+        {
+            "field": "salesChannelsUrl",
+            "path": "/sales-channels",
+            "commented": false
+        },
+        {
+            "field": "merchantAnalyticsUrl",
+            "path": "/merchant-analytics",
+            "commented": false
+        },
+        {
+            "field": "analyticsCustomReportsUrl",
+            "path": "/analytics-custom-reports",
+            "commented": false
+        },
+        {
+            "field": "analyticsCustomReportRunUrl",
+            "path": "/analytics-custom-report-run",
+            "commented": false
+        },
+        {
+            "field": "storeStaffUrl",
+            "path": "/store-staff",
+            "commented": false
+        },
+        {
+            "field": "storeRolesUrl",
+            "path": "/store-roles",
+            "commented": false
+        },
+        {
+            "field": "taxRatesUrl",
+            "path": "/tax-rates",
+            "commented": false
+        },
+        {
+            "field": "addTaxMethodUrl",
+            "path": "/addtaxmethod",
+            "commented": false
+        },
+        {
+            "field": "updateTaxMethodUrl",
+            "path": "/updatetaxmethod",
+            "commented": false
+        },
+        {
+            "field": "deleteTaxMethodUrl",
+            "path": "/deletetaxmethod",
             "commented": false
         }
     ],
@@ -565,9 +775,11 @@
         "pageUrl",
         "andPageUrl",
         "customerIdUrl",
+        "countryQueryUrl",
         "deliveryBoyIdUrl",
         "langUrl",
         "andSurfaceUrl",
-        "andOrdersUrl"
+        "andOrdersUrl",
+        "taxMethodIdUrl"
     ]
 }

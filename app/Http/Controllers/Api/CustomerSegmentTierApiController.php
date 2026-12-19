@@ -3,14 +3,18 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Customer;
 use App\Models\CustomerSegment;
+use App\Models\CustomerSegmentMember;
 use App\Models\User;
 use App\Policies\UserPolicy;
 use App\Support\Api\AdminApiStore;
 use App\Support\Segments\ProgrammeTier;
+use App\Support\Segments\SegmentDefinition;
 use App\Traits\ApiResponser;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 /**
  * `MKT-005` / `GAP-191` — THE MEMBERSHIP TIER A SEGMENT CARRIES, FOR THE SHIPPED ADMIN APP.
@@ -102,6 +106,28 @@ class CustomerSegmentTierApiController extends Controller
      * message; this door checks the RESULT rather than the request, for the reason `update()` gives.
      */
     public const REFUSED_PUBLISHED_WITHOUT_NAME = 'A tier shoppers can see needs a name written for them.';
+
+    /**
+     * `store()`'s refusal for a dynamic segment with no rule — the web handler's own sentence
+     * ({@see \App\Http\Controllers\CustomerSegmentController::store()}). `applyTo()` makes an empty
+     * definition match NOTHING, so saving it gives the merchant a permanently empty segment and no
+     * explanation; refusing says why.
+     */
+    public const REFUSED_DYNAMIC_NEEDS_RULE = 'A rule-based segment needs at least one rule.';
+
+    /**
+     * `addMember`'s refusal for a dynamic segment — the web handler's own sentence
+     * ({@see \App\Http\Controllers\CustomerSegmentController::addMember()}). A dynamic segment's
+     * membership IS its rule, so a hand-added row would be invisible on the screen (which reads the
+     * rule) while sitting in the table for whatever else reads memberships — two sources of truth.
+     */
+    public const REFUSED_DYNAMIC_MEMBERS = 'This segment is defined by a rule, so its members cannot be edited by hand.';
+
+    /** No such customer IN THIS STORE. Another tenant's customer id lands here, which is the point. */
+    public const REFUSED_CUSTOMER_NOT_FOUND = 'Customer not found.';
+
+    /** The members list's page size — the web `show()`'s own (50). */
+    public const MEMBERS_PER_PAGE = 50;
 
     /**
      * The page size, which is the WEB SCREEN'S OWN and not a number chosen here.
@@ -501,6 +527,370 @@ class CustomerSegmentTierApiController extends Controller
                 'shown_to_shoppers' => $live,
             ],
         ], 'customer segment tier updated');
+    }
+
+    /**
+     * `POST api/admin/customer-segments` — CREATE a segment, or re-save one by name (the web's UPSERT).
+     *
+     * THE FLUTTER ADMIN'S COUNTERPART TO `CustomerSegmentController::store()`, and it is a faithful port
+     * of that handler rather than a new contract, limb for limb:
+     *
+     *   - UPSERT BY NAME WITHIN THE STORE. Re-posting an existing name UPDATES that segment's name, kind
+     *     and rule — the contract the unique index enforces and the merchant's intent ("this is what
+     *     that segment means now"). A new name creates a row.
+     *   - THE TIER FIELDS ARE WRITTEN ON CREATE ONLY, which is a correction and not a limitation: the
+     *     web records that re-saving a segment's RULE must not silently un-publish its tier and erase
+     *     the benefit sentence a merchant wrote. An EXISTING segment's tier is edited where it is SHOWN,
+     *     by {@see self::update()} — the only screen that can display the current wording and so the
+     *     only one where a blank field means "clear this" rather than "I was not asked".
+     *   - A DYNAMIC SEGMENT WITH NO RULE IS REFUSED, because `applyTo()` makes an empty definition match
+     *     nothing; the rule is sanitised through `SegmentDefinition` on the way in as well as out, so an
+     *     unknown key or an out-of-range value never reaches the column and a round trip cannot widen a
+     *     segment.
+     *   - `store_id` AND `created_by` ARE SET AS PROPERTIES, never filled. Neither is in `$fillable`, so
+     *     no mass assignment — from this request or anywhere — can place a segment in another tenant,
+     *     the defect class CLAUDE.md names as this codebase's most productive.
+     *
+     * Same gate, same store resolver, same refusal set as the rest of this class, and the validation
+     * `max:` figures are the column widths the web uses, so the two surfaces cannot disagree about what
+     * fits. Every refusal is HTTP 200 `status: 0`; never a 401.
+     */
+    public function store(Request $request): JsonResponse
+    {
+        $principal = auth('web')->user();
+
+        if (! $principal instanceof User) {
+            return $this->error([], __(self::REFUSED_NOT_AUTHORISED));
+        }
+
+        if (! $this->permits($principal)) {
+            return $this->error([], __(self::REFUSED_NOT_AUTHORISED));
+        }
+
+        $storeId = AdminApiStore::forPrincipal($request, $principal);
+
+        if ($storeId === null) {
+            return $this->error([], __(self::REFUSED_NO_STORE));
+        }
+
+        $validator = \Validator::make($request->all(), [
+            'name' => 'required|string|max:60',
+            'kind' => 'required|string|in:'.implode(',', array_keys(CustomerSegment::kinds())),
+            'tier_published' => 'nullable|boolean',
+            'tier_public_name' => 'nullable|string|max:60|required_if:tier_published,1,true,on',
+            'tier_benefit' => 'nullable|string|max:255',
+            'tier_rank' => 'nullable|integer|min:0|max:65535',
+        ], [
+            'tier_public_name.required_if' => __(self::REFUSED_PUBLISHED_WITHOUT_NAME),
+        ]);
+
+        if ($validator->fails()) {
+            return $this->error([], $validator->getMessageBag()->first());
+        }
+
+        $kind = (string) $request->input('kind');
+        $name = trim((string) $request->input('name'));
+
+        $definition = $kind === CustomerSegment::KIND_DYNAMIC
+            ? SegmentDefinition::fromArray((array) $request->input('rules', []))
+            : SegmentDefinition::fromArray([]);
+
+        if ($kind === CustomerSegment::KIND_DYNAMIC && $definition->isEmpty()) {
+            return $this->error([], __(self::REFUSED_DYNAMIC_NEEDS_RULE));
+        }
+
+        $segment = CustomerSegment::forStore($storeId)->where('name', $name)->first()
+            ?? new CustomerSegment();
+
+        $isNew = ! $segment->exists;
+
+        $segment->name = $name;
+        $segment->kind = $kind;
+        $segment->definition = $definition->toStored();
+
+        if ($isNew) {
+            $segment->tier_published = $request->boolean('tier_published');
+            $segment->tier_public_name = self::trimmedOrNull($request->input('tier_public_name'));
+            $segment->tier_benefit = self::trimmedOrNull($request->input('tier_benefit'));
+            $segment->tier_rank = (int) $request->input('tier_rank', 0);
+        }
+
+        $segment->store_id = $storeId;
+
+        if ($isNew) {
+            $segment->created_by = (int) $principal->id;
+        }
+
+        $segment->save();
+
+        $live = ProgrammeTier::publishedFor($storeId)
+            ->contains(static fn (CustomerSegment $row): bool => (int) $row->id === (int) $segment->id);
+
+        $kinds = CustomerSegment::kinds();
+
+        return $this->success([
+            'store_id' => $storeId,
+            'created' => $segment->wasRecentlyCreated,
+            'message' => $segment->wasRecentlyCreated ? __('Segment created.') : __('Segment updated.'),
+            'segment' => [
+                'id' => (int) $segment->id,
+                'name' => (string) $segment->name,
+                'kind' => (string) $segment->kind,
+                'kind_label' => __($kinds[$segment->kind] ?? $segment->kind),
+                'is_dynamic' => $segment->isDynamic(),
+                'customers_count' => (int) $segment->customers()->count(),
+                'tier' => [
+                    'published' => (bool) $segment->tier_published,
+                    'public_name' => $segment->tier_public_name === null ? null : (string) $segment->tier_public_name,
+                    'rank' => (int) $segment->tier_rank,
+                    'shown_to_shoppers' => $live,
+                ],
+            ],
+        ], 'customer segment saved');
+    }
+
+    /**
+     * `DELETE api/admin/customer-segments/{id}` — remove a segment and its memberships.
+     *
+     * THE FLUTTER ADMIN'S COUNTERPART TO `CustomerSegmentController::destroy()`.
+     *
+     *   - `{id}` IS A METHOD ARGUMENT, never `$request->id`: `Request::__get` reads `all()` before route
+     *     parameters, so a body key of the same name would win and the handler would authorise one row
+     *     while deleting another. `(int)` on a non-numeric id yields 0, which `forStore()` matches
+     *     against nothing — the same refusal as a foreign id, which is correct.
+     *   - RESOLVED THROUGH `forStore()`, NEVER `find()`. `customer_segments` is in no `scoped_models`
+     *     list, so a bare `find()` would let one merchant delete another's segment by guessing an id.
+     *   - THE MEMBERSHIPS GO WITH IT, inside a transaction, keyed on `segment_id` ALONE — the web
+     *     records that adding `store_id` here would let a mis-stamped row SURVIVE the delete, the exact
+     *     orphan a later feature reads as a live membership. `segment_id` identifies one segment
+     *     platform-wide and the segment was already resolved through the tenant predicate above.
+     *
+     * NO MONEY. Every refusal is HTTP 200 `status: 0` with the web screen's own sentence; never a 401.
+     */
+    public function destroy(Request $request, $id): JsonResponse
+    {
+        $principal = auth('web')->user();
+
+        if (! $principal instanceof User) {
+            return $this->error([], __(self::REFUSED_NOT_AUTHORISED));
+        }
+
+        if (! $this->permits($principal)) {
+            return $this->error([], __(self::REFUSED_NOT_AUTHORISED));
+        }
+
+        $storeId = AdminApiStore::forPrincipal($request, $principal);
+
+        if ($storeId === null) {
+            return $this->error([], __(self::REFUSED_NO_STORE));
+        }
+
+        $segment = CustomerSegment::forStore($storeId)->where('id', (int) $id)->first();
+
+        if ($segment === null) {
+            return $this->error([], __(self::REFUSED_NOT_FOUND));
+        }
+
+        $deletedId = (int) $segment->id;
+
+        DB::transaction(function () use ($segment): void {
+            CustomerSegmentMember::where('segment_id', $segment->id)->delete();
+            $segment->delete();
+        });
+
+        return $this->success([
+            'store_id' => $storeId,
+            'deleted' => $deletedId,
+            'message' => __('Segment deleted.'),
+        ], 'customer segment deleted');
+    }
+
+    /**
+     * `GET api/admin/customer-segments/{id}/members` — the customers IN this segment, paginated.
+     *
+     * The read behind member management: a merchant curating a static segment needs to SEE who is in
+     * it. Mirrors the web {@see \App\Http\Controllers\CustomerSegmentController::show()}'s customer
+     * list, which answers for BOTH kinds through `CustomerSegment::customers()` — a static segment is
+     * its rows, a dynamic one is its rule evaluated now — so this door does not branch on kind either.
+     *
+     * ONLY id + name travel, NOT the e-mail. The merchant may of course read their own customers'
+     * contact details, but on the existing customer screens; this door answers "who is in this
+     * segment", for which a name is enough, so it carries the least that identifies a row to remove.
+     */
+    public function members(Request $request, $id): JsonResponse
+    {
+        $principal = auth('web')->user();
+
+        if (! $principal instanceof User) {
+            return $this->error([], __(self::REFUSED_NOT_AUTHORISED));
+        }
+
+        if (! $this->permits($principal)) {
+            return $this->error([], __(self::REFUSED_NOT_AUTHORISED));
+        }
+
+        $storeId = AdminApiStore::forPrincipal($request, $principal);
+
+        if ($storeId === null) {
+            return $this->error([], __(self::REFUSED_NO_STORE));
+        }
+
+        $segment = CustomerSegment::forStore($storeId)->where('id', (int) $id)->first();
+
+        if ($segment === null) {
+            return $this->error([], __(self::REFUSED_NOT_FOUND));
+        }
+
+        $page = AdminApiStore::integer($request->query('page')) ?? 1;
+
+        $customers = $segment->customers()
+            ->orderBy('customers.id')
+            ->paginate(self::MEMBERS_PER_PAGE, ['customers.id', 'customers.first_name', 'customers.last_name'], 'page', $page);
+
+        $rows = [];
+
+        foreach ($customers as $customer) {
+            $rows[] = [
+                'id' => (int) $customer->id,
+                'name' => trim((string) $customer->first_name . ' ' . (string) $customer->last_name),
+            ];
+        }
+
+        return $this->success([
+            'store_id' => $storeId,
+            'segment' => [
+                'id' => (int) $segment->id,
+                'name' => (string) $segment->name,
+                'is_dynamic' => $segment->isDynamic(),
+            ],
+            'members' => $rows,
+            'pagination' => [
+                'total' => $customers->total(),
+                'per_page' => $customers->perPage(),
+                'current_page' => $customers->currentPage(),
+                'last_page' => $customers->lastPage(),
+                'has_more' => $customers->hasMorePages(),
+            ],
+        ], 'customer segment members');
+    }
+
+    /**
+     * `POST api/admin/customer-segments/{id}/members` — add a customer to a STATIC segment.
+     *
+     *     customer_id   the shopper to add, resolved INSIDE this store.
+     *
+     * A faithful port of {@see \App\Http\Controllers\CustomerSegmentController::addMember()}:
+     *   - REFUSED FOR A DYNAMIC SEGMENT, and not silently — its membership is its rule, so a
+     *     hand-added row would be invisible on the rule-reading screen while sitting in the table.
+     *   - THE CUSTOMER IS RESOLVED INSIDE THIS STORE. `customers.id` values are reused across tenants
+     *     in a shared database, so a posted id naming another store's customer must not resolve;
+     *     `Customer` IS in `scoped_models`, so the explicit `store_id` predicate is written out (the
+     *     scope adds nothing for a principal who resolves no tenant). The soft-delete scope is kept,
+     *     so a deleted customer cannot be added.
+     *   - IDEMPOTENT: a double-submit is a success, not an error.
+     *   - `store_id`/`added_by` set as properties, never from input.
+     */
+    public function addMember(Request $request, $id): JsonResponse
+    {
+        $principal = auth('web')->user();
+
+        if (! $principal instanceof User) {
+            return $this->error([], __(self::REFUSED_NOT_AUTHORISED));
+        }
+
+        if (! $this->permits($principal)) {
+            return $this->error([], __(self::REFUSED_NOT_AUTHORISED));
+        }
+
+        $storeId = AdminApiStore::forPrincipal($request, $principal);
+
+        if ($storeId === null) {
+            return $this->error([], __(self::REFUSED_NO_STORE));
+        }
+
+        $segment = CustomerSegment::forStore($storeId)->where('id', (int) $id)->first();
+
+        if ($segment === null) {
+            return $this->error([], __(self::REFUSED_NOT_FOUND));
+        }
+
+        if ($segment->isDynamic()) {
+            return $this->error([], __(self::REFUSED_DYNAMIC_MEMBERS));
+        }
+
+        $customer = Customer::where('store_id', $storeId)
+            ->where('id', AdminApiStore::integer($request->input('customer_id')) ?? 0)
+            ->first();
+
+        if ($customer === null) {
+            return $this->error([], __(self::REFUSED_CUSTOMER_NOT_FOUND));
+        }
+
+        $existing = CustomerSegmentMember::where('segment_id', $segment->id)
+            ->where('customer_id', $customer->id)
+            ->where('store_id', $storeId)
+            ->first();
+
+        if ($existing === null) {
+            $member = new CustomerSegmentMember();
+            $member->segment_id = (int) $segment->id;
+            $member->store_id = $storeId;
+            $member->customer_id = (int) $customer->id;
+            $member->added_by = (int) $principal->id;
+            $member->save();
+        }
+
+        return $this->success([
+            'store_id' => $storeId,
+            'segment_id' => (int) $segment->id,
+            'customer_id' => (int) $customer->id,
+            'already_member' => $existing !== null,
+            'message' => __('Customer added to the segment.'),
+        ], 'customer segment member added');
+    }
+
+    /**
+     * `DELETE api/admin/customer-segments/{id}/members/{customer}` — remove a customer from a segment.
+     *
+     * `{customer}` is a METHOD ARGUMENT, never request input, for the reason `show()`/`destroy()` give.
+     * Keyed on segment + customer + store; a foreign segment id is `forStore()`-refused above, and a
+     * foreign customer id simply matches no row (an idempotent no-op), never another tenant's.
+     */
+    public function removeMember(Request $request, $id, $customer): JsonResponse
+    {
+        $principal = auth('web')->user();
+
+        if (! $principal instanceof User) {
+            return $this->error([], __(self::REFUSED_NOT_AUTHORISED));
+        }
+
+        if (! $this->permits($principal)) {
+            return $this->error([], __(self::REFUSED_NOT_AUTHORISED));
+        }
+
+        $storeId = AdminApiStore::forPrincipal($request, $principal);
+
+        if ($storeId === null) {
+            return $this->error([], __(self::REFUSED_NO_STORE));
+        }
+
+        $segment = CustomerSegment::forStore($storeId)->where('id', (int) $id)->first();
+
+        if ($segment === null) {
+            return $this->error([], __(self::REFUSED_NOT_FOUND));
+        }
+
+        CustomerSegmentMember::where('segment_id', $segment->id)
+            ->where('customer_id', (int) $customer)
+            ->where('store_id', $storeId)
+            ->delete();
+
+        return $this->success([
+            'store_id' => $storeId,
+            'segment_id' => (int) $segment->id,
+            'customer_id' => (int) $customer,
+            'message' => __('Customer removed from the segment.'),
+        ], 'customer segment member removed');
     }
 
     /**

@@ -28,7 +28,7 @@ const check = (label, cond, detail) => {
 const setState = (theme, dir) => execFileSync('php',
     ['docs/development/phase-2/tools/set-preview-state.php'],
     { env: Object.assign({}, process.env, { PREVIEW_THEME: theme, PREVIEW_DIR: dir }),
-      cwd: '/home/user/syriastore98' });
+      cwd: require('path').resolve(__dirname, '../../../..') });
 
 (async () => {
     const browser = await chromium.launch();

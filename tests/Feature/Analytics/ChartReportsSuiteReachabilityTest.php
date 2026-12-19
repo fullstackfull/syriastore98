@@ -6,6 +6,7 @@ use App\Models\Order;
 use App\Models\Store;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Tests\Feature\Security\SecurityTestCase;
 
 /**
@@ -47,10 +48,41 @@ class ChartReportsSuiteReachabilityTest extends SecurityTestCase
 {
     use RefreshDatabase;
 
+    /**
+     * THE FOUR WINDOWS EVERY CHART HANDLER BRANCHES ON, plus the default (no parameter at all).
+     *
+     * Read from the source rather than assumed: `chart_data == '<x>'` appears for exactly
+     * `last-month`, `this-month`, `seven-day` and `year` in all six chart handlers. The default is
+     * kept as a fifth arm because a request with no parameter is what a browser sends first, and it
+     * does not necessarily land on the same branch as naming one explicitly.
+     */
+    private const WINDOWS = [null, 'last-month', 'this-month', 'seven-day', 'year'];
+
     private const CHARTS = [
         'reports.chart' => '/reports-chart',
         'reports.order.chart' => '/order-reports-chart',
         'reports.order.chart.data' => '/order-reports-chart-data',
+    ];
+
+    /**
+     * EVERY HANDLER THAT READS `Date` ITSELF, which is a LARGER set than CHARTS above and is why
+     * the two lists are separate rather than one being extended. `CHARTS` is the three handlers
+     * whose `chart_data` period vocabulary this file bucket-tests; these five are the handlers
+     * whose fall-through arm parses `Date`, found by census rather than by memory -- twelve
+     * `strtotime($request->Date)` sites across `ReportController` (10) and `HomeController` (2).
+     *
+     * The twelfth pair belongs to `HomeController::best_selling_brand_chart()`, which NO route
+     * declares, so it is unreachable and is deliberately absent here rather than driven through a
+     * route that does not exist. Said out loud because an unrouted handler is exactly the kind of
+     * thing a later reader adds a route to without knowing it was left out of this list.
+     */
+    private const DATE_WINDOW_CHARTS = [
+        'reports.chart' => '/reports-chart',
+        'reports.order.chart' => '/order-reports-chart',
+        'reports.order.chart.data' => '/order-reports-chart-data',
+        'reports.category.order.chart' => '/category-order-reports',
+        'reports.brand.order.chart' => '/brand-order-reports',
+        'reports.product.order.chart' => '/product-order-reports',
     ];
 
     protected function setUp(): void
@@ -129,6 +161,125 @@ class ChartReportsSuiteReachabilityTest extends SecurityTestCase
                     .'a MySQL-only construct has probably come back into the handler.');
                 $this->assertIsArray($response->json(), $label.' did not answer JSON');
             }
+        }
+    }
+
+
+    // ------------------------------------------------------------- the `Date` arm's own inputs
+
+    /**
+     * `?Date[]=x` ANSWERED HTTP 500 ON ALL FIVE OF THESE ROUTES, and the reason it survived a
+     * review that was looking straight at it is worth stating: the F2 review guarded
+     * `ReportController::chartPeriodLabels()`, whose comment records that six handlers "stop
+     * answering 500 to this" -- and that is true of the LABEL helper and false of the ROUTE,
+     * because each handler's own data arm still did a bare `strtotime($request->Date)`.
+     * `strtotime(array)` is a TypeError in PHP 8, which `HandleExceptions` turns into a 500.
+     *
+     * So a fix can be real, its comment accurate about what it changed, and the route still
+     * broken -- which is why this case drives the ROUTE and asserts a STATUS, rather than
+     * calling the helper.
+     *
+     * Measured before the fix, 2026-12-17: 500 on all five. The three `CHARTS` routes are also
+     * covered by the period-vocabulary case above, which sends no `Date` key at all and so could
+     * never have caught this.
+     */
+    public function test_no_chart_handler_answers_500_to_a_date_that_is_not_a_string(): void
+    {
+        [$merchant, $store] = $this->merchantWhoMayRead();
+        $this->orderOn($store, now()->toDateTimeString(), 100);
+
+        $hostile = [
+            'an array' => ['Date' => ['x']],
+            'a nested array' => ['Date' => ['from' => 'x', 'to' => 'y']],
+            'an unparseable string' => ['Date' => 'rubbish'],
+            'an empty string' => ['Date' => ''],
+            'a range with three parts' => ['Date' => '2026-03-01 to 2026-03-02 to 2026-03-03'],
+        ];
+
+        foreach (self::DATE_WINDOW_CHARTS as $name => $path) {
+            foreach ($hostile as $what => $query) {
+                $response = $this->open($merchant, $path, $query);
+
+                $this->assertSame(200, $response->status(),
+                    $name.' answered '.$response->status().' to a Date that is '.$what
+                    .'. A report window the caller typed must degrade to a window, not to a '
+                    .'stack trace.');
+                $this->assertIsArray($response->json(), $name.' did not answer JSON for '.$what);
+            }
+        }
+    }
+
+    /**
+     * THE LABEL AND THE BOUNDS MUST NAME THE SAME DAY. With no `chart_data` and no `Date`,
+     * `chartPeriodLabels()` returns "Today (<d M Y>)" while the data arm computed
+     * `date('Y-m-d', strtotime(null))` -- which is `date('Y-m-d', false)`, i.e. **1 January
+     * 1970**. The card therefore said "Today", showed the four tiles, and rendered the empty
+     * state over a store with orders placed today.
+     *
+     * Measured 2026-12-17 before the fix: three orders dated today, `/reports-chart` with no
+     * query answered 200 with ZERO `<table>` elements and "No data for this period yet", while
+     * the same route with `Date=<today>` answered with two tables holding them. Same day, same
+     * data, opposite answers -- the difference being only whether the caller spelled the day out.
+     *
+     * This is the same class as GAP-223(a) in `ReportController` ("the card cannot name a month
+     * its figures do not cover"), one arm further down.
+     */
+    public function test_the_default_window_queries_the_day_its_label_names(): void
+    {
+        [$merchant, $store] = $this->merchantWhoMayRead();
+        $this->orderOn($store, now()->setTime(12, 0)->toDateTimeString(), 100);
+        $today = now()->toDateString();
+
+        /*
+         * EVERY arm, not just `reports_chart`. All six handlers take their LABEL from the one
+         * shared `chartPeriodLabels()`, so all six say "Today" for the default window; whether
+         * each one QUERIES that day is per-arm, and the sixth did not. See the class docblock's
+         * note on why a five-route list was itself a dangerous-spellings list.
+         */
+        foreach (self::DATE_WINDOW_CHARTS as $name => $path) {
+            $spelledJson = $this->open($merchant, $path, ['Date' => $today])->assertOk()->json();
+            $defaultJson = $this->open($merchant, $path)->assertOk()->json();
+            $spelled = (string) ($spelledJson['html'] ?? '');
+            $default = (string) ($defaultJson['html'] ?? '');
+
+            /* PREMISE: spelling today out reaches the order, so the comparison below is between two
+               answers about the same day and not between two empty ones. */
+            $this->assertGreaterThan(0, substr_count($spelled, '<table'),
+                $name.' PREMISE: even with today spelled out the card rendered no table, so this '
+                .'case cannot distinguish a window that disagrees with its label from one that has '
+                .'no data.');
+
+            $this->assertStringContainsString('Today', $default,
+                $name.' PREMISE: the default card no longer labels itself "Today"; re-point this '
+                .'case at whatever label the fall-through arm now claims.');
+
+            /*
+             * THE BUCKET LIST IS THE WINDOW, AND THE TABLE COUNT IS NOT -- measured, which is why
+             * both are asserted. `order_product_reports` answered `monthList` `["1-jan"]` with no
+             * query and `["17-dec"]` with today spelled out while rendering ONE table either way,
+             * so the table-count assertion below passed over a live 1970 window. The key is
+             * asserted PRESENT first because an absent key agrees with itself on both sides.
+             */
+            foreach (['spelled' => $spelledJson, 'default' => $defaultJson] as $which => $json) {
+                $this->assertArrayHasKey('monthList', $json,
+                    $name.' ('.$which.') returned no `monthList`, so this case cannot read the '
+                    .'window the arm actually queried. Name whatever key now carries the buckets.');
+                $this->assertNotSame([], $json['monthList'],
+                    $name.' ('.$which.') returned an EMPTY `monthList`; two empty bucket lists '
+                    .'agree with each other and prove nothing.');
+            }
+
+            $this->assertSame($spelledJson['monthList'], $defaultJson['monthList'],
+                $name.': the card labelled "Today" bucketed a DIFFERENT day than the same day asked '
+                .'for by name. The label and the query bounds are deriving the day from different '
+                .'places -- `strtotime(null)` and `strtotime(\'\')` are both 1 January 1970.');
+
+            $this->assertSame(
+                substr_count($spelled, '<table'),
+                substr_count($default, '<table'),
+                $name.': the card labelled "Today" rendered a different number of chart tables than '
+                .'the same day asked for by name.'
+            );
         }
     }
 
@@ -336,6 +487,136 @@ class ChartReportsSuiteReachabilityTest extends SecurityTestCase
 
             $this->assertSame($before[$name], $after,
                 $name.' changed when another store gained an order; a tenant predicate is missing');
+        }
+    }
+
+    // --------------------------------------------- an order whose product list cannot be decoded
+
+    /**
+     * `verify-report-chart-bodies-on-mysql` WENT RED IN CI ON `614e9c235`, FOUR OF ITS FIFTEEN
+     * CHECKS FAILING, AND THE REASON 22,866 GREEN FEATURE TESTS COULD NOT HAVE CAUGHT IT IS THIS
+     * FILE'S OWN `orderOn()`: every fixture order it writes carries a VALID `product_json`, so the
+     * eight bare `json_decode($order['product_json'], true)` sites in the two `order_*` handlers
+     * were only ever handed a list. The roster seeds orders with the column left alone.
+     *
+     * `orders.product_json` is `->nullable()` -- NULL is a value the schema sanctions -- and
+     * `json_decode()` answers `null` for NULL, for an empty string and for malformed JSON.
+     * `foreach (null)` is an `ErrorException` that `HandleExceptions` turns into HTTP 500, so ONE
+     * order row with an unreadable product list takes the WHOLE report page down, taking every
+     * other order in the window with it. This is not a dialect fault: it was measured on MariaDB by
+     * the roster and reproduced locally on SQLite, raising at `ReportController::order_reports_chart()`
+     * and `::order_reports_chart_data()`.
+     *
+     * `reports_chart` IS THE CONTROL AND MUST STAY GREEN -- it decodes no `product_json` at all,
+     * which is exactly why three handlers share the route table here and only two ever raised. A
+     * case that drove the two broken ones alone could not tell "the guard works" from "the whole
+     * centre stopped reading product lines".
+     *
+     * The decoded value is iterated for QUANTITIES only -- `$PurchasedItemArray`, `$PurchasedItemTotal`,
+     * `$PurchasedProductItemTotal`. The money is accumulated by `OrderChartMoneySeries` BEFORE and
+     * outside these loops, so no money figure moves either way; the positive control below pins that.
+     */
+    public function test_no_chart_handler_answers_500_to_an_order_whose_product_json_cannot_be_decoded(): void
+    {
+        [$merchant, $store] = $this->merchantWhoMayRead();
+
+        /* Every shape `json_decode()` answers `null` or a non-iterable scalar for. `'null'` and
+           `'5'` are VALID JSON that decode to a non-array, which `is_iterable()` refuses and a bare
+           `foreach` raises on just the same -- so a guard keyed only on `json_last_error()` would
+           pass this case and still 500 in production. */
+        $unreadable = [
+            'SQL NULL' => null,
+            'empty string' => '',
+            'malformed JSON' => '{"id":1,',
+            'JSON null' => 'null',
+            'JSON scalar' => '5',
+            'JSON string' => '"[]"',
+            /* VALID JSON and ITERABLE, with scalar items. These are CONTROLS, not reproductions:
+               a first draft of this case claimed they were a second 500 and a mutation run refuted
+               it -- every quantity read at all eight call sites is `?? ` or `isset()`, both of which
+               suppress the array-offset-on-int warning, so a scalar line yields the default and no
+               error. They are kept because they must stay 200, and because a guard written to
+               refuse them would be the thing that broke the till's object-keyed shape. */
+            'list of scalars' => '[1,2,3]',
+            'object of scalars' => '{"7":1}',
+            /* A WELL-FORMED LINE WITH NO QUANTITY KEY, and this one IS a reproduction rather than a
+               control -- found by a safe-set census of every `$product['qty']` read in `app/` after
+               the decode sweep above had already landed. Seven of the 34 reads are BARE: no `??`,
+               no `isset()`, not an assignment. One of them is live on a report screen --
+               `ReportController::order_reports_chart()`'s `seven-day` arm does
+               `return $carry + intval($product['qty']);` inside its `array_reduce`, where its own
+               four sibling arms write `?? 1` -- and `Illuminate\Foundation\Bootstrap\HandleExceptions`
+               `::handleError()` throws an `ErrorException` for any `E_WARNING` inside
+               `error_reporting()`, so an undefined array key is a 500 and not a default. The decode
+               guard cannot see this: the line IS an array, so the item filter keeps it, and every
+               other blob above is refused before any key is read. */
+            'line with no quantity key' => '[{"name":"widget","price":"10"}]',
+        ];
+
+        foreach ($unreadable as $label => $blob) {
+            $order = $this->orderOn($store, now()->toDateTimeString(), 100);
+            /* Written past the model so no cast or mutator can quietly repair the value on the way
+               in -- the column is what the handler reads. `timestamps` are untouched. */
+            DB::table('orders')->where('id', $order->id)->update(['product_json' => $blob]);
+            $this->assertSame($blob, DB::table('orders')->where('id', $order->id)->value('product_json'),
+                $label.': the fixture did not land, so this arm proves nothing.');
+
+            foreach (self::CHARTS as $name => $path) {
+                /* EVERY WINDOW, NOT JUST THE DEFAULT -- and this loop is the whole reason this case
+                   now means what it says. Each of these handlers branches four ways on
+                   `chart_data`, and the first version of this test drove only the default. It went
+                   green on a fix that had repaired three of the four branches, because the
+                   `seven-day` arm decodes the column in a DIFFERENT SPELLING -- `$order->product_json`
+                   into `array_reduce()` rather than `$order['product_json']` into `foreach` -- which
+                   both the fix and the census that found the sites had missed. `array_reduce()`
+                   raises a TypeError on null exactly as `foreach` does, so the page was still fatal
+                   on a quarter of its own surface while a passing test said otherwise. Measured
+                   2026-12-17: RED on `seven-day` for all five unreadable shapes, green on the other
+                   three arms. */
+                foreach (self::WINDOWS as $window) {
+                    $query = $window === null ? [] : ['chart_data' => $window];
+                    $response = $this->open($merchant, $path, $query);
+                    $arm = $name.' ['.($window ?? 'default').']';
+
+                    $this->assertSame(200, $response->status(),
+                        $arm.' answered '.$response->status().' to an order whose product_json is '
+                        .$label.'. One unreadable product list takes the whole report page down.');
+                    $this->assertIsArray($response->json(), $arm.' did not answer JSON for '.$label);
+                }
+            }
+
+            DB::table('orders')->where('id', $order->id)->delete();
+        }
+    }
+
+    /**
+     * THE POSITIVE CONTROL, and it is what makes the case above mean anything: a guard that returned
+     * `[]` for EVERY order would turn all three screens green while silently zeroing the item-count
+     * series. So this drives a readable list beside an unreadable one and asserts the readable one's
+     * quantity still arrives.
+     */
+    public function test_an_unreadable_product_list_does_not_silence_the_readable_orders_beside_it(): void
+    {
+        [$merchant, $store] = $this->merchantWhoMayRead();
+
+        $good = $this->orderOn($store, now()->toDateTimeString(), 100);
+        DB::table('orders')->where('id', $good->id)
+            ->update(['product_json' => json_encode([['id' => 1, 'qty' => 7, 'price' => 100]])]);
+
+        $broken = $this->orderOn($store, now()->toDateTimeString(), 100);
+        DB::table('orders')->where('id', $broken->id)->update(['product_json' => null]);
+
+        foreach (self::CHARTS as $name => $path) {
+            $response = $this->open($merchant, $path);
+            $this->assertSame(200, $response->status(), $name.' did not answer 200');
+
+            /* 7 is not a round number and not a price, so finding it in the body is evidence the
+               readable order's quantity survived rather than a coincidence of some total. */
+            if ($name !== 'reports.chart') {
+                $this->assertStringContainsString('7', (string) json_encode($response->json()),
+                    $name.' lost the readable order\'s quantity of 7: the guard is zeroing every '
+                    .'order, not just the one whose list cannot be read.');
+            }
         }
     }
 }

@@ -837,9 +837,42 @@ final class PlatformOperationsMeasurementTest extends TestCase
     {
         config(['session.driver' => 'database', 'session.table' => 'sessions']);
 
+        /*
+         * THE TRIPWIRE FIRED ON 2026-12-17, EXACTLY AS IT WAS BUILT TO, AND ITS OWN PRESCRIBED
+         * REMEDY TURNED OUT TO BE IMPOSSIBLE -- which is the part worth keeping.
+         *
+         * This case used to open `assertFalse(Schema::hasTable('sessions'))`, with the message
+         * *"this repository now creates a sessions table ... Re-point it at a table that really is
+         * absent."* `GAP-367` then landed `database/migrations/2026_12_17_000100_create_sessions_table.php`
+         * -- the whole point of that row -- so the premise inverted and the case went red in the
+         * BLOCKING Unit suite. It was found by a lane working on an unrelated guard, not by the
+         * change that caused it: this file is in no lane's per-slice set, and the twin census in
+         * `tests/Feature/Tenancy/RawQueryTenancyInventoryTest` went red in the same commit and was
+         * equally unseen.
+         *
+         * RE-POINTING CANNOT WORK. `SaasOperationsProbe::sessionState()` compares `session.table`
+         * against the LITERAL `self::SESSIONS_TABLE` and answers `STORE_TABLE_RENAMED` for anything
+         * else, so naming an absent table in config takes a DIFFERENT branch and this case would
+         * then assert nothing about `table_absent`. The only way left to reach the branch is to
+         * make the real table absent, so the case now DROPS it -- `RefreshDatabase` has the
+         * transaction open and SQLite's DDL is transactional, so the drop is rolled back with
+         * everything else and no sibling case sees a schema with a hole in it.
+         *
+         * THE PREMISE IS ASSERTED IN BOTH DIRECTIONS and is the better one: the table must EXIST
+         * before the drop (otherwise the migration has gone away and `GAP-367` has regressed) and
+         * must be ABSENT after it (otherwise the drop silently did nothing and the case measures
+         * the `measured` branch while claiming to measure `table_absent`).
+         */
+        $this->assertTrue(Schema::hasTable('sessions'),
+            'premise: `GAP-367`\'s migration no longer creates a sessions table, so a deployment '
+            . 'taking the shipped defaults is pointing its session store at nothing again. Fix '
+            . 'that before this case.');
+
+        Schema::drop('sessions');
+
         $this->assertFalse(Schema::hasTable('sessions'),
-            'premise: this repository now creates a sessions table, so this case no longer '
-            . 'exercises the absent-table branch. Re-point it at a table that really is absent.');
+            'premise: the drop did nothing, so what follows would measure the `measured` branch '
+            . 'while claiming to measure `table_absent`.');
 
         $absent = $this->group('stores')['session_rows'];
 

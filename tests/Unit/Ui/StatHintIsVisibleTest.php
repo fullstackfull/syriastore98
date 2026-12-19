@@ -305,7 +305,7 @@ class StatHintIsVisibleTest extends TestCase
      * measured as nine across five, and the error reached three committed documents before the
      * recount caught it.
      */
-    public function test_the_hint_count_on_this_component_is_the_measured_one_across_ten_files(): void
+    public function test_the_hint_count_on_this_component_is_the_measured_one_across_the_files_that_carry_it(): void
     {
         $views = base_path('resources/views');
         $hits = [];
@@ -593,10 +593,122 @@ class StatHintIsVisibleTest extends TestCase
            so 30 + 6 = 36 hits (or 32 + 4), 13 + 1 = 14 files (or 12 + 2). The two deltas are
            independent (different views), confirmed by the per-file tally. A RISE is fine; a DROP
            means a hint was removed, which is what this ratchet exists to make somebody read. */
-        $this->assertCount(36, $hits,
+        /* 36 -> 48 and 14 -> 17 files [2026-12-16, lane premium-superadmin, `P06-06` slice 4]:
+           TWELVE new tiles, four on each of the three operator registers this slice recomposed --
+           `superadmin/host_claims.blade.php`, `superadmin/security_log.blade.php` and
+           `superadmin/platform_incidents/index.blade.php`. All three are NEW files in this census:
+           none of them carried a summary band at all before, which was the slice's own finding --
+           FOUR of the 46 declared operator views did.
+
+           EVERY ONE OF THE TWELVE IS A COUNT, SO NONE CARRIES A MONEY CAVEAT, and the hint is a
+           DEFINITION in each case -- which is the `_sales_stats` `Orders` lesson above applied to a
+           surface where it matters more, because the four counts on a register are near-synonyms
+           in English and are not interchangeable in fact:
+
+             host claims        Hosts claimed / Serving traffic / DNS never proven / Releases
+                                recorded. "Claimed" and "serving" differ by one setting, and a
+                                claim with no DNS proof is still a held host -- the hint says so,
+                                because "DNS never proven" reads as a fault and is not one.
+             security log       Events / Critical / Warnings / Days read. All four are counted
+                                WITHIN THE CURRENT FILTER and over whatever files were read, so
+                                each hint states the population rather than leaving the reader to
+                                assume it is everything the application ever logged.
+             incidents          Open now / Critical open / Closed / Recorded in all. "Critical" is
+                                what an OPERATOR called an incident when they recorded it, and the
+                                hint says severity describes impact and obliges nothing -- the
+                                distinction `PlatformIncidentPolicy::noAlertingNotice()` exists for.
+
+           RE-MEASURED on this tree, not summed: 48 hits across 17 files, and both arithmetics agree
+           (36 + 12 = 48, 14 + 3 = 17). A RISE is fine -- update the figures and say which views. A
+           DROP means a hint was removed, which is what this ratchet exists to make somebody read. */
+        /* 48 -> 51 and 17 -> 18 files [2026-12-18, `P06-06` KYC-roster recompose, re-anchor]: THREE
+           new tiles on the operator KYC queue, `kyc/queue.blade.php` -- a NEW file in this census,
+           which carried no summary band before the recompose. All three are COUNTS, so none carries
+           a money caveat and the hint is a DEFINITION, the register-count lesson above applied once
+           more because the three counts are near-synonyms in English and are not interchangeable:
+
+             Waiting for review   records a merchant submitted that nobody has decided yet, SCOPED to
+                                  the verification kinds the reader may review -- not every pending
+                                  record on the platform.
+             Stores waiting       one store may have several kinds waiting, so this is never more
+                                  than "Waiting for review" -- the hint says so, because a smaller
+                                  number below a larger reads as a discrepancy and is not one.
+             Renewals due         approved verifications that have run out or will soon; the hint
+                                  records that a delegate reviews but does not manage renewal, the
+                                  `KycStanding` distinction the screen exists to surface.
+
+           The drift was this slice's own census gap: the recompose added the band and not the
+           figure here. RE-MEASURED on this tree, not summed: 51 hits across 18 files
+           (48 + 3 = 51, 17 + 1 = 18), and the diff since the 48/17 commit shows only ADDITIONS on
+           kyc/queue -- no view LOST a hint, so this is a pure rise, not a drop hidden inside one. */
+        /* 51 -> 54 and 18 -> 19 files [2026-12-18, `P06-06` support-access queue recompose]: THREE
+           new tiles on the operator support-access queue, `superadmin/support_access_queue.blade.php`
+           -- a NEW file in this census, which carried no summary band before the recompose. All
+           three are COUNTS of grants in the three states the queue already groups them into, so none
+           carries a money caveat and the hint is a DEFINITION, the register-count lesson above
+           applied once more because the three counts are near-synonyms in English and are not
+           interchangeable:
+
+             Waiting for an answer   requests nobody has agreed to or refused yet -- waiting for the
+                                     merchant, or for other operators to approve; not every grant
+                                     that is not yet open.
+             Open now                grants through which a merchant's data can be reached AT THIS
+                                     MOMENT -- the hint says "at this moment" because a grant that
+                                     has run out is neither open nor finished until it is read.
+             Finished                answered, run out or ended; the hint records that nothing can be
+                                     reached through them, the distinction that makes this count the
+                                     complement of the other two rather than a fourth state.
+
+           The drift was this slice's own census gap: the recompose added the band and not the figure
+           here. RE-MEASURED on this tree, not summed: 54 hits across 19 files (51 + 3 = 54,
+           18 + 1 = 19), and the diff since the 51/18 commit shows only ADDITIONS on
+           support_access_queue -- no view LOST a hint, so this is a pure rise, not a drop. */
+        /* 54 -> 57 and 19 -> 20 files [2026-12-18, `P06-06` operator-access recompose]: THREE new
+           tiles on the operator-access register, `iam/operator-access.blade.php` -- a NEW file in
+           this census, which carried no summary band before the recompose. All three are COUNTS of
+           operator accounts in the states the controller already hands the view, so none carries a
+           money caveat and the hint is a DEFINITION:
+
+             Operator accounts   every Super Admin staff account; the hint says this screen can scope
+                                 any of them except your own, the one exclusion the page enforces.
+             Limited             accounts scoped to a set of areas or to none; the hint records that
+                                 "to none" is how a staff member is suspended without being deleted.
+             Full access         accounts with no limit set; the hint says this is the DEFAULT, so a
+                                 large number here is fail-open working as designed, not a gap.
+
+           RE-MEASURED on this tree, not summed: 57 hits across 20 files (54 + 3 = 57, 19 + 1 = 20),
+           and the diff since the 54/19 commit shows only ADDITIONS on iam/operator-access -- no view
+           LOST a hint, so this is a pure rise, not a drop. */
+        /* 57 -> 61 and 20 -> 21 files [2026-12-18, `P06-06` operator-staff recompose]: FOUR new tiles
+           on the operator-staff register, `superadmin/operator_staff.blade.php` -- a NEW file in this
+           census, which carried no summary band before the recompose (it was three paragraphs, the add
+           form, and a flat list of cards). This band carries FOUR rather than three because the staff
+           register has a state the operator-access screen does not -- a delegation can be WITHDRAWN,
+           which holds nothing and is distinct from both "scoped to a set" and "no limit", so folding it
+           into either would misstate the roster. All four are COUNTS read off the `$rows` the
+           controller already ordered, so none carries a money caveat and the hint is a DEFINITION,
+           the register-count lesson applied once more because the four counts are near-synonyms in
+           English and are not interchangeable in fact:
+
+             Operator accounts   every platform operator account; the hint says delegation NARROWS one
+                                 and that with none an account holds everything -- full is the default.
+             Full access         accounts with no delegation; the hint says this is why the platform
+                                 can never lock itself out, so a large number here is fail-open by
+                                 design and not a gap.
+             Scoped              accounts narrowed to a named set and nothing else, screens added later
+                                 included -- the hint says "including screens added later" because that
+                                 is the property a reader is most likely to assume the other way.
+             Withdrawn           accounts whose delegation was withdrawn and that hold no platform
+                                 access until restored; the hint says restoring returns EVERYTHING,
+                                 which is the choice the two revoke/restore controls keep separate.
+
+           RE-MEASURED on this tree, not summed: 61 hits across 21 files (57 + 4 = 61, 20 + 1 = 21),
+           and the diff since the 57/20 commit shows only ADDITIONS on superadmin/operator_staff -- no
+           view LOST a hint, so this is a pure rise, not a drop. */
+        $this->assertCount(61, $hits,
             "x-ss.stat hint count moved. Found:\n  " . implode("\n  ", $hits));
 
-        $this->assertCount(14, array_unique($hits),
-            'x-ss.stat hints should span fourteen files: ' . implode(', ', array_unique($hits)));
+        $this->assertCount(21, array_unique($hits),
+            'x-ss.stat hints should span twenty-one files: ' . implode(', ', array_unique($hits)));
     }
 }

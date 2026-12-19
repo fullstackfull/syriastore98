@@ -1,10 +1,10 @@
 @php
 $store = $res_data["store"];
 @endphp 
-<script src="{{ asset('public/js/jquery-3.6.0.min.js') }}"></script>
+<script src="{{ asset('js/jquery-3.6.0.min.js') }}"></script>
 
         <script src="https://api.ravepay.co/flwv3-pug/getpaidx/api/flwpbf-inline.js"></script>
-        <script src="{{ asset('public/js/jquery.form.js') }}"></script>
+        <script src="{{ asset('js/jquery.form.js') }}"></script>
         <script>
             $( document ).ready(function () {
                 var coupon_id = '';

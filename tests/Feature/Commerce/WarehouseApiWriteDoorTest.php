@@ -81,6 +81,16 @@ final class WarehouseApiWriteDoorTest extends SecurityTestCase
      */
     public function test_the_premise_that_both_write_doors_are_declared_once_and_guarded(): void
     {
+        /*
+         * SCOPED TO THE TWO STOCK DOORS BY THEIR CONTROLLER METHODS, NOT BY A URI PREFIX.
+         *
+         * `str_starts_with('api/admin/warehouses')` was enough while the only warehouse POSTs were
+         * the two STOCK moves. On 2026-12-18 the PLACE-CRUD doors (`POST warehouses`,
+         * `POST warehouses/{warehouse}`, `DELETE warehouses/{warehouse}`) landed under that same
+         * prefix, and they belong to {@see WarehousePlaceWriteDoorTest}, not here — this file drives
+         * `allocate` and `transfer`. Keying on the action method pins exactly the two this file is
+         * about; the whole seven-route surface is pinned by {@see WarehouseApiDoorTest}.
+         */
         $declared = [];
 
         foreach (app('router')->getRoutes() as $route) {
@@ -88,17 +98,24 @@ final class WarehouseApiWriteDoorTest extends SecurityTestCase
                 continue;
             }
 
-            if (! str_starts_with($route->uri(), 'api/admin/warehouses')) {
+            $action = (string) $route->getActionName();
+            $isStockDoor = str_ends_with($action, '@allocate') || str_ends_with($action, '@transfer');
+
+            if (! $isStockDoor
+                || ! str_starts_with($action, \App\Http\Controllers\Api\WarehouseApiController::class)) {
                 continue;
             }
 
             $declared[$route->uri()][] = $route->gatherMiddleware();
         }
 
+        ksort($declared);
+
         $this->assertSame(
             ['api/admin/warehouses/stock/{product}', 'api/admin/warehouses/transfer/{product}'],
             array_keys($declared),
-            'the warehouse write surface is not the two doors this file drives'
+            'the warehouse STOCK write surface is not the two doors this file drives (allocate, '
+            . 'transfer). The PLACE-CRUD doors are driven by WarehousePlaceWriteDoorTest.'
         );
 
         foreach ($declared as $uri => $declarations) {

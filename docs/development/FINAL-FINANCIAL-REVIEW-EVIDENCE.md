@@ -547,6 +547,78 @@ of it is a financial sign-off, and none of these was released on an assistant's 
       Engineering implemented an authorised change and has recorded what moved. **Nothing here is an
       attestation, and this box is not engineering's to tick.**
 
+### The two money items added by the 2026-12-16 integration (`P01-C1` limb 1 and what it exposed)
+
+- [ ] **`GAP-1425` — a DISCOUNTED till sale recorded merchandise ABOVE its own gross basket, and
+      the reward accrual read that figure. FIXED ON 2026-12-16 FOR FUTURE SALES ONLY; WHAT IS LEFT
+      ON THIS ITEM IS INDEPENDENT VERIFICATION OF WHAT LANDED.** `PosController::store()` passed
+      `$loopPrice` — the basket BEFORE the discount — as the first argument of
+      `OrderPriceComponents::productPriceFor()`, whose parameter is named `$totalOwedForBasket` and
+      whose body is `total - tax - delivery + coupon`. So the coupon was added back to a figure it
+      had never been taken off. **MEASURED on the row the real handler wrote**, 2 × 100.00 at 10%
+      exclusive with a 50.00 discount: `product_price` **250.00**, beside `tax_price` 20.00,
+      `coupon_price` 50.00, `final_price` 170.00 and a gross basket of 220.00. 250.00 is not a
+      merchandise value at all. All **fourteen** other order-total writers pass the payable; this
+      was the only exception, and the row could not reconcile either — 250 + 20 + 0 − 50 = 220
+      against a `final_price` of 170, i.e. this writer violated **owner ruling §1 Q2** on every
+      discounted sale.
+
+      **What you are NOT being asked to approve: the customer's charge.** `final_price` is untouched
+      in both directions — 170.00 before and after — so nothing any shopper paid, or will pay,
+      moves. The fix changes one argument, from `$loopPrice` to `$pos->final_price`, which is
+      already floored and already written one statement above.
+
+      **What you ARE being asked to decide, and it is a real commercial effect.**
+      `orders.product_price` is read as merchandise by the merchant reports, by the **reward
+      accrual** and by the Flutter client. A discounted till sale therefore accrued loyalty points
+      on an inflated base — 250.00 where the merchandise is 200.00 — and from this change on it
+      accrues on 200.00. That is a reduction in points earned on future discounted till sales,
+      arrived at by removing a double-count rather than by changing a rate. **No row is backfilled,
+      no migration is run, and no past accrual is reversed**, which is the same disposition the
+      owner's own decision took for the WhatsApp/Telegram discount arithmetic: correct forward,
+      leave the record.
+
+      **Why it survived.** `PosTillSingleTaxApplicationTest` had a discounted case, and its
+      merchandise assertion was `assertGreaterThanOrEqual(0.0, …)` — the floor `productPriceFor()`
+      applies anyway, so it could not fail for any argument this writer could pass. Its docblock
+      also asserted a clamp that is not on this path (see the next item), which is what made the
+      weak assertion read as settled. The case now pins **200.00 exactly** and, separately, that the
+      row reconciles through `OrderTotalReconciler`; the revert check reddens exactly that one case
+      and leaves the undiscounted control green.
+
+      Found by the independent review of `P01-C1` limb 1, whose warn-only reconciler seam is what
+      made the disagreement observable. Engineering implemented a correction to a provable
+      double-count and has recorded what moved. **Nothing here is an attestation, and this box is
+      not engineering's to tick.**
+
+- [ ] **A posted till discount reaches the persisted total with no clamp on that path, and the
+      comment that said otherwise named a control in a DIFFERENT METHOD. DOCUMENTATION CORRECTED;
+      THE BEHAVIOUR IS DELIBERATELY LEFT FOR THIS REVIEW.** `PosController::store()` reads
+      `$discount = $request->discount` with no bound. The clamp
+      `if ($request->discount <= $mainsubtotal)` exists in `create()`, a different method, and both
+      `store()`'s own docblock and the till test's docblock claimed it as *"`PosController`'s own
+      clamp above"*. `$discount` reaches `$pos->coupon_price` verbatim and `$pos->final_price`
+      through `max(0.0, round($loopPrice - $discount, 2))`.
+
+      **What that floor does and does not buy.** It satisfies `J18` — *"the payable amount cannot
+      become negative"* — and nothing more. An oversized posted discount **zeroes the payable** and
+      is recorded as a `coupon_price` larger than the basket, rather than being refused. The
+      merchandise column is then floored at 0 by `productPriceFor()` and the row will not reconcile,
+      which is what `OrderTotalReconciler::warnIfInconsistent()` now reports — so after `P01-C1`
+      limb 1 the condition is observable where it previously was not.
+
+      **Why engineering did not clamp it.** Adding a bound changes what the till ACCEPTS at the
+      counter: a cashier's sale would be refused where it is currently taken. That is a change to a
+      business rule at the point of sale, not a defect correction, and the operator's intent (a
+      manager overriding to zero, versus a typo) is not engineering's to infer. The owner's standing
+      boundary reserves material changes to prices and business rules. **The reviewer's question:**
+      should `store()` clamp the posted discount to the subtotal as `create()` does, refuse the
+      sale, or keep the current floor-and-record behaviour? Note that criterion **2** (*a posted
+      money field reaching a persisted total*) is recorded as CLOSED, which this path tests.
+
+      The false claim is removed from both docblocks and replaced with what the code does. **No
+      behaviour was changed under this item.**
+
 ## 4. What the engineering reviews discharge, and what they do not
 `AUDIT-137-FINDINGS-REGISTER.md` §2.1 lists the money bugs fixed; §2.2/§2.3 the open ones and the
 owner-ruling ones. Those adversarial engineering reviews are **engineering evidence only**. The money

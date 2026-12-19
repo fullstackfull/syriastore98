@@ -77,48 +77,139 @@ class BuilderRawQueryVisibilityTest extends TestCase
     /** The live census's own pattern, copied so this test measures what that test measures. */
     private const RAW_ENTRY_POINT_PATTERN = '/\\\\?DB::(table|select|insert|update|delete|statement|unprepared)\s*\(/';
 
-    /** Raw SQL expressed as a method on a query builder. */
+    /**
+     * Raw SQL expressed as a method on a query builder.
+     *
+     * `GAP-844`: THIS IS NO LONGER WHAT THE CENSUS COUNTS WITH, and the reason is the finding. It
+     * requires the `->` of a method call on an instance, so `PlanCoupon::whereRaw(...)` -- the
+     * static spelling Eloquent's facade-style forwarding makes idiomatic -- matched nothing, and 54
+     * raw sites in `app/` were outside a census whose subject is raw SQL no global scope can see.
+     * It is kept because the arrow-spelled figure it reports is still measured beside the whole
+     * one, and because `test_the_live_censuss_pattern_cannot_match_a_builder_raw_statement` drives
+     * it on a fixture.
+     */
     private const BUILDER_RAW_PATTERN = '/->\s*(selectRaw|whereRaw|orWhereRaw|havingRaw|orHavingRaw|orderByRaw|groupByRaw|fromRaw|joinRaw|whereIntegerInRaw)\s*\(/';
+
+    /**
+     * The same ten methods as NAMES, for the tokeniser. A closed set: these are Laravel's query
+     * builder's raw entry points, and `raw` is deliberately absent -- `DB::raw()` is counted in its
+     * own bucket.
+     *
+     * @var list<string>
+     */
+    private const BUILDER_RAW_METHODS = [
+        'selectRaw', 'whereRaw', 'orWhereRaw', 'havingRaw', 'orHavingRaw', 'orderByRaw',
+        'groupByRaw', 'fromRaw', 'joinRaw', 'whereIntegerInRaw',
+    ];
 
     private const DB_RAW_PATTERN = '/\\\\?DB::raw\s*\(/';
 
     /**
-     * @return array<string, array{visible: int, builder: int, dbRaw: int, files: array<string, list<int>>}>
+     * @return array<string, array{visible: int, builder: int, dbRaw: int, files: array<string, list<int>>, arrowSpelled: int, rawLines: array<string, true>}>
      */
     private function census(): array
     {
         $out = [];
 
         foreach (['app', 'packages'] as $root) {
-            $visible = $builder = $dbRaw = 0;
+            $visible = $builder = $dbRaw = $arrowSpelled = 0;
             $files = [];
+            $rawLines = [];
 
             foreach ($this->phpFiles($root) as $relative) {
-                $lines = explode("\n", $this->sourceWithoutComments(base_path($relative)));
+                $code = $this->sourceWithoutComments(base_path($relative));
+                $lines = explode("\n", $code);
+
+                /*
+                 * `GAP-844`. THE TOKENISER ANSWERS "does this line hold a raw builder CALL", not a
+                 * pattern asking "is the method name preceded by `->`". See `builderRawLines()`.
+                 */
+                $builderLines = $this->builderRawLines($code);
 
                 foreach ($lines as $index => $line) {
                     $isEntry = (bool) preg_match(self::RAW_ENTRY_POINT_PATTERN, $line);
-                    $isBuilder = (bool) preg_match(self::BUILDER_RAW_PATTERN, $line);
+                    $isBuilder = isset($builderLines[$index + 1]);
 
                     if ($isEntry) {
                         $visible++;
                     }
 
+                    /*
+                     * THE FIGURE THE ARROW-ONLY PATTERN USED TO REPORT, kept as a measurement so
+                     * the size of the blind spot `GAP-844` names stays a standing number rather
+                     * than a sentence in a comment. It is asserted beside `builder` below.
+                     */
+                    if (! $isEntry && preg_match(self::BUILDER_RAW_PATTERN, $line)) {
+                        $arrowSpelled++;
+                    }
+
                     if ($isBuilder && ! $isEntry) {
                         $builder++;
                         $files[$relative][] = $index + 1;
+                        $rawLines[$relative . ':' . ($index + 1)] = true;
                     }
 
                     if (! $isEntry && ! $isBuilder && preg_match(self::DB_RAW_PATTERN, $line)) {
                         $dbRaw++;
+                        $rawLines[$relative . ':' . ($index + 1)] = true;
                     }
                 }
             }
 
-            $out[$root] = ['visible' => $visible, 'builder' => $builder, 'dbRaw' => $dbRaw, 'files' => $files];
+            $out[$root] = [
+                'visible' => $visible, 'builder' => $builder, 'dbRaw' => $dbRaw, 'files' => $files,
+                'arrowSpelled' => $arrowSpelled,
+                /* Every line this census counted as invisible-but-raw, keyed `file:line`, so the
+                   reconciliation below can compare WHICH lines rather than how many. */
+                'rawLines' => $rawLines,
+            ];
         }
 
         return $out;
+    }
+
+    /**
+     * `GAP-844` -- WHICH LINES HOLD A CALL TO A RAW BUILDER METHOD, BY ANY SPELLING AT ALL.
+     *
+     * THE SAFE SET IS ENUMERATED, NOT THE DANGEROUS ONE. This looks at the method NAME and at the
+     * `(` that follows it, and deliberately does NOT look at what precedes the name -- so there is
+     * no list of call syntaxes to be short by one. `$q->whereRaw(`, `PlanCoupon::whereRaw(`,
+     * `self::whereRaw(`, `$q?->whereRaw(` and a name on its own line after the arrow are all the
+     * same two tokens to the lexer, and all of them land here.
+     *
+     * The method name is the only thing a source census can key on: `BUILDER_RAW_METHODS` is a
+     * closed set defined by Laravel's query builder, unlike the open set of ways to invoke them.
+     *
+     * @return array<int, true> line numbers, keyed so a caller can `isset()` them
+     */
+    private function builderRawLines(string $code): array
+    {
+        $tokens = token_get_all($code);
+        $count = count($tokens);
+        $lines = [];
+
+        for ($i = 0; $i < $count; $i++) {
+            $token = $tokens[$i];
+
+            if (! is_array($token) || $token[0] !== T_STRING
+                || ! in_array($token[1], self::BUILDER_RAW_METHODS, true)) {
+                continue;
+            }
+
+            $j = $i + 1;
+
+            while ($j < $count && is_array($tokens[$j]) && $tokens[$j][0] === T_WHITESPACE) {
+                $j++;
+            }
+
+            if (($tokens[$j] ?? null) !== '(') {
+                continue;
+            }
+
+            $lines[$token[2]] = true;
+        }
+
+        return $lines;
     }
 
     /**
@@ -129,7 +220,19 @@ class BuilderRawQueryVisibilityTest extends TestCase
      */
     private function sourceWithoutComments(string $path): string
     {
-        $tokens = token_get_all((string) file_get_contents($path));
+        return $this->codeWithoutComments((string) file_get_contents($path));
+    }
+
+    /**
+     * The same strip over a string, so a FIXTURE can drive the same pipeline the census runs.
+     *
+     * Split out for `test_the_inverted_census_names_every_spelling_and_no_prose_about_one`: a
+     * fixture proving the census sees a shape is worth nothing if it exercises a different
+     * composition from the one the census uses.
+     */
+    private function codeWithoutComments(string $source): string
+    {
+        $tokens = token_get_all($source);
         $out = '';
 
         foreach ($tokens as $token) {
@@ -855,7 +958,17 @@ class BuilderRawQueryVisibilityTest extends TestCase
                `havingRaw` or `orderByRaw`, so the invisible-site count below does not move and no new dynamic
                fragment needs declaring -- the TABLE is a variable, but a table name is not a fragment of SQL
                text this census reads, and it comes from the rule rather than from request input. */
-            ['app' => 590, 'packages' => 45],
+            /*           590 -> 591 in app/ on 2026-12-17 [`GAP-322`]: the SAME one statement the sibling
+           census records in full -- `ComparesRowOwnership::readRowColumn()`, a one-column read by
+           primary key for `AuctionOrderStatusTransitionGuard`. The reasoning is NOT repeated here:
+           this file's whole purpose is to agree with `RawQueryTenancyInventoryTest` about the
+           population, and a second copy of the disposition is the duplicated-figure hazard arriving
+           inside the pair that exists to cross-check a figure. The note is at that file's
+           `test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight`. */
+            /* 591 -> 592 on 2026-12-17 [GAP-1143]: the payout guard's `transaction_orders` read.
+               This premise mirrors RawQueryTenancyInventoryTest's app total by construction, so it
+               moves with it; a disagreement between the two means the instruments have drifted. */
+            ['app' => 598, 'packages' => 45], // 592 -> 598 [2026-12-19, P05-19]: mirrors RawQueryTenancyInventoryTest's reconciled DB:: entry-point total; the six new sites were FOUND (not matched blindly) and verified store-safe there
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '
@@ -882,6 +995,8 @@ class BuilderRawQueryVisibilityTest extends TestCase
             'app DB::raw' => $census['app']['dbRaw'],
             'packages builder-raw' => $census['packages']['builder'],
             'packages DB::raw' => $census['packages']['dbRaw'],
+            'app builder-raw, arrow-spelled only' => $census['app']['arrowSpelled'],
+            'packages builder-raw, arrow-spelled only' => $census['packages']['arrowSpelled'],
         ];
 
         $this->assertSame(
@@ -1183,10 +1298,32 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    `whereNull`, which would match every store whose `created_by` is null. So the raw
                    expression is narrower than the idiomatic spelling, which is the opposite of the
                    direction this census exists to catch. It takes no binding and reads no column. */
-                'app builder-raw' => 107,
+                /* 107 -> 161 on 2026-12-16 [`GAP-844`]: NO RAW STATEMENT WAS ADDED. The census's
+                   builder bucket is now answered by the TOKENISER instead of by a pattern that
+                   required the `->` of an instance call, so the 54 STATIC-spelled raw sites in
+                   `app/` that `Model::whereRaw(` and `Model::selectRaw(` had always been are
+                   inside the figure for the first time. They are named individually by
+                   `test_the_two_halves_of_this_file_see_the_same_raw_sql_lines`, which is the
+                   instrument that made the gap visible; 52 of the 54 are the one
+                   `PlanCoupon::whereRaw('BINARY \`code\` = ?')` plan-coupon lookup repeated across
+                   the payment controllers, and the other two are `Order::whereRaw('1 = 0')` in
+                   `app/Models/Customer.php`. **THE CLASSIFICATION BELOW DID NOT MOVE AND THAT IS
+                   NOT AN OVERSIGHT**: `rawCallSites()` walks tokens and has always been
+                   spelling-agnostic, so all 54 were already classified -- the blindness was in the
+                   COUNT, in the same file as the classification that could see them. `app DB::raw`
+                   is unmoved at 30, measured: no line holds both spellings. */
+                'app builder-raw' => 162, // 161 -> 162 [2026-12-19, P05-19]: `OrderStatusAnalytics::countsByStatus()` adds one builder-raw `selectRaw('delivered_status, COUNT(*) as aggregate')`, classified a projection below
                 'app DB::raw' => 30,
                 'packages builder-raw' => 17,
                 'packages DB::raw' => 4,
+                /* THE SIZE OF THE BLIND SPOT, kept as a measurement rather than as a sentence. This
+                   is what the arrow-only `BUILDER_RAW_PATTERN` reports on the same enumeration, so
+                   `builder` minus this is the recovery the inversion made: 54 in `app/`, 0 in
+                   `packages/` (whose raw builder calls are all arrow-spelled). If these two ever
+                   converge on `builder`, the static spelling has left the codebase -- which is good
+                   news and means this pair can go. */
+                'app builder-raw, arrow-spelled only' => 108, // 107 -> 108 [2026-12-19, P05-19]: the same OrderStatusAnalytics selectRaw, arrow-spelled
+                'packages builder-raw, arrow-spelled only' => 17,
             ],
             $actual,
             'The count of raw-SQL sites INVISIBLE to RawQueryTenancyInventoryTest has moved. That '
@@ -1208,7 +1345,15 @@ class BuilderRawQueryVisibilityTest extends TestCase
            docblock's `['app' => 253, ...]` and the blind-spot docblock's own count. Both sides now
            come from the census, so the sentence cannot disagree with the assertion above it. */
         $visible = $census['app']['visible'] + $census['packages']['visible'];
-        $blind = array_sum($actual);
+        /*
+         * `GAP-844`, 2026-12-16: NOT `array_sum($actual)` ANY MORE, and the reason is a trap this
+         * file has already fallen into once. The two `arrow-spelled only` rows above are a SUBSET of
+         * the `builder` rows beside them -- they are the same lines counted by the old pattern -- so
+         * summing the map would count 124 lines twice and report a blind spot of 336 where there
+         * are 213. The four buckets that partition the blind spot are named explicitly instead.
+         */
+        $blind = $census['app']['builder'] + $census['app']['dbRaw']
+            + $census['packages']['builder'] + $census['packages']['dbRaw'];
 
         /* 117 WAS PROPOSED AND IS WITHDRAWN: see the withdrawal note above. The duplicate
            operator desk is not on the integration branch, so the site it declared does not exist
@@ -1277,7 +1422,13 @@ class BuilderRawQueryVisibilityTest extends TestCase
                refusal and one projection, itemised on the per-directory figure above. */
             /* 157 -> 158 on 2026-12-13: the `AdminApiStore` refusal limb itemised above,
                carried into this total. app 107 + packages 51. */
-            158,
+            /* 158 -> 212 on 2026-12-16 [`GAP-844`]: DERIVED, = 161 app builder-raw + 30 app
+               DB::raw + 17 + 4 packages. The +54 is the static spelling entering the census, not
+               new raw SQL; see the `app builder-raw` figure above. DERIVED from the four buckets,
+               so it is their sum and must never be reconciled on its own.
+               212 -> 213 [2026-12-19, `P05-19`]: = 162 app builder-raw + 30 + 17 + 4, the one new
+               `OrderStatusAnalytics` projection above; DERIVED, moved with its bucket. */
+            213,
             $blind,
             'the blind spot total. ' . $visible . ' sites are visible, so the inventory reaches '
             . 'about ' . (int) round(100 * $visible / ($visible + $blind)) . '% of the raw SQL in '
@@ -1968,7 +2119,7 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    add a row to any result, so it is a projection by this bucket's definition.
                    `can widen` is unmoved at 2 -- the only one of the four whose movement is a
                    finding. */
-                'projection' => 96,
+                'projection' => 97, // 96 -> 97 [2026-12-19, P05-19]: `OrderStatusAnalytics::countsByStatus()`'s `selectRaw('delivered_status, COUNT(*) as aggregate')` -- a grouped count over a query already scoped `->where('store_id', ...)` on its first line (P05-19 one-pass review confirmed the scope), so a projection and not a filter, and no tenancy exposure
                 /* 83 -> 84 [2026-12-06, `INV-002`, the binding ruling]: the same single site as
                    the `app DB::raw` figure above, classified. `can widen` is UNCHANGED at 2, which
                    is the only one of these four whose movement would be a finding rather than
@@ -2061,6 +2212,211 @@ class BuilderRawQueryVisibilityTest extends TestCase
             . '`projection` cannot add a row at all; `refusal` is `1 = 0`, which IS a tenancy '
             . 'control rather than a bypass of one; `conjunctive filter` narrows. Move these '
             . 'figures deliberately and say which bucket changed. measured: ' . json_encode($counts)
+        );
+    }
+
+    /**
+     * `GAP-844` -- THE TWO HALVES OF THIS FILE DO NOT SEE THE SAME LINES, AND THE HALF THAT COUNTS
+     * IS THE BLIND ONE.
+     * =================================================================================================
+     *
+     * This file holds two instruments over the same question, and until this test they were never
+     * compared with each other:
+     *
+     *   * `census()` counts LINES with `BUILDER_RAW_PATTERN`, which requires the `->` of a method
+     *     call on an instance. Every figure this file ratchets as "the blind spot" comes from it.
+     *   * `rawCallSites()` walks TOKENS for a method NAME followed by `(`, so it is already
+     *     spelling-agnostic: `PlanCoupon::whereRaw(...)` is a `T_STRING` named `whereRaw` followed
+     *     by `(` exactly as `$q->whereRaw(...)` is. Every classification figure comes from it.
+     *
+     * So the classification already saw the static spelling and the VISIBILITY COUNT did not, in
+     * one file, for as long as both have existed. A census whose stated subject is *raw SQL
+     * invisible to every Eloquent global scope* was itself blind to the spelling Eloquent's
+     * facade-style forwarding makes idiomatic -- `GAP-844`, raised by the payment lane after
+     * replacing two `PlanCoupon::whereRaw('BINARY `code` = ?')` lookups moved NONE of this file's
+     * figures.
+     *
+     * THE FIX IS NOT A WIDER PATTERN, AND THAT IS THE WHOLE POINT. `CLAUDE.md` §3: *"when a census
+     * hunts for something dangerous, enumerate the SAFE set instead -- a list of dangerous spellings
+     * is always short by the one nobody thought of."* Adding `::` to the alternation would have left
+     * `?->`, `self::`, `static::`, `->{'whereRaw'}(` and a method name on its own line after the
+     * arrow all invisible. The census now asks the TOKENISER which lines hold a call to one of the
+     * raw methods, by any spelling at all, and this test is the standing proof that the two halves
+     * agree about WHICH lines those are -- not how many.
+     *
+     * ASSERTED IN BOTH DIRECTIONS, and each direction means something different:
+     *
+     *   * a call site the LINE census misses is a blind spot of the kind `GAP-844` records;
+     *   * a line the CALL-SITE walk misses means the line census is counting something that is not
+     *     a call -- a declaration (`function whereRaw(`), or a pattern that matched prose.
+     *
+     * MEASURED BEFORE THE FIX, on `290dcca55`: 158 lines by the line census, 212 by the token walk,
+     * **ZERO** only-in-the-line-census and **54** only-in-the-token-walk -- every one of them a
+     * `Model::whereRaw(` or `Model::selectRaw(` in `app/`, 52 of them the `BINARY \`code\`` plan
+     * coupon lookup repeated across the payment controllers plus `Order::whereRaw('1 = 0')` twice
+     * in `app/Models/Customer.php`.
+     */
+    public function test_the_two_halves_of_this_file_see_the_same_raw_sql_lines(): void
+    {
+        $byLine = [];
+
+        foreach ($this->census() as $reading) {
+            foreach (array_keys($reading['rawLines']) as $key) {
+                $byLine[$key] = true;
+            }
+        }
+
+        $byCallSite = [];
+
+        foreach ($this->rawCallSites() as $site) {
+            $byCallSite[$site['file'] . ':' . $site['line']] = true;
+        }
+
+        ksort($byLine);
+        ksort($byCallSite);
+
+        /*
+         * A RUN THAT COMPARES TWO EMPTY SETS WOULD PASS, so the premise is asserted first: this is
+         * the reachability check `CLAUDE.md` asks of every census, because a census that finds
+         * nothing is indistinguishable from one that cannot run.
+         */
+        $this->assertGreaterThan(
+            100,
+            count($byCallSite),
+            'premise: the token walk found almost no raw call sites at all, so the comparison below '
+            . 'is between two empty sets. RAW_METHODS or the enumeration, not the codebase, is the '
+            . 'likely cause.'
+        );
+
+        $this->assertSame(
+            [],
+            array_keys(array_diff_key($byCallSite, $byLine)),
+            'A raw-SQL CALL SITE sits on a line this file\'s line census does not count, so the '
+            . 'blind-spot figures above understate the blind spot by exactly these lines. This is '
+            . "`GAP-844`: the census asked for a SPELLING (`->` then the method name) where it "
+            . 'should ask whether the line holds a CALL. Do not widen the pattern with another '
+            . 'spelling -- the list is always short by the one nobody thought of. Fix '
+            . '`builderRawLines()` so the tokeniser answers, then move the figures deliberately.'
+        );
+
+        $this->assertSame(
+            [],
+            array_keys(array_diff_key($byLine, $byCallSite)),
+            'The line census counts a line the token walk finds no raw CALL on. That is the other '
+            . 'direction and it is not a blind spot: either a raw method is being DECLARED rather '
+            . 'than called (`function whereRaw(`), or a pattern matched something that is not a '
+            . 'call. Read the line before moving anything.'
+        );
+    }
+
+    /**
+     * `GAP-844` -- THE INVERSION, DRIVEN ON A FIXTURE CARRYING EVERY SPELLING AND EVERY CONTROL.
+     * =================================================================================================
+     *
+     * A census that returns zero on clean source is indistinguishable from one that cannot run, so
+     * this drives the real composition -- `codeWithoutComments()` then `builderRawLines()`, which is
+     * what `census()` does -- over source that is KNOWN to contain offenders, and asserts the exact
+     * set of lines back.
+     *
+     * NINE SPELLINGS, and the point of the list is that the census was never given it: it is here to
+     * be *representative of shapes nobody enumerated*, which is why the implementation must not
+     * enumerate shapes either. SIX of these nine are invisible to `BUILDER_RAW_PATTERN`, and the
+     * second assertion MEASURES that rather than asserting it in prose -- which is how the figure
+     * came to be six: this test was written claiming eight, and the run answered that `?->havingRaw(`
+     * matches an arrow pattern because `?->` CONTAINS `->`, and that a chain formatted `$q` newline
+     * `->fromRaw(` keeps the arrow on the method's own line. The fixture's split-chain case is now
+     * the genuinely split one (`$q->` and then the name on the next line); the nullsafe case stays,
+     * as a shape that is NOT part of the blind spot and must not be claimed as one.
+     *
+     * ELEVEN CONTROLS, each a line that MUST NOT be reported, and most of them are the ways this
+     * repository has actually broken a census before:
+     *
+     *   * three comments naming the spelling -- `CLAUDE.md` records eight occasions when a census
+     *     was satisfied, or broken, by prose about the thing it measures, including a docblock
+     *     naming the very method a census looked for. All three are in this fixture BECAUSE this
+     *     file's own class docblock is full of the literal strings it searches for;
+     *   * a string literal holding the method name, which a `grep` cannot tell from code;
+     *   * a prefix collision (`whereRawish`) and a suffix collision (`notWhereRaw`) -- a name-based
+     *     census that used `str_contains` rather than an exact token match would report both;
+     *   * a variable of the same name, a property read with no call, and an array key;
+     *   * `DB::raw()`, which belongs to the census's OTHER bucket and must not be double-counted.
+     */
+    public function test_the_inverted_census_names_every_spelling_and_no_prose_about_one(): void
+    {
+        $fixture = <<<'PHPFIXTURE'
+<?php
+
+class RawSpellingFixture
+{
+    public function offenders($q, $class)
+    {
+        $q->whereRaw('a = 1');
+        PlanCoupon::whereRaw('BINARY `code` = ?', [$code]);
+        self::selectRaw('1 as one');
+        static::orderByRaw('position asc');
+        parent::groupByRaw('store_id');
+        $q?->havingRaw('total > 0');
+        $q->
+            fromRaw('(select 1) as t');
+        $class::joinRaw('orders on 1 = 1');
+        Thing::query()->whereIntegerInRaw('id', [1, 2]);
+    }
+
+    public function controls($q)
+    {
+        // PlanCoupon::whereRaw('this is a comment, not code');
+        /* $q->selectRaw('this is a block comment, not code'); */
+        /** @see \App\Models\Thing::whereRaw() a docblock naming the method */
+        $sql = 'whereRaw(';
+        $q->whereRawish('a prefix collision');
+        $this->notWhereRaw('a suffix collision');
+        $whereRaw = 'a variable of the same name';
+        $property = $q->whereRaw;
+        $map = ['selectRaw' => 'an array key'];
+        $q->where('raw', 1);
+        $n = DB::raw('count(*)');
+    }
+}
+PHPFIXTURE;
+
+        $found = array_keys($this->builderRawLines($this->codeWithoutComments($fixture)));
+        sort($found);
+
+        $this->assertSame(
+            [7, 8, 9, 10, 11, 12, 14, 15, 16],
+            $found,
+            'The inverted census did not report exactly the nine offending lines of the fixture. '
+            . 'Lines 7-12 are arrow, static, self::, static::, parent:: and nullsafe; 14 is the '
+            . 'method name on the line AFTER the arrow, 15 is a variable class name and 16 is a '
+            . 'call chained off a static one. Anything in lines 20-31 being reported means a '
+            . 'control fired: a comment, a string literal, a prefix or suffix collision, a '
+            . 'variable, a property read, an array key, or `DB::raw()` from the other bucket. '
+            . 'measured: ' . json_encode($found)
+        );
+
+        /*
+         * AND THE SAME FIXTURE THROUGH THE OLD PATTERN, so the size of the blind spot is measured
+         * here rather than described. Eight of the nine spellings matched nothing.
+         */
+        $lines = explode("\n", $this->codeWithoutComments($fixture));
+        $arrowSaw = [];
+
+        foreach ($lines as $index => $line) {
+            if (preg_match(self::BUILDER_RAW_PATTERN, $line)) {
+                $arrowSaw[] = $index + 1;
+            }
+        }
+
+        $this->assertSame(
+            [7, 12, 16],
+            $arrowSaw,
+            'The arrow-only pattern `GAP-844` is about should see exactly three of these nine '
+            . 'spellings -- the plain instance call, the NULLSAFE one (`?->` contains `->`, so that '
+            . 'spelling was never part of the blind spot; this was measured here after the fixture '
+            . 'was written expecting the opposite) and the one chained off `Thing::query()`. If it '
+            . 'now sees more, the pattern was widened, which is the fix this test exists to argue '
+            . 'against: widening it leaves the next unthought-of spelling out. measured: '
+            . json_encode($arrowSaw)
         );
     }
 }

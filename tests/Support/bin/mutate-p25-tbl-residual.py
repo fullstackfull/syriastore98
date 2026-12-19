@@ -130,10 +130,14 @@ MUTATIONS = [
         filter='test_the_dashboard_grid_is_in_the_datatable_system',
     ),
     Mutation(
+        # Re-pointed 2026-12-16: `premium-cards` wrapped this screen's content in
+        # `.ss-card__body`, which indented the block by four spaces. The mutated PROPERTY is
+        # unchanged; only the anchor's whitespace moved. Caught by
+        # `MutationHarnessAnchorsResolveTest` at integration, on its first merge.
         name='9. the analytics scrollers lose `.ss-table-wrap` (the GAP-378 positioning context)',
         path='resources/views/analytics/index.blade.php',
-        old='<div class="table-responsive ss-table-wrap">\n                    <table class="table ss-table ss-table--stack">\n                        <caption class="ss-visually-hidden">{{ __(\'Scheduled exports\') }}</caption>',
-        new='<div class="table-responsive">\n                    <table class="table ss-table ss-table--stack">\n                        <caption class="ss-visually-hidden">{{ __(\'Scheduled exports\') }}</caption>',
+        old='<div class="table-responsive ss-table-wrap">\n                        <table class="table ss-table ss-table--stack">\n                            <caption class="ss-visually-hidden">{{ __(\'Scheduled exports\') }}</caption>',
+        new='<div class="table-responsive">\n                        <table class="table ss-table ss-table--stack">\n                            <caption class="ss-visually-hidden">{{ __(\'Scheduled exports\') }}</caption>',
         test_file=RENDER_TEST,
         filter='test_the_analytics_tables_are_in_the_design_systems_own_system',
     ),

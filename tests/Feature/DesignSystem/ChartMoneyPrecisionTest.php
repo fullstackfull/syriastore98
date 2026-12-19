@@ -66,6 +66,10 @@ use Tests\TestCase;
  */
 class ChartMoneyPrecisionTest extends TestCase
 {
+    /** A real custom range, in a year no fixture here can produce an order in. */
+    private const EMPTY_RANGE_FROM = '2019-01-01';
+    private const EMPTY_RANGE_TO = '2019-01-31';
+
     use RefreshDatabase;
 
     /**
@@ -376,7 +380,7 @@ class ChartMoneyPrecisionTest extends TestCase
     {
         $this->orderWorth(1234.56);
 
-        [$status, $json, $html] = $this->driveRoute("/{$kind}-order-reports?chart_data={$period}");
+        [$status, $json, $html] = $this->driveRoute($this->chartUrl($kind, $period));
         $this->assertSame(200, $status, 'Premise: the route must actually run.');
 
         $cells = $this->cells($html);
@@ -420,7 +424,20 @@ class ChartMoneyPrecisionTest extends TestCase
     {
         $this->orderWorth(1234.56);
 
-        [$status, $json, $html] = $this->driveRoute("/{$kind}-order-reports?chart_data={$period}");
+        /* PREMISE for the `range` cases: the fixture order must fall OUTSIDE the explicit window,
+           or "a period with no orders" is not what is being driven. `orderWorth()` dates its order
+           relative to now, and self::EMPTY_RANGE_* is a fixed window in 2019, so this holds on
+           every day the suite is ever run -- which is the property the 1970 window accidentally
+           had and that this case now has on purpose. */
+        if ($period === 'range') {
+            $this->assertTrue(
+                self::EMPTY_RANGE_TO < now()->subYears(3)->toDateString(),
+                'PREMISE: the empty range must stay comfortably before any date `orderWorth()` can '
+                .'produce, otherwise this case stops being about a period with no orders.'
+            );
+        }
+
+        [$status, $json, $html] = $this->driveRoute($this->chartUrl($kind, $period));
         $this->assertSame(200, $status, 'Premise: the route must actually run.');
 
         $cells = $this->cells($html);
@@ -447,6 +464,35 @@ class ChartMoneyPrecisionTest extends TestCase
                 "{$kind}/{$period} holds none of the fixture's money, so every cell must read "
                 . '0.00. A `1` or `1.00` is the array-non-emptiness fabrication.');
         }
+    }
+
+    /**
+     * GAP-1431: `range` MUST CARRY A REAL RANGE, AND UNTIL 2026-12-17 IT CARRIED NOTHING.
+     *
+     * `chart_data=range` is not one of the four preset values, so the handler falls through to the
+     * arm that reads `Date` -- and these cases sent no `Date` at all. `strtotime('')` was `false`
+     * and `date('Y-m-d', false)` the epoch, so "the custom range" was a single day in **1970**.
+     *
+     * `test_a_period_with_no_orders_shows_zero_not_one` therefore passed for the wrong reason: it
+     * believed it was driving a custom range that holds none of the fixture's money, and was in
+     * fact driving a window 56 years before the fixture, which holds none of ANY money. Its own
+     * docblock recorded the artefact as a property of the product -- "the custom range legitimately
+     * produces no labels at all on `category` (no dates were posted)" -- which is the 1970 window
+     * described as a feature. GAP-1431 made `pickedDays()` degrade an unusable `Date` to TODAY, the
+     * fixture landed inside the window, and both cases went red against CORRECT behaviour.
+     *
+     * The repair is to mean what the case says: an explicit range in a year the fixture has no
+     * order in. It is a real custom range, it really holds no money, and it no longer depends on a
+     * defect to be empty.
+     */
+    private function chartUrl(string $kind, string $period): string
+    {
+        if ($period !== 'range') {
+            return "/{$kind}-order-reports?chart_data={$period}";
+        }
+
+        return "/{$kind}-order-reports?chart_data=range&Date="
+            .rawurlencode(self::EMPTY_RANGE_FROM.' to '.self::EMPTY_RANGE_TO);
     }
 
     public static function everyChartPeriod(): array

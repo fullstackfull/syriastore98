@@ -99,6 +99,28 @@ use Illuminate\Support\Facades\DB;
  * changed here: a gate is not the place to decide which of two merchants' choices is the store's,
  * and adding an `ORDER BY` to three view reads would change what merchants see.
  *
+ * **THE WRITER WAS FIXED ON 2026-12-16 AND THE THREE PARAGRAPHS ABOVE ARE KEPT AS THE RECORD OF
+ * WHY IT TOOK A SLICE RATHER THAN A LINE. `GAP-1112` AND `GAP-1009` ARE CLOSED IN THE WRITER.**
+ * `OrderRefundController::updateStatus()` no longer resolves its row on `(store_id, user_id, name)`.
+ * It resolves the row THIS GATE READS -- `(store_id, name)` at the highest id -- so a merchant's
+ * own save is the answer every reader gives, and a store saved by one person holds one row per
+ * name. The two sentences above that are now false of the writer are *"a per-store setting stored
+ * per USER"* and *"reported rather than changed here"*; everything else in them still describes the
+ * table, which is why they stay.
+ *
+ * **WHAT DID NOT CHANGE, AND WHY `orderBy('id')` IS STILL LOAD-BEARING HERE.** Rows the per-user
+ * writer already left behind are NOT deleted or merged -- that is a destructive operation on live
+ * data and the owner's, recorded in `GAP-1112` with the statement a human would run. So a store may
+ * still hold two rows for one name, this gate must still pin the order, and the WRITER must resolve
+ * the same row rather than merely the same pair: `first()` on `(store_id, name)` would take the
+ * LOWEST id, i.e. the one row no reader answers with, and a merchant's save would stay invisible on
+ * exactly the stores that have the problem. That mutation SURVIVED the first form of
+ * `RefundSettingIsPerStoreTest`, and killing it is what
+ * `test_a_merchants_save_reaches_the_gate_on_a_store_that_already_holds_duplicate_rows` is for.
+ *
+ * NO MONEY MOVED. No stored value, amount or meaning changed; what changed is which row a
+ * merchant's own save lands on, and only when a merchant saves.
+ *
  * `shiping_deduct` IS DELIBERATELY NOT A CONSTANT HERE, AND THE REASON IS STRONGER THAN THE ONE
  * FIRST WRITTEN DOWN. The first form said the server "cannot tell a total that already includes
  * shipping from one that does not", which is true of `$request->refund_amount` and beside the
@@ -223,9 +245,11 @@ class RefundPolicy
      * exchange row so a reader can tell a figure resting on a confirmed preference from one resting
      * on an unconfirmed one.
      *
-     * Written by `OrderRefundController::updateStatus()` with no change: that writer stores one row
-     * per posted name, so the Refund tab's own hidden field records the confirmation when the
-     * merchant saves it. Read by {@see shippingRefundDisclosure()}.
+     * Written by `OrderRefundController::updateStatus()`, which stores one row per posted name, so
+     * the Refund tab's own hidden field records the confirmation when the merchant saves it. Read by
+     * {@see shippingRefundDisclosure()}. (That writer said *"with no change"* here until 2026-12-16;
+     * it keyed the row on the saving USER as well, so a staff member's confirmation outranked the
+     * owner's withdrawal of it -- see {@see REQUIRE_INSPECTION} and `GAP-1112`.)
      */
     public const SHIPPING_POLICY_CONFIRMED = 'shipping_policy_confirmed';
 
@@ -262,8 +286,16 @@ class RefundPolicy
      *
      * Read by `App\Services\ReturnInspection::restockEligibility()`, which is the single gate all
      * three restock doors consult; the merchant sets it on the Settings screen's Refund tab beside
-     * the other three, and `OrderRefundController::updateStatus()` needed no change because it
-     * writes one row per posted name.
+     * the other three.
+     *
+     * **THIS SAID `OrderRefundController::updateStatus()` *"needed no change because it writes one
+     * row per posted name"*, WHICH WAS TRUE ABOUT MECHANICS AND MISSED THE `user_id` IN ITS KEY.**
+     * It wrote one row per posted name PER USER, so a second staff member's save created a second
+     * row and this gate -- highest id wins -- answered with theirs for good. On this value that
+     * meant a merchant who could not switch inspection off had their own returned goods withheld
+     * indefinitely. Raised as `GAP-1009` by the independent review of `GAP-1000` and fixed in the
+     * writer on 2026-12-16; the sentence is kept because the error was in reading a writer's shape
+     * from what it writes rather than from what it keys on.
      *
      * **IT ALSO DECIDES THE GATE'S FAILURE DIRECTION, which nothing else in this codebase does.**
      * `ReturnInspection` fails OPEN on an unreadable verdict table — it blocks an action rather than
@@ -385,10 +417,11 @@ class RefundPolicy
 
         try {
             /*
-             * `orderBy('id')` and `last()`, exactly as `allows()` reads: `updateStatus()` writes one
-             * row per (store_id, user_id, name), so two users of one store produce two rows per
-             * name and an engine's own row order must not decide the answer. The LAST confirmation
-             * wins, which is the same rule the toggle itself follows.
+             * `orderBy('id')` and `last()`, exactly as `allows()` reads. `updateStatus()` keyed its
+             * row on (store_id, user_id, name) until 2026-12-16, so two users of one store produced
+             * two rows per name; the writer now resolves the row this read answers with, and the
+             * rows it already left behind are not deleted (`GAP-1112`), so the order still must not
+             * be an engine's. The LAST confirmation wins, which is the same rule the toggle follows.
              */
             $value = DB::table('order_refund_settings')
                 ->where('store_id', $storeId)

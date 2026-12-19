@@ -334,6 +334,7 @@ try {
     }
 }
 
-printf("\n  %d passed, %d failed, %d inconclusive\n", $pass, $fail, $inconclusive);
+printf("\n  %d checks: %d passed, %d failed, %d inconclusive\n",
+    $pass + $fail + $inconclusive, $pass, $fail, $inconclusive);
 
 exit($fail === 0 && $inconclusive === 0 ? 0 : 1);

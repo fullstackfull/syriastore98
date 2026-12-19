@@ -34,7 +34,7 @@ const { chromium } = require('playwright');
 const { execFileSync, spawn } = require('child_process');
 const path = require('path');
 
-const REPO = '/home/user/syriastore98';
+const REPO = require('path').resolve(__dirname, '../../../..');
 const TOOLS = path.join(REPO, 'docs/development/phase-2/tools');
 const ENV = Object.assign({}, process.env, {
     DB_CONNECTION: 'sqlite', DB_DATABASE: path.join(REPO, 'database', 'p2dev.sqlite'),

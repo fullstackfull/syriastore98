@@ -615,9 +615,16 @@ class PosController extends Controller
                  * 200.00, because the test posted no `price`. A merchant's own ledger took its
                  * merchandise value from the browser.
                  *
-                 * THE DISCOUNT IS `coupon_price`, UNCHANGED, and `PosController`'s own clamp above
-                 * (`$request->discount <= $mainsubtotal`) still bounds it, so the payable cannot go
-                 * negative -- `J18`.
+                 * THE DISCOUNT IS `coupon_price`, UNCHANGED. **AND THIS PARAGRAPH USED TO CLAIM A
+                 * CLAMP THAT IS NOT ON THIS PATH:** *"`PosController`'s own clamp above
+                 * (`$request->discount <= $mainsubtotal`) still bounds it"*. That clamp is in
+                 * `create()`, a DIFFERENT method; `store()` reads `$discount = $request->discount`
+                 * with no clamp, so the only bound on the payable is the `max(0.0, ...)` on the very
+                 * next line -- which is enough for `J18` (*"the payable amount cannot become
+                 * negative"*) and is NOT the same statement as "the discount is bounded by the
+                 * subtotal". An oversized posted discount therefore zeroes the payable rather than
+                 * being refused. Recorded for the independent financial review rather than clamped
+                 * here, because clamping it changes what the till accepts at the counter.
                  */
                 $pos->final_price = max(0.0, round($loopPrice - (float) $discount, 2));
 
@@ -637,11 +644,86 @@ class PosController extends Controller
                  */
                 $pos->delivery_price = 0;
                 $pos->tax_price = $tax_amount;
+                /*
+                 * `GAP-1425`. THE FIRST ARGUMENT IS THE PAYABLE, NOT THE PRE-DISCOUNT BASKET, AND
+                 * PASSING `$loopPrice` HERE OVERSTATED A RECORDED MONEY COLUMN BY A WHOLE DISCOUNT.
+                 * ====================================================================================
+                 *
+                 * `productPriceFor()`'s first parameter is `$totalOwedForBasket` and its body is
+                 * `total - tax - delivery + coupon`. `$loopPrice` is the basket BEFORE the discount,
+                 * so `+ $couponPrice` added the discount back to a figure it had never been taken
+                 * off. MEASURED on the real row written by the real handler, 2 x 100.00 at 10%
+                 * exclusive with a 50.00 discount: `product_price` **250.00** beside a 220.00 gross
+                 * basket and a 170.00 payable. 250.00 is not a merchandise value.
+                 *
+                 * `orders.product_price` is read as merchandise by the merchant reports, by the
+                 * reward accrual and by the Flutter client, so a discounted till sale also accrued
+                 * points on an inflated base. All FOURTEEN other writers pass the payable; this one
+                 * was the exception, and the row could not reconcile either -- 250 + 20 + 0 - 50 =
+                 * 220 against a `final_price` of 170, i.e. a violation of owner ruling §1 Q2 on
+                 * every discounted sale. `$pos->final_price` is already floored and already written
+                 * one statement above, so it is the figure the ruling's own definition names.
+                 *
+                 * FUTURE SALES ONLY. No row is backfilled and no migration is run; the correction
+                 * changes what the till records from here on. Found by the independent review of
+                 * `P01-C1`'s reconciler seam, which is what made the disagreement observable -- the
+                 * case that should have caught it asserted only that the merchandise was not
+                 * negative, which `productPriceFor()`'s own floor guarantees. Pinned now by
+                 * `PosTillSingleTaxApplicationTest::
+                 * test_a_till_discount_is_taken_once_and_cannot_make_the_sale_negative`, in the
+                 * value AND through the reconciler.
+                 */
                 $pos->product_price = \App\Support\Commerce\OrderPriceComponents::productPriceFor(
-                    $loopPrice,
+                    $pos->final_price,
                     $pos->tax_price,
                     0,
                     $pos->coupon_price
+                );
+                /*
+                 * `P01-C1` limb 1 -- THE TILL NOW DERIVES ITS TOTAL THROUGH THE ONE SEAM, AND THE
+                 * FIRST THING IT REPORTS IS A LIVE DISAGREEMENT ON EVERY DISCOUNTED SALE.
+                 * =====================================================================================
+                 *
+                 * The block above already said this writer needed it: *"`OrderTotalReconciler` refuses
+                 * `''` as `component_not_representable:delivery_price` and answers `matches: false` for
+                 * every till sale ever written, correct or not -- so the one instrument that would have
+                 * caught the double application here was blind to this writer by construction."* The
+                 * `delivery_price = 0` fix made the instrument usable; this is the call that uses it.
+                 *
+                 * WARN-ONLY. `assertConsistent()` would REFUSE a till sale, i.e. stop a cashier taking
+                 * money at the counter; the cutover is `P1-ORD-02` criterion 1 and is the owner's.
+                 *
+                 * MEASURED 2026-12-16, AND REPORTED RATHER THAN FIXED HERE. On an UNDISCOUNTED sale the
+                 * row reconciles exactly (2 x 100.00 at 10%: product 200.00 + tax 20.00 + carriage 0.00
+                 * - coupon 0.00 = 220.00 = `final_price`). On a DISCOUNTED one it does not, by exactly
+                 * the discount: `productPriceFor()`'s first argument is documented as *"THE TOTAL OWED
+                 * FOR THE WHOLE BASKET"* and every one of the other thirteen writers passes
+                 * `$order->final_price` (or, on the reward-redemption and partial-payment arms, the
+                 * pre-reduction subtotal). This one passes `$loopPrice`, the GROSS basket BEFORE the
+                 * discount, so the identity recovers `$loopPrice` while `final_price` is
+                 * `$loopPrice - $discount`. On 2 x 100.00 at 10% with a 50.00 discount: `product_price`
+                 * 250.00 -- ABOVE the 220.00 gross basket, which is not a merchandise value -- beside a
+                 * `final_price` of 170.00, a 50.00 mismatch.
+                 *
+                 * CHANGING THAT ARGUMENT IS NOT THIS LIMB'S TO TAKE: `orders.product_price` is read as
+                 * merchandise by the merchant's reports, the reward accrual and the Flutter client, so
+                 * moving it is a material change to a recorded money column. It is recorded here, where
+                 * the next reader of this writer will see it, and in the lane report. The call below
+                 * makes the disagreement OBSERVABLE, which is this criterion's whole point, and is
+                 * inert otherwise.
+                 *
+                 * `__METHOD__` resolves here (this write is not inside a closure, unlike the four
+                 * sibling sites) and matches what the three pre-existing covered writers log.
+                 */
+                (new \App\Services\OrderTotalReconciler())->warnIfInconsistent(
+                    [
+                        'product_price' => $pos->product_price,
+                        'tax_price' => $pos->tax_price,
+                        'delivery_price' => $pos->delivery_price,
+                        'coupon_price' => $pos->coupon_price,
+                    ],
+                    $pos->final_price,
+                    __METHOD__
                 );
                 /*
                  * F146. THE LITERAL, NOT `__('POS')`.

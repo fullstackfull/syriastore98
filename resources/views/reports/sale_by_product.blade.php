@@ -107,42 +107,14 @@
                         $('#loader').fadeOut();
                         $('.chart_data').html(data.html);
 
-                        (function() {
-                            var options = {
-                                series: [{
-                                        name: 'Total Net Sale',
-                                        type: 'column',
-                                        data: data.NetSaleTotal, // Ensure this matches the correct data
-                                    },
-                                    {
-                                        name: 'Total Purchased Items',
-                                        type: 'line',
-                                        data: data.PurchasedItemTotal, // Ensure this matches the correct data
-                                    }
-                                ],
-                                chart: {
-                                    height: 350,
-                                    type: 'line',
-                                    toolbar: {
-                                        show: false
-                                    },
-                                },
-                                stroke: {
-                                    width: [0, 4]
-                                },
-                                colors: ['var(--theme-color)', '#F4B41ABF'],
-                                xaxis: {
-                                    categories: data.monthList, // Use formatted month list for x-axis
-                                },
-                                tooltip: {
-                                    shared: true,
-                                    intersect: false,
-                                },
-                            };
-                            var chart = new ApexCharts(document.querySelector(".traffic-chart"),
-                                options);
-                            chart.render();
-                        })();
+                        /* The chart that used to be initialised here was removed on 2026-12-17.
+                           It called ApexCharts on document.querySelector(".traffic-chart"), and no view
+                           under resources/views/reports renders an element with that class -- so the
+                           selector resolved to null and ApexCharts threw an uncaught "Element not found"
+                           on every load of this page, in every language and theme. Measured against the
+                           running application: HTTP 200, a correct server-rendered body, one uncaught
+                           exception. The accessible table this page actually shows is rendered by the
+                           server into .chart_data by the line above, which is unaffected. */
                     },
                     error: function(error) {
                         $('#loader').fadeOut();

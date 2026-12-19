@@ -41,7 +41,7 @@ const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
 
 const BASE = process.argv[2] || 'http://127.0.0.1:8899';
-const REPO = '/home/user/syriastore98';
+const REPO = require('path').resolve(__dirname, '../../../..');
 const ENV = Object.assign({}, process.env, {
     DB_CONNECTION: 'sqlite', DB_DATABASE: REPO + '/database/p2dev.sqlite',
     CACHE_STORE: 'file', SESSION_DRIVER: 'file',

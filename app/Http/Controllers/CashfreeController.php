@@ -416,6 +416,16 @@ class CashfreeController extends Controller
                     }
 
                     if ($assignPlan['is_success']) {
+                        /*
+                         * `GAP-841` — back-fill the purchase intent with the plan order it produced.
+                         * The intent row was verified above by `consumeForPlanBinding()`, but until
+                         * now its `plan_order_id` stayed NULL, so an operator reconciler could not tie
+                         * this captured payment to its plan order. Mirrors Tap/Xendit/Toyyibpay: only
+                         * on the successful-assignPlan branch, idempotent (whereNull) inside the
+                         * service. Non-fatal — the plan is already granted.
+                         */
+                        \App\Services\PlanPurchaseIntent::attachOrder('Cashfree', (string) $cashfreeReference, $order->id);
+
                         return redirect()->route('plan.index')->with('success', __('Plan activated Successfully.'));
                     } else {
                         return redirect()->route('plan.index')->with('error', __($assignPlan['error']));

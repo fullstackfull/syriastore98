@@ -1,6 +1,6 @@
 const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
-const REPO='/home/user/syriastore98', TOOL=REPO+'/docs/development/phase-2/tools/set-admin-preview-state.php';
+const REPO = require('path').resolve(__dirname, '../../../..'), TOOL=REPO+'/docs/development/phase-2/tools/set-admin-preview-state.php';
 const env={...process.env, DB_CONNECTION:'sqlite', DB_DATABASE:REPO+'/database/p2dev.sqlite', CACHE_STORE:'file'};
 (async () => {
   const b = await chromium.launch({ args:['--no-sandbox'] });

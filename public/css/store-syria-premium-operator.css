@@ -1,0 +1,300 @@
+/* ==========================================================================
+   Store Syria — premium Super Admin composition (Phase 06 / P06-06)
+   ==========================================================================
+
+   WHAT THIS IS
+   The composition layer for the PLATFORM OPERATOR's register screens: domain
+   claims, the security log, and the incident log. It is additive to
+   `store-syria-ds.css` and depends on it for every colour, radius, space and
+   type value — there is not one literal colour, size or radius below.
+
+   WHY A SECOND FILE RATHER THAN MORE OF THE FIRST
+   Three lanes edit `store-syria-ds.css` at once and it is where they collide.
+   This file is owned by the operator slice, is loaded only by the screens that
+   ask for it (`layouts/includes/store-syria-premium-operator.blade.php`), and
+   can be deleted without touching a merchant surface. `store-syria-platform.css`
+   is the same arrangement for the public website, and is the precedent.
+
+   -----------------------------------------------------------------------------
+   THE DESIGN, AND WHY IT IS NOT THE CARD KIT
+   -----------------------------------------------------------------------------
+
+   MEASURED FIRST, 2026-12-16, on the running admin as `operator@example.test`:
+   the harness declares 47 operator surfaces and 46 of them map to a first-party
+   view. Scored 0-4 on composition — a summary band, the primary action in the
+   page header, a composed empty state, and more than one distinct column width
+   — NOT ONE of the 46 scored 4/4, one scored 3/4, and 33 scored 1 or 0. FOUR
+   carry a summary band; TEN put the primary action in the page header; ONE
+   declares a page subtitle. Thirty-four first-party views hand-write
+   `class="ss-card"`, and `.ss-card` has NO PADDING of its own — the padding is
+   on `.ss-card__body`, which the component supplies and a hand-written card does
+   not. Probed in Chromium: `padding: 0px 0px 0px 0px`, first child inset **1px**
+   (the border) on every one of those cards. So the heading of every section on
+   these screens was printed ON its own border.
+
+   These three screens are REGISTERS, not dashboards: an append-only record with
+   a current state. The vernacular of a register is the ruled ledger, so that is
+   the structure, and it is derived from the content rather than chosen:
+
+     ── a RULED HEAD of figures with no box at all. The design system already
+        says it — `components/ss/stats.blade.php`: *"Measures get no card: a
+        number does not need a box, and if every region on a dashboard is a card
+        then nothing on it has emphasis."* This layer only gives that band a
+        rule above and below so it reads as the head of a document.
+
+     ── a WIDE ENTRIES COLUMN and a NARROW MARGIN RAIL, the rail separated by a
+        single hairline rather than by a box — a ledger's annotation margin. The
+        teaching copy that used to be the largest element on the page lives
+        there. Nothing is deleted; it is demoted, which is the point: on an
+        expert surface the record outranks the explanation of the record.
+
+     ── SECTION CAPTIONS OUTSIDE their surfaces, each with a short rule, so the
+        screen reads as ONE ruled document with sections instead of a tray of
+        independent widgets.
+
+     ── A CARD ONLY WHERE THERE IS A FORM. A bounded surface is right for a thing
+        you act on and wrong for a thing you read. That is why this file adds no
+        card of its own: it uses the design system's `<x-ss.card>`, which is
+        padded, where a form needs one.
+
+   EVERYTHING IS LOGICAL — `inline-start`, `inline-end`, `block-start` — so the
+   Arabic (RTL) page mirrors by construction and not by a second stylesheet. The
+   admin's RTL build is a separate sheet (`assets/css/style-rtl.css`); nothing
+   here needs a mirrored twin, which is the whole reason for the logical
+   properties.
+
+   THE THEME IS A SETTING, NOT `prefers-color-scheme` (CLAUDE.md): the host swaps
+   `#main-style-link` to `style-dark.css` and the DS include mirrors that onto
+   `data-ss-theme="dark"`. Every colour below is a `--ss-*` token that is
+   re-declared under that attribute, so both themes are correct BY CONSTRUCTION
+   rather than by a measurement that has to be repeated. No rule below selects on
+   the theme at all — if one ever has to, that is the signal that a token is
+   missing rather than that this file needs a dark section.
+
+   CONFINED BY AN `.ss-` CLASS, every selector, the same rule
+   `store-syria-ds.css` keeps: no bare element selector appears below, so this
+   sheet cannot reach an element outside the design system even though the admin
+   loads it on a shared page.
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   The page shell
+   -------------------------------------------------------------------------- */
+
+/* One vertical rhythm for the whole register, so sections do not each bring
+   their own margin. `.ss-scope` is merged on in the Blade so the tokens and the
+   Arabic leading rule apply. */
+.ss-op {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ss-space-6);
+}
+
+/* --------------------------------------------------------------------------
+   The ruled head — the register's figures
+   --------------------------------------------------------------------------
+
+   `.ss-stats` already draws a rule above itself and one under each cell. What a
+   register head needs beyond that is for the band to be the first thing under
+   the page title with no margin fighting it, and for the trailing cell not to
+   leave a hanging vertical rule at the end of the row. */
+
+.ss-op-band {
+    margin-block: 0;
+}
+
+/* The design system's grid puts an inline-end rule on EVERY cell, which leaves a
+   stub hanging past the last column of each row. Trimming it is what makes the
+   band read as a ruled band rather than as a table with a missing border. */
+.ss-op-band > .ss-stat:last-child {
+    border-inline-end: 0;
+}
+
+/* --------------------------------------------------------------------------
+   The register: entries column + margin rail
+   -------------------------------------------------------------------------- */
+
+.ss-op__split {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: var(--ss-space-6);
+    align-items: start;
+}
+
+/* 64rem, not a device: the rail only earns its width once the entries column can
+   still hold a six-column table without wrapping. Below it the rail stacks under
+   the entries, which is the right reading order anyway — record first. */
+@media (min-width: 64rem) {
+    .ss-op__split {
+        grid-template-columns: minmax(0, 1fr) 19rem;
+        gap: var(--ss-space-8);
+    }
+}
+
+.ss-op__main {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ss-space-6);
+    min-width: 0;
+}
+
+/* THE MARGIN RULE. A hairline, not a box: a ledger's annotation column is ruled
+   off from the entries, not framed. Below the breakpoint the rule moves to the
+   top edge, because a vertical rule beside nothing is noise. */
+.ss-op__rail {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ss-space-5);
+    min-width: 0;
+    padding-block-start: var(--ss-space-4);
+    border-block-start: 1px solid var(--ss-border-strong);
+}
+
+@media (min-width: 64rem) {
+    .ss-op__rail {
+        position: sticky;
+        top: var(--ss-space-6);
+        padding-block-start: 0;
+        padding-inline-start: var(--ss-space-6);
+        border-block-start: 0;
+        border-inline-start: 1px solid var(--ss-border-strong);
+    }
+}
+
+/* The rail is reference material, so it is set quieter and narrower than the
+   record it annotates. Line length stays under the 80-character default. */
+.ss-op-note__title {
+    margin: 0 0 var(--ss-space-2);
+    font-size: var(--ss-text-sm);
+    font-weight: var(--ss-weight-semibold);
+    color: var(--ss-fg);
+}
+
+.ss-op-note__body {
+    margin: 0 0 var(--ss-space-3);
+    font-size: var(--ss-text-sm);
+    line-height: var(--ss-leading-normal);
+    color: var(--ss-fg-muted);
+    max-width: 34em;
+}
+
+.ss-op-note__body:last-child {
+    margin-block-end: 0;
+}
+
+/* --------------------------------------------------------------------------
+   Section captions — outside the surface they introduce
+   --------------------------------------------------------------------------
+
+   The caption carries a short rule under it rather than sitting on a card's top
+   border. That rule is what makes a run of sections read as one document: it is
+   the same hairline as the band and the margin, at the same strength. */
+
+.ss-op-section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ss-space-3);
+}
+
+.ss-op-section__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--ss-space-3);
+    padding-block-end: var(--ss-space-2);
+    border-block-end: 1px solid var(--ss-border);
+}
+
+.ss-op-section__title {
+    margin: 0;
+    font-size: var(--ss-text-lg);
+    font-weight: var(--ss-weight-semibold);
+    line-height: var(--ss-leading-tight);
+    color: var(--ss-fg);
+}
+
+/* A count beside the caption, so a section says how much it holds before it is
+   read. Tabular figures so a column of them does not jitter. */
+.ss-op-section__count {
+    font-size: var(--ss-text-sm);
+    color: var(--ss-fg-muted);
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" 1;
+    unicode-bidi: isolate;
+}
+
+/* --------------------------------------------------------------------------
+   Entries
+   --------------------------------------------------------------------------
+
+   A table on these screens is the record itself, so it gets the design system's
+   table vehicle and nothing from this file but its seat: no frame, because the
+   section caption's rule already says where the section begins. */
+
+.ss-op-entries {
+    margin: 0;
+}
+
+/* `.ss-table` draws its own rules. What it does not do is sit flush with the
+   caption above it, which is what makes the two read as one block. */
+.ss-op-entries > .ss-table-wrap {
+    margin-block: 0;
+}
+
+/* --------------------------------------------------------------------------
+   Machine text
+   --------------------------------------------------------------------------
+
+   A host name, a log line, an id or a stack frame is not prose in either
+   language. These screens already pin `dir="ltr"` on those runs in the markup;
+   this gives them the shape that says so, without a monospace face, which is one
+   of the tells this layer deliberately avoids for ordinary data. It is used only
+   where the value really is machine output. */
+
+.ss-op-machine {
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" 1;
+    unicode-bidi: isolate;
+    overflow-wrap: break-word;
+}
+
+/* --------------------------------------------------------------------------
+   The record's own meta — a definition row under a caption
+   -------------------------------------------------------------------------- */
+
+.ss-op-meta {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+    gap: var(--ss-space-4) var(--ss-space-6);
+    margin: 0;
+}
+
+.ss-op-meta__term {
+    margin: 0 0 var(--ss-space-1);
+    font-size: var(--ss-text-xs);
+    font-weight: var(--ss-weight-medium);
+    color: var(--ss-fg-muted);
+}
+
+.ss-op-meta__value {
+    margin: 0;
+    font-size: var(--ss-text-base);
+    color: var(--ss-fg);
+    overflow-wrap: break-word;
+}
+
+/*
+ * THE DEFINITION UNDER A META VALUE.
+ *
+ * Two of the rail's four rows replaced an `<x-ss.stat>` that carried a `:hint`, and the sentence
+ * came with them rather than being dropped -- a term and a number with no definition is the thing
+ * the hint census exists to stop. It is set at the hint's own size and muted tone so the row still
+ * reads as term / value / note rather than as three equal lines.
+ */
+.ss-op-meta__note {
+    margin: var(--ss-space-1) 0 0;
+    font-size: var(--ss-text-xs);
+    line-height: var(--ss-leading-normal);
+    color: var(--ss-fg-muted);
+}

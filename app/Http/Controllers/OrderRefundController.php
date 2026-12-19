@@ -665,6 +665,19 @@ class OrderRefundController extends Controller
 
             $productRefundData = []; // Initialize an array to store product_refund data
 
+            /*
+             * `GAP-366` (second half) / `P01-E1` — THE ORDER IS RESOLVED **BEFORE** THE DISPLAY
+             * LOOP, BECAUSE THE DISPLAY NAME NEEDS THE VARIANT AND THE ORDER IS WHERE IT LIVES.
+             * =========================================================================================
+             *
+             * These two statements were a few blocks further down, feeding the condition column
+             * only. They are HOISTED rather than duplicated: a second resolver would be a second
+             * thing to drift, which is the hazard `RefundStock()`'s own correction records.
+             * Everything below that used them is unchanged and still reads these variables.
+             */
+            $orderModel = $this->findOrderInCurrentStore($order['id']);
+            $returnVariantIds = $orderModel === null ? [] : $this->resolveVariantIdsFromOrder($orderModel);
+
             foreach ($product_refund_id_array as $item) {
                 if (isset($item['product_refund_id'])) {
                     $productRefundId = $item['product_refund_id'];
@@ -674,13 +687,111 @@ class OrderRefundController extends Controller
                     // Retrieve product data based on product_refund_id
                     $product = Product::find($productRefundId);
 
-                    $productName = $product->name; // Product name by default
+                    /*
+                     * A REFUND LINE CAN NAME A PRODUCT THAT IS GONE, and `$product->name` on null
+                     * raised *"Attempt to read property on null"* inside this `try` — so one
+                     * deleted product took the WHOLE refund screen down with
+                     * *"Something Went wrong."*, for every line. `order_refunds.product_refund_id`
+                     * is JSON with no foreign key onto `products`, so a merchant's own delete
+                     * leaves exactly this row behind; it is ordinary, not exotic.
+                     *
+                     * The id is still the KEY of the row below, so the quantity and the return
+                     * price the merchant filed are still shown — only the name is unknown.
+                     *
+                     * THE EXISTING KEY, NOT A NEW ONE. `__('Product no longer available')` is
+                     * already declared in `en.json` AND `ar.json` and already used in exactly this
+                     * sense by `cart/show.blade.php` and `wishlist/show.blade.php` (a line whose
+                     * product row is gone). Inventing a synonym would add an undeclared string in
+                     * fifteen locales and move the localisation ratchets for nothing.
+                     */
+                    $productName = $product === null
+                        ? __('Product no longer available')
+                        : (string) $product->name;
 
                     // Check if the product has a variant
-                    if ($product->variant_product == '1') {
-                        $product = ProductVariant::where('id',$product->id)->first();
-                        $variantName = $product->variant; // Variant name if it's a variant product
-                        $productName = "$productName - $variantName";
+                    if ($product !== null && $product->variant_product == '1') {
+                        /*
+                         * `GAP-366` — THIS READ WAS `ProductVariant::where('id', $product->id)`:
+                         * A VARIANT LOOKED UP BY A **PRODUCT** ID.
+                         * =================================================================
+                         *
+                         * `products.id` and `product_variants.id` are different key spaces — two
+                         * independent auto-increment sequences over one shared database — so the
+                         * numbers collide as a matter of arithmetic rather than of attack. The read
+                         * therefore returned a variant of a DIFFERENT product, and
+                         * `ProductVariant` CARRIES NO `StoreScope` AT ALL. It is absent from
+                         * `config/tenancy.php` entirely and the model is `use HasFactory, Cachable;`
+                         * with no `BelongsToStore` — so this is NOT the `Product` case, where a
+                         * scope IS registered and `StoreScope::isActiveFor()` short-circuits it to
+                         * nothing. The CONCLUSION is identical, no predicate for ANY principal, and
+                         * the MECHANISM is not: `getGlobalScopes()` answers `[]` here and the
+                         * misleading `[StoreScope]` there, so a reader who checks it gets a
+                         * straight answer on this model and a trap on the other. Measured in both
+                         * directions 2026-12-16, after an independent review of this very fix found
+                         * this comment asserting the `Product` mechanism of a model that has none.
+                         * Either way the row could be another
+                         * STORE's, and its `variant` string was printed on this merchant's screen.
+                         * Where no row carried the number at all, `$product->variant` on null
+                         * raised and the screen was lost — the failure a merchant actually hits.
+                         *
+                         * THE CORRECTION IS `RefundStock()`'s, NOT A SECOND SPELLING OF IT. That
+                         * method was fixed for precisely this read (`ProductVariant::find(
+                         * $product->id)`, which restored stock to the wrong row) and its shape is:
+                         * take the variant id from the ORDER's own `product_json` — the refund
+                         * payload records none — then ask with the PARENT and the STORE both in
+                         * the predicate, and where the order names no single variant, do not guess.
+                         *
+                         * IT FAILS SOFT, exactly like the condition column beside it: an
+                         * unresolvable variant, or an order this store does not own, yields the
+                         * product's own name rather than a wrong name and rather than a dead
+                         * screen. `resolveVariantIdsFromOrder()` answers null for a product whose
+                         * lines carry DIFFERENT variant ids, because that choice is undecidable —
+                         * the same lines `RefundStock()` already skips.
+                         *
+                         * NOTE IT NO LONGER REASSIGNS `$product`. The old line overwrote the
+                         * Product with a ProductVariant, so every later reader of `$product` in
+                         * this loop would have been reading the wrong model.
+                         *
+                         * WHAT IT COSTS THE PLATFORM OPERATOR — WRITTEN DOWN HERE BECAUSE
+                         * `RefundStock()` WRITES ITS OWN COST DOWN AND THIS DID NOT.
+                         * `getCurrentStore()` answers store 1 for a `super admin` whose
+                         * `current_store` is empty, so an operator reading store 7's refund screen —
+                         * which `OrderDocumentAccessGuard` admits them to, and which
+                         * `Order::order_detail()` serves unscoped — resolves no order through
+                         * `findOrderInCurrentStore()` and loses the variant suffix, exactly as the
+                         * inspection column, the entitlement block and the exchange panel beside it
+                         * already degrade. For a DISPLAY door that is the safe direction, and it is
+                         * still a real capability cost rather than a no-op: the route back is to
+                         * switch `current_store`, not to widen the predicate.
+                         *
+                         * AND THE UNRESOLVED-VARIANT BRANCH NO LONGER REFUSES IN SILENCE.
+                         * `product_variants.store_id` is nullable, carries no foreign key, and
+                         * GAP-237 records it drifting — so a LEGITIMATE legacy row can fail this
+                         * predicate. The restock door logs that case loudly; this one said nothing,
+                         * so a merchant learned of a drifted row only when stock failed to move,
+                         * which is the late signal. The warning below fires only where the order
+                         * NAMED a variant and it did not resolve. An ordinary line with no variant
+                         * is not that case and stays quiet.
+                         */
+                        $variantId = $returnVariantIds[(string) $productRefundId] ?? null;
+
+                        $variantRow = $variantId === null ? null : ProductVariant::where('id', $variantId)
+                            ->where('product_id', $product->id)
+                            ->where('store_id', $orderModel->store_id)
+                            ->first();
+
+                        if ($variantId !== null && $variantRow === null) {
+                            \Log::warning('Refund screen could not resolve the variant the order names; the line shows the product name', [
+                                'store_id' => $orderModel->store_id,
+                                'order_id' => $orderModel->id,
+                                'product_id' => $product->id,
+                                'variant_id' => $variantId,
+                            ]);
+                        }
+
+                        if ($variantRow !== null) {
+                            $productName = $productName . ' - ' . $variantRow->variant;
+                        }
                     }
 
                     // Store the data in an associative array with product_refund_id as the key
@@ -704,11 +815,16 @@ class OrderRefundController extends Controller
              * "damaged" recorded and the goods would still go back on sale. So the same resolver is
              * called here, and the control posts what it returns.
              *
-             * (The display name above has the OPPOSITE bug and it is NOT fixed here, because it is
-             * pre-existing, cosmetic, and outside this slice:
-             * `ProductVariant::where('id', $product->id)` looks a variant up by a PRODUCT id —
-             * different key spaces, the same wrong-row read `RefundStock()` was corrected for. It
-             * mislabels a variant line or throws on a missing row; it decides nothing. Reported.)
+             * (The display name above HAD the opposite bug and this paragraph said it was not fixed
+             * here. `GAP-366`'s second half closed it: `ProductVariant::where('id', $product->id)`
+             * looked a variant up by a PRODUCT id — different key spaces, the same wrong-row read
+             * `RefundStock()` was corrected for — and it is now resolved from this same
+             * `$returnVariantIds` map, which is why the two statements below are HOISTED above that
+             * loop rather than left here. **It was not merely cosmetic:** `ProductVariant` carries
+             * no tenant predicate for anybody, so a colliding id printed ANOTHER STORE's variant
+             * name on this merchant's screen, and a missing one took the screen down through this
+             * method's own catch-all. Driven by
+             * `Tests\Feature\Security\RefundScreenVariantNameIsTheOrdersOwnVariantTest`.)
              *
              * Both reads are store-scoped and both fail SOFT: a cross-tenant or missing order
              * yields no variants and no verdicts, so the column renders as "not recorded" rather
@@ -724,8 +840,9 @@ class OrderRefundController extends Controller
              * verdict. The day that skip is replaced by a real per-line choice, this control needs
              * the same choice.
              */
-            $orderModel = $this->findOrderInCurrentStore($order['id']);
-            $returnVariantIds = $orderModel === null ? [] : $this->resolveVariantIdsFromOrder($orderModel);
+            /* `$orderModel` and `$returnVariantIds` are resolved ONCE, above the display loop that
+               now also needs them — see the hoist there. Re-resolving them here would be a second
+               read of the same two rows and a second thing to keep in step. */
             $returnInspections = app(\App\Services\ReturnInspection::class)
                 ->forOrder(getCurrentStore(), $order['id']);
 
@@ -869,13 +986,13 @@ class OrderRefundController extends Controller
             $plan = Plan::find(Auth::user()->plan_id);
             $store = Store::find(getCurrentStore());
             /* `GAP-1102`: ORDERED, so this read is deterministic rather than inheriting whatever
-               order the engine happens to return. `RefundPolicy::allows()` pins `orderBy('id')
-               ->last()` and `updateStatus()` writes one row per (store_id, user_id, name), so with
-               two staff of one store an UNORDERED read can pick the other row. NOT a demonstrated
-               defect: measured on SQLite with two such rows, the unordered read and the gate both
-               took the higher id and agreed, so the divergence is engine-dependent rather than
-               reproducible here. The ordering costs nothing and removes the possibility; the
-               shipping box no longer comes from this array at all. */
+               order the engine happens to return, and so it answers with the row
+               `RefundPolicy::allows()` answers with -- `orderBy('id')` then the LAST value for a
+               name. `GAP-1112`/`GAP-1009`: `updateStatus()` keyed its row on
+               (store_id, user_id, name) until 2026-12-16, so two staff of one store made two rows
+               per name; it now resolves the row this read answers with, and the rows it already
+               left behind are not deleted, so the ordering is still load-bearing. See
+               {@see updateStatus()} -- the explanation lives there and is not restated here. */
             $RefundStatus = OrderRefundSetting::where('store_id',$store->id)
                     ->orderBy('id')
                     ->pluck('is_active', 'name')->toArray();
@@ -981,11 +1098,13 @@ class OrderRefundController extends Controller
                      *
                      * The box used to render on `$RefundStatus['shiping_deduct']`, an Eloquent
                      * `pluck('is_active', 'name')` with NO `ORDER BY`, while the server's gate read
-                     * the same rows raw with `orderBy('id')->last()`. `updateStatus()` writes one
-                     * row per (store_id, user_id, name), so two staff of one store make two rows
+                     * the same rows raw with `orderBy('id')->last()`. `updateStatus()` then keyed
+                     * its row on (store_id, user_id, name), so two staff of one store made two rows
                      * per name and the two reads can pick different ones -- including the direction
                      * that matters since `J1`: the screen renders the box and the server answers
                      * 422, telling a merchant to switch on a setting their own screen shows as on.
+                     * (The writer's half of that is `GAP-1112`, closed 2026-12-16; this paragraph
+                     * describes the state the box was moved for and is left as the record.)
                      *
                      * ONE ANSWER MAKES THE DISAGREEMENT UNEXPRESSIBLE, whatever the row order or
                      * the cache does, which is why this is the fix rather than adding an `ORDER BY`
@@ -1062,6 +1181,93 @@ class OrderRefundController extends Controller
         }
     }
 
+    /**
+     * SAVE THE SETTINGS SCREEN'S REFUND TAB. `GAP-1112` / `GAP-1009`.
+     * =========================================================================================
+     *
+     * THE ROW THIS WRITES IS THE ROW THE READERS READ, and it was not. Every consumer of
+     * `order_refund_settings` keys on **(store_id, name) at the highest id** -- the two gates in
+     * {@see \App\Services\RefundPolicy::allows()} and
+     * {@see \App\Services\RefundPolicy::shippingRefundDisclosure()} by `orderBy('id')->pluck()
+     * ->last()`, and the three screen reads ({@see show()},
+     * {@see \App\Http\Controllers\AccountProfileController::order_refund()} and
+     * `resources/views/setting/refund_setting.blade.php`) by `orderBy('id')->pluck('is_active',
+     * 'name')`, where an array key written twice keeps the value written LAST, which over an
+     * ordered set is the highest id. One tuple, five readers.
+     *
+     * This handler resolved its row on **(store_id, user_id, name)**. So two staff of one store
+     * produced two rows per name, and whoever saved the tab FIRST owned the store's policy for
+     * good: their row has the lower id, every later save of theirs updates that row, and no reader
+     * ever looks at it again.
+     *
+     * **WHY THAT IS NOT A TIDINESS QUESTION ANY MORE.** `require_inspection` WITHHOLDS INVENTORY at
+     * all three restock doors ({@see \App\Services\ReturnInspection::restockEligibility()}), so a
+     * merchant who cannot switch it off has their own returned goods held back indefinitely, with
+     * nothing but a refusal note to show for it. That is `GAP-1009`, raised by the independent
+     * tenancy/authorization review of `GAP-1000`; `GAP-1112` is the same shape recorded against the
+     * writer itself.
+     *
+     * **THE HIGHEST ID, NOT "A ROW KEYED ON (store_id, name)", AND THE DIFFERENCE IS THE WHOLE
+     * REASON NO DATA MIGRATION IS NEEDED.** Keying on the pair alone is ambiguous while duplicates
+     * exist -- `first()` would pick the LOWEST id, i.e. the one row no reader answers with, so a
+     * merchant's save would still be invisible on a store that already holds two. Resolving the
+     * row the readers resolve makes the merchant's own save authoritative immediately, on a store
+     * with duplicates and on one without, and leaves every existing row untouched. A store that has
+     * never been saved by two people gets exactly one row per name from here on.
+     *
+     * **PRE-EXISTING DUPLICATES ARE LEFT IN PLACE, DELIBERATELY.** Deleting or merging them is a
+     * destructive operation on live data and is the owner's, not this handler's; it is recorded as
+     * an owner/production action in `GAP-1112` with the exact statement a human would run. They are
+     * inert: nothing reads a lower-id row, and nothing writes one either once this is in.
+     *
+     * **IT MOVES NO MONEY BY ITSELF.** No stored value changes, no amount changes, and no setting
+     * changes what it MEANS. What changes is which row a merchant's own save lands on -- and only
+     * when a merchant saves. On a store already holding conflicting rows the first save after this
+     * lands on the row the gates read, which is what the screen has been claiming all along.
+     * `shiping_deduct` decides a refund ceiling since the owner's `J1`, so that is stated rather
+     * than implied: honouring the merchant's own save is the point of the control, and no completed
+     * settlement is revisited (`J371` / `J332`).
+     *
+     * **`user_id` NOW RECORDS WHO SAVED THE STORE'S SETTING, not whose setting it is.** The column's
+     * only reader is {@see \App\Services\UserDeletionSafety::CASCADE_DEPENDENCIES}, which counts it
+     * as a cascade foreign key and REFUSES to hard-delete a user who is named on one -- so the row
+     * cannot be destroyed behind the store's back either way. Writing the current saver keeps that
+     * guard pointing at somebody who exists.
+     *
+     * **A PRINCIPAL WITH NO RESOLVABLE STORE IS REFUSED RATHER THAN DEFAULTED**, which is the rule
+     * {@see \App\Http\Controllers\ReturnPolicySettingController::update()} -- the sibling writer in
+     * this same panel -- already states: `store_id` is nullable here, `RefundPolicy` refuses an
+     * empty store outright, and all three Eloquent reads compile `where('store_id', null)` to
+     * `store_id IS NULL`. So a null-store row was a silent no-op for its own author and one
+     * merchant's switches displayed to every principal for whom no store resolves. Measured: a
+     * type-`admin` user with no store at all passes `StoreSettingsAccess::permits()` and reaches
+     * here.
+     *
+     * **ONE RESIDUAL, FOUND BY THE REVIEW PASS ON THIS CHANGE AND NOT CLOSED HERE: TWO SIMULTANEOUS
+     * FIRST SAVES OF ONE STORE CAN STILL CREATE TWO ROWS.** The lookup and the write are not atomic
+     * and `order_refund_settings` carries no unique key on `(store_id, name)` -- measured against the
+     * repository's own migration, which declares an index on `store_id` alone. So if two staff save
+     * the tab at the same moment on a store that holds NO row for a name, both lookups miss and both
+     * `create()`. It is strictly narrower than what this change removed -- before, two staff ALWAYS
+     * produced two rows; now only a race does -- and it degrades to exactly the pre-fix state rather
+     * than to anything new: two rows, the highest id wins, and every reader still agrees with every
+     * other. Closing it needs a unique key on `(store_id, name)`, which is a persistent migration
+     * against live data that already holds duplicates, so it is the OWNER's and is recorded in
+     * `GAP-1112` beside the reconciliation statement rather than taken here. No Feature test in this
+     * repository can show it: SQLite is single-writer (CLAUDE.md §1).
+     *
+     * **WHAT THE SAME PASS MEASURED AND DELIBERATELY DID NOT CHANGE**, so a later reader does not
+     * read silence as absence: the platform operator's `getCurrentStore()` answers **1** -- the
+     * helper's own *"Default store for super admin"* -- so an operator saving this tab writes store
+     * 1's settings, which is pre-existing and true of every sibling settings writer; `$request->all()`
+     * still makes a row out of ANY posted name (a key named `store_id` becomes a setting called
+     * `store_id`, which is junk and not a predicate -- the column is still written from `$storeId`);
+     * and an ARRAY posted as a value answers HTTP 500 having written the names before it in the loop,
+     * because there is no validator and no transaction. All three are reachable only by a holder of
+     * `Manage Setting` for their own store, none moves money, and all three are exactly as they were.
+     *
+     * Driven in both directions by `tests/Feature/Commerce/RefundSettingIsPerStoreTest.php`.
+     */
     public function updateStatus(Request $request)
     {
         // P1-SEC-27 (third review). The refund-policy tab of the Settings screen, which settingForm() refuses to a user without
@@ -1074,24 +1280,42 @@ class OrderRefundController extends Controller
         unset($post['_token']);
         $usr = Auth::user();
         if ($usr) {
-            $id = $usr->id;
+            /* Resolved ONCE, from the principal. Three separate calls read the same answer, and a
+               predicate built from request input would not be a tenant check at all (CLAUDE.md). */
+            $storeId = getCurrentStore();
+
+            if (empty($storeId)) {
+                /* See the method docblock: a row with a null `store_id` is read by no gate and by
+                   every store whose own resolution is null. Refused, not defaulted. */
+                return redirect()->back()->with('error', __('Permission denied.'));
+            }
+
             foreach ($post as $key => $value) {
-                $order_refunds = OrderRefundSetting::where('store_id', getCurrentStore())->where('user_id',$usr->id)->where('name', $key)->first();
+                /* THE ROW EVERY READER ANSWERS WITH: `(store_id, name)` at the HIGHEST id.
+                   `orderByDesc('id')->first()` is the same row as the readers' `orderBy('id')
+                   ->pluck(...)->last()`, asked for directly instead of loading the set. */
+                $order_refunds = OrderRefundSetting::where('store_id', $storeId)
+                    ->where('name', $key)
+                    ->orderByDesc('id')
+                    ->first();
+
                 if ($order_refunds) {
                     $order_refunds->is_active = $value;
                     $order_refunds->user_id = $usr->id;
-                    $order_refunds->store_id = getCurrentStore();
+                    $order_refunds->store_id = $storeId;
                     $order_refunds->save();
-                    $status=true; 
-                }else{
-                    $status = OrderRefundSetting::updateOrCreate(
-                        [
-                            'name' => $key,
-                            'user_id' => $id,
-                            'is_active' => $value,
-                            'store_id' => getCurrentStore(),
-                        ],
-                    );
+                    $status = true;
+                } else {
+                    /* `create()`, not the `updateOrCreate()` this replaces: that call put all four
+                       attributes in the MATCH array, `is_active` included, so it was a
+                       `firstOrCreate` over a tuple no row can match -- the branch above has just
+                       established that this store has no row for this name. */
+                    $status = OrderRefundSetting::create([
+                        'name' => $key,
+                        'user_id' => $usr->id,
+                        'is_active' => $value,
+                        'store_id' => $storeId,
+                    ]);
                 }
             }
             if (isset($status)) {
@@ -1316,6 +1540,45 @@ class OrderRefundController extends Controller
                 $grand_total_price = ($total_product_price + $order->delivery_price + $order->tax_price) - $order->coupon_price;
                 $order->final_price = $grand_total_price;
                 $order->product_price = $total_product_price;
+                /*
+                 * `P01-C1` limb 1 -- THIS WRITER NOW DERIVES ITS TOTAL THROUGH THE ONE SEAM.
+                 * =====================================================================================
+                 *
+                 * WARN-ONLY, AND THAT IS AN OWNER BOUNDARY RATHER THAN A SHORTCUT. Promoting this to
+                 * `assertConsistent()` would REFUSE a refund cancellation whose numbers disagree, which
+                 * is a material change to what the platform charges; the cutover is `P1-ORD-02`
+                 * criterion 1 and belongs to the owner. Nothing here changes a figure: the four
+                 * arguments are the values the two lines above already computed and are about to
+                 * persist, and the call's only effect is a log line when they do not add up.
+                 *
+                 * THE ORDINARY PATH IS SILENT BY IDENTITY -- `$grand_total_price` IS the sum of these
+                 * four, so the call reports nothing on a correct cancellation, which
+                 * `RefundRecomputationRepresentationTest` already measured for the sibling door
+                 * (*"the instrument a reviewer would reach for ... answers CLEAN"*). WHAT IT DOES CATCH
+                 * is the one thing that identity cannot guarantee: that the float the writer persists
+                 * is REPRESENTABLE as money at all. Measured 2026-12-16 on this door: a 10.00 line with
+                 * 0.10 of carriage and 0.20 of tax persists 10.299999999999999 into the cash column,
+                 * which the reconciler refuses as `claimed_total_not_representable` rather than
+                 * rounding it away. `OrderTotalReconciler`'s own docblock is why: *"Anything that does
+                 * not fit is REJECTED rather than approximated."*
+                 *
+                 * THE SITE IS A LITERAL AND NOT `__METHOD__`, which the three pre-existing covered
+                 * writers use. MEASURED on PHP 8.3.6: inside a closure `__METHOD__` is the string
+                 * `{closure}`, not `Class::method` -- and this write is inside the
+                 * `\DB::transaction(function () ...)` above, so `__METHOD__` would log a `site` that
+                 * names nothing. `self::class . '::<method>'` is the same shape the other sites log
+                 * and cannot go stale the way a line number does.
+                 */
+                (new \App\Services\OrderTotalReconciler())->warnIfInconsistent(
+                    [
+                        'product_price' => $total_product_price,
+                        'tax_price' => $order->tax_price,
+                        'delivery_price' => $order->delivery_price,
+                        'coupon_price' => $order->coupon_price,
+                    ],
+                    $order->final_price,
+                    self::class . '::CancelRefundStatus'
+                );
                 $order->product_json = json_encode($productJson);
                 $order->save();
 
@@ -3011,6 +3274,46 @@ class OrderRefundController extends Controller
 
                         $order->product_price = $lineTotal;
                         $order->final_price = max(0.0, $grandTotal);
+                        /*
+                         * `P01-C1` limb 1 -- THE SETTLEMENT WRITER DERIVES ITS TOTAL THROUGH THE SEAM.
+                         * =============================================================================
+                         *
+                         * WARN-ONLY, for the reason the twin call in `CancelRefundStatus()` states:
+                         * refusing a settled refund is a material financial change and the cutover is
+                         * `P1-ORD-02` criterion 1, the owner's. Nothing here moves a figure.
+                         *
+                         * `$taxInTheTotal` AND NOT `$order->tax_price`, WHICH IS THE WHOLE CARE IN THIS
+                         * CALL. On a whole-order return `J39-c` drops the tax from the recomputation
+                         * while `P1-INV-15` (C) deliberately LEAVES `orders.tax_price` at the original
+                         * recorded amount, because the refund ceiling reads that column as what was
+                         * charged. So the stored row does NOT reconcile against its own tax column
+                         * after a full refund, BY DESIGN -- passing `$order->tax_price` here would
+                         * report that designed divergence as a mismatch on every full refund, which is
+                         * exactly the false disagreement this limb was told not to manufacture. The
+                         * four values below are the ones `$grandTotal` was actually built from, so the
+                         * question asked is this writer's own arithmetic.
+                         *
+                         * WHAT IT THEREFORE REPORTS is the `max(0.0, ...)` floor: a FIXED coupon larger
+                         * than the lines that remain drives `$grandTotal` negative and the floor writes
+                         * 0.00 instead (the measured case in the block above -- coupon 450, lines 500,
+                         * every unit refunded, `final_price` -410). That floor is deliberate and
+                         * prorating the coupon is a revenue-reporting decision nobody has taken, so the
+                         * honest claim is that the persisted total is NOT the sum of its components
+                         * there; this call is what says so instead of leaving it silent.
+                         *
+                         * The site is a literal because this write is inside the `\DB::transaction()`
+                         * closure above -- measured on PHP 8.3.6, `__METHOD__` is `{closure}` there.
+                         */
+                        (new \App\Services\OrderTotalReconciler())->warnIfInconsistent(
+                            [
+                                'product_price' => $lineTotal,
+                                'tax_price' => $taxInTheTotal,
+                                'delivery_price' => $order->delivery_price,
+                                'coupon_price' => $order->coupon_price,
+                            ],
+                            $order->final_price,
+                            self::class . '::RefundAmonut'
+                        );
                         $order->save();
                     } else {
                         // The column is free text and can be unparseable. Refusing to guess is the

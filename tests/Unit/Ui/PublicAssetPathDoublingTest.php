@@ -173,8 +173,27 @@ class PublicAssetPathDoublingTest extends TestCase
      * inside one breaks that equality and turns a one-attribute fork into a divergent copy. The
      * fix belongs with `GAP-762`'s sweep of the first-party originals.
      */
-    private const OUT_OF_SCOPE_OCCURRENCES = 109;
-    private const OUT_OF_SCOPE_FILES = 23;
+    /**
+     * **RE-MEASURED 2026-12-19 AFTER `GAP-762`: 78 occurrences in 13 files.** GAP-762 swept the
+     * doubled `public/` segment out of the FIRST-PARTY payment hand-off originals this comment had
+     * been routing here all along — `plans/Braintreepayment` (5) and `plans/request` (7), the seven
+     * `payment/*` gateway documents (17), and `DPO/pay` (2): 31 occurrences across 10 files, each
+     * `asset('public/...')` → `asset('...')`, and every corrected path verified to resolve to a real
+     * file under `public/` (the whole point — the docroot IS `public/`, so the doubled form 404s).
+     * `109 - 31 = 78`, `23 - 10 = 13`. The count went DOWN, so the surplus is deleted from the two
+     * constants here exactly as this test's own message directs.
+     *
+     * What REMAINS declared, and why it is not GAP-762's to sweep: the 29 in the eight
+     * `vendor/.../payment/` HOST OVERRIDES (they are verbatim copies whose equality with their
+     * module view is asserted by `PaymentDocumentModeTest`, so editing a path inside one turns a
+     * one-attribute fork into a divergent copy — the occurrences are the module's), and the
+     * storefront surfaces `front_end/` (5), `marketplace/` (25) and `layouts/theme_layout` (19),
+     * which are Phase 03 and a different change. The prefixes stay in OUT_OF_SCOPE_PREFIXES so the
+     * now-zero payment originals and the still-declared surfaces remain accounted for, and the
+     * aggregate count below reddens CI if any of them grows.
+     */
+    private const OUT_OF_SCOPE_OCCURRENCES = 78;
+    private const OUT_OF_SCOPE_FILES = 13;
 
     private static function isOutOfScope(string $rel): bool
     {

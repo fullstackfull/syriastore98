@@ -80,7 +80,7 @@ route+verb; `tests/Feature/Security/RouteCensusGateTest` runs it and judges the 
 |---|---|
 | census rows | **3,046** route+verb rows — **1,464** module routes, 1,582 host routes |
 | packages loaded / contributing routes | **70** loaded, **68** appear in the route table |
-| classified in `app/Support/ModuleRouteManifest` | **841** keys — `ADMINISTRATIVE` **598** + `ANONYMOUS_BY_DESIGN` **243** |
+| classified in `app/Support/ModuleRouteManifest` | **877** keys — `ADMINISTRATIVE` **634** + `ANONYMOUS_BY_DESIGN` **243** (read **841 = 598 + 243** until 2026-12-17: the total was internally consistent with its own halves and wrong against the constant, which is the failure a sum-only check cannot see) |
 | of those 841, now carrying auth middleware | **389** — the guard closed them after classification |
 | of those 841, still unauthenticated | **452** — matching the census's own unauthenticated-module-route count exactly |
 | classified keys missing from the census | **0** — which is why the gate is green |

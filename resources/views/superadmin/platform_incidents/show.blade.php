@@ -41,7 +41,11 @@
 @if (session('error'))
     <div class="row mb-4">
         <div class="col-12">
-            <div class="ss-card" role="alert"><p class="mb-0">{{ session('error') }}</p></div>
+            <div class="ss-card" role="alert">
+                <div class="ss-card__body">
+                    <p class="mb-0">{{ session('error') }}</p>
+                </div>
+            </div>
         </div>
     </div>
 @endif
@@ -49,7 +53,11 @@
 @if (session('success'))
     <div class="row mb-4">
         <div class="col-12">
-            <div class="ss-card" role="status"><p class="mb-0">{{ session('success') }}</p></div>
+            <div class="ss-card" role="status">
+                <div class="ss-card__body">
+                    <p class="mb-0">{{ session('success') }}</p>
+                </div>
+            </div>
         </div>
     </div>
 @endif
@@ -58,94 +66,96 @@
 <div class="row mb-4">
     <div class="col-12">
         <div class="ss-card">
-            <h2 class="h5 mb-1">{{ $incident->title }}</h2>
+            <div class="ss-card__body">
+                <h2 class="h5 mb-1">{{ $incident->title }}</h2>
 
-            @if ($incident->summary)
-                <p class="ss-muted">{{ $incident->summary }}</p>
-            @endif
+                @if ($incident->summary)
+                    <p class="ss-muted">{{ $incident->summary }}</p>
+                @endif
 
-            {{-- `P05-17` -- RESPONSIVE PREMIUM DASHBOARDS. Every figure table on this screen is on the
-                 design system's own table vehicle: `.ss-table` for the typography and `.ss-table--stack` so
-                 `observeStackedTables()` + `labelTableCells()` turn each row into a labelled card below the
-                 breakpoint, instead of a 1,200px grid scrolling sideways inside a 316px wrapper. The wrapper
-                 also carries `.ss-table-wrap`, whose `position: relative` is the containing block that
-                 `.ss-visually-hidden`'s docblock requires of any new scrolling component holding one (GAP-378;
-                 Bootstrap's own `.table-responsive` is deliberately left alone because the 70 vendored
-                 modules' action dropdowns rely on escaping it -- there are none on this screen, which is why
-                 it is safe here).
+                {{-- `P05-17` -- RESPONSIVE PREMIUM DASHBOARDS. Every figure table on this screen is on the
+                     design system's own table vehicle: `.ss-table` for the typography and `.ss-table--stack` so
+                     `observeStackedTables()` + `labelTableCells()` turn each row into a labelled card below the
+                     breakpoint, instead of a 1,200px grid scrolling sideways inside a 316px wrapper. The wrapper
+                     also carries `.ss-table-wrap`, whose `position: relative` is the containing block that
+                     `.ss-visually-hidden`'s docblock requires of any new scrolling component holding one (GAP-378;
+                     Bootstrap's own `.table-responsive` is deliberately left alone because the 70 vendored
+                     modules' action dropdowns rely on escaping it -- there are none on this screen, which is why
+                     it is safe here).
 
-                 A LABEL/VALUE TABLE DOES NOT GET `--stack`: `labelTableCells()` reads a cell's label from
-                 `thead tr`, and a table whose rows are `<th scope="row">` label + value has no column
-                 headings, so stacking it would produce cards of unlabelled values. Pinned in both directions
-                 by `tests/Unit/Ui/EveryTableIsOnATableVehicleTest`. --}}
-            <div class="table-responsive ss-table-wrap mt-3">
-                <table class="table ss-table">
-                    <caption class="ss-visually-hidden">{{ __('What is recorded about this incident.') }}</caption>
-                    <tbody>
-                        <tr>
-                            <th scope="row">{{ __('Reference') }}</th>
-                            <td><code class="ss-code">{{ $incident->reference }}</code></td>
-                        </tr>
-                        <tr>
-                            <th scope="row">{{ __('Severity') }}</th>
-                            <td>
-                                {{ $incident->severityLabel() }}
-                                <span class="ss-field__hint d-block">
-                                    {{ \App\Support\Operations\IncidentSeverity::description($incident->severity) }}
-                                </span>
-                            </td>
-                        </tr>
-                        <tr>
-                            <th scope="row">{{ __('State') }}</th>
-                            <td>
-                                {{ $incident->statusLabel() }}
-                                <span class="ss-field__hint d-block">
-                                    {{ \App\Support\Operations\IncidentState::description($incident->status) }}
-                                </span>
-                            </td>
-                        </tr>
-                        <tr>
-                            <th scope="row">{{ __('Began') }}</th>
-                            <td>
-                                {{ $incident->detected_at ? $incident->detected_at->toDateTimeString() : __('Not recorded') }}
-                                <span class="ss-field__hint d-block">
-                                    {{ __('As the operator stated it. This is when the problem started, not when the record was written.') }}
-                                </span>
-                            </td>
-                        </tr>
-                        <tr>
-                            <th scope="row">{{ __('Recorded') }}</th>
-                            <td>{{ $incident->created_at ? $incident->created_at->toDateTimeString() : __('Not recorded') }}</td>
-                        </tr>
-                        <tr>
-                            <th scope="row">{{ __('Recorded by') }}</th>
-                            <td>{{ $incident->openedByName() ?? __('Not recorded') }}</td>
-                        </tr>
-                        @foreach ([
-                            'acknowledged_at' => __('Acknowledged'),
-                            'mitigated_at' => __('Mitigated'),
-                            'resolved_at' => __('Resolved'),
-                        ] as $column => $label)
+                     A LABEL/VALUE TABLE DOES NOT GET `--stack`: `labelTableCells()` reads a cell's label from
+                     `thead tr`, and a table whose rows are `<th scope="row">` label + value has no column
+                     headings, so stacking it would produce cards of unlabelled values. Pinned in both directions
+                     by `tests/Unit/Ui/EveryTableIsOnATableVehicleTest`. --}}
+                <div class="table-responsive ss-table-wrap mt-3">
+                    <table class="table ss-table">
+                        <caption class="ss-visually-hidden">{{ __('What is recorded about this incident.') }}</caption>
+                        <tbody>
                             <tr>
-                                <th scope="row">{{ $label }}</th>
+                                <th scope="row">{{ __('Reference') }}</th>
+                                <td><code class="ss-code">{{ $incident->reference }}</code></td>
+                            </tr>
+                            <tr>
+                                <th scope="row">{{ __('Severity') }}</th>
                                 <td>
-                                    @if ($incident->{$column})
-                                        {{ $incident->{$column}->toDateTimeString() }}
-                                    @else
-                                        {{ __('Not yet') }}
-                                    @endif
+                                    {{ $incident->severityLabel() }}
+                                    <span class="ss-field__hint d-block">
+                                        {{ \App\Support\Operations\IncidentSeverity::description($incident->severity) }}
+                                    </span>
                                 </td>
                             </tr>
-                        @endforeach
-                    </tbody>
-                </table>
-            </div>
+                            <tr>
+                                <th scope="row">{{ __('State') }}</th>
+                                <td>
+                                    {{ $incident->statusLabel() }}
+                                    <span class="ss-field__hint d-block">
+                                        {{ \App\Support\Operations\IncidentState::description($incident->status) }}
+                                    </span>
+                                </td>
+                            </tr>
+                            <tr>
+                                <th scope="row">{{ __('Began') }}</th>
+                                <td>
+                                    {{ $incident->detected_at ? $incident->detected_at->toDateTimeString() : __('Not recorded') }}
+                                    <span class="ss-field__hint d-block">
+                                        {{ __('As the operator stated it. This is when the problem started, not when the record was written.') }}
+                                    </span>
+                                </td>
+                            </tr>
+                            <tr>
+                                <th scope="row">{{ __('Recorded') }}</th>
+                                <td>{{ $incident->created_at ? $incident->created_at->toDateTimeString() : __('Not recorded') }}</td>
+                            </tr>
+                            <tr>
+                                <th scope="row">{{ __('Recorded by') }}</th>
+                                <td>{{ $incident->openedByName() ?? __('Not recorded') }}</td>
+                            </tr>
+                            @foreach ([
+                                'acknowledged_at' => __('Acknowledged'),
+                                'mitigated_at' => __('Mitigated'),
+                                'resolved_at' => __('Resolved'),
+                            ] as $column => $label)
+                                <tr>
+                                    <th scope="row">{{ $label }}</th>
+                                    <td>
+                                        @if ($incident->{$column})
+                                            {{ $incident->{$column}->toDateTimeString() }}
+                                        @else
+                                            {{ __('Not yet') }}
+                                        @endif
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
 
-            @if ($incident->resolved_at && $incident->isLive())
-                <p class="ss-stat__hint mb-0">
-                    {{ __('This incident was resolved once before and was reopened. The first resolution time is kept: it really happened, and the reopening is in the history below.') }}
-                </p>
-            @endif
+                @if ($incident->resolved_at && $incident->isLive())
+                    <p class="ss-stat__hint mb-0">
+                        {{ __('This incident was resolved once before and was reopened. The first resolution time is kept: it really happened, and the reopening is in the history below.') }}
+                    </p>
+                @endif
+            </div>
         </div>
     </div>
 </div>
@@ -155,41 +165,43 @@
 <div class="row mb-4">
     <div class="col-12">
         <div class="ss-card">
-            <h2 class="h5 mb-1">{{ __('Move this incident') }}</h2>
+            <div class="ss-card__body">
+                <h2 class="h5 mb-1">{{ __('Move this incident') }}</h2>
 
-            @if ($moves === [])
-                <p class="ss-muted mb-0">{{ __('There is nowhere for this incident to go from here.') }}</p>
-            @else
-                <p class="ss-muted">
-                    {{ __('Each move is recorded with who made it and when. A move cannot be undone; a correction is a note.') }}
-                </p>
+                @if ($moves === [])
+                    <p class="ss-muted mb-0">{{ __('There is nowhere for this incident to go from here.') }}</p>
+                @else
+                    <p class="ss-muted">
+                        {{ __('Each move is recorded with who made it and when. A move cannot be undone; a correction is a note.') }}
+                    </p>
 
-                @foreach ($moves as $move)
-                    <form method="POST" action="{{ route('platform.incidents.transition', $incident->id) }}"
-                          class="row g-2 align-items-end mb-3">
-                        @csrf
-                        <input type="hidden" name="to" value="{{ $move }}">
+                    @foreach ($moves as $move)
+                        <form method="POST" action="{{ route('platform.incidents.transition', $incident->id) }}"
+                              class="row g-2 align-items-end mb-3">
+                            @csrf
+                            <input type="hidden" name="to" value="{{ $move }}">
 
-                        <div class="col-md-8">
-                            <label class="ss-field__label" for="note_{{ $move }}">
-                                {{ \App\Support\Operations\IncidentState::moveLabel($incident->status, $move) }}
-                                — {{ __('why, if it helps') }}
-                            </label>
-                            <input class="form-control" type="text" id="note_{{ $move }}" name="note"
-                                   maxlength="5000">
-                            <span class="ss-field__hint d-block">
-                                {{ \App\Support\Operations\IncidentState::description($move) }}
-                            </span>
-                        </div>
+                            <div class="col-md-8">
+                                <label class="ss-field__label" for="note_{{ $move }}">
+                                    {{ \App\Support\Operations\IncidentState::moveLabel($incident->status, $move) }}
+                                    — {{ __('why, if it helps') }}
+                                </label>
+                                <input class="form-control" type="text" id="note_{{ $move }}" name="note"
+                                       maxlength="5000">
+                                <span class="ss-field__hint d-block">
+                                    {{ \App\Support\Operations\IncidentState::description($move) }}
+                                </span>
+                            </div>
 
-                        <div class="col-md-4">
-                            <button type="submit" class="ss-btn ss-btn--secondary w-100">
-                                {{ \App\Support\Operations\IncidentState::moveLabel($incident->status, $move) }}
-                            </button>
-                        </div>
-                    </form>
-                @endforeach
-            @endif
+                            <div class="col-md-4">
+                                <button type="submit" class="ss-btn ss-btn--secondary w-100">
+                                    {{ \App\Support\Operations\IncidentState::moveLabel($incident->status, $move) }}
+                                </button>
+                            </div>
+                        </form>
+                    @endforeach
+                @endif
+            </div>
         </div>
     </div>
 </div>
@@ -197,31 +209,33 @@
 <div class="row mb-4">
     <div class="col-12">
         <div class="ss-card">
-            <h2 class="h5 mb-1">{{ __('Add a note') }}</h2>
+            <div class="ss-card__body">
+                <h2 class="h5 mb-1">{{ __('Add a note') }}</h2>
 
-            <p class="ss-muted">
-                {{ __('Anything worth recording that does not change the state. Notes are never edited or removed.') }}
-            </p>
+                <p class="ss-muted">
+                    {{ __('Anything worth recording that does not change the state. Notes are never edited or removed.') }}
+                </p>
 
-            <form method="POST" action="{{ route('platform.incidents.note', $incident->id) }}" class="row g-2 mt-2">
-                @csrf
+                <form method="POST" action="{{ route('platform.incidents.note', $incident->id) }}" class="row g-2 mt-2">
+                    @csrf
 
-                <div class="col-12">
-                    {{-- THE MARKER, and `RequiredFieldMarkerTest` is why it is here rather than
-                         left to the browser: a `required` control whose label does not say so is
-                         a form that refuses on submit without having told anybody which field it
-                         wants. `aria-hidden` on the asterisk because the `required` attribute is
-                         what a screen reader announces -- the marker is for eyes only, and
-                         announcing both would say it twice. --}}
-                    <label class="ss-field__label ss-visually-hidden" for="incident_note">{{ __('Note') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
-                    <textarea class="form-control" id="incident_note" name="note" rows="3"
-                              maxlength="5000" required></textarea>
-                </div>
+                    <div class="col-12">
+                        {{-- THE MARKER, and `RequiredFieldMarkerTest` is why it is here rather than
+                             left to the browser: a `required` control whose label does not say so is
+                             a form that refuses on submit without having told anybody which field it
+                             wants. `aria-hidden` on the asterisk because the `required` attribute is
+                             what a screen reader announces -- the marker is for eyes only, and
+                             announcing both would say it twice. --}}
+                        <label class="ss-field__label ss-visually-hidden" for="incident_note">{{ __('Note') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
+                        <textarea class="form-control" id="incident_note" name="note" rows="3"
+                                  maxlength="5000" required></textarea>
+                    </div>
 
-                <div class="col-12">
-                    <button type="submit" class="ss-btn ss-btn--secondary">{{ __('Add the note') }}</button>
-                </div>
-            </form>
+                    <div class="col-12">
+                        <button type="submit" class="ss-btn ss-btn--secondary">{{ __('Add the note') }}</button>
+                    </div>
+                </form>
+            </div>
         </div>
     </div>
 </div>

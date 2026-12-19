@@ -177,6 +177,79 @@ declare -a PASSED=()
 declare -a INVOKED=()
 declare -a SKIPPED=()
 
+# A SCRIPT THAT STOPS WITHOUT A RENDERER STILL READ AS PASS, AND THIS CLOSES THAT.
+# =================================================================================================
+# Criterion 3 below catches a RENDERED uncaught throwable. It cannot catch a script that stops some
+# other way -- an explicit `exit`, a `die()`, a fatal before `bootstrap()` installs the handler.
+# This runner's own comment, and MysqlRosterThrowableDetectionTest's docblock, both said the
+# structural answer was unavailable "because the roster's scripts do not share one output format".
+#
+# THE PREMISE IS TRUE AND THE CONCLUSION WAS TOO STRONG, measured 2026-12-17. Censused over source
+# with comments stripped: 78 harnesses print `N checks, M failures`, 38 use other wording, 4 print
+# an ALL-PASS banner, 13 print nothing. They do not share a format. But the question a runner needs
+# answered is not "do they share one" -- it is "did THIS harness print ITS OWN ending", which is a
+# per-harness question and needs no agreement between them:
+#
+#     a harness whose source declares a `$checks` counter must print that counter.
+#
+# Validated against the 131 per-harness logs of a full all-PASS run: 108 harnesses declare the
+# counter and 108 of their logs carry one of the markers below -- ZERO false failures. And the
+# detection is real: truncate those 108 logs and the criterion catches it 108/108 at 25% and at 50%
+# of the log, 104/108 at 75%, 95/108 at 90%. The GAP-1439 crash died at about 46% of its log.
+#
+# WHY A PATTERN THIS WIDE IS SAFE, measured rather than assumed: `[0-9]+ checks?` could be satisfied
+# by a harness ANNOUNCING its count before doing the work, which would make the criterion vacuous.
+# ZERO of the 131 logs match anywhere in their first third.
+#
+# AND WHY THIS CAN BE ADDED WHERE THE `[FAIL]` GREP COULD NOT BE WIDENED (see the comment at
+# verify-loyalty-redemption-currency): that one is a FAILURE pattern, so widening it risks failing a
+# passing script for a word in its prose. This is a POSITIVE marker -- prose can only satisfy it
+# falsely, which is a false PASS, the state the runner is already in. It can never fail a passing
+# harness. A strengthening of a weak point, not a proof of completion.
+#
+# THREE OF THESE FOUR SHAPES WERE FOUND BY RUNNING THE FIRST DRAFT AGAINST ALL 108 LOGS, not by
+# reading the sources -- this project's standing lesson about enumerating shapes, once more.
+#
+# THE SHARED TERMINATOR THIS COMMENT ASKED FOR IS NOW REAL, which is why the list stopped growing.
+# As of 2026-12-17 every harness the roster drives prints an ending one of these four matches
+# (case-insensitively, see criterion 4), so a FIFTH pattern is almost certainly the wrong answer to
+# an unmatched harness: give that harness the canonical `N checks, M failure(s)` line instead. The
+# four stay because 116 harnesses already print these shapes and rewriting their output would throw
+# away evidence wording for no gain.
+declare -a COMPLETION_MARKERS=(
+  '[0-9]+[[:space:]]+checks?\b'                 # 13 checks, 0 failures / 24 checks about the INSTRUMENT, 0 failed
+  'checks?[[:space:]]*:[[:space:]]*[0-9]+'      # checks: 12   failures: 0 / checks  : 12
+  'PASS[[:space:]]+[0-9]+/[0-9]+'               # verify-cost-price-migration-on-mysql: PASS 13/13
+  'ALL[[:space:]]+CHECKS[[:space:]]+PASSED'     # verify-support-access-grants-on-mysql
+)
+
+# Harnesses that legitimately print no completion line. ONE ENTRY, BY MEASUREMENT: every other
+# harness the roster drives prints an ending the patterns above recognise, which is why criterion 4
+# below no longer has to detect whether a harness is capable of one.
+#
+# An entry here is a claim that the harness has nothing to count, not that nobody got round to it,
+# and the only one that holds is a harness that makes no assertion at all. Do NOT park a harness
+# here because its wording is unmatched -- add the shape above, or give the harness the canonical
+# line. Twelve were given one on 2026-12-17 rather than exempted.
+declare -a PRINTS_NO_SUMMARY=(
+  # Asserts NOTHING. It prints a FINDING narrative about what `customer_id = ''` does to guest
+  # baskets on non-strict MySQL and exits 0 unconditionally -- there is no accumulator, no check
+  # helper and no pass/fail notion in it, so "how many checks" has no answer to print. Verified by
+  # reading the source, not inferred from its silence.
+  verify-guest-cart-clear-coercion-on-mysql
+)
+
+COMPLETION_RE="$(IFS='|'; echo "${COMPLETION_MARKERS[*]}")"
+
+# Does this harness count its own checks? Read through `token_get_all` rather than by grepping raw
+# PHP -- this repository's rule, and here it is load-bearing: a comment mentioning `$checks` would
+# otherwise make a harness that counts nothing subject to the rule and fail it on a clean run.
+summary_exempt() {
+  local want="$1" e
+  for e in "${PRINTS_NO_SUMMARY[@]}"; do [ "${e}" = "${want}" ] && return 0; done
+  return 1
+}
+
 # THE EXIT CODE ALONE IS NOT ENOUGH, and this runner reported nine passes while one of the scripts
 # was dying halfway through. Found by reading the log of a script this runner had just called
 # "PASS": it had crashed at STEP 4 on an undefined variable, printed a rendered ErrorException, and
@@ -245,8 +318,38 @@ run_one() {
     reason="exit status ${status}"
   elif grep -qE '^[[:space:]]*\[FAIL\]' "${log}"; then
     reason="an assertion reported [FAIL]"
-  elif grep -qE '^[[:space:]]*[A-Za-z_\\][A-Za-z0-9_\\]*(Exception|Error)[[:space:]]*$' "${log}"; then
-    # The rendered-exception banner Laravel's handler prints: the class name alone on its own line.
+  elif grep -qE '^[[:space:]]*[A-Za-z_\\][A-Za-z0-9_\\]*(Exception|Error)[[:space:]]*$' "${log}" \
+       || grep -qE '^In [^[:space:]].* line [0-9]+:$' "${log}"; then
+    # The rendered-exception banner Laravel's handler prints -- in EITHER of the two shapes a
+    # renderer in this repository produces. Which one you get is a property of the MACHINE, not
+    # of the failure, and that is the whole reason the second line exists.
+    #
+    # THE FIRST SHAPE IS COLLISION'S: the class name alone on its own line. The second is
+    # SYMFONY'S `Application::renderThrowable()`: `In <file> line <n>:` above a padded message
+    # box, which contains NO bare class-name line anywhere. Laravel falls back to Symfony's
+    # renderer when Collision is absent, and `nunomaduro/collision` is `require-dev` -- so a
+    # developer machine with dev dependencies renders the first shape and a CI job without them
+    # renders the second.
+    #
+    # MEASURED 2026-12-17 (`GAP-1439`), AND THE MEASUREMENT IS THE SAME CRASH READ TWO WAYS ON ONE
+    # COMMIT.
+    # verify-dashboard-top-sales-scope-on-mysql died on `Unknown column 'orders.delivered_status'`
+    # at check 6 of 13. Locally, with Collision: 1 match on the first pattern -> FAIL, correctly.
+    # In CI, through Symfony: 0 matches -> this roster printed `PASS`, certifying 5 of 13 checks
+    # with no summary line in the log at all. Both renders were then reproduced through the real
+    # renderers and probed: Collision 1/0 on the two patterns, Symfony 0/2. The patterns are
+    # complementary, not redundant -- neither shape matches the other's pattern.
+    #
+    # FALSE POSITIVES CHECKED THE WAY THE FIRST PATTERN WAS, against the committed reference
+    # logs rather than by reasoning: 0 matches for the new pattern in each of
+    # mysql-roster-2026-12-01.log, MYSQL-ROSTER-2026-12-04-run5.log and REFPREC-MYSQL-2026-12-05.log.
+    # `^In ` is anchored at column 0 with no leading whitespace because Symfony prints it there
+    # and every harness's own prose is indented.
+    #
+    # tests/Unit/Ci/MysqlRosterThrowableDetectionTest asserts this in both directions by
+    # rendering a throwable through each renderer actually installed and running THESE patterns,
+    # read out of this file, against the output -- so a third renderer, or an edit that drops a
+    # pattern, goes red here instead of printing PASS for a dead script.
     #
     # THIS USED TO BE A LIST OF CLASS NAMES AND THE LIST WAS SHORT BY THE ONE THAT MATTERED.
     # It named ErrorException|Error|Exception|TypeError|ValueError|ParseError|ArgumentCountError|
@@ -265,12 +368,54 @@ run_one() {
     # the whole of the committed all-PASS mysql-roster-2026-12-01.log, 1 match in the crashed log,
     # 0 in all three repaired logs.
     #
-    # KNOWN RESIDUAL, stated rather than left to be discovered: a script that stops WITHOUT the
-    # renderer -- an explicit exit, or a fatal before the handler is installed -- still reads as
-    # PASS. Requiring a "N checks, M failures" summary would catch that, and cannot be done here
-    # because the roster's scripts do not share one output format (see the skip-detection comment
-    # above, where matching on prose misclassified two complete runs).
+    # THE RESIDUAL THIS COMMENT USED TO DECLARE IS NOW CLOSED FOR MOST OF THE ROSTER -- see
+    # criterion 4 below. It read: "a script that stops WITHOUT the renderer -- an explicit exit, or
+    # a fatal before the handler is installed -- still reads as PASS. Requiring a 'N checks, M
+    # failures' summary would catch that, and cannot be done here because the roster's scripts do
+    # not share one output format." The PREMISE was true and the CONCLUSION too strong: the
+    # question is not whether they share a format, it is whether THIS harness printed ITS OWN
+    # ending, which needs no agreement between them. Measured both ways 2026-12-17 on the first
+    # harness of this roster, with an explicit `exit(0)` inserted after its second check: the
+    # runner as it stood printed PASS, and with criterion 4 it prints
+    # "the script counts its own checks and printed no count".
+    #
+    # THAT RESIDUAL IS NOW CLOSED TOO (2026-12-17, `GAP-1442`), AND IT CLOSED BY TAKING ITS OWN
+    # ADVICE RATHER THAN BY WIDENING ANYTHING. It read: "the 23 harnesses that keep no check
+    # counter are outside criterion 4, so an early exit in one of those still reads as PASS. The
+    # answer for them is a counter, not a wider pattern." Both halves were worth re-measuring and
+    # one was wrong. Of those 23, TWELVE already printed an ending and were exempt only because
+    # the gate looked for a variable spelled `$checks` -- so the count of genuinely silent
+    # harnesses was ELEVEN, not 23. Each of the twelve got the canonical line using the
+    # accumulator it already had, two more needed only case-insensitivity, and the one that
+    # asserts nothing at all is named in PRINTS_NO_SUMMARY with that reason. Criterion 4 below is
+    # now unconditional and covers every harness the roster drives.
     reason="an uncaught throwable was rendered (the script exited 0 without finishing)"
+  elif ! summary_exempt "${label}" \
+       && ! grep -qiE "${COMPLETION_RE}" "${log}"; then
+    # LAST in the chain deliberately: a crash should be reported as a crash. This arm is only
+    # reached when nothing else explains a log that has no ending in it.
+    #
+    # UNCONDITIONAL SINCE 2026-12-17 (`GAP-1442`), AND THE THING IT STOPPED DOING IS THE POINT.
+    # It used to be gated on `counts_its_own_checks "${label}"`, a `token_get_all` probe for a
+    # variable literally named `$checks` -- which is THIS PROJECT'S DANGEROUS-NAMES HAZARD INSIDE
+    # THE FIX FOR IT. Measured against the 131 logs of an all-PASS run: 116 carried a recognised
+    # ending while only 108 declared that variable, so EIGHT harnesses were reporting completion
+    # and exempt from the rule anyway -- `verify-price002-migration-on-mysql` prints
+    # "{$pass} checks passed, {$fail} failed" and counts with `$pass`/`$fail`. A name list is
+    # always short by the name nobody thought of, and here the names were `$pass`, `$fail`,
+    # `$failures`, `$fail_count`.
+    #
+    # The gate is gone because the premise it rested on is gone: every harness the roster drives
+    # now prints a recognised ending, so capability no longer needs detecting. Twelve were given
+    # one in the same change, each using the accumulator it already had, and two more needed only
+    # the `-i` above (`RESULT: all checks passed`, lower case, which the `ALL CHECKS PASSED`
+    # pattern could not match). Case-insensitivity is safe for the same reason the markers are:
+    # they are POSITIVE markers, so a looser match can only cause a false PASS, never a false
+    # failure -- the opposite of the `[FAIL]` grep, which cannot be widened at all.
+    #
+    # `PRINTS_NO_SUMMARY` is now the ONLY escape, which is the whole gain: an exemption is a line
+    # someone wrote with a reason, not an accident of how a variable was spelled.
+    reason="the script printed no completion line (it stopped before finishing; print a \"N checks, M failure(s)\" line, or name it in PRINTS_NO_SUMMARY with a reason)"
   fi
 
   if [ -z "${reason}" ]; then
@@ -1355,6 +1500,23 @@ run_one verify-refund-entitlement-cap-on-mysql \
   "FRESH_MYSQL_SOCKET=${SOCK}" "FRESH_MYSQL_HOST=${HOST}" "FRESH_MYSQL_PORT=${PORT}" \
   "FRESH_MYSQL_DATABASE=refund_entitlement_cap_verify" "FRESH_MYSQL_USERNAME=${USER_NAME}" "FRESH_MYSQL_PASSWORD=${PASS}"
 
+# GAP-1112 / GAP-1009 -- THE PER-STORE REFUND SETTING, AND THE RECONCILIATION STATEMENT RECORDED FOR
+# THE OWNER. `order_refund_settings` was written per (store_id, user_id, name) and read per
+# (store_id, name) at MAX(id), so two staff of one store produced two rows per name and whoever
+# saved the tab FIRST owned the store's policy -- including `require_inspection`, which withholds
+# inventory. The writer is fixed; the rows it already left behind are NOT deleted by any migration,
+# because that is a destructive operation on live data and the owner's.
+#
+# THREE OF THIS SCRIPT'S FOUR QUESTIONS CANNOT BE ASKED ON SQLITE: which row an UNORDERED read
+# returns (GAP-1102 recorded that as "engine-dependent" from a SQLite measurement), whether the
+# owner's multi-table `DELETE ... JOIN` is correct (SQLite has no such statement), and whether it
+# changes any reader's answer. It also keeps the BROKEN variant as a permanent control -- the same
+# discipline as verify-coupon-redemption-cap-on-mysql -- because dropping the statement's NULL arm
+# leaves every store-less duplicate behind while reporting success.
+run_one verify-per-store-refund-setting-on-mysql \
+  "GAP1112_MYSQL_SOCKET=${SOCK}" "GAP1112_MYSQL_HOST=${HOST}" "GAP1112_MYSQL_PORT=${PORT}" \
+  "GAP1112_MYSQL_DATABASE=gap1112_per_store_refund_verify" "GAP1112_MYSQL_USERNAME=${USER_NAME}" "GAP1112_MYSQL_PASSWORD=${PASS}"
+
 # J20 / GAP-257 -- THE SETTLED-ORDER CREDIT RULE AND ITS FIGURE. The owner's ruling of 2026-11-29
 # ("terminal for credit, pay what it is now worth") refuses a wallet credit for a cancelled or
 # returned order and changes WHICH COLUMN TYPE the credit comes from: `customer_total` is
@@ -1420,6 +1582,22 @@ run_one verify-cod-collected-at-range-on-mysql \
 run_one verify-cod-collection-events-migration-on-mysql \
   "CODEV_MYSQL_SOCKET=${SOCK}" "CODEV_MYSQL_HOST=${HOST}" "CODEV_MYSQL_PORT=${PORT}" \
   "CODEV_MYSQL_DATABASE=codev_verify" "CODEV_MYSQL_USERNAME=${USER_NAME}" "CODEV_MYSQL_PASSWORD=${PASS}"
+
+# GAP-367 -- THE SESSIONS TABLE THE SHIPPED DEFAULTS ALREADY POINTED AT, ADDED 2026-12-17. Sibling of
+# the COD script above and the same argument for being a script, plus one of its own: three of its six
+# sections are INVISIBLE to the suite because SQLite has type affinity, so `MeasuredTableGuard`
+# compares no types there -- and the whole hazard this table carries is a TYPE. A `text` rather than
+# `longtext` `payload` truncates a session at 64 KiB with no exception raised on the non-strict
+# connection `config/database.php` ships, so the person is signed out at an unpredictable moment with
+# nothing in any log naming a column. This script DRIVES that (65,535 of 70,000 bytes back, no
+# throw) rather than asserting it in a docblock, refuses both likely hand-made shapes by name, and
+# round-trips a real session through Laravel's own `DatabaseSessionHandler` on the engine.
+#
+# It changes no default and reads no deployment configuration: which driver the live site runs is the
+# operator's question and stays open in `GAP-367`.
+run_one verify-gap367-sessions-table-on-mysql \
+  "SESSTBL_MYSQL_SOCKET=${SOCK}" "SESSTBL_MYSQL_HOST=${HOST}" "SESSTBL_MYSQL_PORT=${PORT}" \
+  "SESSTBL_MYSQL_DATABASE=sesstbl_verify" "SESSTBL_MYSQL_USERNAME=${USER_NAME}" "SESSTBL_MYSQL_PASSWORD=${PASS}"
 
 # J330 -- THE EXCHANGE-DIFFERENCE PAYMENT-REQUEST TABLE, ADDED 2026-12-05. SIBLING OF THE COD
 # SCRIPT ABOVE, AND THE SAME ARGUMENT FOR BEING A SCRIPT: the suite never runs this migration

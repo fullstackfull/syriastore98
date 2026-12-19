@@ -9,6 +9,8 @@
 
 `docs/development/master-plan/DECISION-ID-REGISTER.md` §2, the SUPPORT table, row 2:
 
+> | id | recovered decision (verbatim) | English label |
+> |---|---|---|
 > | `SUPPORT-002` | مساعدة سياقية وإعلانات للويب وFlutter. | Contextual help and announcements, for web and Flutter |
 
 `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` recorded it **NOT IMPLEMENTED**, on both clauses and both

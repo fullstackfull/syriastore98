@@ -1,0 +1,4 @@
+d -> Liberation Sans:68
+c -> Liberation Sans:34
+b -> IBM Plex Sans Arabic:25, Liberation Sans:5
+a -> Liberation Sans:33

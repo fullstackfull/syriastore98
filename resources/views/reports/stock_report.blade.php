@@ -20,6 +20,7 @@
 @endsection
 @push('css')
    @include('layouts.includes.datatable-css')
+   @include('layouts.includes.store-syria-premium')
    @if (app()->getLocale() == 'ar' || app()->getLocale() == 'he')
     <style>
         div.dataTables_wrapper div.dataTables_paginate ul.pagination {
@@ -119,196 +120,174 @@
     @endif
 @endpush
 @section('content')
-    <div class="row">
-        <div class="col-xl-3">
-            <div class="sticky-top " style="top:60px">
-                <div class="list-group list-group-flush addon-set-tab" id="useradd-sidenav">
-                    {{-- P2-05-3. `ss-tabrail` scopes the active pill's AA fix to THIS screen. The pill measured
-                             2.59:1 (white on the brand green) in all four configurations, and the rail markup is
-                             shared with three other screens that belong to other slices -- see the DS rule and
-                             F106 for why the fix is scoped rather than applied to the shared selector. --}}
-                    {{--
-                        ALL THREE TABS CLAIMED `aria-selected="true"`.
-                        A tablist has exactly one selected tab; three saying so means a screen
-                        reader announces all three as current, and the one that is actually
-                        showing is distinguishable only by the `active` CSS class — which is the
-                        same visible-but-not-announced split the period bars had.
+    {{--
+        P2.5-F-02. THE STOCK REPORT IS ONE SCREEN THAT ANSWERS THREE QUESTIONS, AND IT SPENT A
+        QUARTER OF THE PAGE SAYING SO.
 
-                        The loop is not tidying for its own sake: it makes the invariant
-                        structural. `$ssActive` is compared once per tab and drives BOTH the
-                        class and the attribute, so they cannot be edited apart again.
-                    --}}
-                    <ul class="nav nav-pills flex-column w-100 gap-2 ss-tabrail" id="pills-tab" role="tablist">
-                        @foreach ([
-                            'pills-low-stock-tab' => ['pills-low-stock', 'LowStock_Setting', __('Low In Stock')],
-                            'pills-out-of-stock-tab' => ['pills-out-of-stock', 'OutOfStock_Setting', __('Out Of Stock')],
-                            'pills-most-stocked-tab' => ['pills-most-stocked', 'MostStock_Setting', __('Most Stocked')],
-                        ] as $ssTabId => [$ssPane, $ssAnchor, $ssLabel])
-                            @php $ssActive = ($stock_active_tab ?? 'pills-low-stock-tab') === $ssTabId; @endphp
-                            <li class="nav-item" role="presentation">
-                                <a href="#{{ $ssAnchor }}"
-                                   class="nav-link @if ($ssActive) active @endif list-group-item list-group-item-action rounded-1 text-center f-w-600"
-                                   id="{{ $ssTabId }}" data-bs-toggle="pill" data-bs-target="#{{ $ssPane }}"
-                                   role="tab" aria-controls="{{ $ssPane }}"
-                                   aria-selected="{{ $ssActive ? 'true' : 'false' }}">
-                                    {{ $ssLabel }}
-                                </a>
-                            </li>
-                        @endforeach
-                    </ul>
-                </div>
-            </div>
-        </div>
+        Measured before this change, at the 1440px viewport the sweep uses: a sticky
+        `col-xl-3` rail held three stacked pills and the three tables shared the remaining
+        `col-xl-9`. Three mutually-exclusive views of one table do not need 25 percent of a
+        page as permanent furniture -- and the cost was not cosmetic. The tables carry five
+        columns, the last of them the pinned action column, and at 905px the action column
+        was clipped at the inline-end edge.
 
-        <div class="col-xl-9">
-            <div class="tab-content" id="pills-tabContent">
-                <div class="tab-pane fade @if(isset($stock_active_tab) && ($stock_active_tab == 'pills-low-stock-tab')) show active @endif" id="pills-low-stock" role="tabpanel"
-                    aria-labelledby="pills-low-stock-tab">
-                    <div id="LowStock_Setting">
-                        <div class="col-md-12">
-                            <div class="card mb-3">
-                                <div class="card-header">
-                                    <div class="row align-items-center">
-                                        <div class="col-12 d-flex align-items-center justify-content-between gap-2">
-                                            <h5 class="state-set mb-0">{{ __('Low in Stock Products') }}</h5>
-                                            {{-- `ANA-003`(c). THE TAB'S OWN DOWNLOAD, AND ITS OWN ACCESSIBLE NAME.
-                                                 Three controls on one page reading "Export to CSV"
-                                                 would be three identical names for three different
-                                                 files -- the defect `orderStatusReport`'s docblock
-                                                 records for its three identically-titled cards. The
-                                                 visible control is the icon; the name says which
-                                                 report it downloads.
+        The rail is now a horizontal segmented control above the panes, so every pane gets
+        the full content width. Same three tabs, same ids, same panes, same keyboard and
+        screen-reader contract -- the exactly-one-selected invariant that
+        StockReportTabsTest pins is untouched, and it is still produced by one loop over one
+        table of tabs rather than by three hand-written anchors.
 
-                                                 AN ANCHOR AND NOT A BUTTON, because the export is a
-                                                 GET of a URL: a middle-click or a bookmark is a
-                                                 legitimate way to take one of these, and the gate is
-                                                 the route's, not this markup's. --}}
-                                            <a href="{{ route('reports.stock_report.export', ['tab' => 'low-stock']) }}"
-                                               class="btn btn-sm btn-primary btn-icon"
-                                               title="{{ __('Export to CSV') }}" data-bs-toggle="tooltip" data-bs-placement="top">
-                                                <i class="ti ti-file-export" aria-hidden="true"></i>
-                                                <span class="ss-visually-hidden">{{ __('Export :report to CSV', ['report' => __('Low in Stock Products')]) }}</span>
-                                            </a>
-                                        </div>
+        THE THREE PANES ARE NOW ONE LOOP, for the reason the tab loop above it already
+        records: it makes the invariant structural. They had drifted. Pane one carried an
+        extra full-width column wrapper AND a stray grid row around its table body that the
+        other two panes did not have, so the first tab's table was inset differently from
+        the other two -- a difference nobody chose, surviving because three copies of a
+        structure are three things to edit. One loop cannot drift.
+
+        EACH PANE NOW STATES THE RULE IT APPLIES, and that is the most useful thing on this
+        screen. The three predicates are genuinely subtle: the handler comments in
+        ReportController record a measured defect in which one product was LOW on the
+        catalogue, absent from this report and OUT in the next tab -- three answers for one
+        row. The rule sentences are read from the row builders themselves (lowStockRows,
+        outOfStockRows, mostStockedRows), so a merchant can see why a product is in a list
+        without opening the source.
+
+        WHAT IS DELIBERATELY NOT HERE: a count on each tab. It was the obvious addition and
+        it is the expensive one. The only way to make a tab's figure AGREE with its table is
+        to call the same row builder, and each of the three loads the store's whole
+        catalogue into PHP, issues a variant query per variant product and resolves a
+        category per row. Three counts on page load would double that -- the screen already
+        pays for it three times over the data endpoints. Restating the predicate cheaply in
+        SQL instead is how the three-answers defect above was born. So the choice was
+        expensive-and-true or cheap-and-wrong, and a report screen does not get the second.
+        Recorded as a named deferral on the requirement row with that blocker, not dropped.
+
+        `Stock Quntity` is corrected to `Stock Quantity` in all three headers. Every one of
+        the sixteen locale files already carries BOTH keys, measured, so no locale falls
+        back to an English literal -- which is why the correction is free and was made.
+
+        Everything above is pinned by StockReportCompositionTest, and each of its assertions
+        is proved to bite by tests/Support/bin/mutate-p25-f02-premium-merchant.py -- the
+        roster exists because reverting this whole view reddens every case on one premise
+        line, which proves the premise guard works and nothing else. The before and after
+        captures are under
+        docs/development/phase-2.5/evidence/f02-premium-merchant-2026-12-16/, four
+        combinations each, taken with APP_DEBUG off. Nobody has looked at this screen with
+        human eyes; the three rule sentences have had no native Arabic reader.
+    --}}
+    @php
+        /* ONE RESOLVED VALUE, READ BY BOTH LOOPS. Before this change the rail defaulted to the
+           low-stock tab when the session key was absent and the PANES defaulted to nothing, so
+           in that state the first tab announced itself selected and no table showed at all. The
+           handler always writes the key, so the state was unreachable through the product and
+           the pairing test could not see it -- which is precisely why it survived. Resolving it
+           once above both loops makes the two halves read the same value by construction. */
+        $ssActiveTab = $stock_active_tab ?? 'pills-low-stock-tab';
+    @endphp
+    <div class="ss-scope">
+        {{--
+            THE SEGMENTED CONTROL. The selected arm of `.ssp-segmented__link` is keyed on
+            `aria-selected`, not on a class, so the painted state and the announced state
+            cannot be edited apart -- the same reasoning the tab loop below applies to the
+            `active` class, taken one step further into the stylesheet.
+        --}}
+        <ul class="ssp-segmented" id="pills-tab" role="tablist">
+            @foreach ([
+                'pills-low-stock-tab' => ['pills-low-stock', 'LowStock_Setting', __('Low In Stock')],
+                'pills-out-of-stock-tab' => ['pills-out-of-stock', 'OutOfStock_Setting', __('Out Of Stock')],
+                'pills-most-stocked-tab' => ['pills-most-stocked', 'MostStock_Setting', __('Most Stocked')],
+            ] as $ssTabId => [$ssPane, $ssAnchor, $ssLabel])
+                @php $ssActive = $ssActiveTab === $ssTabId; @endphp
+                <li class="ssp-segmented__item" role="presentation">
+                    <a href="#{{ $ssAnchor }}"
+                       class="ssp-segmented__link @if ($ssActive) active @endif"
+                       id="{{ $ssTabId }}" data-bs-toggle="pill" data-bs-target="#{{ $ssPane }}"
+                       role="tab" aria-controls="{{ $ssPane }}"
+                       aria-selected="{{ $ssActive ? 'true' : 'false' }}">
+                        {{ $ssLabel }}
+                    </a>
+                </li>
+            @endforeach
+        </ul>
+
+        <div class="tab-content" id="pills-tabContent">
+            @foreach ([
+                'pills-low-stock-tab' => [
+                    'pane' => 'pills-low-stock',
+                    'anchor' => 'LowStock_Setting',
+                    'table' => 'low-stock-table',
+                    'export' => 'low-stock',
+                    'heading' => __('Low in Stock Products'),
+                    'rule' => __('Tracked products at or below their low-stock threshold, falling back to the store threshold when a product sets none.'),
+                ],
+                'pills-out-of-stock-tab' => [
+                    'pane' => 'pills-out-of-stock',
+                    'anchor' => 'OutOfStock_Setting',
+                    'table' => 'out-of-stock-table',
+                    'export' => 'out-of-stock',
+                    'heading' => __('Out of Stock Products'),
+                    'rule' => __('Tracked products whose quantity has reached zero. The low-stock threshold does not move this boundary.'),
+                ],
+                'pills-most-stocked-tab' => [
+                    'pane' => 'pills-most-stocked',
+                    'anchor' => 'MostStock_Setting',
+                    'table' => 'most-stocked-table',
+                    'export' => 'most-stocked',
+                    'heading' => __('Most Stocked Products'),
+                    'rule' => __('The ten tracked products holding the most units. Ranked by quantity, not by any threshold.'),
+                ],
+            ] as $ssTabId => $ssTab)
+                @php $ssActive = $ssActiveTab === $ssTabId; @endphp
+                <div class="tab-pane fade @if ($ssActive) show active @endif"
+                     id="{{ $ssTab['pane'] }}" role="tabpanel" aria-labelledby="{{ $ssTabId }}">
+                    <div id="{{ $ssTab['anchor'] }}">
+                        <article class="ss-card">
+                            <div class="ss-card__header">
+                                <div class="d-flex align-items-start justify-content-between gap-3">
+                                    <div class="ss-grow ss-min-w-0">
+                                        <h2 class="ss-card__title h6 mb-1">{{ $ssTab['heading'] }}</h2>
+                                        <p class="ss-card__meta mb-0">{{ $ssTab['rule'] }}</p>
                                     </div>
-                                </div>
-                                <div class="row mt-3 g-0">
-                                    <div class="card-body table-border-style ss-dt-card-body">
-                                        <div class="table-responsive ecom-data-table">
-                                            <table class="table" id="low-stock-table" style="width:100%">
-                                                <thead>
-                                                    <tr>
-                                                        <th>{{ __('Product Name') }}</th>
-                                                        <th>{{ __('Category') }}</th>
-                                                        <th>{{ __('Stock Status') }}</th>
-                                                        <th>{{ __('Stock Quntity') }}</th>
-                                                        <th>{{ __('Action') }}</th>
-                                                    </tr>
-                                                </thead>
-                                            </table>
-                                        </div>
-                                    </div>
+                                    {{-- `ANA-003`(c). THE TAB'S OWN DOWNLOAD, AND ITS OWN ACCESSIBLE NAME.
+                                         Three controls on one page reading "Export to CSV"
+                                         would be three identical names for three different
+                                         files -- the defect orderStatusReport's docblock
+                                         records for its three identically-titled cards. The
+                                         visible control is the icon; the name says which
+                                         report it downloads.
+
+                                         AN ANCHOR AND NOT A BUTTON, because the export is a
+                                         GET of a URL: a middle-click or a bookmark is a
+                                         legitimate way to take one of these, and the gate is
+                                         the route's, not this markup's. --}}
+                                    <a href="{{ route('reports.stock_report.export', ['tab' => $ssTab['export']]) }}"
+                                       class="btn btn-sm btn-primary btn-icon flex-shrink-0"
+                                       title="{{ __('Export to CSV') }}" data-bs-toggle="tooltip" data-bs-placement="top">
+                                        <i class="ti ti-file-export" aria-hidden="true"></i>
+                                        <span class="ss-visually-hidden">{{ __('Export :report to CSV', ['report' => $ssTab['heading']]) }}</span>
+                                    </a>
                                 </div>
                             </div>
-                        </div>
-                    </div>
-                </div>
-                <div class="tab-pane fade @if(isset($stock_active_tab) && ($stock_active_tab == 'pills-out-of-stock-tab')) show active @endif" id="pills-out-of-stock" role="tabpanel" aria-labelledby="pills-out-of-stock-tab">
-                    <div id="OutOfStock_Setting">
-                        <div class="card mb-3">
-                            <div class="card-header">
-                                <div class="row align-items-center">
-                                    <div class="col-12 d-flex align-items-center justify-content-between gap-2">
-                                        <h5 class="state-set mb-0">{{ __('Out of Stock Products') }}</h5>
-                                        {{-- `ANA-003`(c). THE TAB'S OWN DOWNLOAD, AND ITS OWN ACCESSIBLE NAME.
-                                             Three controls on one page reading "Export to CSV"
-                                             would be three identical names for three different
-                                             files -- the defect `orderStatusReport`'s docblock
-                                             records for its three identically-titled cards. The
-                                             visible control is the icon; the name says which
-                                             report it downloads.
-
-                                             AN ANCHOR AND NOT A BUTTON, because the export is a
-                                             GET of a URL: a middle-click or a bookmark is a
-                                             legitimate way to take one of these, and the gate is
-                                             the route's, not this markup's. --}}
-                                        <a href="{{ route('reports.stock_report.export', ['tab' => 'out-of-stock']) }}"
-                                           class="btn btn-sm btn-primary btn-icon"
-                                           title="{{ __('Export to CSV') }}" data-bs-toggle="tooltip" data-bs-placement="top">
-                                            <i class="ti ti-file-export" aria-hidden="true"></i>
-                                            <span class="ss-visually-hidden">{{ __('Export :report to CSV', ['report' => __('Out of Stock Products')]) }}</span>
-                                        </a>
-                                    </div>
-                                </div>
-                            </div>
-                            <div class="card-body table-border-style ss-dt-card-body">
+                            <div class="ss-card__body table-border-style ss-dt-card-body">
                                 <div class="table-responsive ecom-data-table">
-                                    <table class="table" id="out-of-stock-table" style="width:100%">
+                                    <table class="table" id="{{ $ssTab['table'] }}" style="width:100%">
                                         <thead>
                                             <tr>
                                                 <th>{{ __('Product Name') }}</th>
                                                 <th>{{ __('Category') }}</th>
                                                 <th>{{ __('Stock Status') }}</th>
-                                                <th>{{ __('Stock Quntity') }}</th>
+                                                <th>{{ __('Stock Quantity') }}</th>
                                                 <th>{{ __('Action') }}</th>
                                             </tr>
                                         </thead>
                                     </table>
                                 </div>
                             </div>
-                        </div>
+                        </article>
                     </div>
                 </div>
-
-                <div class="tab-pane fade @if(isset($stock_active_tab) && ($stock_active_tab == 'pills-most-stocked-tab')) show active @endif" id="pills-most-stocked" role="tabpanel" aria-labelledby="pills-most-stocked-tab">
-                    <div id="MostStock_Setting">
-                        <div class="card mb-3">
-                            <div class="card-header">
-                                <div class="row align-items-center">
-                                    <div class="col-12 d-flex align-items-center justify-content-between gap-2">
-                                        <h5 class="state-set mb-0">{{ __('Most Stocked Products') }}</h5>
-                                        {{-- `ANA-003`(c). THE TAB'S OWN DOWNLOAD, AND ITS OWN ACCESSIBLE NAME.
-                                             Three controls on one page reading "Export to CSV"
-                                             would be three identical names for three different
-                                             files -- the defect `orderStatusReport`'s docblock
-                                             records for its three identically-titled cards. The
-                                             visible control is the icon; the name says which
-                                             report it downloads.
-
-                                             AN ANCHOR AND NOT A BUTTON, because the export is a
-                                             GET of a URL: a middle-click or a bookmark is a
-                                             legitimate way to take one of these, and the gate is
-                                             the route's, not this markup's. --}}
-                                        <a href="{{ route('reports.stock_report.export', ['tab' => 'most-stocked']) }}"
-                                           class="btn btn-sm btn-primary btn-icon"
-                                           title="{{ __('Export to CSV') }}" data-bs-toggle="tooltip" data-bs-placement="top">
-                                            <i class="ti ti-file-export" aria-hidden="true"></i>
-                                            <span class="ss-visually-hidden">{{ __('Export :report to CSV', ['report' => __('Most Stocked Products')]) }}</span>
-                                        </a>
-                                    </div>
-                                </div>
-                            </div>
-                            <div class="card-body table-border-style ss-dt-card-body">
-                                <div class="table-responsive ecom-data-table">
-                                    <table class="table" id="most-stocked-table" style="width:100%">
-                                        <thead>
-                                            <tr>
-                                                <th>{{ __('Product Name') }}</th>
-                                                <th>{{ __('Category') }}</th>
-                                                <th>{{ __('Stock Status') }}</th>
-                                                <th>{{ __('Stock Quntity') }}</th>
-                                                <th>{{ __('Action') }}</th>
-                                            </tr>
-                                        </thead>
-                                    </table>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
+            @endforeach
         </div>
-
     </div>
 @endsection
 

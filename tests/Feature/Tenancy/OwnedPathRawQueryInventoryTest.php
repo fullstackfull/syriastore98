@@ -304,7 +304,13 @@ class OwnedPathRawQueryInventoryTest extends TestCase
             // ("every member refuses cross-tenant access") holds for it only because of P1-SEC-34: before that fix the two storefront
             // routes DERIVED a tenant without ever refusing on one, which is the exact drift that made 'derivation' a separate category.
             //
-            // The file's six reads are not all one shape, and this inventory keys on the PATH, so they are named here instead:
+            // The file's reads are not all one shape, and this inventory keys on the PATH, so they are named here instead. THE COUNT IS
+            // NOT STATED: this list said "six" while the inventory credited the file with NINE, having gone stale on `orderReview()`'s
+            // pair (2026-12-06, `P01-B1`/`P01-B2`) and then on the payout read below -- a duplicated figure that nothing checked, which
+            // is CLAUDE.md's own rule arriving inside the census that enforces it. Measured with comments STRIPPED (`token_get_all()`):
+            // a raw grep over this guard answers ELEVEN, because two hits are the text `DB::table('stores')` inside prose explaining why
+            // there is no such statement at that spot -- the comment-reading hazard, in the verification of a census about it. The real
+            // statements are customers x2, stores x4, products, orders, transaction_orders:
             //   COMPARISON  `customers` (customerBelongsTo) -- fetches the customer's `store_id` with no predicate precisely so it can be
             //               compared with the caller's store and the request refused; the merchant-reply and thread-read/delete rules
             //               turn on it.
@@ -313,9 +319,17 @@ class OwnedPathRawQueryInventoryTest extends TestCase
             //               being written, without refusing a shopper the storefront has already told is signed in there.
             //   TENANT      `products` (productOfStoreOrAbsent) -- carries its own `store_id` predicate; a named product must belong to
             //               the slug's store or the request is refused.
-            //   DERIVATION  `stores` x3 -- the two {storeSlug} resolutions and the thread read's by-id lookup. These fetch the
-            //               authoritative store and OVERWRITE whatever `store_id` the body sent; a store predicate is meaningless on the
-            //               tenant REGISTRY, and the slug lookup IS the tenant resolution, so there is nothing to predicate on yet.
+            //   DERIVATION  `stores` x4 -- the two {storeSlug} resolutions, the thread read's by-id lookup, and `orderReview()`'s own
+            //               slug resolution. These fetch the authoritative store and OVERWRITE whatever `store_id` the body sent; a
+            //               store predicate is meaningless on the tenant REGISTRY, and the slug lookup IS the tenant resolution, so
+            //               there is nothing to predicate on yet.
+            //   TENANT      `orders` (orderReview) -- carries `->where('store_id', (int) $store->id)` with the store taken from the
+            //               slug resolution above, never from the body. A NULL `store_id` fails closed for free, which matters because
+            //               `Order` is in no scope and `P01-LEDGER-PLT-02` records writers that produced NULL-store rows.
+            //   TENANT      `transaction_orders` (ownPendingPayoutRequest, `GAP-1143`) -- carries `->where('store_id', (int)
+            //               $customer->store_id)` off the AUTHENTICATED principal, never request input. It decides whether the payout
+            //               row the vendored handler would delete is still PENDING; deleting an APPROVED one RAISES the shopper's
+            //               entitlement in three readers, so the status check is the money half of this guard.
             'app/Http/Middleware/ModuleStorefrontInputGuard.php' => 'comparison',
             // P1-INV-20's REFUND GUARD. 'comparison', and the classification is the FILE's, not
             // the site's -- this inventory keys on the path. The first draft of this entry split
@@ -413,8 +427,9 @@ class OwnedPathRawQueryInventoryTest extends TestCase
             // asserted to still match a real site, and any SECOND raw query added to this trait
             // must carry a store_id predicate or be declared on its own.
             'app/Http/Controllers/Concerns/AppliesCartStockChanges.php' => 'tenant',
-            // WEBHOOK INGEST, which is a third category and not a loophole. The two sites in
-            // routes/web.php are inside the Zid webhook closure: there is NO AUTHENTICATED
+            // WEBHOOK INGEST, which is a third category and not a loophole. The three sites in
+            // routes/web.php are inside the Zid webhook closure (two until `GAP-925` added the
+            // delivery claim on 2026-12-17): there is NO AUTHENTICATED
             // TENANT on that request at all (it is a server-to-server POST from Zid,
             // authenticated by a shared secret with hash_equals, abort(401) otherwise -- pinned
             // by tests/Feature/Security/ZidWebhookSecretTest), and the `store_id` they carry is
@@ -691,7 +706,66 @@ class OwnedPathRawQueryInventoryTest extends TestCase
            `ModuleIdLookupLeadsAreClosedTest`, fifteen cases, with all seven cross-tenant cases red when the
            25 manifest lines are deleted. The count is raised because the site is real and accounted for, not
            to make this pass. */
-        $this->assertCount(52, $sites, "The owned-path raw query inventory changed:\n  "
+        /* 53 -> 54 on 2026-12-17, INTEGRATION: BOTH NOTES BELOW ARE RIGHT ABOUT THEIR OWN TREE AND
+           BOTH SAY `52 -> 53`. `GAP-322` and `GAP-925` were built in separate worktrees off the same
+           base, each measured ONE new owned-path statement, and each raised the count by one from 52.
+           Merging them is a CONFLICT in this line by construction, and the arithmetic a reader would
+           do from either note alone gives 53 against a real 54. Resolved by keeping both notes
+           verbatim and RE-MEASURING on the merged tree rather than by adding one to a quoted figure:
+           the two statements are independent and in different files, so the sum is the measurement.
+           This is CLAUDE.md §3's cross-check rule arriving at a per-lane count instead of a document
+           figure -- measure the BASE on the tree you are asserting about, never inherit it. */
+        /* 52 -> 53 on 2026-12-17, `GAP-322`: ONE read, the shared trait's new `readRowColumn()`, the
+           sibling of `readRowStore()` at the top of this list for a guard whose question is not
+           ownership. `AuctionOrderStatusTransitionGuard` needs the auction order's RAW
+           `delivered_status` to ask `FulfilmentStateMachine` what transitions may follow it, and the
+           vendored writer it guards asks that machine nothing at all -- so a CANCELLED auction order
+           could be shipped and `{"delivered": true}` ran the cancel arm, both measured on the live
+           door. The file is already classified 'comparison' above and this statement earns that
+           category for the reason its three siblings do: the row is identified by an id the SIBLING
+           guard has already authorised (`ModuleOrderMutationGuard` runs first on this uri), and a
+           tenant predicate inside the statement would presuppose nothing useful -- the question here
+           is which STATE the row is in, not whose it is. The table and column are CONSTANTS of the
+           guard, never request input. **It is in the trait rather than in the guard precisely so this
+           inventory keeps seeing it**: a `DB::table()` of the guard's own would add a site to this
+           census for no reason but where the line was typed, which is the rule
+           `AuctionReturnProductOwnershipGuard` already records. Driven by
+           `AuctionOrderStatusTransitionTest`, ELEVEN cases (this note said ten before an independent
+           review of the change added the operator case), with FIVE independent revert arms --
+           de-registering the guard reds four, removing the transition limb reds exactly three,
+           removing the non-string limb reds exactly one, passing an unusable id through again reds
+           exactly one (`6 is identical to 2`, a terminal row shipped by an id this guard declined to
+           read, reachable because `ModuleOrderMutationGuard` exempts the platform operator above its
+           own `no id` limb), and swapping the two registrations reds exactly one (`200 is identical
+           to 403`) -- so no limb is an equivalent mutant.
+           The count is raised because the site is real and accounted for, not to make this pass. */
+        /* 52 -> 53 on 2026-12-17, `GAP-925`: ONE `insertOrIgnore`, in the Zid webhook closure in
+           `routes/web.php`, claiming the DELIVERY before the `zid_events` row it gates is written.
+           The file is already classified 'webhook' above and this statement earns that category for
+           the same reason its two siblings do: there is no authenticated tenant on the request at
+           all, and the `channel_code`/`delivery_key` pair it keys on is the PROVIDER's namespace,
+           not a tenant's -- `channel_webhook_deliveries` has no `store_id` column to scope, the
+           same reading `channel_order_imports` has. The key is read from a declared header and is
+           NULL until Zid's own delivery header is established; the body is never hashed. Driven by
+           `tests/Feature/Commerce/ZidWebhookDeliveryIdempotencyTest`, thirteen cases, six of them
+           red with the handler change reverted and a one-statement mutation removing only the
+           transaction reddening exactly one. The count is raised because the site is real and
+           accounted for, not to make this pass. */
+        /* 54 -> 55 on 2026-12-17, GAP-1143's payout guard: `ownPendingPayoutRequest()`'s read of
+           `transaction_orders`, which decides whether the row the vendored handler would delete is
+           still a PENDING request. The file is already classified 'comparison' above, and the
+           statement carries `->where('store_id', (int) $customer->store_id)` on its own line, so it
+           earns that category rather than taking a STORE_LESS_BY_DESIGN exemption -- which is why
+           neither `$unclassified` nor `$missingPredicate` moved when the count did. THE SLICE
+           ORIGINALLY ADDED TWO SITES HERE AND THE SECOND ONE IS GONE RATHER THAN COUNTED: a
+           `DB::table('stores')->where('id', $customer->store_id)->value('id')` that re-fetched a
+           value the principal already carries, which `priceQuote()`'s own comment in that file had
+           already measured as costing four assertions across three files. Removing it also closed a
+           fail-open -- `->value('id')` answered NULL for a missing store row and
+           `where('store_id', null)` matches nothing, so the status check was skipped entirely. The
+           count is raised because the remaining site is real and accounted for, not to make this
+           pass. */
+        $this->assertCount(55, $sites, "The owned-path raw query inventory changed:\n  "
             . implode("\n  ", array_keys($sites)));
 
         // Why `$relatedColumn` counts as a tenant predicate: every DERIVED_OWNERSHIP entry

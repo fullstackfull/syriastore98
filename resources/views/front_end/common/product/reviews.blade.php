@@ -49,6 +49,63 @@
         @endif
     </div>
 
+    {{-- CUST-005 — THE NO-SCRIPT REVIEW FORM. Measured: the review LIST already rendered
+         server-side, but the only writer sits behind `custom.auth` at `{slug}/add-review`, so a
+         shopper with scripting off could read reviews and never add one. A signed-in shopper is
+         offered a real form; a signed-out one gets a LINK to this store's own customer login,
+         because `add_review()` refuses a request with no shopper and a control that looks live and
+         answers 401 is worse than a way in — the same decision `favourite-toggle` records.
+
+         The form posts to `product.review.submit`, which forwards to the one review writer. Only
+         Blade's escaping echo appears here (see this file's header): the shopper's own title and
+         prose never reach a raw sink. `category_id` and `status` are the two fields the writer
+         accepts but DERIVES/FORCES — sent so its validator passes, not trusted. No physical-
+         direction or unmapped colour utility: the link reuses the mapped gray set, the inputs use
+         the theme's own `form-*` classes, and spacing is symmetric so RTL needs nothing of its own. --}}
+    @php $ssReviewShopper = auth('customers')->user(); @endphp
+    <div class="mb-6" data-ss-section="review-submit">
+        @if ($ssReviewShopper === null)
+            <a href="{{ route('customer.login', $slug) }}"
+               class="inline-flex items-center gap-2 border border-gray-200 bg-white text-gray-700 rounded-md px-3 py-2 text-sm font-medium"
+               data-ss-review-signin="{{ $product->id }}">
+                {{ __('Sign in to review :name', ['name' => $product->name]) }}
+            </a>
+        @else
+            <form method="POST" action="{{ route('product.review.submit', $slug) }}" class="space-y-4">
+                @csrf
+                <input type="hidden" name="product_id" value="{{ $product->id }}">
+                <input type="hidden" name="category_id" value="{{ $product->category_id }}">
+                <input type="hidden" name="status" value="1">
+
+                <h5 class="font-semibold">{{ __('Write a review') }}</h5>
+
+                <div>
+                    <label class="block mb-2 font-medium text-sm" for="ss-review-rating-{{ $product->id }}">{{ __('Your rating') }}</label>
+                    <select class="form-select" id="ss-review-rating-{{ $product->id }}" name="rating_no" required>
+                        <option value="">{{ __('Select a rating') }}</option>
+                        @for ($ssStar = 5; $ssStar >= 1; $ssStar--)
+                            <option value="{{ $ssStar }}">{{ $ssStar }} / 5</option>
+                        @endfor
+                    </select>
+                </div>
+
+                <div>
+                    <label class="block mb-2 font-medium text-sm" for="ss-review-title-{{ $product->id }}">{{ __('Review title') }}</label>
+                    <input class="form-input" type="text" id="ss-review-title-{{ $product->id }}" name="title" maxlength="255" required>
+                </div>
+
+                <div>
+                    <label class="block mb-2 font-medium text-sm" for="ss-review-body-{{ $product->id }}">{{ __('Your review') }}</label>
+                    <textarea class="form-input" id="ss-review-body-{{ $product->id }}" name="description" rows="3" required></textarea>
+                </div>
+
+                <button type="submit" class="btn-primary" data-ss-review-submit="{{ $product->id }}">
+                    {{ __('Submit review') }}
+                </button>
+            </form>
+        @endif
+    </div>
+
     @forelse ($reviews as $review)
         <article class="storefront-review border-b last:border-b-0 py-4"
                  data-review-id="{{ $review['id'] }}">

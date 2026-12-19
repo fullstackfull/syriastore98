@@ -59,9 +59,19 @@ final class OperatorStoreSelection
 
         /*
          * OPERATOR FIRST, and `UserPolicy::isOperator()` rather than a fresh comparison: it rtrims
-         * trailing SPACE only, matching MySQL's PAD SPACE collation, so `' Super Admin '` is the
-         * operator here exactly as it is everywhere else. A re-spelled check is how the operator
-         * limb drifts out of agreement with the helper it is guarding.
+         * trailing SPACE only, matching MySQL's PAD SPACE collation, so `'Super Admin '` is the
+         * operator here exactly as it is everywhere else -- and `' Super Admin '` is NOT, because a
+         * LEADING space is not stripped, nor is a tab.
+         *
+         * THIS EXAMPLE CARRIED THE LEADING SPACE UNTIL 2026-12-16 AND SO CONTRADICTED ITS OWN FIRST
+         * CLAUSE, which says `rtrim`. Measured against the booted container: `'super admin'`,
+         * `'Super Admin'`, `'SUPER ADMIN'` and `'super admin '` are all TRUE; `' Super Admin '` and
+         * `"super admin	"` are both FALSE. `isOperator()`'s own comment had it right the whole
+         * time. The error direction was the safe one -- the code is NARROWER than the prose claimed,
+         * so nobody gained operator status from it -- which is exactly why nothing caught it.
+         *
+         * A re-spelled check, or a re-stated claim, is how the operator limb drifts out of
+         * agreement with the helper it is guarding.
          */
         return $caller !== null
             && UserPolicy::isOperator($caller)

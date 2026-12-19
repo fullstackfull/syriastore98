@@ -41,43 +41,45 @@
 @endphp
 
 <div class="ss-card mt-3">
-    <h2 class="h5 mb-1">{{ $heading }}</h2>
+    <div class="ss-card__body">
+        <h2 class="h5 mb-1">{{ $heading }}</h2>
 
-    <p class="ss-muted mb-3">
-        {{ __('Period') }}: {{ $period }}
-    </p>
+        <p class="ss-muted mb-3">
+            {{ __('Period') }}: {{ $period }}
+        </p>
 
-    @if ($rows === [])
-        <p>{{ __('Not available') }}</p>
-    @else
-        <div class="table-responsive ss-table-wrap">
-            <table class="table ss-table ss-table--stack">
-                <caption class="ss-visually-hidden">
-                    {{ $heading }} — {{ $period }}
-                </caption>
-                <thead>
-                    <tr>
-                        <th scope="col">{{ $column }}</th>
-                        @if ($detail !== null)
-                            <th scope="col">{{ $detail }}</th>
-                        @endif
-                        <th scope="col">{{ $measure }}</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach ($rows as $row)
+        @if ($rows === [])
+            <p>{{ __('Not available') }}</p>
+        @else
+            <div class="table-responsive ss-table-wrap">
+                <table class="table ss-table ss-table--stack">
+                    <caption class="ss-visually-hidden">
+                        {{ $heading }} — {{ $period }}
+                    </caption>
+                    <thead>
                         <tr>
-                            <th scope="row">{{ $row['label'] ?? '' }}</th>
+                            <th scope="col">{{ $column }}</th>
                             @if ($detail !== null)
-                                <td>{{ $row['detail'] ?? '' }}</td>
+                                <th scope="col">{{ $detail }}</th>
                             @endif
-                            <td>{{ $row['count'] ?? '' }}</td>
+                            <th scope="col">{{ $measure }}</th>
                         </tr>
-                    @endforeach
-                </tbody>
-            </table>
-        </div>
-    @endif
+                    </thead>
+                    <tbody>
+                        @foreach ($rows as $row)
+                            <tr>
+                                <th scope="row">{{ $row['label'] ?? '' }}</th>
+                                @if ($detail !== null)
+                                    <td>{{ $row['detail'] ?? '' }}</td>
+                                @endif
+                                <td>{{ $row['count'] ?? '' }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        @endif
 
-    <p class="ss-stat__hint">{{ $hint }}</p>
+        <p class="ss-stat__hint">{{ $hint }}</p>
+    </div>
 </div>

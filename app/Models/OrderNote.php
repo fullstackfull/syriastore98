@@ -36,29 +36,6 @@ class OrderNote extends Model
     ];
 
     /**
-     * P2-04-6 -- THE NAME OF WHOEVER WROTE THIS NOTE, as it may be shown to `$viewer`, or NULL.
-     *
-     * NULL IS THE COMMON ANSWER AND IT IS NOT AN ERROR. A note has no author when it predates
-     * the `created_by` column, when it is a SYSTEM note (`order_note_data()` composes the text
-     * from event data at 30+ call sites, most of them payment-gateway callbacks with no
-     * authenticated user), or when the recorded user can no longer be named -- either because
-     * the row is gone (no foreign key was added, deliberately: a CASCADE would delete a
-     * merchant's commercial records to tidy up a user row) or because they are outside the
-     * viewer's tenant.
-     *
-     * THE TENANT PREDICATE IS HERE RATHER THAN ARGUED ABOUT. `order_notes.store_id` already
-     * scopes the note and the detail page is already behind `OrderDocumentAccessGuard`, so a
-     * foreign author should be impossible -- but "should be impossible" is how a name gets
-     * printed across a tenant boundary when a caller changes. `User::creatorId()` is the
-     * tenant: it returns the user's own id for `admin`/`super admin` and `created_by` for
-     * staff, so an owner and all their employees share one value. The operator passes, because
-     * the operator legitimately reads every store.
-     *
-     * A note written BY the operator through the cross-store escape hatch therefore shows no
-     * author to the merchant. That is deliberate on both counts: platform staff identity is not
-     * a merchant's business, and showing nothing is never false.
-     */
-    /**
      * D-25 STEP 3 — THE TIMELINE TONE THIS NOTE RENDERS IN, or NULL if the page shows it at all.
      *
      * `order/view.blade.php` carried FIVE near-identical branches, one per tone, which this
@@ -135,6 +112,76 @@ class OrderNote extends Model
         return '';
     }
 
+    /**
+     * P2-04-6 -- THE NAME OF WHOEVER WROTE THIS NOTE, as it may be shown to `$viewer`, or NULL.
+     *
+     * THIS BLOCK SAT ABOVE `timelineTone()` UNTIL 2026-12-16 and documented `authorNameFor()`, two
+     * methods further down: `timelineTone()` was inserted between them with its own docblock, which
+     * left this one orphaned above the wrong method and reading as that method's contract. Found by
+     * the independent tenancy review of the C-03 fix. Moved rather than deleted, because the NULL
+     * paragraph below is the only place the common answer is explained -- and a reader who found
+     * the orphan first learned the SUPERSEDED tenant rule from it, which is the stale-citation class
+     * CLAUDE.md section 3 records, arriving as a misplaced block rather than a wrong line number.
+     *
+     * NULL IS THE COMMON ANSWER AND IT IS NOT AN ERROR. A note has no author when it predates
+     * the `created_by` column, when it is a SYSTEM note (`order_note_data()` composes the text
+     * from event data at 30+ call sites, most of them payment-gateway callbacks with no
+     * authenticated user), or when the recorded user can no longer be named -- either because
+     * the row is gone (no foreign key was added, deliberately: a CASCADE would delete a
+     * merchant's commercial records to tidy up a user row) or because they are outside the
+     * viewer's tenant.
+     *
+     * THE TENANT PREDICATE IS HERE RATHER THAN ARGUED ABOUT. `order_notes.store_id` already
+     * scopes the note and the detail page is already behind `OrderDocumentAccessGuard`, so a
+     * foreign author should be impossible -- but "should be impossible" is how a name gets
+     * printed across a tenant boundary when a caller changes. The tenant is
+     * `UserPolicy::merchantTenantRoot()` -- NOT `User::creatorId()`, which is what this paragraph
+     * said until P1-SEC-64b C-03 and is the defect that entry records: `creatorId()` returns
+     * `created_by` for any row whose type is not `admin`/`super admin`, and every merchant's
+     * `created_by` is the platform operator, so a self-demoted merchant's root BECAME the
+     * operator's and the equality held across the boundary. `merchantTenantRoot()` answers
+     * `creatorId()` only when that id names a type-`admin` row. An owner and all their employees
+     * still share one value. The operator passes through its own limb, because the operator
+     * legitimately reads every store.
+     *
+     * A note written BY the operator through the cross-store escape hatch therefore shows no
+     * author to the merchant. That is deliberate on both counts: platform staff identity is not
+     * a merchant's business, and showing nothing is never false.
+     */
+
+    /**
+     * The author's display name, or null when this viewer may not be told it.
+     *
+     * P1-SEC-64b C-03 — THE TENANT COMPARISON WAS `creatorId()` ON BOTH SIDES, AND A SELF-DEMOTION
+     * MAKES THOSE TWO ANSWERS AGREE ACROSS THE TENANT BOUNDARY.
+     *
+     * `User::creatorId()` returns `created_by` for any row whose `type` is not `admin`/`super
+     * admin`. Every merchant carries `created_by` = the platform operator, and the product lets a
+     * merchant change their own `type` to a role name they created (CLAUDE.md §1 records that as a
+     * supported action whose prohibition the owner has reserved). So a demoted merchant's root
+     * becomes the operator's id — while the OPERATOR's own `creatorId()` is their own id, because
+     * their type IS `super admin`. The equality therefore held, and the viewer was shown the name
+     * of whoever at the platform wrote the note. Reachable rather than theoretical:
+     * `StoreController::changeStore()` lets a `super admin` switch into any store on the platform,
+     * and a note written during such a support visit carries the operator's id in a merchant's
+     * store. MEASURED before this fix by `OrderNoteAuthorTest::
+     * test_a_demoted_merchant_is_not_shown_the_operators_name`.
+     *
+     * `UserPolicy::merchantTenantRoot()` is the shared predicate — `creatorId()` only when that id
+     * names a type-`admin` row, and null otherwise — so a demoted row has no tenant to match with,
+     * which is the point. Ten-plus shipped sinks answer this question the same way.
+     *
+     * TWO LIMBS BEFORE IT, EACH FOR A PRINCIPAL THE NARROWING WOULD OTHERWISE HAVE COST:
+     *
+     *   the operator   short-circuits, as before: platform support reads every tenant's notes.
+     *   the viewer     always sees their OWN name. `merchantTenantRoot()` is null for a demoted
+     *                  row, so without this limb a demoted merchant would stop being named on
+     *                  their own note — a visible regression with no security value, since nobody
+     *                  learns anything from being told who they are. Pinned by
+     *                  `test_the_control_a_demoted_merchant_still_sees_their_own_name`.
+     *
+     * This method reads a name and returns a name. It touches no money and no order field.
+     */
     public function authorNameFor(?User $viewer): ?string
     {
         if ($this->created_by === null || $viewer === null) {
@@ -148,8 +195,16 @@ class OrderNote extends Model
         }
 
         if (! \App\Policies\UserPolicy::isOperator($viewer)
-            && (int) $author->creatorId() !== (int) $viewer->creatorId()) {
-            return null;
+            && (int) $author->getKey() !== (int) $viewer->getKey()) {
+            $viewerRoot = \App\Policies\UserPolicy::merchantTenantRoot($viewer);
+            $authorRoot = \App\Policies\UserPolicy::merchantTenantRoot($author);
+
+            // A null root on EITHER side is a refusal, not a match: two principals with no merchant
+            // tenant are not thereby in the same one. `null === null` would have been the whole
+            // defect again in a new spelling.
+            if ($viewerRoot === null || $authorRoot === null || (int) $viewerRoot !== (int) $authorRoot) {
+                return null;
+            }
         }
 
         $name = trim((string) $author->name);

@@ -2,7 +2,40 @@ tailwind.config = {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['Roboto', 'sans-serif'],
+        /*
+         * P03 ARABIC TYPEFACE. The owner's typography decision of 2026-11-04
+         * (`docs/design-system/TYPOGRAPHY-DECISION.md`) self-hosts IBM Plex Sans Arabic and names
+         * the storefront as the one row of its own delivery table still outstanding
+         * ("`front_end/layouts/app` | Google Fonts (Poppins) | 03 (storefront). Out of this
+         * phase."). This is that row, for this theme.
+         *
+         * THIS LIST IS THE ONE THAT PAINTS. Tailwind's runtime JIT writes `font-family` from here
+         * into the page after every stylesheet, which is the same two-sources-of-truth hazard
+         * CLAUDE.md records for the brand colour -- so the Arabic face has to be added HERE and
+         * adding it to a stylesheet instead would change nothing.
+         *
+         * `Roboto` IS KEPT FIRST AND IT IS NOT LOADED BY ANYTHING. Measured: no `@font-face`, no
+         * link and no local copy on the measuring container, so this theme's Latin rendered in
+         * whatever the device calls `sans-serif` -- 9,477 glyphs of Liberation Sans over 8 pages.
+         * It stays first because an Android device does have Roboto and this must not take it
+         * away; what follows it is the first DECLARED, self-hosted face in the chain, so a device
+         * without Roboto now gets a typeface the product chose instead of one it did not.
+         *
+         * THE ARABIC TAIL MIRRORS `--ss-font-sans` IN `store-syria-ds.css` ON PURPOSE. That sheet
+         * is already linked by every storefront layout, so its eight `@font-face` rules are
+         * ALREADY ON THIS PAGE and this adds no request; `unicode-range` means an English session
+         * still downloads only the Latin subsets. The families after it are the same real chain
+         * the design system keeps for a failed woff2.
+         */
+        sans: [
+          'Roboto',
+          'IBM Plex Sans Arabic',
+          'Noto Sans Arabic',
+          'Cairo',
+          'Segoe UI',
+          'DejaVu Sans',
+          'sans-serif',
+        ],
       },
       colors: {
         orange: {

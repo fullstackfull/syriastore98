@@ -26,7 +26,7 @@ const { execFileSync } = require('child_process');
 const { chromium } = require('playwright');
 
 const BASE = process.argv[2] || 'http://127.0.0.1:8899';
-const REPO = '/home/user/syriastore98';
+const REPO = require('path').resolve(__dirname, '../../../..');
 const PRODUCT = 1;
 
 let cases = 0; const failures = [];

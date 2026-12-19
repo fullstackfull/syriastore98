@@ -38,7 +38,7 @@ const fs = require('fs');
  * exit 2 even though axe is present on the box. Set `SS_AXE_PATH` to the `axe.min.js` you have.
  */
 const AXE_PATH = process.env.SS_AXE_PATH
-    || '/home/user/syriastore98/node_modules/axe-core/axe.min.js';
+    || require('path').resolve(__dirname, '../../../../node_modules/axe-core/axe.min.js');
 /*
  * THE PORT IS AN ENV KNOB AND THAT IS NOT A STYLE PREFERENCE. This was a hard-coded 8899 and
  * parallel worktrees share a host: a lane measured 8899 and got ANOTHER worktree's dev server, so

@@ -7,14 +7,22 @@ python3 docs/architecture/tools/build-graph.py .        # -> ../graphify-out/gra
 python3 docs/architecture/tools/generate-viewer.py .    # -> ../graphify-out/graph.html
 ```
 
-Then update `../graphify-out/GRAPH_REPORT.md` — in particular its **source commit**, which is the
-one thing that makes the artifact trustworthy. A report whose SHA does not match the tree it
-describes is worse than no report.
+`build-graph.py` also rewrites the **measured sections** of `../graphify-out/GRAPH_REPORT.md`
+— its source commit, the counts, the tenancy facts and the highest-degree table — in place,
+between `<!-- GENERATED:... -->` markers. Every other line of that report is hand-written
+analysis and is left untouched, so do not generate the whole file.
+
+**This used to say "then update GRAPH_REPORT.md by hand, in particular its source commit".**
+A faithful re-run therefore left the report describing the PREVIOUS tree — a commit, a date
+and twenty-one category counts that no longer matched the data beside them — with no error
+and nothing in the suite asserting any of it (GAP-1437). A report whose SHA does not match
+the tree it describes is worse than no report, which is exactly why the step cannot be a
+manual one.
 
 | file | role |
 |---|---|
 | `strip-comments.php` | mirrors first-party PHP through `token_get_all()`, dropping comments and preserving line numbers |
-| `build-graph.py` | parses the stripped source into nodes/edges + `meta`; deterministic layout |
+| `build-graph.py` | parses the stripped source into nodes/edges + `meta`; deterministic layout; splices the report's measured sections |
 | `generate-viewer.py` | renders `graph.json` into a self-contained offline `graph.html` |
 
 ## Requirements

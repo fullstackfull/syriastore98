@@ -107,6 +107,15 @@
                     success: function(data) {
                         $('#loader').fadeOut();
                         $('.chart_data').html(data.html);
+                        /* The ApexCharts call that consumed this series was removed on 2026-12-17:
+                           it initialised on document.querySelector(".traffic-chart"), which no view
+                           under resources/views/reports renders, so it threw an uncaught
+                           "Element not found" on every load. The series build and its escaping are
+                           KEPT ON PURPOSE, not overlooked. ApexCharts writes a series name into the
+                           legend and the tooltip with innerHTML, so if a picture is ever restored
+                           here the escaping must already be in place; removing it to tidy away dead
+                           data would delete a live control for a sink that can return.
+                           ReportChartsEscapeSeriesNamesTest pins the escaped form in both files. */
                         var seriesData = [];
 
                         data.NetSaleTotal.forEach(function(brand) {
@@ -119,44 +128,14 @@
                             seriesData.push(series);
                         });
 
-                        (function() {
-                            var options = {
-                                series: seriesData,
-                                chart: {
-                                    height: 350,
-                                    type: 'line',
-                                    toolbar: {
-                                        show: false
-                                    },
-                                },
-                                stroke: {
-                                    width: [0, 4]
-                                },
-                                colors: ['#F4B41ABF', 'var(--theme-color)','#D80027','#002333'],
-
-                                xaxis: {
-                                    categories: data.monthList,
-                                },
-                                yaxis: {
-                                    labels: {
-                                        formatter: function (value) {
-                                            return value.toFixed(2); // Format y-axis labels to two decimal places
-                                        }
-                                    }
-                                },
-                                tooltip: {
-                                    y: {
-                                        formatter: function (value) {
-                                            return value.toFixed(2); // Format tooltip values to two decimal places
-                                        }
-                                    }
-                                }
-                            };
-
-                            var chart = new ApexCharts(document.querySelector(".traffic-chart"),
-                                options);
-                            chart.render();
-                        })();
+                        /* The chart that used to be initialised here was removed on 2026-12-17.
+                           It called ApexCharts on document.querySelector(".traffic-chart"), and no view
+                           under resources/views/reports renders an element with that class -- so the
+                           selector resolved to null and ApexCharts threw an uncaught "Element not found"
+                           on every load of this page, in every language and theme. Measured against the
+                           running application: HTTP 200, a correct server-rendered body, one uncaught
+                           exception. The accessible table this page actually shows is rendered by the
+                           server into .chart_data by the line above, which is unaffected. */
                     },
                     error: function(error) {
                         $('#loader').fadeOut();

@@ -1333,7 +1333,20 @@ final class MerchantAnalyticsFigures
         } elseif ($baseline === 0) {
             $note = __('There is no figure for the earlier period to compare against, so no percentage is shown.');
         } else {
-            $percent = self::ltr(number_format(abs($difference) / $baseline * 100, 1) . '%');
+            /*
+             * `abs($baseline)`, NOT `$baseline` -- `GAP-963`, 2026-12-16, and the reason is that
+             * this method hands the SIGN to `direction` and the MAGNITUDE to `percent`. Dividing by
+             * a signed baseline let the magnitude come out negative, so `comparison(50, -100)`
+             * answered `direction => 'up'` with `percent => '-150.0%'` and a tile would have
+             * rendered "up -150.0%". `MetricMovement::trend()`, which computes the same change for
+             * `D2`, has always divided by `abs($previous)`, and
+             * `Tests\Unit\Metrics\TrendPercentageHasOneAuthorityTest` now fails if the two ever
+             * disagree again. UNREACHABLE TODAY AND FIXED ANYWAY: both callers pass SQL counts, so
+             * `abs($baseline) === $baseline` on every input the product can produce -- which is
+             * also why this moved no rendered figure, proved over the whole non-negative grid by
+             * that test rather than asserted here.
+             */
+            $percent = self::ltr(number_format(abs($difference) / abs($baseline) * 100, 1) . '%');
         }
 
         return [

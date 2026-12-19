@@ -259,15 +259,45 @@ class SalesStatsPassesItsCollectionFigureTest extends TestCase
         );
     }
 
-    public function test_an_unparseable_date_mirrors_the_handlers_own_degenerate_window(): void
+    /**
+     * GAP-1431 CORRECTED THE SOURCE, SO THE MIRROR FOLLOWED -- AND THE CASE IS KEPT RATHER THAN
+     * DELETED BECAUSE THE DIRECTION OF THE CHANGE IS THE EVIDENCE.
+     *
+     * This case previously asserted `['1970-01-01', '1970-01-01']`, deliberately, with the reason
+     * written beside it: `strtotime('')` is `false` and `date('Y-m-d', false)` is the epoch, so the
+     * handler queried a single day in 1970 while its label said "Today", and this tile MIRRORED that
+     * window so the ledger figure would refuse it with a stated reason where the six demand tiles
+     * beside it printed silent zeros. Mirroring a defect was the right call while the defect stood:
+     * a tile that silently disagreed with the chart beside it would have been a second defect.
+     *
+     * GAP-1431 then fixed the handlers -- all six arms, both label helpers and this window helper go
+     * through `CalendarPeriod::pickedDays()`, which degrades an unusable `Date` to TODAY -- so the
+     * mirror's subject moved and the mirror moved with it. The tile and the chart still agree, which
+     * is what this case has always been for; they now agree on the day the card is labelled with.
+     *
+     * The backwards-range case above is NOT affected and must stay `null`: a window whose `from` is
+     * after its `to` is a window the caller really did ask for and the six tiles really cannot
+     * answer, so omitting the tile is still right. Only the DEGENERATE window was a defect.
+     */
+    public function test_an_unusable_date_now_mirrors_the_handlers_corrected_today_window(): void
     {
-        /* `strtotime('')` is false and `date('Y-m-d', false)` is 1970-01-01, so the handler queries a
-           single day in 1970 while its label says "Today". Mirrored on purpose: the ledger figure then
-           refuses that window with a stated reason, where the six demand tiles print silent zeros. */
         $this->assertSame(
-            ['1970-01-01', '1970-01-01'],
+            [now()->toDateString(), now()->toDateString()],
             $this->bounds($this->window(Request::create('/', 'GET', ['Date' => '']))),
+            'an empty `Date` must now mirror the handler\'s corrected window -- TODAY, the day the '
+            .'card beside it is labelled with -- not the 1 January 1970 this case used to pin.'
         );
+
+        /* The same for the other two unusable shapes, which the old mirror never covered: a value
+           that is not a string at all, and one that is a string but names no date. All three must
+           land on the same day, because `pickedDays()` has one fallback and not three. */
+        foreach ([['Date' => ['x']], ['Date' => 'not a date'], []] as $query) {
+            $this->assertSame(
+                [now()->toDateString(), now()->toDateString()],
+                $this->bounds($this->window(Request::create('/', 'GET', $query))),
+                'unusable `Date` shape '.json_encode($query).' did not land on today'
+            );
+        }
     }
 
     public function test_the_partial_guards_the_tile_rather_than_assuming_the_variable(): void

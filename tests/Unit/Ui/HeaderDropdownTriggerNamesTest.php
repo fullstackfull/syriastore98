@@ -395,8 +395,10 @@ class HeaderDropdownTriggerNamesTest extends TestCase
 
         foreach (['Your account', 'Select store'] as $key) {
             // en AND ar, both. ar-only raises TranslationFileIntegrityTest's orphan count past
-            // its measured ceiling of 31; en-only fails ArabicUiCoverageTest, whose SURFACES
-            // include resources/views/partision/*.blade.php.
+            // its ceiling of ZERO; en-only fails ArabicUiCoverageTest, whose SURFACES include
+            // resources/views/partision/*.blade.php. This comment said "measured ceiling of 31"
+            // until 2026-12-16, against an authority that has read 0 since 2026-11-26 and a
+            // measured ar-only count of 0 -- so it named a gate 31 keys wider than the real one.
             $this->assertArrayHasKey($key, $en, "resources/lang/en.json is missing \"{$key}\"");
             $this->assertArrayHasKey($key, $ar, "resources/lang/ar.json is missing \"{$key}\"");
             $this->assertNotSame('', trim((string) $ar[$key]));
@@ -406,8 +408,8 @@ class HeaderDropdownTriggerNamesTest extends TestCase
         }
 
         $orphans = array_diff(array_keys($ar), array_keys($en));
-        $this->assertLessThanOrEqual(31, count($orphans),
-            'adding these keys raised ar.json\'s orphan count past the ceiling '
+        $this->assertLessThanOrEqual(0, count($orphans),
+            'adding these keys raised ar.json\'s orphan count past the ceiling of 0 that '
             . 'TranslationFileIntegrityTest pins — they went into ar.json without en.json');
     }
 

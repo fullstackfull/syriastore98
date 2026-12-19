@@ -1,7 +1,7 @@
 const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
 const path=require('path');
-const REPO='/home/user/syriastore98';
+const REPO = require('path').resolve(__dirname, '../../../..');
 const STATE=path.join(REPO,'docs/development/phase-2/tools/set-admin-preview-state.php');
 function lum([r,g,b]){const c=v=>{const s=v/255;return s<=0.03928?s/12.92:Math.pow((s+0.055)/1.055,2.4)};return .2126*c(r)+.7152*c(g)+.0722*c(b)}
 function ratio(a,b){const l1=lum(a),l2=lum(b),hi=Math.max(l1,l2),lo=Math.min(l1,l2);return (hi+.05)/(lo+.05)}

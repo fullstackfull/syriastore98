@@ -65,9 +65,13 @@ trait StripsSourceComments
          */
         $stripped = (string) preg_replace('/\{\{--.*?--\}\}/s', '', $raw);
 
-        $stripped = $this->isTokenizablePhp($relativePath)
-            ? $this->phpCodeOnly($stripped)
-            : $this->commentsStrippedByPattern($stripped);
+        if ($this->isTokenizablePhp($relativePath)) {
+            $stripped = $this->phpCodeOnly($stripped);
+        } elseif ($this->isHashCommented($relativePath)) {
+            $stripped = $this->hashCommentsStripped($stripped);
+        } else {
+            $stripped = $this->commentsStrippedByPattern($stripped);
+        }
 
         /*
          * A stripper that eats the whole file turns every `assertDoesNotContain` into a free
@@ -140,6 +144,43 @@ trait StripsSourceComments
         }
 
         return $code;
+    }
+
+    /**
+     * Is this a file whose comments start with a hash?
+     *
+     * ADDED 2026-12-17, AND ONLY FOR `.sh` AND `.py`. Before this, a shell or Python file handed to
+     * this trait went down the slash-star path, which recognises NOTHING those languages use -- so
+     * every `#` comment was returned as live code. That is the direction that bites a census: a
+     * paragraph of prose ABOUT the thing being measured reads as an instance of it, which is the
+     * same hazard CLAUDE.md records for Blade and for a JavaScript line comment inside `<script>`,
+     * arriving in a third syntax. Measured at the time of adding: no existing caller passes either
+     * extension, so this is a pure addition and changes no existing reading.
+     *
+     * `.cjs`/`.js` deliberately stay on the pattern path: a hash is not a comment there, and `#` is
+     * legal in a private class field.
+     */
+    private function isHashCommented(string $relativePath): bool
+    {
+        return str_ends_with($relativePath, '.sh') || str_ends_with($relativePath, '.py');
+    }
+
+    /**
+     * A hash-commented file's code.
+     *
+     * A HASH IS ONLY A COMMENT OUTSIDE A STRING, and this path does not tokenize, so it removes a
+     * hash comment only where one can be told apart from a hash INSIDE a quoted value: from the
+     * start of a line, after optional whitespace. A trailing `# ...` on a code line is left alone,
+     * which keeps a URL fragment (`'...#anchor'`) and a shell parameter expansion (`${#x}`) intact
+     * at the cost of leaving some real comments in. For a census that is the safe direction -- an
+     * un-stripped comment can only ever cause a FLAGGED line a human then reads, never a missed one.
+     *
+     * Newlines are preserved for the same reason `phpCodeOnly()` preserves them: a reader sent to
+     * the wrong line number is the second-order version of the defect this trait exists to prevent.
+     */
+    private function hashCommentsStripped(string $source): string
+    {
+        return (string) preg_replace('/^[ \t]*#.*$/m', '', $source);
     }
 
     /**

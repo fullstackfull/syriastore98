@@ -49,12 +49,27 @@ use App\Models\Setting;
  *   a screen merchants use. `CLAUDE.md` §2 reserves a material change to a rendered figure to the
  *   owner, and this slice is not entitled to take it.
  *
+ *   **AND IT IS NOW CHECKED, WHICH IS WHAT THE ROW ACTUALLY ASKED FOR (2026-12-16).**
+ *   `Tests\Unit\Metrics\TrendPercentageHasOneAuthorityTest` drives both computations over a grid
+ *   of currents and baselines and fails if their magnitudes, their directions or the set of inputs
+ *   each one refuses disagree. **The paragraph above used to say "neither is wrong today ... both
+ *   divide by the baseline's magnitude", and the second half was measurably false:**
+ *   `comparison()` divided by the SIGNED baseline, so with a negative one it answered
+ *   `direction => 'up'` beside `percent => '-150.0%'` while this method answered `+150.0`. Neither
+ *   caller of `comparison()` can pass a negative baseline -- both pass SQL counts -- so it was a
+ *   drift hazard and not a live defect exactly as the row said, but it was already a DISAGREEMENT
+ *   and the row's stated reason for believing otherwise was wrong. `comparison()` now divides by
+ *   `abs($baseline)`, which is an identity on every reachable input and moved no rendered figure.
+ *
  *   **SO THE DIVISION OF LABOUR IS STATED INSTEAD, AND IT IS NARROW:** the merchant SCREEN's trend
  *   is `comparison()` and must stay so — nothing in this slice makes a screen read `trend()`. This
  *   method exists for a caller that needs the honest-state vocabulary rather than display strings:
  *   an alert, a scheduled report, anything that has to distinguish *"no earlier period"* from
  *   *"no change"*, which a formatted percentage cannot. Until `GAP-963` is answered, **a second
- *   surface printing a trend should read `comparison()` and not this.**
+ *   surface printing a trend should read `comparison()` and not this** -- the UNIFICATION is still
+ *   owner-reserved, because having `comparison()` delegate here changes the path a rendered figure
+ *   travels on a screen merchants use. What has changed is that the two can no longer drift apart
+ *   in silence.
  *
  *   **WHETHER A TREND MATTERS IS A POLICY, SO IT IS A SEPARATE READING.** A fall of three per cent
  *   is a fact; calling it a *drop* is a judgement, and `MetricThreshold`'s docblock already records

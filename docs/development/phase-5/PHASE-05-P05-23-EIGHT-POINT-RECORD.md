@@ -190,6 +190,7 @@ the cell asks whether there is something to run, not for a bibliography.
   - `tests/Support/bin/mutate-ana007e-caveat-reach-and-refund-currency.py` (mapped by `refund`)
   - `tests/Support/bin/mutate-audit-reader-store-scope.py` (mapped by `refund`)
   - `tests/Support/bin/mutate-cust005-verified-purchase-withdrawal.py` (mapped by `refund`)
+  - `tests/Support/bin/mutate-gap1112-gap1009-per-store-refund-setting.py` (mapped by `refund`)
   - `tests/Support/bin/mutate-gap289-panel-switch-authority.py` (mapped by `refund`)
   - `tests/Support/bin/mutate-gap964-exchange-difference-loyalty.py` (mapped by `refund`)
   - `tests/Support/bin/mutate-gap965-merchant-customer-loyalty.py` (mapped by `refund`)

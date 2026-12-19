@@ -44,6 +44,26 @@ use Tests\TestCase;
  * uncovered, which is a different and weaker statement, and it is written down here rather than
  * left to be rediscovered.
  *
+ * -------------------------------------------------------------------------------------------------
+ * 2026-12-16 -- `P01-C1` LIMB 1: THE PARTITION MOVED 3/12 TO 7/8, AND THE PREMISE OF THE PARAGRAPH
+ * ABOVE ("money paths this environment cannot drive end to end") WAS FALSE FOR FOUR OF THEM.
+ * -------------------------------------------------------------------------------------------------
+ * `OrderRefundController` (both writers), `PosController`, `Models/Order` and
+ * `StoreCurrencyConversionService` are each driven end to end by a Feature test in this directory
+ * today -- `RefundRecomputationRepresentationTest` already drove the refund settlement before this
+ * change, and `PosTillSingleTaxApplicationTest` already drove the till -- so the reason given for
+ * leaving them out had been overtaken by the suite that grew around them. Each now calls
+ * `warnIfInconsistent()` at the statement that persists the total, and each has a test that reads the
+ * warn-only line back rather than asserting the call exists in source.
+ *
+ * THE SEVEN GATEWAY RETURNS ARE STILL OUT, for the reason this file always gave and `CLAUDE.md` §3
+ * restates as a property of the machine: driving one needs an input refused BEFORE its outbound call,
+ * and this container HAS egress -- a lane once really sent a fabricated bearer token to
+ * `api.paystack.co` acting on a document that said otherwise.
+ *
+ * AND THE EIGHTH ENTRY IS NOT A WRITER: see the note on `Api/DashboardController.php` in
+ * `DECLARED_UNCOVERED`. It stays declared because the CONSTRUCT still matches it.
+ *
  * THE SCAN STRIPS COMMENTS WITH PHP'S OWN TOKENIZER. A docblock mentioning `warnIfInconsistent` --
  * and several in this codebase do -- would otherwise make a file read as covered. That is this
  * project's recorded ratchet failure, committed twice before.
@@ -61,15 +81,28 @@ class OrderTotalReconcilerCoverageTest extends TestCase
         'Services/PaymentService.php',
         'Http/Controllers/PaymentController.php',
         'Http/Controllers/Api/ApiController.php',
+        // `P01-C1` limb 1, 2026-12-16 -- the four REACHABLE writers that were declared uncovered.
+        // Each now calls `warnIfInconsistent()` at the statement that persists the total, with the
+        // components THAT writer derived the total from, and each is driven by its own Feature test
+        // that reads the warn-only line back. All four are warn-only: promoting any of them to
+        // `assertConsistent()` would refuse a refund cancellation, a settled refund, a till sale, a
+        // product return or a store's currency conversion, which is `P1-ORD-02` criterion 1 and the
+        // owner's call. See `OrderTotalReconcilerSeamCoverageTest` and the four per-writer tests.
+        'Http/Controllers/OrderRefundController.php',
+        'Http/Controllers/PosController.php',
+        'Models/Order.php',
+        'Services/StoreCurrencyConversionService.php',
     ];
 
     /**
      * Files that persist an order total and do NOT reconcile it. Declared, not approved.
      *
      * The seven gateway controllers are the group the ledger records as undrivable here: a full
-     * checkout per provider needs that provider's sandbox. The rest are reachable but each
-     * carries its own base question, and the cutover for them is P1-ORD-02 criterion 1 (one seam),
-     * which stays open.
+     * checkout per provider needs that provider's sandbox. **The five "reachable but each carries its
+     * own base question" entries that used to follow them left on 2026-12-16 (`P01-C1` limb 1): four
+     * moved to `COVERED`, and the fifth -- `Api/DashboardController.php` -- stayed with a different
+     * reason, because it was measured not to be a writer at all.** The cutover from warn-only to
+     * refusal is still P1-ORD-02 criterion 1 and still open for every entry in `COVERED`.
      *
      * ─────────────────────────────────────────────────────────────────────────────────────────────
      *  `Models/Utility.php` LEFT THIS LIST ON 2026-12-02, AND A **REMOVAL** IS HOW A CENSUS BREAKS.
@@ -111,12 +144,36 @@ class OrderTotalReconcilerCoverageTest extends TestCase
         'Http/Controllers/NMIPayController.php',
         'Http/Controllers/PaiementProPaymentController.php',
         'Http/Controllers/PayUPaymentController.php',
-        // reachable, but each carries its own base question; the cutover is criterion 1
+        /*
+         * AND ONE THAT IS NOT A WRITER AT ALL -- MEASURED 2026-12-16, `P01-C1` limb 1.
+         * -----------------------------------------------------------------------------------------
+         *
+         * `Api/DashboardController.php` IS A FALSE POSITIVE OF THE CONSTRUCT, exactly as
+         * `Models/Utility.php` was before it left this list, and the previous reason on this line
+         * (*"reachable, but each carries its own base question"*) was wrong about it. It holds two
+         * `->final_price =` assignments and NEITHER persists anything:
+         *
+         *   `ProductList()`  writes it on a **Product**, inside `$Products->getCollection()
+         *                    ->transform(...)`, right after `setAppends(array_diff(..., ['final_price']))`
+         *                    so the formatted scalar is what serialises. Not an order at all.
+         *   `OrderList()`    writes it on an Order inside `$orders->getCollection()->transform(...)`,
+         *                    beside the same `number_format(..., 2, '.', '')` treatment of
+         *                    `product_price`, `delivery_price`, `coupon_price` and `tax_price`,
+         *                    immediately before `response()->json(...)`.
+         *
+         * MEASURED: neither method contains `save`, `update(` or `push` anywhere in its body, so both
+         * are response FORMATTING of rows read moments earlier. Forcing `warnIfInconsistent()` into
+         * either would compare a response payload against itself -- the meaningless comparison this
+         * limb was told to rule out rather than manufacture -- and in `ProductList()`'s case it would
+         * be reconciling a catalogue row as if it were an order.
+         *
+         * IT STAYS DECLARED RATHER THAN BEING DELETED, which is the opposite of what `Models/Utility.php`
+         * did, and the difference is the construct: `writers()` still MATCHES this file, so removing
+         * the entry would fail `test_every_order_total_writer_is_declared` as an undeclared writer.
+         * `Utility.php` could leave because its matching assignment was removed from the tree. The
+         * honest record is therefore "declared, and known not to persist an order total".
+         */
         'Http/Controllers/Api/DashboardController.php',
-        'Http/Controllers/OrderRefundController.php',
-        'Http/Controllers/PosController.php',
-        'Models/Order.php',
-        'Services/StoreCurrencyConversionService.php',
     ];
 
     /** Source with every comment and docblock removed, so prose cannot satisfy the scan. */

@@ -2,6 +2,7 @@
 
 namespace Tests\Unit\Reports;
 
+use Tests\Support\StripsSourceComments;
 use Tests\TestCase;
 
 /**
@@ -40,6 +41,8 @@ use Tests\TestCase;
  */
 class SalesSummaryLabelTruthTest extends TestCase
 {
+    use StripsSourceComments;
+
     /**
      * Every file that can state a claim about a sales-summary figure.
      *
@@ -186,34 +189,72 @@ class SalesSummaryLabelTruthTest extends TestCase
          *
          * These are the expressions as measured, not as intended.
          */
-        $source = $this->source('app/Http/Controllers/ReportController.php');
-
         /*
-         * COUNTED, NOT MERELY PRESENT, and the first draft of this test got that wrong.
-         * `assertStringContainsString` passes while ANY single occurrence survives -- and each
-         * expression appears EIGHT times, once per period branch. Somebody could change seven
-         * branches and leave one, and the test would have stayed green while seven of the five
-         * period buttons reported something different. Measured counts, asserted exactly.
+         * THE SUBJECT MOVED ON 2026-12-16 AND THIS TEST GOT STRONGER FOR IT, which is why it is
+         * re-pointed rather than loosened.
+         *
+         * It used to count EIGHT copies of each expression in `ReportController` -- once per period
+         * branch -- for a reason it stated itself: *"Somebody could change seven branches and leave
+         * one, and the test would have stayed green while seven of the five period buttons reported
+         * something different."* `P05-02`(1) then moved all thirty of those accumulations onto
+         * `App\Support\Reports\OrderChartMoneySeries`, so there is now ONE definition of each
+         * expression and a branch CANNOT differ from its siblings: the thing the eight-way count
+         * was watching for is no longer expressible.
+         *
+         * So the count is `1` and `0`, not a smaller number of the old shape, and the two
+         * directions are both asserted: the expression exists exactly once in its new home, and
+         * ZERO times in the controller. The second half is what stops a branch quietly growing its
+         * own copy again.
+         *
+         * WHETHER EVERY PERIOD BRANCH STILL REACHES THAT ONE DEFINITION is a count this test
+         * deliberately does not restate -- `Tests\Unit\Metrics\InlineMoneyAccumulationCensusTest`
+         * owns it, per arm and per handler, and a duplicated figure is only safe if something
+         * checks it.
+         *
+         * COMMENTS ARE STRIPPED BY PHP'S OWN TOKENIZER. `ReportController`'s `DATA-007` docblock
+         * quotes `$TotalgrossSale += (float) $order->final_price` while explaining where the
+         * arithmetic went, and CLAUDE.md records eight occasions on which prose about the measured
+         * thing satisfied or broke the census measuring it.
          */
+        $accumulator = $this->sourceWithoutComments(base_path('app/Support/Reports/OrderChartMoneySeries.php'));
+        $controller = $this->sourceWithoutComments(base_path('app/Http/Controllers/ReportController.php'));
+
         $this->assertSame(
-            8,
-            substr_count($source, '$TotalgrossSale += (float) $order->final_price;'),
-            'The gross accumulator appears a different number of times. It must remain '
-            . 'SUM(orders.final_price) in every period branch -- the only metric for which that '
-            . 'sum is legitimate (PHASE-05-METRIC-DEFINITIONS.md §1). A branch that differs from '
-            . 'its siblings is how the year view came to double its own aggregate once already.'
+            1,
+            substr_count($accumulator, '$gross = (float) $order->final_price;'),
+            'The gross accumulator is no longer defined exactly once in OrderChartMoneySeries. It '
+            . 'must remain SUM(orders.final_price) -- the only metric for which that sum is '
+            . 'legitimate (PHASE-05-METRIC-DEFINITIONS.md §1). A second definition is how the year '
+            . 'view came to double its own aggregate once already, and one definition is the whole '
+            . 'gain of P05-02(1)\'s relocation.'
         );
 
         $this->assertSame(
-            8,
+            1,
             substr_count(
-                $source,
-                '$TotalNetSale += (float) ($order->final_price - $order->delivery_price - $order->tax_price);'
+                $accumulator,
+                '$net = (float) ($order->final_price - $order->delivery_price - $order->tax_price);'
             ),
-            'The net accumulator appears a different number of times. Relabelling must not move '
-            . 'the arithmetic in any branch; if the figure itself should change, that is a '
-            . 'separate decision with its own before/after per surface.'
+            'The net accumulator is no longer defined exactly once in OrderChartMoneySeries. '
+            . 'Relabelling must not move the arithmetic; if the figure itself should change, that '
+            . 'is a separate decision with its own before/after per surface, and it belongs to the '
+            . 'owner (D1/D2) rather than to a refactor.'
         );
+
+        foreach ([
+            '$TotalgrossSale += (float) $order->final_price;',
+            '$TotalNetSale += (float) ($order->final_price - $order->delivery_price - $order->tax_price);',
+            '$grossForDate += (float) $order->final_price;',
+        ] as $moved) {
+            $this->assertSame(
+                0,
+                substr_count($controller, $moved),
+                'ReportController computes a sales money figure inline again ("' . $moved . '"). '
+                . 'The thirty statements of this shape moved to OrderChartMoneySeries on '
+                . '2026-12-16; a fresh copy in a period branch is exactly the drift the eight-way '
+                . 'count this assertion replaced existed to catch.'
+            );
+        }
     }
 
     public function test_both_corrected_labels_are_translated_into_arabic(): void

@@ -1,7 +1,23 @@
 # Phase 2.5 — the 10 BLOCKED surfaces: FINAL dispositions
 
-**Prepared:** 2026-11-11 · **Matrix state:** frozen at 295 surfaces —
+**Prepared:** 2026-11-11 · **Matrix state AS OF THAT DATE:** frozen at 295 surfaces —
 225 REDESIGNED AND VERIFIED / 24 PREMIUM VERIFIED / 28 OUT OF SCOPE / 8 DUPLICATE / 10 BLOCKED / 0 PENDING
+
+> **FOUR OF THE TEN ARE NO LONGER BLOCKED (2026-12-17), AND THIS DOCUMENT IS NOT REWRITTEN TO HIDE
+> THAT.** It is a dated disposition report and its body stays as the owner settled it; this note is the
+> correction a reader needs before acting on the body. `Customer report body (AJAX fragment)`,
+> `Sales report body (AJAX fragment)`, `Sales report bar body (AJAX fragment)` and `Top Sales Report`
+> were blocked because `ReportController` built raw SQL out of MySQL-only functions against a SQLite
+> fixture. That controller was rewritten to portable builder calls on 2026-12-01: measured with
+> comments stripped by `token_get_all()`, the file holds **zero** live `MONTH(`, `YEAR(`,
+> `DATE_FORMAT(`, `DAYNAME(` and `SUBSTRING_INDEX` (8/3/1/1/7 raw grep hits, all of them prose about
+> the constructs it used to contain), and all four routes are driven to `assertOk` on SQLite by
+> `tests/Feature/Analytics/ChartReportsSuiteReachabilityTest` and
+> `tests/Feature/Analytics/TopSalesReportSuiteReachabilityTest`. The matrix now reads **6 BLOCKED / 4
+> PENDING**, the four having moved to PENDING rather than to any verified state, because nobody has
+> rendered them. **The disposition that is now wrong is "no design work is owed until it can be
+> rendered": it can be rendered, so a four-combination capture pass is owed.** The other six are
+> unchanged and their dispositions stand. Consequence for the requirement matrix at `P2.5-A-03`.
 
 Requested by the owner's directive of 2026-11-11: *"Report the 10 BLOCKED items separately with
 recommended dispositions."* **Finalised** by the owner's final-acceptance directive of the same

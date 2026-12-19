@@ -23,7 +23,7 @@ const path = require('path');
 const argv = process.argv.slice(2);
 const arg = (k, d) => { const i = argv.indexOf('--' + k); return i >= 0 ? argv[i + 1] : d; };
 const BASE = arg('base', 'http://127.0.0.1:8899');
-const REPO = '/home/user/syriastore98';
+const REPO = require('path').resolve(__dirname, '../../../..');
 const PATHS = arg('paths', '/dashboard').split(',').map((s) => s.trim()).filter(Boolean);
 const LANG = arg('lang', 'en'), DIR = LANG === 'ar' ? 'rtl' : 'ltr', THEME = arg('theme', 'light');
 const STATE = path.join(REPO, 'docs/development/phase-2/tools/set-admin-preview-state.php');

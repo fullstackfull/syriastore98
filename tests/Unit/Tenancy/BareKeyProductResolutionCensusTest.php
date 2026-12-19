@@ -118,6 +118,10 @@ class BareKeyProductResolutionCensusTest extends TestCase
         // variant"). The known doors here are pinned by AdminApiOrderStockOwnershipTest,
         // AdminApiProductWritePermissionTest and CatalogueEndpointIntegrityTest.
         'app/Http/Controllers/Api/ApiController.php' => 39,
+        // PRICE-006, 2026-12-17. The admin-API price-explanation door's one Product::find($productId),
+        // guarded immediately by a principal-derived store_id predicate (classified
+        // HANDLER_STORE_PREDICATE by BareKeyProductReadClassificationTest).
+        'app/Http/Controllers/Api/ProductPriceExplanationApiController.php' => 1,
         // Gateway RETURN handlers: the shopper comes back from the provider and the basket is
         // priced and stock moved. The cross-tenant basket limb is closed for all of these by
         // GuardsGatewayReturn::basketHasForeignProduct(), which checks product AND variant.
@@ -154,8 +158,9 @@ class BareKeyProductResolutionCensusTest extends TestCase
         'app/Support/Commerce/WholesaleLinePrice.php' => 1,
     ];
 
-    /** The total, stated separately so a compensating pair of edits cannot cancel out. */
-    private const TOTAL = 148;
+    /** The total, stated separately so a compensating pair of edits cannot cancel out.
+        148 -> 149 [2026-12-17, PRICE-006]: the admin-API price-explanation door's one bare-key read. */
+    private const TOTAL = 149;
 
     /** @return array<string,int> relative path => number of bare-key resolutions */
     private function census(): array

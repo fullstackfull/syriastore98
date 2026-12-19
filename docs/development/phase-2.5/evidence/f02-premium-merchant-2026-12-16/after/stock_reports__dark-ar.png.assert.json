@@ -1,0 +1,29 @@
+{
+  "capture": "stock_reports__dark-ar.png",
+  "capturedAt": "2026-12-16T17:13:50.710Z",
+  "claimed": {
+    "surface": "/stock-reports",
+    "theme": "dark",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/stock-reports",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - تقارير المخزون",
+    "h1": "تقارير المخزون",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 1678,
+    "contentInnerTextLen": 730,
+    "contentHead": "قليل في المخزون نفذت من المخزون الأكثر تخزيناً معظم المنتجات المخزنة أكثر عشرة منتجات متتبَّع مخزونها من حيث عدد الوحدات. مرتَّبة حسب الكمية، لا حسب أي حدّ. تصد",
+    "dataSsTheme": "dark",
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(34, 36, 44)",
+    "mainStyleHref": "http://127.0.0.1:8941/assets/css/rtl-style-dark.css",
+    "debugbarRoots": 0,
+    "contentSha256": "128dc87c8011bd47d6167704d5d983ee"
+  }
+}

@@ -374,9 +374,189 @@ class OrderNoteAuthorTest extends SecurityTestCase
             . 'foreign id can never land in the column');
     }
 
+    /**
+     * P1-SEC-64b C-03 — AND THE TENANT PREDICATE WAS `creatorId()`, WHICH A SELF-DEMOTION MOVES.
+     *
+     * `authorNameFor()` compared `$author->creatorId()` with `$viewer->creatorId()`. The product
+     * lets a merchant change their own `users.type` to a role name they created — CLAUDE.md
+     * records that as a supported action, and the owner has reserved the question of forbidding
+     * it — and `User::creatorId()` answers `created_by` for any row whose type is not
+     * `admin`/`super admin`. Every merchant's `created_by` is the platform operator, so a demoted
+     * merchant's root becomes the operator's id; the operator's OWN `creatorId()` is their own id,
+     * because their type is `super admin`. The two therefore AGREE, and the comparison admitted
+     * the viewer to a name written by the platform.
+     *
+     * **IT IS A NAME AND NOTHING ELSE, AND IT IS STILL WORTH CLOSING.** The note body already
+     * renders — it is the merchant's own order — so what leaked is which human at the platform
+     * wrote it. The reachability is real rather than theoretical: `StoreController::changeStore()`
+     * lets a `super admin` switch into any store on the platform (recorded as
+     * `operator_store_switched`), and a note written during such a support visit carries the
+     * operator's id in a merchant's store.
+     *
+     * The fix is the shared predicate once more, `UserPolicy::merchantTenantRoot()`, plus an
+     * explicit self-authorship limb: a viewer always sees their OWN name, which leaks nothing and
+     * keeps a demoted merchant's own notes attributed on their own screen.
+     */
+    public function test_a_demoted_merchant_is_not_shown_the_operators_name(): void
+    {
+        $operator = $this->makePlatformAdmin(['name' => 'Platform Operator Person']);
+
+        // A merchant in the shape registration really creates: created_by = the operator.
+        $merchant = $this->makeMerchant(['name' => 'Demoting Merchant', 'created_by' => $operator->id]);
+        $store = $this->makeStore($merchant);
+        $merchant->current_store = $store->id;
+        $merchant->save();
+
+        foreach (['Show Order', 'Manage Order', 'Manage Order Note'] as $p) {
+            $this->grantPermission(User::find($merchant->id), $p);
+        }
+
+        $order = $this->makeOrder($store, ['product_order_id' => 'N-9']);
+
+        $note = OrderNote::forceCreate([
+            'order_id' => $order->id,
+            'customer_id' => null,
+            'notes' => 'A note the platform wrote during a support visit',
+            'note_type' => 'private_note',
+            'status' => '',
+            'store_id' => $store->id,
+        ]);
+
+        DB::table('order_notes')->where('id', $note->id)->update(['created_by' => $operator->id]);
+
+        // The supported self-demotion. `flushCache()` because `User` is a Cachable model and the
+        // row is re-read by the request through Eloquent (CLAUDE.md §1).
+        $demoted = User::find($merchant->id);
+        $demoted->type = 'Shop Manager';
+        $demoted->save();
+        (new User)->flushCache();
+
+        $this->assertSame((int) $operator->id, (int) User::find($merchant->id)->creatorId(),
+            'PREMISE: the demotion must have moved the merchant\'s root onto the operator, or this '
+            . 'case measures an ordinary foreign author and `test_a_foreign_authors_name_is_not_'
+            . 'shown` above already covers that.');
+
+        $panel = $this->notesPanel($this->detailHtml(User::find($merchant->id), $order->id));
+
+        $this->assertStringContainsString('A note the platform wrote during a support visit', $panel,
+            'premise: the note rendered, so the assertion below is about the NAME and not about '
+            . 'the note being absent.');
+        $this->assertStringNotContainsString('Platform Operator Person', $panel,
+            'A MERCHANT WHO DEMOTED THEIR OWN `type` WAS SHOWN THE PLATFORM OPERATOR\'S DISPLAY '
+            . 'NAME. `authorNameFor()` compared `creatorId()` on both sides, and a demotion moves '
+            . 'the viewer\'s answer onto the operator — whose own answer is the same id.');
+    }
+
+    /**
+     * THE CONTROL THE NARROWING COULD BREAK: a viewer still sees their OWN name.
+     *
+     * `merchantTenantRoot()` answers null for a demoted row, so a predicate built from it alone
+     * would hide a demoted merchant's name from their own note — a visible regression with no
+     * security value, since a viewer learns nothing from being told who they are. The explicit
+     * self-authorship limb exists for this case and this case exists for that limb.
+     */
+    public function test_the_control_a_demoted_merchant_still_sees_their_own_name(): void
+    {
+        $operator = $this->makePlatformAdmin(['name' => 'Platform Operator Person']);
+        $merchant = $this->makeMerchant(['name' => 'Selfnaming Merchant', 'created_by' => $operator->id]);
+        $store = $this->makeStore($merchant);
+        $merchant->current_store = $store->id;
+        $merchant->save();
+
+        foreach (['Show Order', 'Manage Order', 'Manage Order Note'] as $p) {
+            $this->grantPermission(User::find($merchant->id), $p);
+        }
+
+        $order = $this->makeOrder($store, ['product_order_id' => 'N-10']);
+
+        $note = OrderNote::forceCreate([
+            'order_id' => $order->id,
+            'customer_id' => null,
+            'notes' => 'A note this merchant typed themselves',
+            'note_type' => 'private_note',
+            'status' => '',
+            'store_id' => $store->id,
+        ]);
+
+        DB::table('order_notes')->where('id', $note->id)->update(['created_by' => $merchant->id]);
+
+        $demoted = User::find($merchant->id);
+        $demoted->type = 'Shop Manager';
+        $demoted->save();
+        (new User)->flushCache();
+
+        $panel = $this->notesPanel($this->detailHtml(User::find($merchant->id), $order->id));
+
+        $this->assertStringContainsString('Selfnaming Merchant', $panel,
+            'A demoted merchant stopped being named on their own note. The narrowing must not '
+            . 'take that away: `merchantTenantRoot()` is null for such a row, so without the '
+            . 'self-authorship limb the predicate hides the viewer from themselves.');
+    }
+
     // =======================================================================================
     //  HELPERS
     // =======================================================================================
+
+    /**
+     * THE DISPLAY COST OF THE SAME NARROWING, pinned for the same reason as the Lynomia one.
+     *
+     * `merchantTenantRoot()` is null on BOTH sides for a demoted employer and their staff, and a
+     * null root on either side refuses -- deliberately, because `null === null` would have been the
+     * C-03 defect again in a new spelling. The consequence is that staff of a self-demoted merchant
+     * stop seeing their employer's name on notes the employer wrote. Display only: the note body
+     * still renders, and no order field or money is touched.
+     *
+     * Reported by the independent tenancy review of the C-03 fix. Accepted as the fail-closed side
+     * of the same owner fork, and measured here so it is a decision rather than a surprise.
+     */
+    public function test_the_cost_staff_of_a_self_demoted_merchant_are_not_shown_the_employers_name(): void
+    {
+        $operator = $this->makePlatformAdmin(['name' => 'Platform Operator Person']);
+        $merchant = $this->makeMerchant(['name' => 'Employer Merchant Person', 'created_by' => $operator->id]);
+        $store = $this->makeStore($merchant);
+        $merchant->current_store = $store->id;
+        $merchant->save();
+
+        $staff = $this->makeStaff(User::find($merchant->id), ['name' => 'Staff Person']);
+        $staff->current_store = $store->id;
+        $staff->save();
+
+        foreach (['Show Order', 'Manage Order', 'Manage Order Note'] as $p) {
+            $this->grantPermission(User::find($staff->id), $p);
+        }
+
+        $order = $this->makeOrder($store, ['product_order_id' => 'N-11']);
+
+        $note = OrderNote::forceCreate([
+            'order_id' => $order->id,
+            'customer_id' => null,
+            'notes' => 'A note the employer typed before demoting themselves',
+            'note_type' => 'private_note',
+            'status' => '',
+            'store_id' => $store->id,
+        ]);
+
+        DB::table('order_notes')->where('id', $note->id)->update(['created_by' => $merchant->id]);
+
+        $employer = User::find($merchant->id);
+        $employer->type = 'Shop Manager';
+        $employer->save();
+        (new User)->flushCache();
+
+        $this->assertSame((int) $merchant->id, (int) User::find($staff->id)->creatorId(),
+            'PREMISE: the staff member still resolves to the employer under the OLD rule, so the '
+            . 'name below used to be shown.');
+
+        $panel = $this->notesPanel($this->detailHtml(User::find($staff->id), $order->id));
+
+        $this->assertStringContainsString('A note the employer typed before demoting themselves', $panel,
+            'premise: the note rendered, so the assertion below is about the NAME.');
+        $this->assertStringNotContainsString('Employer Merchant Person', $panel,
+            'THE ACCEPTED COST IS NO LONGER WHAT THIS TEST RECORDS. Staff of a self-demoted '
+            . 'merchant were shown the employer\'s name again. Not a security regression by '
+            . 'itself -- but `authorNameFor()`\'s docblock and this case describe the refusal as '
+            . 'the behaviour, so whichever moved must be re-measured.');
+    }
 
     private function detailHtml(User $viewer, int $orderId): string
     {

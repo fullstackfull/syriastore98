@@ -109,6 +109,11 @@ class Inv001WarehouseApiContractTest extends SecurityTestCase
 
     private const TRANSFER_URI = '/api/admin/warehouses/transfer/';
 
+    /** `INV-001` PLACE CRUD, 2026-12-18: create is the bare path; rename/remove take `{warehouse}`. */
+    private const CREATE_URI = '/api/admin/warehouses';
+
+    private const PLACE_URI = '/api/admin/warehouses/';
+
     /**
      * THE WRITE SUCCESS ENVELOPE'S KEYS, EXACTLY, AND IT IS ONE SHAPE FOR BOTH DOORS.
      *
@@ -899,6 +904,147 @@ class Inv001WarehouseApiContractTest extends SecurityTestCase
                 . 'needs re-measuring rather than re-asserting'
             );
         }
+    }
+
+    // ---- the place-CRUD write doors -------------------------------------------------------
+
+    /**
+     * CREATE / RENAME / REMOVE A WAREHOUSE ALL ANSWER THE *LIST* ENVELOPE, AND THESE ARE ITS KEYS.
+     *
+     * A phone has nowhere to be redirected, so each place write hands back the post-write warehouse
+     * LIST — the SAME shape the GET list door sends ({@see LIST_ENVELOPE}, {@see WAREHOUSE}), so one
+     * client model parses the read and all three writes and a RENAMED key empties the screen on every
+     * one of them at once. Asserted as a set equality so a key arriving that nobody declared fails too.
+     */
+    public function test_the_place_write_doors_answer_the_list_envelope(): void
+    {
+        $f = $this->scenario();
+
+        $create = $this->bearer($f['merchant'])->postJson(
+            self::CREATE_URI . '?store_id=' . $f['store']->id,
+            ['name' => 'Homs depot', 'code' => 'HMS', 'address' => 'Homs, Syria', 'priority' => 2]
+        );
+        $create->assertStatus(200);
+        $this->assertSame(1, $create->json('status'), 'the create was refused');
+
+        $newId = collect($create->json('data.warehouses'))->firstWhere('name', 'Homs depot')['id'];
+
+        $rename = $this->bearer($f['merchant'])->postJson(
+            self::PLACE_URI . $newId . '?store_id=' . $f['store']->id,
+            ['name' => 'Homs main', 'is_active' => true]
+        );
+        $rename->assertStatus(200);
+        $this->assertSame(1, $rename->json('status'), 'the rename was refused');
+
+        $remove = $this->bearer($f['merchant'])->deleteJson(
+            self::PLACE_URI . $newId . '?store_id=' . $f['store']->id
+        );
+        $remove->assertStatus(200);
+        $this->assertSame(1, $remove->json('status'), 'the remove was refused');
+
+        foreach (['create' => $create, 'rename' => $rename, 'remove' => $remove] as $door => $response) {
+            $payload = (array) $response->json('data');
+            $this->assertSame(self::LIST_ENVELOPE, array_keys($payload), $door . "'s envelope drifted");
+            $this->assertIsInt($payload['store_id'], $door);
+            $this->assertIsBool($payload['installed'], $door);
+            $this->assertIsArray($payload['warehouses'], $door);
+
+            foreach ($payload['warehouses'] as $warehouse) {
+                $this->assertSame(self::WAREHOUSE, array_keys((array) $warehouse), $door . ' warehouse row');
+            }
+        }
+    }
+
+    /**
+     * A PLACE-WRITE REFUSAL IS A 200 WITH `status: 0`, NEVER A 401, AND CARRIES A SENTENCE TO SHOW.
+     *
+     * Each place refusal is a translatable sentence (the field rules, the locked default, "not
+     * found"); there is no machine `outcome` field, because unlike the stock doors the app shows the
+     * sentence and does not branch on the reason. A blank name is the reach-the-validator case; a
+     * driver's token is the gate case, and it must not be a 401 — the shipped app force-logs-out on
+     * one.
+     */
+    public function test_a_place_write_refusal_is_a_two_hundred_with_a_sentence_and_never_a_four_oh_one(): void
+    {
+        $f = $this->scenario();
+
+        /*
+         * THE DRIVER (GATE) CASE RUNS FIRST, AND THE GUARDS ARE RESET BETWEEN THE TWO — the CLAUDE.md
+         * `web`-guard trap, which bites a CONTRACT test precisely because it drives two principals in
+         * one method. `auth()->login()` on a session guard PERSISTS across requests within a single
+         * test, so a merchant (`web`) request left `auth('web')` holding that merchant, and the
+         * driver's own request — which logs into `deliveryboy` and never touches `web` — then read the
+         * stale merchant and was admitted. In production each request is its own process, so `web` is
+         * null for a driver; the door is safe and this ordering makes the test measure that rather
+         * than a leak. `forgetGuards()` after each request makes the isolation explicit, not merely
+         * ordering-dependent.
+         */
+        $driver = DeliveryBoy::withoutGlobalScopes()->create([
+            'name' => 'Warehouse Driver',
+            'email' => 'warehouseplace' . $this->uniqueFixtureRef() . '@example.test',
+            'password' => bcrypt('not-a-real-credential'),
+            'store_id' => $f['store']->id,
+            'created_by' => $f['merchant']->id,
+        ]);
+
+        $this->app['auth']->forgetGuards();
+
+        $byDriver = $this->bearer($driver)->postJson(
+            self::CREATE_URI . '?store_id=' . $f['store']->id,
+            ['name' => 'Planted']
+        );
+        $byDriver->assertStatus(200);
+        $this->assertSame(0, $byDriver->json('status'), 'a driver token created a warehouse');
+        $this->assertIsString($byDriver->json('message'));
+        $this->assertNotSame('', trim((string) $byDriver->json('message')),
+            'a refusal with no sentence is a screen with nothing to show');
+
+        $this->app['auth']->forgetGuards();
+
+        $blankName = $this->bearer($f['merchant'])->postJson(
+            self::CREATE_URI . '?store_id=' . $f['store']->id,
+            ['name' => '   ']
+        );
+        $blankName->assertStatus(200);
+        $this->assertSame(0, $blankName->json('status'), 'a blank name was accepted');
+        $this->assertSame(
+            WarehouseController::REFUSED_WAREHOUSE_NAME_REQUIRED,
+            $blankName->json('message'),
+            'a blank name did not get the name-required sentence'
+        );
+    }
+
+    /**
+     * NO MONEY TRAVELS IN A PLACE WRITE'S `data`, AND THE ENVELOPE'S `max_price` IS THE TRAIT'S ZERO.
+     *
+     * The same claim and the same scoping the read and stock-write doors carry:
+     * `ApiResponser::success()` defaults `$max_price = 0` and gates it on `isset()`, so every success
+     * envelope on this API carries `max_price: 0`. A warehouse-place answer is about WHERE a place is,
+     * not what anything costs.
+     */
+    public function test_no_money_travels_on_a_place_write(): void
+    {
+        $f = $this->scenario();
+
+        $response = $this->bearer($f['merchant'])->postJson(
+            self::CREATE_URI . '?store_id=' . $f['store']->id,
+            ['name' => 'Latakia depot', 'code' => 'LTK']
+        );
+        $response->assertStatus(200);
+        $this->assertSame(1, $response->json('status'));
+
+        $data = (string) json_encode($response->json('data'));
+
+        foreach (['"price"', '"sale_price"', '"cost_price"', '"total_price"', '"currency"'] as $money) {
+            $this->assertStringNotContainsString($money, $data, 'a place write carries ' . $money);
+        }
+
+        $envelope = (array) $response->json();
+        $this->assertSame(
+            0,
+            $envelope['max_price'] ?? null,
+            'max_price is the trait\'s constant zero, or a place door has acquired a price'
+        );
     }
 
     private function makeProduct(Store $store, string $name, ?int $stock): Product

@@ -285,7 +285,7 @@ try {
 
     // ------------------------------------------------------------------ 1. the premise
 
-    echo "1. Why this cannot be a Feature test\n";
+    echo "1. Why a real engine still earns this script\n";
 
     $sqlite = new PDO('sqlite::memory:');
     $monthMissing = false;
@@ -296,11 +296,26 @@ try {
         $monthMissing = str_contains($e->getMessage(), 'no such function');
     }
 
-    check('SQLite has no MONTH(), so both handlers answer 500 under the suite', $monthMissing);
+    /*
+     * RESTATED 2026-12-16. This check read *"SQLite has no MONTH(), so both handlers answer 500
+     * under the suite"*, and the clause after the comma had been false since the 2026-12-01 dialect
+     * rewrite -- which is worse than a stale comment, because the check PASSED the whole time: the
+     * fact it measures (SQLite really has no `MONTH()`) is true and independent of the conclusion
+     * it drew. The sibling check below was inverted on 2026-12-04 for exactly this and this one was
+     * missed, so a reader of a green run was told the suite cannot reach these handlers while
+     * `ChartReportsSuiteReachabilityTest` and `OrderChartMoneyCharacterisationTest` were driving
+     * them on SQLite.
+     *
+     * WHAT THE FACT IS STILL EVIDENCE FOR: the dialect difference these handlers were rewritten to
+     * escape is real, so an engine-level recomputation of their arithmetic is a DIFFERENT
+     * instrument from the Feature pins rather than a duplicate of them. That is this script's
+     * standing value, and it does not rest on the handlers being unreachable.
+     */
+    check('SQLite has no MONTH(), so a real engine measures what the suite cannot', $monthMissing);
 
     // ------------------------------------------------------------------ 2. the census
 
-    echo "\n2. Where the remaining inline accumulations actually are\n";
+    echo "\n2. Whether ReportController accumulates money inline at all\n";
 
     $code = controllerCodeOnly();
     $bodies = methodBodies($code);
@@ -329,9 +344,28 @@ try {
         $elsewhere[$name] = $accumulations;
     }
 
+    /*
+     * INVERTED 2026-12-16, on the same ground and with the same precedent as the construct check
+     * below. This read *"all N `+= (float)` accumulations in ReportController are inside the two
+     * handlers this script drives"* and required `$inside > 0`. `P05-02`(1) closed: the thirty
+     * accumulations moved onto `App\Support\Reports\OrderChartMoneySeries`, so zero is now the
+     * expected reading and a non-zero one means the clause reopened.
+     *
+     * THE SCRIPT'S VALUE IS UNCHANGED AND NEVER RESTED ON THIS PREMISE EITHER. What it measures is
+     * the ARITHMETIC of six summary figures against an independent recomputation on the real
+     * engine, through the same HTTP doors, whatever file the additions live in -- which is exactly
+     * why it is the value-preserving baseline the relocation was measured against.
+     *
+     * MEASURED, AND THE ORDER OF THE TWO RUNS IS THE EVIDENCE. Run on the relocated code with this
+     * check STILL POINTING THE OLD WAY, MariaDB 10.11.14 answered **111 checks, 1 failed** -- and
+     * the one failure was this premise, every one of the other 110 passing. So the money was
+     * re-measured against the real engine by an instrument that had not yet been told the
+     * arithmetic had moved, which is a stronger reading than a run of the amended script. The
+     * `P05-02` row records the same 111 / 0 at the pre-move head on 2026-12-14.
+     */
     check(
-        "all {$inside} `+= (float)` accumulations in ReportController are inside the two handlers this script drives",
-        $elsewhere === [] && $inside > 0,
+        "ReportController holds {$inside} `+= (float)` accumulations -- zero since P05-02(1) moved them to OrderChartMoneySeries",
+        $elsewhere === [] && $inside === 0,
         $elsewhere === [] ? '' : 'also in: ' . json_encode($elsewhere)
     );
 

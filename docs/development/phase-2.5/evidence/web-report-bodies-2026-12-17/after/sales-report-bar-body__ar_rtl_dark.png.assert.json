@@ -1,0 +1,30 @@
+{
+  "capture": "sales-report-bar-body__ar_rtl_dark.png",
+  "capturedAt": "2026-12-17T08:30:44.537Z",
+  "claimed": {
+    "surface": "sales-report-bar-body",
+    "route": "/order-reports-data",
+    "container": ".chart_data",
+    "theme": "dark",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/order-reports-data",
+    "search": "",
+    "title": "Ecommercego saas - تقرير المبيعات",
+    "status": 200,
+    "landmarkSelector": ".chart_data",
+    "landmarkFound": true,
+    "contentTextLen": 10523,
+    "contentInnerTextLen": 2587,
+    "contentHead": "قيمة الطلبات، بما في ذلك الشحن والضريبة $1342.5 هذه السنة (2026) إجمالي ما بلغته الطلبات: بعد القسائم، وبما في ذلك الشحن والضريبة. هذا ما طُ",
+    "visibleControls": 0,
+    "dataSsTheme": "dark",
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(34, 36, 44)",
+    "debugbarRoots": 0,
+    "contentSha256": "5d6cc98f70649c2d2c7641196a9cfd49"
+  }
+}

@@ -79,8 +79,8 @@ refuter's own terms. Where a correction contradicts the map, the correction is w
   Powertranz, CyberSource, Mollie, Stripe, AuthorizeNet, Braintree, Flutterwave, Khalti, NMI,
   PayPal, Paystack) plus BankTransfer, which is operator-approved.**
   `config/payments.php:77-603 (`plan_activation`, 26 `env('PLAN_ACTIVATION_*', false)` entries);
-    :604-665 (`plan_activation_provider_verified`, 18 entries); :672-674
-    (`plan_activation_platform_approved`, 1 entry)` — *first-party*
+    keys `plan_activation_provider_verified` (18 entries) and
+    `plan_activation_platform_approved` (1 entry)` — *first-party*
 
 - **`plan_purchase_intents` table + `PlanPurchaseIntent` service — a durable, server-owned intent
   binding (reference UNIQUE, provider, user_id, plan_id, coupon_id/coupon_code, expected_amount

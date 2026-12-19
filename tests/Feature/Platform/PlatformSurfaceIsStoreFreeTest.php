@@ -134,6 +134,7 @@ class PlatformSurfaceIsStoreFreeTest extends TestCase
         'check_file',
         'currency_format_with_sym',
         'dark_logo',
+        'default_currency_format_with_sym',
         'delete_file',
         'delete_folder',
         'getAdminAllSetting',
@@ -142,6 +143,26 @@ class PlatformSurfaceIsStoreFreeTest extends TestCase
         'multi_upload_file',
         'order_currency_format_with_sym',
         'sidebar_logo',
+    ];
+
+    /**
+     * THE ONE STORE-SCOPED NAME A PLATFORM FILE MAY CARRY, AND THE CASE THAT LICENSES IT.
+     *
+     * `default_currency_format_with_sym()` is store-capable in ONE of its two limbs -- the one
+     * handed a `$store_id`, which since GAP-529 really does read that store's bag. The platform
+     * views call the other limb, and `test_premise_the_platform_price_formatter_is_never_passed_a_store_id`
+     * is what asserts they keep doing so.
+     *
+     * So the licence is keyed to that case BY METHOD NAME, not by a line and not by prose, and the
+     * case below refuses to honour it if the method is gone or if the helper has left STORE_SCOPED.
+     * An exemption whose basis has been deleted is worse than no exemption at all, because it reads
+     * as something somebody reviewed.
+     *
+     * @var array<string, string> helper name => the test method that makes it safe here
+     */
+    private const PLATFORM_FILE_EXEMPT = [
+        'default_currency_format_with_sym' =>
+            'test_premise_the_platform_price_formatter_is_never_passed_a_store_id',
     ];
 
     /**
@@ -157,10 +178,16 @@ class PlatformSurfaceIsStoreFreeTest extends TestCase
         'withoutPageExposedCredentials' => 'takes an array and unsets one key. It reads nothing and '
             . 'has no principal. It is here because `getSuperAdminAllSetting()` returns the RAW bag, '
             . 'and a vendored view once printed its `password` row into a page (P1-SEC-22).',
-        'default_currency_format_with_sym' => 'formats a price through '
-            . '`getSuperAdminAllSetting()`, i.e. the platform\'s own currency settings — which is '
-            . 'what a plan price on the pricing page is denominated in. See the premise case below '
-            . 'about its second parameter.',
+        'default_currency_format_with_sym' => 'is the ONE entry here that is store-CAPABLE, and '
+            . 'it is permitted only because a second case holds. Handed no store id it formats '
+            . 'through `getSuperAdminAllSetting()` -- the platform\'s own currency settings, which '
+            . 'is what a plan price on the pricing page is denominated in. Handed one it formats '
+            . 'through `getAdminAllSetting(null, $store_id)`, that store\'s own bag, which is why '
+            . 'the name is in STORE_SCOPED as well and why PLATFORM_FILE_EXEMPT keys its licence to '
+            . 'the premise case. Until GAP-529 this entry said the store limb reached '
+            . '`getSuperAdminAllSetting()` too and that the argument was discarded: TRUE when '
+            . 'written, false now, which is the worst shape a stale claim takes -- a correct '
+            . 'conclusion resting on a mechanism that has gone.',
     ];
 
     /** @return array<string, string> helper name => its body, comments stripped */
@@ -396,13 +423,30 @@ class PlatformSurfaceIsStoreFreeTest extends TestCase
     #[Test]
     public function test_no_platform_file_names_a_store_scoped_setting_reader(): void
     {
+        /* THE EXEMPTION'S BASIS IS CHECKED BEFORE THE EXEMPTION IS HONOURED, in both directions:
+           the helper must still be one this file calls store-scoped, and the case that licenses it
+           must still exist under that name. Either missing and the licence is void. */
+        foreach (self::PLATFORM_FILE_EXEMPT as $helper => $case) {
+            $this->assertContains($helper, self::STORE_SCOPED,
+                "{$helper} is exempt from this case but is no longer in STORE_SCOPED, so the "
+                . 'exemption narrows nothing and should be deleted rather than left behind.');
+
+            $this->assertTrue(method_exists($this, $case),
+                "{$helper} is exempt from this case because {$case}() bounds the hazard, and that "
+                . 'method no longer exists. Restore it or withdraw the exemption -- do not leave a '
+                . 'licence whose reason has been deleted.');
+        }
+
         $offenders = [];
 
         foreach ($this->platformSurface() as $relative) {
-            $tokens = $this->tokensIn(
-                $this->sourceWithoutComments($relative),
-                self::STORE_SCOPED
-            );
+            $tokens = array_values(array_diff(
+                $this->tokensIn(
+                    $this->sourceWithoutComments($relative),
+                    self::STORE_SCOPED
+                ),
+                array_keys(self::PLATFORM_FILE_EXEMPT)
+            ));
 
             if ($tokens !== []) {
                 $offenders[$relative] = $tokens;
@@ -473,19 +517,23 @@ class PlatformSurfaceIsStoreFreeTest extends TestCase
      * THE ONE ALLOWLISTED HELPER WHOSE SIGNATURE SUGGESTS A STORE, AND WHY THAT IS SAFE HERE.
      *
      * `default_currency_format_with_sym($price, $store_id = null)` reads as per-store, and its body
-     * branches on `$store_id` — but the branch calls `getSuperAdminAllSetting(null, $store_id)` and
-     * **that function is declared with no parameters at all**. PHP silently discards extra
-     * arguments to a user-defined function, so the store id is ignored and both limbs compute the
-     * platform's own format. That is the right answer for a plan price on the pricing page, which
-     * is why the helper is allowlisted.
+     * branches on `$store_id`. **Since GAP-529 that branch really is per-store**: it calls
+     * `getAdminAllSetting(null, $store_id)`, whose anonymous limb answers the NAMED store's bag.
+     * Handed no store id — the limb these two views take — it reads `getSuperAdminAllSetting()`,
+     * the platform's own format, which is what a plan price on the pricing page is denominated in.
      *
-     * It is also a trap for somebody else: a caller elsewhere that passes a store id expecting that
-     * store's currency format would get the platform's and nothing would say so. Measured
-     * 2026-12-06: across `app/`, `resources/`, `routes/`, `themes/` and `packages/` there are
-     * exactly **two** callers, both platform views, both passing one argument — so there is no live
-     * defect, and the parameter is left alone rather than removed from a helper file with eighty-six
-     * other functions. This case pins the fact the allowlist entry rests on: if a second argument
-     * ever appears at one of these call sites, the reasoning above no longer applies to it.
+     * SO THIS CASE IS WHAT MAKES THE ALLOWLIST ENTRY TRUE, AND IT IS LOAD-BEARING NOW IN A WAY IT
+     * WAS NOT WHEN IT WAS WRITTEN. Until GAP-529 the store limb handed its argument to
+     * `getSuperAdminAllSetting()`, which declares no parameters, so PHP discarded it silently and
+     * BOTH limbs computed the platform's format: a second argument on a platform page was
+     * misleading but harmless. That is no longer so — a store id at one of these call sites would
+     * now denominate a plan price in some merchant's currency settings, on a page that has no
+     * tenant. The assertion below did not change; what changed is the cost of it failing, and
+     * PLATFORM_FILE_EXEMPT names this method as the reason the helper may appear here at all.
+     *
+     * Measured 2026-12-06 and re-measured 2026-12-16: across `app/`, `resources/`, `routes/`,
+     * `themes/` and `packages/` there are exactly **three** callers — the two platform views this
+     * case walks, and the vendored LandingPage layout — every one passing a single argument.
      */
     #[Test]
     public function test_premise_the_platform_price_formatter_is_never_passed_a_store_id(): void
@@ -504,11 +552,12 @@ class PlatformSurfaceIsStoreFreeTest extends TestCase
 
                 $this->assertStringNotContainsString(',', $args,
                     "{$relative} passes a second argument to default_currency_format_with_sym(). "
-                    . 'That argument is a `$store_id`, and it is DISCARDED: the body hands it to '
-                    . '`getSuperAdminAllSetting()`, which declares no parameters, and PHP drops '
-                    . 'extra arguments to a user function silently. So the call formats with the '
-                    . "PLATFORM's currency settings whatever store was named. If a per-store "
-                    . 'format is wanted, that helper cannot give it.');
+                    . 'That argument is a `$store_id`, and since GAP-529 it REACHES that store: '
+                    . 'the limb calls `getAdminAllSetting(null, $store_id)`, whose anonymous limb '
+                    . "answers the named store's bag with no principal predicate at all. So this "
+                    . "call would denominate a plan price in some MERCHANT's currency settings on "
+                    . 'a page that has no tenant. Pass one argument and the helper reads the '
+                    . "platform's own format, which is what a plan price is in.");
             }
         }
 

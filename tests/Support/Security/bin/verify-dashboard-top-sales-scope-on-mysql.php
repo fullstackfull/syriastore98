@@ -165,6 +165,41 @@ try {
            column. Two tests name this script as the evidence that the computation is right on the
            engine production runs, so a silently dead script is a silently absent guarantee. */
         $t->string('currency_code', 3)->nullable();
+        /* AND IT HAPPENED AGAIN, FOR THREE COLUMNS, WITH THE ROSTER REPORTING PASS (`GAP-1439`).
+           Measured 2026-12-17 on MariaDB 10.11.14: `revenueByProduct()` now filters cancelled
+           orders and records the order's source and the row it replaced, so MySQL answered
+           `Unknown column 'orders.delivered_status' in 'WHERE'` from
+           `TopSellersByRevenue::revenueByProduct()` and this script stops in section 3 -- the
+           identical failure the note above records for `currency_code`, in the file that records
+           it, which is why the fixture carries every column the computation reads rather than the
+           ones its author happened to need.
+
+           THE PART WORTH CARRYING IS HOW IT WAS REPORTED, because the note above says a dead
+           script is a silently absent guarantee and this run was WORSE than silent: the roster
+           printed `PASS` for it in CI. `$kernel->bootstrap()` installs Laravel's exception
+           handler, so the throwable is RENDERED and the process exits 0, and
+           `run-mysql-verifications.sh` catches that by looking for a line holding nothing but a
+           class name -- which is Collision's render. CI has no Collision (it is `require-dev`),
+           so CI rendered through Symfony's `renderThrowable()`, whose banner is
+           `In <file> line <n>:` and which prints NO bare class-name line at all. Measured both
+           ways: Collision render 1 match, Symfony render 0. So the same crash read FAIL locally
+           and PASS in CI on the same commit. The detector now recognises both shapes and
+           `MysqlRosterThrowableDetectionTest` asserts it against the real renderers.
+
+           NOT NULLABLE, AND THAT IS THE SHIPPED DEFINITION rather than a convenience:
+           `create_orders_table` declares `integer('delivered_status')->default(0)`, so the
+           `whereNull('orders.delivered_status')` arm of that predicate is NOT exercised by this
+           fixture. Stated rather than papered over -- the service's own note explains it guards
+           rows written outside the application, which this schema cannot produce. The three
+           seeded orders therefore all read 0, i.e. not cancelled, which is what every expectation
+           below already assumes. `order_date` and `payment_status` are deliberately ABSENT: a
+           raw grep of the service names both, and a `token_get_all()` strip measures ZERO live
+           occurrences of either -- all eight hits are the service's own prose about what it does
+           NOT window on, which is this repository's census-reads-comments trap arriving while
+           choosing a fixture. Adding them would claim coverage this script has not got. */
+        $t->integer('delivered_status')->default(0);
+        $t->unsignedBigInteger('replaced_order_id')->nullable();
+        $t->string('order_source', 20)->nullable();
         $t->unsignedBigInteger('store_id')->nullable();
         $t->timestamps();
     });

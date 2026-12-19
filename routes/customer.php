@@ -395,6 +395,30 @@ Route::post(
         ->name('favourite.toggle');
     /* ================= end of the `CUST-005` favourites block ================= */
 
+    /* ================= `CUST-005` — reviews without JavaScript ================= */
+    /*
+     * ONE MORE DOOR ON THE SAME REVIEW WRITER, not a second writer. `Api\ApiController::add_review()`
+     * is the storefront's one review writer, but it is reachable only at `POST {slug}/add-review` in
+     * `routes/api.php`, which carries `custom.auth` — a middleware that refuses any request with no
+     * bearer token before the handler runs. A cookie-session browser form has no bearer, so with
+     * scripting off a shopper could read the review list and not add to it. This door forwards to
+     * that same writer and converts its JSON envelope into a flash and a redirect back, exactly as
+     * `favourite.toggle` above does for the wishlist writer.
+     *
+     * `{storeSlug?}` and a METHOD ARGUMENT on the handler (`Request::__get` reads `all()` before the
+     * route parameters, so a posted field of the same name would otherwise decide the store), and NO
+     * authentication middleware — the writer refuses a request with no shopper in its own sentence
+     * (HTTP 401, which this door flashes), so a middleware redirect would replace that sentence with
+     * a login page and give the two review doors different behaviour for the same refusal.
+     *
+     * The literal `review/submit` segment appears in no other storefront route, so this declaration
+     * neither shadows nor is shadowed by a neighbour (a later declaration for the same method+URI
+     * REPLACES an earlier one and silently drops its middleware — `CLAUDE.md` §1).
+     */
+    Route::post('{storeSlug?}/review/submit', [\App\Http\Controllers\ProductReviewController::class, 'submit'])
+        ->name('product.review.submit');
+    /* ================= end of the `CUST-005` reviews block ================= */
+
     /*
      * SAAS-004. THE SHIPPED CHECKOUT'S ONLY SUBMISSION, so this is where "no new selling after the
      * grace period" belongs. `front_end/common/checkout/checkout_form.blade.php` builds

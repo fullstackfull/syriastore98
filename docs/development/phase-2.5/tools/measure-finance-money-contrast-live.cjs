@@ -27,7 +27,7 @@ const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
 const OUT = process.env.OUT || '/tmp/finance-money-contrast';
-const REPO = '/home/user/syriastore98';
+const REPO = require('path').resolve(__dirname, '../../../..');
 fs.mkdirSync(OUT, { recursive: true });
 
 function lum([r,g,b]){const c=v=>{const s=v/255;return s<=0.03928?s/12.92:Math.pow((s+0.055)/1.055,2.4)};return .2126*c(r)+.7152*c(g)+.0722*c(b)}

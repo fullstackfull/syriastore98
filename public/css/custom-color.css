@@ -23,7 +23,12 @@ body.custom-color .dash-sidebar.light-sidebar .dash-navbar > .dash-item.active >
   body.custom-color .dash-sidebar .dash-navbar > .dash-item:hover > .dash-link {
     background: linear-gradient(141.55deg, var(--color-customColor) 3.46%, var(--color-customColor) 99.86%), var(--color-customColor);;
     color: #fff;
-    box-shadow: 0 5px 7px -1px rgba(146, 44, 136, 0.3);
+    /* P2.5-WAVE-4 (shell hygiene): the glow was frozen at the WorkDo pre-rebrand magenta
+       (rgba(146, 44, 136, 0.3)), so every store got a magenta halo under its active nav item
+       whatever brand colour it chose. --color-customColor may be a gradient (StoreColour::forCss),
+       so it cannot feed an rgba; the design system's hueless elevation token is the right
+       replacement and adapts to dark mode on its own. The coloured background above is untouched. */
+    box-shadow: var(--ss-shadow-md);
 }
 
 body.custom-color .dash-sidebar.light-sidebar .dash-navbar > .dash-item.active > .dash-link i, body.custom-color .dash-sidebar.light-sidebar .dash-navbar > .dash-item:active > .dash-link i, body.custom-color .dash-sidebar.light-sidebar .dash-navbar > .dash-item:focus > .dash-link i, body.custom-color .dash-sidebar.light-sidebar .dash-navbar > .dash-item:hover > .dash-link i,
@@ -72,7 +77,10 @@ body.custom-color .progress-bar:not([class*="bg-"]),
     --bs-btn-hover-color: #ffffff;
     --bs-btn-hover-bg: var(--color-customColor);
     --bs-btn-hover-border-color: var(--color-customColor);
-    --bs-btn-focus-shadow-rgb: 162, 76, 154;
+    /* P2.5-WAVE-4 (shell hygiene): the PRIMARY button focus ring was another pre-rebrand tint
+       (162, 76, 154). Same brand value as .btn-outline-primary below — the DS logo blue
+       --ss-blue-600 = #335da8 — so a focused primary CTA haloes brand, not WorkDo purple. */
+    --bs-btn-focus-shadow-rgb: 51, 93, 168;
     --bs-btn-active-color: #ffffff;
     --bs-btn-active-bg: var(--color-customColor);
     --bs-btn-active-border-color: var(--color-customColor);
@@ -88,7 +96,11 @@ body.custom-color .btn-outline-primary {
     --bs-btn-hover-color: #ffffff;
     --bs-btn-hover-bg: var(--color-customColor);
     --bs-btn-hover-border-color: var(--color-customColor);
-    --bs-btn-focus-shadow-rgb: 146, 44, 136;
+    /* P2.5-WAVE-4 (shell hygiene): the keyboard focus ring was the WorkDo pre-rebrand magenta.
+       A focus ring must stay a visible colour (so not the hueless --ss-shadow-md), and
+       --color-customColor may be a gradient, so this is the design system's own logo blue
+       --ss-blue-600 = #335da8, written as the rgb triple Bootstrap's rgba(var(...), .5) needs. */
+    --bs-btn-focus-shadow-rgb: 51, 93, 168;
     --bs-btn-active-color: #ffffff;
     --bs-btn-active-bg: var(--color-customColor);
     --bs-btn-active-border-color: var(--color-customColor);
@@ -223,7 +235,10 @@ body.custom-color .form-check .form-check-input.input-primary:checked {
 
 body.custom-color pre[class*="language-"] > code {
     border-left-color: var(--color-customColor);
-    background-image: linear-gradient(transparent 50%, rgba(146, 44, 136, 0.04) 50%);
+    /* Decorative alternating-line stripe. Was the WorkDo pre-rebrand tint; the store colour cannot
+       feed an alpha stop (it may be a gradient), so a hueless tint at the same 4% keeps the faint
+       zebra without imposing a hue, and reads the same under any store colour and in dark mode. */
+    background-image: linear-gradient(transparent 50%, rgba(0, 0, 0, 0.04) 50%);
 }
 
 body.custom-color .card .card-header h5:after, body.custom-color .card .card-header .h5:after,

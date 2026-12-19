@@ -83,11 +83,11 @@ use PHPUnit\Framework\TestCase;
  *
  * The case below asks whoever builds one of these to update this paragraph rather than leave the
  * register saying something that stopped being true. This is the SECOND such update, and this
- * time the case itself changed: it was `test_the_unbuilt_halves_of_ord005_are_still_unbuilt()`
- * and the web half is no longer unbuilt, so a test of that name would have been a false statement
- * in its own title. It is now
- * {@see self::test_the_web_note_edit_is_built_and_the_admin_api_half_is_not()}, which asserts the
- * new state in both directions.
+ * time the case itself changed: it was `test_the_unbuilt_halves_of_ord005_are_still_unbuilt()`,
+ * then `test_the_web_note_edit_is_built_and_the_admin_api_half_is_not()`, and both halves are now
+ * built, so a test of either name would have been a false statement in its own title. It is now
+ * {@see self::test_the_web_and_admin_api_note_edit_halves_are_both_built()}, which asserts the
+ * built state on both surfaces as a pure ratchet.
  *
  *   "notes"           PARTIAL, MOVED 2026-12-05. On the merchant web an `order_notes` row can now
  *                     be CORRECTED: `Route::resource('order-note', ...)` carries `update`,
@@ -757,21 +757,22 @@ class Ord004Ord005OrderEditContractTest extends TestCase
     }
 
     /**
-     * `ORD-005`, THE NOTE-EDIT CLAUSE: BUILT ON THE MERCHANT WEB, NOT ON THE ADMIN API.
+     * `ORD-005`, THE NOTE-EDIT CLAUSE: BUILT ON BOTH THE MERCHANT WEB AND THE ADMIN API.
      *
-     * THE PREDECESSOR OF THIS CASE WAS `test_the_unbuilt_halves_of_ord005_are_still_unbuilt()`,
-     * and it asked whoever built one of the halves to update `ORD-005`'s disposition rather than
-     * leave the register saying the clause was unimplemented. The web half was built on
-     * 2026-12-05, so this is that update: the same two surfaces, measured in the two directions
-     * they are now in. Renaming the case was part of the update rather than cosmetic -- a test
-     * whose NAME asserts something false is the one shape a reader will not re-check.
+     * THIS CASE HAS BEEN RENAMED TWICE AS THE CLAUSE WAS BUILT, each rename part of the update
+     * rather than cosmetic -- a test whose NAME asserts something false is the one shape a reader
+     * will not re-check. It began as `test_the_unbuilt_halves_of_ord005_are_still_unbuilt()`; the
+     * web half was built 2026-12-05 and it became
+     * `test_the_web_note_edit_is_built_and_the_admin_api_half_is_not()`; the admin-API half was
+     * built 2026-12-18 (ORD-005(c), `Api\DashboardController::UpdateOrderNote`,
+     * `POST api/admin/orders/notes/update`) and this is that update.
      *
-     * The web assertions are POSITIVE, which makes this a ratchet in the opposite direction from
-     * its predecessor: delete `update` from the resource or the controller and this goes red,
-     * which is the protection a built clause needs. The API assertion stays NEGATIVE, because
-     * that half really is still unbuilt and the next person to build it must come back here.
+     * ALL the assertions are now POSITIVE, which makes this a pure ratchet: delete `update` from
+     * the web resource or `OrderNoteController`, or remove the `orders/notes/update` route or its
+     * binding to `UpdateOrderNote`, and this goes red -- the protection a built clause needs on
+     * both surfaces. ORD-005 is fully built; its disposition in the register says so.
      */
-    public function test_the_web_note_edit_is_built_and_the_admin_api_half_is_not(): void
+    public function test_the_web_and_admin_api_note_edit_halves_are_both_built(): void
     {
         $web = $this->codeOf('routes/web.php', '');
 
@@ -822,11 +823,21 @@ class Ord004Ord005OrderEditContractTest extends TestCase
 
         $api = $this->codeOf('routes/api.php', '');
 
+        // POSITIVE now, for the same reason the web assertions above are: the admin-API half was
+        // built on 2026-12-18 (ORD-005(c), `Api\DashboardController::UpdateOrderNote`), so removing
+        // the route regresses the clause and this goes red -- the protection a built clause needs.
         $this->assertSame(
-            0,
+            1,
             preg_match("/orders\/notes\/update/", $api),
-            "An `orders/notes/update` route now exists -- ORD-005's note-editing clause moved on "
-            . 'the admin API too, and its disposition must be updated.'
+            "ORD-005's note-edit clause is now built on the admin API too. The "
+            . '`orders/notes/update` route must stay; if it was removed the clause regressed.'
+        );
+
+        $this->assertSame(
+            1,
+            preg_match('/UpdateOrderNote/', $api),
+            "The `orders/notes/update` route must stay bound to DashboardController::UpdateOrderNote "
+            . '-- the admin-API note-edit door ORD-005(c) added.'
         );
     }
 }

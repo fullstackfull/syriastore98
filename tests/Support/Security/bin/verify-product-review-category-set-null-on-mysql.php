@@ -60,9 +60,13 @@ $user = getenv('MYSQL_USER_NAME') ?: 'root';
 $pass = getenv('MYSQL_PASS') ?: '';
 
 $failed = false;
+$checks = 0;
+$failures = 0;
 
-$out = function (string $label, bool $ok, string $detail = '') use (&$failed): void {
+$out = function (string $label, bool $ok, string $detail = '') use (&$failed, &$checks, &$failures): void {
     printf("  [%s] %s%s\n", $ok ? ' OK ' : 'FAIL', $label, $detail === '' ? '' : "\n         " . $detail);
+    $checks++;
+    $ok or $failures++;
     if (! $ok) {
         $failed = true;
     }
@@ -277,4 +281,5 @@ $out("database `{$database}` dropped", true);
 
 echo "\n" . ($failed ? "RESULT: FAILED -- at least one assertion did not hold.\n" : "RESULT: every assertion held.\n");
 
+printf("\n%d checks, %d failure(s)\n", $checks, $failures);
 exit($failed ? 1 : 0);

@@ -1,0 +1,29 @@
+{
+  "capture": "stock_report__light-ar.png",
+  "capturedAt": "2026-12-16T16:49:49.012Z",
+  "claimed": {
+    "surface": "/stock-report",
+    "theme": "light",
+    "dir": "rtl",
+    "lang": "ar"
+  },
+  "observed": {
+    "route": "/stock-report",
+    "search": "",
+    "status": 200,
+    "title": "Ecommercego saas - تقارير المخزون",
+    "h1": "تقارير المخزون",
+    "landmarkSelector": "#ss-main",
+    "landmarkFound": true,
+    "contentTextLen": 1381,
+    "contentInnerTextLen": 445,
+    "contentHead": "قليل في المخزون نفذت من المخزون الأكثر تخزيناً قلة في المنتجات المخزونية تصدير قلة في المنتجات المخزونية إلى CSV 10 25 50 100 إدخالات لكل صفحة اسم المنتج فئة حا",
+    "dataSsTheme": null,
+    "htmlDir": "rtl",
+    "htmlLang": "ar",
+    "bodyBg": "rgb(249, 250, 251)",
+    "mainStyleHref": "http://127.0.0.1:8941/assets/css/style-rtl.css",
+    "debugbarRoots": 0,
+    "contentSha256": "c2fdfaf93e875ada6d6eb36bd4ad4d79"
+  }
+}

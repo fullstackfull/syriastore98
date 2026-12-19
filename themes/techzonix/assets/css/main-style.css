@@ -214,7 +214,31 @@ body {
     /* M2-C. The only `var(--white)` site that was a SURFACE rather than ink. */
     background-color: var(--page-color);
     color: hsl(var(--foreground));
-    font-family: 'Inter', sans-serif;
+    /*
+     * P03 ARABIC TYPEFACE. The owner's typography decision of 2026-11-04
+     * (`docs/design-system/TYPOGRAPHY-DECISION.md`) self-hosts IBM Plex Sans Arabic; its own
+     * delivery table carries the storefront as the one row still outstanding. This is that row.
+     *
+     * `Inter` IS KEPT FIRST AND NOTHING ON THE PAGE LOADS IT. Measured: this theme has no
+     * `@font-face` for it and its layout links Poppins, a family no rule here names -- so Inter
+     * resolved from the OPERATING SYSTEM where one existed and from nothing where it did not.
+     * It stays first so a machine that has it is unchanged.
+     *
+     * WHAT FOLLOWS IS NOT A COSMETIC ADDITION. Inter covers no Arabic, so before this line every
+     * Arabic glyph on this theme fell through the whole stack to the device's generic
+     * `sans-serif` -- 703 glyphs over 8 pages, rendered by a family the product never named and
+     * which differs per operating system. `store-syria-ds.css` is already linked by this theme's
+     * layout, so the eight self-hosted faces are ALREADY on the page and this costs no request;
+     * `unicode-range` keeps an English session on the Latin subsets alone.
+     *
+     * A `unicode-range` GRAFT ONTO THE NAME `Inter` WAS MEASURED AND REJECTED. Declaring an
+     * Arabic-only `@font-face` for family `Inter` does supply the Arabic -- and it SUPPRESSES the
+     * system Inter for Latin, because a family with any `@font-face` rule no longer admits the
+     * local font of that name. Probed in Chromium both ways: Latin in family `Inter` read `Inter`
+     * without the graft and `Liberation Sans` with it. Appending a family cannot do that.
+     */
+    font-family: 'Inter', 'IBM Plex Sans Arabic', 'Noto Sans Arabic', Cairo, 'Segoe UI',
+        'DejaVu Sans', sans-serif;
     font-feature-settings: "rlig" 1, "calt" 1;
     scroll-behavior: smooth;
 }

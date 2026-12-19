@@ -1,0 +1,75 @@
+{
+  "findings": [],
+  "surfaces": [
+    [
+      "_reports",
+      {
+        "combos": 4,
+        "statuses": [
+          200
+        ],
+        "consoleErrors": 0
+      }
+    ],
+    [
+      "_order_reports",
+      {
+        "combos": 4,
+        "statuses": [
+          200
+        ],
+        "consoleErrors": 0
+      }
+    ],
+    [
+      "_order_reports_data",
+      {
+        "combos": 4,
+        "statuses": [
+          200
+        ],
+        "consoleErrors": 0
+      }
+    ],
+    [
+      "_top_all_reports",
+      {
+        "combos": 4,
+        "statuses": [
+          200
+        ],
+        "consoleErrors": 0
+      }
+    ],
+    [
+      "_Brand_order_sale_reports",
+      {
+        "combos": 4,
+        "statuses": [
+          200
+        ],
+        "consoleErrors": 0
+      }
+    ],
+    [
+      "_category_order_sale_reports",
+      {
+        "combos": 4,
+        "statuses": [
+          200
+        ],
+        "consoleErrors": 0
+      }
+    ],
+    [
+      "_product_order_sale_reports",
+      {
+        "combos": 4,
+        "statuses": [
+          200
+        ],
+        "consoleErrors": 0
+      }
+    ]
+  ]
+}

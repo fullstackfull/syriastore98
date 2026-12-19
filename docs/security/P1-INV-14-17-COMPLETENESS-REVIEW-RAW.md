@@ -78,6 +78,22 @@ Pre-guard: whichever tenant owns the auction order with that numeric id gets its
 
 ### F3 — `auction_product_orders` has none of the four columns the return path writes. Two guarded routes cannot complete for anyone, and no allow-path test is possible. **LIVE (as a 500), and it falsifies INV-14's latency analysis.**
 
+> **TRIAGED 2026-12-16 (S39-3 / P1-INV-16, #61) — the underlying fact is TRUE, conclusion (a) is
+> REFUTED, and "no allow-path test is possible" is false.** The four columns really are absent
+> (re-measured against the only migration for the table; `tax_price` is present as the control).
+> But (a) — that a `product_json` fix *"would not … produce the live cross-tenant stock drain"*
+> because *"the handler still dies on four missing columns"* — does not hold: with the loop shape
+> fixed, another store's `product_variants.stock` moved **4 → 9 and committed**, and only then did
+> the money tail raise `no such column: return_price`. An obstacle at the END of a handler bounds
+> nothing that happens EARLIER in it. This row's own closing paragraph says so ("the restock … and
+> the `save()` … **commit before** the … failure"), so the row contradicts itself; the
+> self-contradiction is the instructive part. (b) is correct in substance — the failing SQL carries
+> `"final_price" = -100.00`, arithmetic on an attribute with no column. And an allow-path test IS
+> possible once it is keyed on the handler's own fault **signature** rather than on a status code:
+> `AuctionReturnProductOwnershipTest` drives an own-store product to the vendored handler and
+> asserts the `QueryException` naming `return_price` and `auction_product_orders`, a statement no
+> other code path in the application emits. See `P01-SECURITY-WORK-QUEUE.md` §S39-3.
+
 `packages/workdo/AuctionProduct/src/database/migrations/2024_09_18_070205_create_auction_product_orders_table.php` creates no `return_price`, `final_price`, `return_status` or `return_date`. No other migration touches the table (grep across `database/` and `packages/`; `_gate_f_pending/` holds none of them). Yet:
 
 - `AuctionProductOrder.php:257` `$order->return_date = now()` and `:259` `$order->return_status = 1`, then `:260 save()` — so the **`return` verb of `auction-order-status-change`** 500s on `Unknown column`. `P1-INV-14-…md:18` lists that route among the five that are "live"; one of its six verbs is dead.

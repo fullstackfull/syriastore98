@@ -83,7 +83,9 @@ $pdo->exec("CREATE DATABASE `{$db}`");
 echo "throwaway database: {$db}\n\n";
 
 $failures = 0;
-$check = function (string $what, $expected, $actual) use (&$failures) {
+$checks = 0;
+$check = function (string $what, $expected, $actual) use (&$failures, &$checks) {
+    $checks++;
     $ok = $expected === $actual;
     printf("  [%s] %s\n", $ok ? 'PASS' : 'FAIL', $what);
     if (! $ok) {
@@ -165,5 +167,5 @@ if ($failures > 0) {
     echo "FAILED: {$failures} check(s).\n";
     exit(1);
 }
-echo "OK: every check passed on real MySQL.\n";
+printf("%d checks, 0 failure(s) -- every check passed on real MySQL.\n", $checks);
 exit(0);

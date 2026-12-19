@@ -98,7 +98,12 @@ saying so is better than a roster that looks complete:
 """
 import io, os, subprocess, sys, shutil
 
-ROOT = '/home/user/wt/b-inv003'
+# `bin` -> `Support` -> `tests` -> the repository root. THIS LINE USED TO BE THE ABSOLUTE
+# PATH OF A WORKTREE THAT NO LONGER EXISTS (/home/user/wt/b-inv003), which made this harness
+# unrunnable anywhere -- a dead instrument of the class CLAUDE.md section 3 records for the
+# MySQL roster, where four harnesses printed a skip against a running server and a reader
+# concluded the container had none. Repaired 2026-12-16; no assertion changed.
+ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..'))
 
 DOOR = 'tests/Feature/Commerce/Inv002StockHoldApiDoorTest.php'
 
@@ -121,6 +126,22 @@ RELEASE = 'tests/Feature/Commerce/Inv002StockHoldReleaseDoorTest.php'
 PLACE = 'tests/Feature/Commerce/Inv002StockHoldPlaceDoorTest.php'
 
 CONTROLLER = 'app/Http/Controllers/Api/StockHoldApiController.php'
+
+# THE LOCALE BODY LIVES SOMEWHERE ELSE NOW, AND THIS HARNESS REPORTED IT RATHER THAN HIDING IT.
+#
+# `StockHoldApiController::locale()` delegated its body to `AdminApiStore::locale()` on 2026-12-15,
+# when the warehouse WRITE doors became its second consumer -- a move, deliberately not a copy. The
+# four locale mutations below still named CONTROLLER, so on 2026-12-16 the first run of this
+# harness after its root was repaired printed `ANCHOR (0 hits)` four times and scored them as
+# SURVIVED. That is the instrument working: a mutation whose anchor is gone measures nothing, and
+# calling it a survivor is the honest reading. The behaviour itself never went away -- the body in
+# `AdminApiStore` is byte-identical to what these anchors expect.
+#
+# Re-pointing a TEXT anchor at the file that now holds the text is not the thing CLAUDE.md section 3
+# forbids. What it forbids is re-pointing a LINE NUMBER, which keeps a key that will rot again; a
+# text anchor naming a method's own statement is the stable form, and it is why the staleness here
+# was a one-line fix rather than a hunt.
+LOCALE_HOST = 'app/Support/Api/AdminApiStore.php'
 PAYLOAD = 'app/Support/Api/StockHoldPayload.php'
 HOLDS = 'app/Services/StockHolds.php'
 VIEW = 'resources/views/stock_hold/index.blade.php'
@@ -258,19 +279,19 @@ MUTANTS = [
 
  # ───────────────────────────────────────────────── LOCALE, IN BOTH DIRECTIONS
  ("the device's `lang` being honoured at all",
-  CONTROLLER,
+  LOCALE_HOST,
   "        foreach ([$request->query('lang'), $merchant->language ?? ''] as $candidate) {",
   "        foreach ([$merchant->language ?? ''] as $candidate) {",
   'the_labels_and_the_sentence_are_served_in_the_merchants_language'),
 
  ("the PRECEDENCE: the device's choice beats the stored setting",
-  CONTROLLER,
+  LOCALE_HOST,
   "        foreach ([$request->query('lang'), $merchant->language ?? ''] as $candidate) {",
   "        foreach ([$merchant->language ?? '', $request->query('lang')] as $candidate) {",
   'the_labels_and_the_sentence_are_served_in_the_merchants_language'),
 
  ("the merchant's own language as the default, with no parameter at all",
-  CONTROLLER,
+  LOCALE_HOST,
   "        foreach ([$request->query('lang'), $merchant->language ?? ''] as $candidate) {",
   "        foreach ([$request->query('lang')] as $candidate) {",
   'an_arabic_merchant_needs_no_lang_parameter'),
@@ -290,7 +311,7 @@ MUTANTS = [
  # observable is the file check: an accepted but unshipped locale makes every label fall back to its
  # own key, and the merchant reads the English source string where a phrase belongs.
  ("the file check, without which an unshipped locale is adopted and every label degrades",
-  CONTROLLER,
+  LOCALE_HOST,
   "            if (is_file(lang_path($asked . '.json'))) {",
   "            if ($asked !== '') {",
   'hostile_parameter_shapes_are_refused_rather_than_crashing'),

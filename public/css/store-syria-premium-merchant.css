@@ -1,0 +1,419 @@
+/* =================================================================================================
+   STORE SYRIA — PREMIUM MERCHANT COMPOSITION
+   `P2.5-F-02`, the second premium pass. Loaded ALONGSIDE `store-syria-ds.css`, never instead of it.
+   =================================================================================================
+
+   WHY A SECOND SHEET AND NOT AN EDIT TO THE DESIGN SYSTEM.
+   `store-syria-ds.css` is loaded on every admin page across all 70 vendored WorkDo modules, and it
+   is the file every parallel workstream would collide in. This sheet is pushed per screen
+   (`@push('css') @include('layouts.includes.store-syria-premium') @endpush`), so it reaches only
+   the surfaces that opt in and a mistake here cannot repaint the whole admin. The design system
+   stays authoritative: every value below is an `--ss-*` token spent, never a new colour, radius,
+   shadow or type size invented beside it. `PremiumMerchantStylesheetScopeTest` asserts both halves
+   — no raw colour literals, and every selector confined by an `.ssp-` class.
+
+   WHAT IT ADDS, AND WHY THE DESIGN SYSTEM DID NOT ALREADY HAVE IT.
+   The DS has a card, a definition list, a stat, a badge and a table. It has no pattern for
+
+       * a CATALOGUE TILE — an object recognised by a picture before it is read — and
+       * a SEGMENTED CONTROL — one of three views of the same table, chosen in a line.
+
+   Both are compositions rather than components, which is exactly what the premium bar asks for:
+   "layout, information hierarchy, iconography, spacing and responsiveness are the work".
+
+   RTL IS NOT AN AFTERTHOUGHT. Every inset, margin, padding and border below is a LOGICAL property
+   (`inline-start` / `inline-end` / `block-start` / `block-end`). A physical `left` here would paint
+   the wrong edge of an Arabic screen, which is the defect `store-syria-ds.css`'s own scope test
+   exists to catch, and this sheet is held to the same rule by its own test.
+
+   DARK MODE IS NOT RESTATED. `[data-ss-theme="dark"]` flips the `--ss-*` tokens in the design
+   system; because nothing below hard-codes a colour, the dark scheme follows with no second set of
+   rules to drift out of step. The ONE exception is marked where it occurs, and it is a
+   transparency, not a colour.
+   ============================================================================================== */
+
+
+/* -------------------------------------------------------------------------------------------- */
+/* 1. THE TILE GRID                                                                               */
+/* -------------------------------------------------------------------------------------------- */
+/*
+   A catalogue grid is not a row of columns. Bootstrap's `col-sm-6 col-xl-4 col-xxl-3` gives four
+   fixed steps, which is why `/product-list` put two 160px cards side by side on a phone and why its
+   "add" tile — declared `col-md-6` where the products were `col-sm-6` — sat at a different width
+   from the cards it belongs with for the whole of the `sm` range. MEASURED, and the mismatch is the
+   argument: a grid whose column count is derived from the available width cannot develop that bug.
+
+   `auto-fill` rather than `auto-fit`: with `auto-fit` a single product stretches its card to 1400px
+   and the picture with it. A catalogue of one should look like a catalogue.
+*/
+.ssp-tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(16.5rem, 1fr));
+    gap: var(--ss-space-4);
+    align-items: stretch;
+}
+
+/* One column below 480px. `minmax(17.5rem, …)` alone would already give one, but a 280px floor on a
+   320px screen leaves no gutter; this states the intent rather than relying on the arithmetic. */
+@media (max-width: 29.99em) {
+    .ssp-tiles { grid-template-columns: 1fr; }
+}
+
+.ssp-tile {
+    /* Carries `.ss-card` as well, so the surface, border, radius, shadow and the flex column all
+       come from the design system. Only the internals are declared here. */
+    min-width: 0;
+}
+
+
+/* -------------------------------------------------------------------------------------------- */
+/* 2. THE IDENTITY BLOCK — a picture, a name, and one line of meta                                 */
+/* -------------------------------------------------------------------------------------------- */
+
+.ssp-tile__ident {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--ss-space-3);
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.ssp-tile__text {
+    min-width: 0;        /* without this a long product name refuses to truncate inside the flex */
+    flex: 1 1 auto;
+}
+
+/*
+   THE MEDIA FRAME IS ALWAYS PRESENT, WITH OR WITHOUT AN IMAGE.
+   `/product-list` rendered the thumbnail inside `@if (… cover_image_path …)` with no `@else`, so a
+   product without a picture had no media slot at all and its name started 58px to the side of its
+   neighbour's. MEASURED on the dev fixture: 0 of 11 cards carried an image and every row of the
+   grid was ragged. A fixed frame with a placeholder costs the same space on every card, which is
+   what makes a grid scannable.
+*/
+.ssp-media {
+    inline-size: 3.5rem;      /* 56px */
+    block-size: 3.5rem;
+    flex: 0 0 auto;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    border-radius: var(--ss-radius-md);
+    border: 1px solid var(--ss-border);
+    background: var(--ss-surface-sunken);
+}
+
+.ssp-media__img {
+    inline-size: 100%;
+    block-size: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+/* The placeholder glyph. `--ss-fg-subtle` is the design system's lowest-emphasis ink and is solved
+   against both surfaces; the frame reads as "no picture yet", not as a broken image. */
+.ssp-media--empty {
+    color: var(--ss-fg-subtle);
+    font-size: var(--ss-text-xl);
+}
+
+/*
+   THE NAME IS THE CLICK TARGET.
+   The product name used to be an anchor with NO destination attribute — it looked like a link,
+   was not focusable, was not announced as a link, and went nowhere; the only way into a product
+   was the kebab. It is a real anchor now, to the route the kebab's own Edit already used, so the
+   door and its gate are unchanged.
+
+   `.ss-link` would be the obvious class and is the wrong one here: a grid of eleven underlined
+   headings is a wall of link chrome, and the design system's own `.ss-card__title` already
+   carries the card's ink. The affordance is the hover underline and the focus ring; the ring is
+   the design system's token, so it matches every other focusable thing on the page.
+
+   THIS COMMENT SAID "AND IT IS NOT PAINTED BLUE" AND THAT WAS TRUE IN ONE THEME OUT OF TWO.
+   Measured on the rendered page with the debug bar OFF, both themes, both directions:
+
+       light  the inherit below WINS           -> rgb(26,29,35)    = --ss-fg
+       dark   the inherit below is OVERRIDDEN  -> rgb(120,148,198) = --ss-brand-ontext-dark
+
+   The dark value comes from the host-override arm in public/css/custom.css that lifts every
+   `.dash-content` anchor to the brand ink for contrast. Its specificity is (0,9,3) and it is
+   flagged, so it beats both the declaration below (0,1,0) and the design system's own
+   `.ss-card__title` arm (0,1,0, also flagged). Nothing keyed on a single class can reach it.
+
+   IT IS NOT FOUGHT, FOR TWO MEASURED REASONS, NOT ON TASTE.
+   (a) `/customer-grid` — the premium card grid this tile follows, whose own view comment records
+       that the name is deliberately the one interactive element on the card — renders its
+       `a.ss-card__title` at EXACTLY these two inks in exactly these two themes. Matching it is
+       consistency with the settled pattern; an undo arm here would be the only card grid in the
+       product whose title ink diverges in dark.
+   (b) Beating (0,9,3) needs ten classes and a flag of its own, which is what that file's own
+       notes already refused twice for the alert link, in prose, on the same arm.
+   The dark ink is not a contrast failure: the sweep reports 0 contrast findings on this surface
+   in all four combinations.
+
+   THE DECLARATION STILL EARNS ITS PLACE, and that was measured too, by appending a control
+   anchor with no class into the same heading and reading both: in LIGHT the class moves the ink
+   from rgb(51,93,168) to rgb(26,29,35), so it is load-bearing there; in DARK both read
+   rgb(120,148,198), so it is inert. Removing it would repaint the light grid, which is the
+   theme where the wall-of-link-chrome argument above actually applies.
+   Pinned in both directions by ProductCatalogueTileCompositionTest.
+*/
+.ssp-tile__link {
+    color: inherit;
+    text-decoration: none;
+}
+
+.ssp-tile__link:hover { color: inherit; text-decoration: underline; }
+
+.ssp-tile__link:focus-visible {
+    outline: var(--ss-focus-width) solid var(--ss-focus-ring);
+    outline-offset: var(--ss-focus-offset);
+    border-radius: var(--ss-radius-sm);
+    text-decoration: underline;
+}
+
+.ssp-tile__meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ss-space-2);
+    margin-block-start: var(--ss-space-2);
+    min-width: 0;
+}
+
+/*
+   THE META ROW IS A RESERVED SLOT, AND THE NUMBER CAME FROM A MEASUREMENT RATHER THAN FROM TASTE.
+   Measured on the rendered grid at 1440px, four columns, eleven products: every tile's name box
+   is 45px -- the name is not the problem -- while `.ssp-tile__meta` is 30px on most cards and 60px
+   on the one per row whose category name is long enough to push the stock badge onto a second
+   line. The result is that each row had exactly one card whose fact list started 30px lower than
+   its neighbours': a card grid whose interiors disagree, which is the thing that reads as
+   unfinished however correct the contrast is.
+
+   Reserving two lines aligns every tile's body by construction. THE COST IS STATED because it is
+   real and not zero: on a row where no card happens to wrap, every card in it grows by 30px. That
+   is the price of the alignment, and it is only charged where there is something to align with --
+   below the grid's one-column breakpoint there is no neighbour, so the reservation is scoped to
+   the multi-column arm and a phone pays nothing.
+*/
+@media (min-width: 30em) {
+    .ssp-tile__meta {
+        min-block-size: 3.75rem;
+    }
+}
+
+
+/* -------------------------------------------------------------------------------------------- */
+/* 3. THE FACT LIST                                                                               */
+/* -------------------------------------------------------------------------------------------- */
+/*
+   The facts are a `.ss-deflist` — the design system's own key/value grid, key first. The tile used
+   to print the VALUE as an `<h6>` with the label beneath it in `text-muted text-sm`, four times per
+   card: eleven products produced forty-four headings reading "no variant", "24", "In stock",
+   "$39.00". A heading list is a document outline, and that one described nothing.
+
+   Only the column measure is narrowed here: `.ss-deflist`'s default key column is
+   `minmax(6rem, 10rem)`, which inside a 280px tile leaves the value nowhere to go.
+*/
+.ssp-tile .ss-deflist {
+    grid-template-columns: minmax(5rem, auto) 1fr;
+    gap: var(--ss-space-2) var(--ss-space-3);
+}
+
+.ssp-tile .ss-deflist__val {
+    text-align: end;      /* logical: the figures align to the reading edge in both directions */
+    font-variant-numeric: tabular-nums;
+}
+
+
+/* -------------------------------------------------------------------------------------------- */
+/* 4. THE "ADD" TILE                                                                              */
+/* -------------------------------------------------------------------------------------------- */
+/*
+   It is a LINK, so its boundary is a control boundary and WCAG 1.4.11 applies: `--ss-border-strong`
+   is the design system's 3:1-against-surface token, not the hairline `--ss-border` the host's
+   `btn-addnew-project` used. It sits in the same grid cell as every other tile and inherits the
+   same height, which is the defect the old markup could not avoid while its column class differed.
+*/
+.ssp-new {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--ss-space-2);
+    min-block-size: 100%;
+    padding: var(--ss-space-6) var(--ss-space-4);
+    text-align: center;
+    text-decoration: none;
+    color: var(--ss-fg);
+    background: transparent;
+    border: 1px dashed var(--ss-border-strong);
+    border-radius: var(--ss-radius-lg);
+    transition: background-color var(--ss-duration-fast) var(--ss-ease),
+                border-color var(--ss-duration-fast) var(--ss-ease);
+}
+
+.ssp-new:hover,
+.ssp-new:focus-visible {
+    background: var(--ss-surface-hover);
+    border-color: var(--ss-brand);
+    color: var(--ss-fg);
+}
+
+.ssp-new__mark {
+    inline-size: 2.75rem;    /* the design system's own tap-target floor, used as the glyph size   */
+    block-size: 2.75rem;
+    display: grid;
+    place-items: center;
+    border-radius: var(--ss-radius-pill);
+    background: var(--ss-brand);
+    color: var(--ss-on-brand);
+    font-size: var(--ss-text-lg);
+}
+
+.ssp-new__title { font-weight: var(--ss-weight-semibold); margin: 0; }
+.ssp-new__body  { color: var(--ss-fg-muted); font-size: var(--ss-text-sm); margin: 0; }
+
+
+/* -------------------------------------------------------------------------------------------- */
+/* 5. THE SEGMENTED CONTROL                                                                       */
+/* -------------------------------------------------------------------------------------------- */
+/*
+   `/stock-report` put its three views in a 25%-wide VERTICAL stack of full-width buttons, which
+   cost the table a quarter of the page for three words. MEASURED at 1440px: the table had 905px for
+   five columns and its last column was clipped by the card edge, while 290px of the rail below the
+   third button was empty for the whole height of the screen.
+
+   A horizontal segmented control states the same choice in one line and gives the table the full
+   1095px. The selected item is marked by FILL AND WEIGHT AND `aria-selected`, never by colour
+   alone — WCAG 1.4.1 — and the count beside each label is the thing the screen never said: how many
+   products are in that state.
+*/
+.ssp-segmented {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ss-space-2);
+    padding: var(--ss-space-1);
+    margin: 0 0 var(--ss-space-4);
+    list-style: none;
+    background: var(--ss-surface-sunken);
+    border: 1px solid var(--ss-border);
+    border-radius: var(--ss-radius-lg);
+}
+
+.ssp-segmented__item { flex: 1 1 12rem; display: flex; }
+
+.ssp-segmented__link {
+    flex: 1 1 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--ss-space-2);
+    min-block-size: var(--ss-tap-target-min);
+    padding: var(--ss-space-2) var(--ss-space-4);
+    border-radius: var(--ss-radius-md);
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--ss-fg-muted);
+    font-size: var(--ss-text-base);
+    font-weight: var(--ss-weight-medium);
+    text-decoration: none;
+    transition: background-color var(--ss-duration-fast) var(--ss-ease),
+                color var(--ss-duration-fast) var(--ss-ease);
+}
+
+.ssp-segmented__link:hover {
+    background: var(--ss-surface);
+    color: var(--ss-fg);
+}
+
+/*
+   THE SELECTED STATE IS KEYED ON `aria-selected`, NOT ON A CLASS.
+   The stock report's own docblock records that all three of its tabs once claimed
+   `aria-selected="true"` while only the `active` CSS class told the truth, so a screen reader
+   announced three current tabs. Painting from the ARIA attribute makes the two unable to disagree:
+   if the attribute is ever wrong again, the screen is visibly wrong too.
+*/
+.ssp-segmented__link[aria-selected="true"] {
+    background: var(--ss-surface);
+    border-color: var(--ss-border);
+    color: var(--ss-fg);
+    font-weight: var(--ss-weight-semibold);
+    box-shadow: var(--ss-shadow-xs);
+}
+
+/*
+   THE SEGMENTED CONTROL IS KEYBOARD-REACHABLE AND SAYS SO. The host theme paints no ring on
+   these anchors -- the pill rail they replace inherited one from the nav-link rule -- and a
+   control whose selected state is a background tint is exactly the one a keyboard user cannot
+   track without it. Same design-system tokens as the tile title's ring, so every focusable
+   thing on the two screens this stylesheet serves draws the same ring.
+*/
+.ssp-segmented__link:focus-visible {
+    outline: var(--ss-focus-width) solid var(--ss-focus-ring);
+    outline-offset: var(--ss-focus-offset);
+}
+
+/*
+   A COUNT CHIP WAS DRAFTED FOR THESE TABS AND IS NOT SHIPPED, and the class is deleted with it
+   rather than left behind: an unused selector in a stylesheet is a claim that something uses it.
+   The reason the count is absent is recorded in reports/stock_report.blade.php -- the only
+   figure that would agree with the table costs a full catalogue walk per tab.
+*/
+
+
+/* -------------------------------------------------------------------------------------------- */
+/* 6. THE TILE FOOTER                                                                             */
+/* -------------------------------------------------------------------------------------------- */
+/*
+   `.ss-card__footer--between` already puts one control at each end. This only stops the kebab's
+   host `.btn` from inheriting the theme's 38px box, which is under the owner's own 44px floor —
+   the floor is a product rule here, so it is stated on the control rather than left to the theme.
+*/
+.ssp-tile__menu > .btn {
+    min-inline-size: var(--ss-tap-target-min);
+    min-block-size: var(--ss-tap-target-min);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+
+/* -------------------------------------------------------------------------------------------- */
+/* 7. MOTION                                                                                      */
+/* -------------------------------------------------------------------------------------------- */
+/* Two transitions exist in this sheet and both answer a pointer. Honoured all the same: a person
+   who has asked for less motion gets none, and nothing above depends on a transition to be
+   legible. */
+@media (prefers-reduced-motion: reduce) {
+    .ssp-new,
+    .ssp-segmented__link {
+        transition: none;
+    }
+}
+
+
+/* -------------------------------------------------------------------------------------------- */
+/* 8. THE NAME WRAPS — IT IS NEVER TRUNCATED                                                      */
+/* -------------------------------------------------------------------------------------------- */
+/*
+   MEASURED IN ARABIC, WHICH IS THE ONLY PLACE IT SHOWS. The first draft of the tile carried
+   Bootstrap's `.text-truncate` on the heading. In English the names fitted and the class did
+   nothing. In the RTL capture every card read `...ven Panel No. 24`: a Latin product name inside a
+   right-to-left paragraph has its inline-end at the LEFT, so `text-overflow: ellipsis` removes the
+   BEGINNING of the name. Two products whose names differ early — "Hand-loomed Table Runner" and
+   "Hand-loomed Table Mat" — become the same string on the screen.
+
+   This project has already settled the identical question on the order card, whose own note says
+   it: "any truncation reintroduces the collision for ids that differ in their final character", so
+   `.ss-order-card__ref` lets a long reference WRAP. A product name is the same kind of thing, so
+   it wraps too, and `overflow-wrap: anywhere` keeps an unbroken 40-character name inside the card
+   instead of pushing the grid sideways.
+
+   The cards in a row stay level because `.ss-card` is a flex column and `.ss-card__body` grows:
+   the footers align whatever the name does.
+*/
+.ssp-tile__name {
+    overflow-wrap: anywhere;
+    line-height: var(--ss-leading-tight);
+}

@@ -73,8 +73,15 @@ and the real `store-syria-ds.css`.
 (`reports/_sales_stats`, `order_brand_chart`, `order_category_chart`, `order_product_chart`,
 `dashboard/overview`, `customer/timeline`), which need an authenticated merchant and seeded data.
 The component emits identical markup on every one of them, and
-`StatHintIsVisibleTest::test_the_hint_count_on_this_component_is_the_measured_one_across_ten_files` pins which surfaces use
-it — but the per-page claim here is inference from one component, not six captures, and is labelled
+`StatHintIsVisibleTest::test_the_hint_count_on_this_component_is_the_measured_one_across_the_files_that_carry_it`
+pins which surfaces use it — but the per-page claim here is inference from one component, not six captures, and is labelled
 as such. The one thing that genuinely differs per surface is how many tiles share a row, which
 drives row height; that is why the six-tile case above was measured separately rather than assumed
 from the three-tile one.
+
+**Citation repointed 2026-12-16 (lane premium-superadmin, `P06-06` slice 4).** That method was
+named `..._across_ten_files` when this README was written and the count has moved five times
+since; it is now 48 hits across 17 files, so the name was the stale part and not the claim. The
+method was renamed to drop the number and this citation follows it. **The claim above is
+unchanged** — it still pins which surfaces use the component, and the six host pages this
+README says it does not render are still not rendered by it.

@@ -6,7 +6,12 @@ that must go red. A survivor is a hole in the suite unless it is declared with a
 """
 import subprocess, sys, shutil, os
 
-ROOT = '/home/user/wt/s-front'
+# `bin` -> `Support` -> `tests` -> the repository root. THIS LINE USED TO BE THE ABSOLUTE
+# PATH OF A WORKTREE THAT NO LONGER EXISTS (/home/user/wt/s-front), which made this harness
+# unrunnable anywhere -- a dead instrument of the class CLAUDE.md section 3 records for the
+# MySQL roster, where four harnesses printed a skip against a running server and a reader
+# concluded the container had none. Repaired 2026-12-16; no assertion changed.
+ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..'))
 
 MUTATIONS = [
     ('SetLocate guard removed', 'app/Http/Middleware/SetLocate.php',

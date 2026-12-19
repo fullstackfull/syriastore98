@@ -20,7 +20,7 @@ const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
 const BASE='http://127.0.0.1:8899';
 const set=(t,d)=>execFileSync('php',['docs/development/phase-2/tools/set-preview-state.php'],
-  {env:Object.assign({},process.env,{PREVIEW_THEME:t,PREVIEW_DIR:d}),cwd:'/home/user/syriastore98'});
+  {env:Object.assign({},process.env,{PREVIEW_THEME:t,PREVIEW_DIR:d}),cwd: require('path').resolve(__dirname, '../../../..') });
 let cases=0; const fails=[];
 const check=(l,c,d)=>{cases++; console.log((c?'  ok    ':'  FAIL  ')+l+(d?'  ['+d+']':'')); if(!c) fails.push(l+(d?'  ['+d+']':''));};
 (async()=>{

@@ -4,7 +4,7 @@
 const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
 const path = require('path');
-const BASE='http://127.0.0.1:8899', REPO='/home/user/syriastore98';
+const BASE='http://127.0.0.1:8899', REPO = require('path').resolve(__dirname, '../../../..');
 const CASES=[
   /* `pid` matters: the `variant_product == 1` branch of update()'s rule set OMITS the price
      rules on purpose, because a variant product's prices live on `product_variants` and the

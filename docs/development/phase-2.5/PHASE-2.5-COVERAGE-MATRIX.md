@@ -10,8 +10,8 @@ hand-maintained matrix is precisely how that happens.
 | state | count | of 295 |
 |---|---:|---:|
 | PREMIUM VERIFIED | 24 | 8.1% |
-| REDESIGNED AND VERIFIED | 225 | 76.3% |
-| BLOCKED | 10 | 3.4% |
+| REDESIGNED AND VERIFIED | 229 | 77.6% |
+| BLOCKED | 6 | 2.0% |
 | OUT OF SCOPE | 28 | 9.5% |
 | DUPLICATE | 8 | 2.7% |
 | PENDING | 0 | 0.0% |
@@ -35,7 +35,7 @@ screens and exactly three of them have been looked at. The other ~97 stay PENDIN
 | CATALOGUE taxonomy | 38 | 13 | 24 | 0 | 0 | 0 |
 | Staff/Roles/Permissions + Merchant Settings & Integrations | 38 | 3 | 27 | 2 | 6 | 0 |
 | Phase 2.5 Wave A | 30 | 0 | 26 | 0 | 4 | 0 |
-| Reports/Analytics presentation, Notifications, and the con | 26 | 0 | 18 | 4 | 2 | 0 |
+| Reports/Analytics presentation, Notifications, and the con | 26 | 0 | 22 | 0 | 2 | 0 |
 | Flutter merchant/employee admin app | 24 | 0 | 16 | 0 | 6 | 0 |
 | Customers and customer management | 20 | 0 | 16 | 2 | 2 | 0 |
 | ORDERS | 17 | 0 | 14 | 0 | 3 | 0 |
@@ -231,11 +231,11 @@ actually been done to it since. They are different questions and the matrix keep
 | surface | route / kind | audit | state | evidence or reason |
 |---|---|---|---|---|
 | Customer Reports (reports hub) | ``GET reports`` | needs-polish | **REDESIGNED AND VERIFIED** | P2.5-WEB-SWEEP; four captures under evidence/web-sweep-2026-11-10/ |
-| Customer report body (AJAX fragment) | ``GET reports-chart`` | premium-already | **BLOCKED** | HTTP 500 on the SQLite dev fixture in all four combinations: ReportController::reports_chart builds raw SQL with MONTH(), which SQLite does not implement. Production is MySQL and the screen is expected to work there. REMEDIATION: a MySQL dev fixture; no design work is owed until it can be rendered. |
+| Customer report body (AJAX fragment) | ``GET reports-chart`` | premium-already | **REDESIGNED AND VERIFIED** | P2.5-REPORT-BODIES; four captures under evidence/web-report-bodies-2026-12-17/ |
 | Sales Report (line) | ``GET order-reports`` | deficient | **REDESIGNED AND VERIFIED** | P2.5-WEB-SWEEP; four captures under evidence/web-sweep-2026-11-10/ |
-| Sales report body (AJAX fragment) | ``GET order-reports-chart`` | premium-already | **BLOCKED** | HTTP 500 on the SQLite dev fixture in all four combinations: ReportController::order_reports_chart (:720) uses MONTH(). Production is MySQL. REMEDIATION: a MySQL dev fixture. |
+| Sales report body (AJAX fragment) | ``GET order-reports-chart`` | premium-already | **REDESIGNED AND VERIFIED** | P2.5-REPORT-BODIES; four captures under evidence/web-report-bodies-2026-12-17/ |
 | Sales Report (radial/bar variant) | ``GET order-reports-data`` | deficient | **REDESIGNED AND VERIFIED** | P2.5-WEB-SWEEP; four captures under evidence/web-sweep-2026-11-10/ |
-| Sales report bar body (AJAX fragment) | ``GET order-reports-chart-data`` | premium-already | **BLOCKED** | HTTP 500 on the SQLite dev fixture in all four combinations: ReportController::order_reports_chart_data (:985-1205) uses MONTH() and YEAR(). Production is MySQL. REMEDIATION: a MySQL dev fixture. |
+| Sales report bar body (AJAX fragment) | ``GET order-reports-chart-data`` | premium-already | **REDESIGNED AND VERIFIED** | P2.5-REPORT-BODIES; four captures under evidence/web-report-bodies-2026-12-17/ |
 | Stock Reports | ``GET stock-reports (also registered as GET /stock-report, same` | needs-polish | **REDESIGNED AND VERIFIED** | P2.5-WEB-SWEEP; four captures under evidence/web-sweep-2026-11-10/ |
 | Stock report row cells (status + action) | ``partial/component — rendered into GET stockReport.lowStock / ` | premium-already | **DUPLICATE** | the same surface as **Low in Stock — row payload** — the same pixels. shoot-fragments.cjs clips `#low-stock-table`, `#out-of-stock-table` and `#most-stocked-table` -- the tables the row payloads land in -- so the three payload rows are already claimed on captures OF these cells. A fourth claim on the same images would inflate the count. |
 | Sales by Product | ``GET product-order-sale-reports`` | deficient | **REDESIGNED AND VERIFIED** | P2.5-WEB-SWEEP; four captures under evidence/web-sweep-2026-11-10/ |
@@ -244,7 +244,7 @@ actually been done to it since. They are different questions and the matrix keep
 | Brand sales body (AJAX fragment) | ``GET brand-order-reports`` | needs-polish | **REDESIGNED AND VERIFIED** | P2.5-WEB-FRAGMENTS; four captures under evidence/web-fragments-2026-11-10/ |
 | Category / Product sales bodies (AJAX fragments) | ``GET category-order-reports, GET product-order-reports`` | needs-polish | **REDESIGNED AND VERIFIED** | P2.5-CLOSURE; four captures under evidence/web-closure-frag-2026-11-10/ |
 | Sales Downloadable Product | ``GET order-downloadable-reports`` | unknown | **REDESIGNED AND VERIFIED** | P2.5-P3; four captures under evidence/web-blocked-2026-11-10/ |
-| Top Sales Report | ``GET top-all-reports`` | premium-already | **BLOCKED** | HTTP 500 on the SQLite dev fixture in all four combinations: ReportController::top_product joins on SUBSTRING_INDEX (:2814, :2826), which SQLite does not implement -- the controller's own comment at :2883 records this. Production is MySQL. REMEDIATION: a MySQL dev fixture. |
+| Top Sales Report | ``GET top-all-reports`` | premium-already | **REDESIGNED AND VERIFIED** | P2.5-REPORT-BODIES; four captures under evidence/p25-report-fragments-2026-12-17/ |
 | Order Status Report | ``GET Status-reports`` | premium-already | **REDESIGNED AND VERIFIED** | P2.5-WEB-SWEEP; four captures under evidence/web-sweep-2026-11-10/ |
 | Top Selling By Country Report | ``GET order-country-reports`` | needs-polish | **REDESIGNED AND VERIFIED** | P2.5-WEB-SWEEP; four captures under evidence/web-sweep-2026-11-10/ |
 | Notifications (full list) | ``GET merchant-notifications`` | premium-already | **DUPLICATE** | the same surface as **Notifications (the bell's destination)** — the same route, GET merchant-notifications. The owning row is already PREMIUM VERIFIED (P2.5-WAVE-33, `_merchant_notifications__`), so claiming this one from the 2026-11-10 sweep would count one screen twice. |
@@ -349,7 +349,7 @@ actually been done to it since. They are different questions and the matrix keep
 | Variant panels — edit/show side (saved variants) | ``ANY /products/attribute_combination_data/edit → products.attr` | needs-polish | **REDESIGNED AND VERIFIED** | P2.5-CLOSURE; four captures under evidence/web-closure-frag-2026-11-10/ |
 | Variant panels — rebuild after attribute change | ``PUT /products/attribute_combination/edit → products.attribute` | needs-polish | **REDESIGNED AND VERIFIED** | P2.5-CLOSURE; four captures under evidence/web-closure-frag-2026-11-10/ |
 | Variant delete confirmation dialog | ``partial/component — included by edit, show, attribute_combina` | premium-already | **REDESIGNED AND VERIFIED** | P2.5-P1-WEB; four captures under evidence/web-components-2026-11-10/ |
-| SKU combination table | ``POST /products/sku_combination → products.sku_combination`` | deficient | **OUT OF SCOPE** | NOT A SCREEN, AND NOT A JUDGEMENT CALL -- two independent measurements. (1) NOTHING CALLS IT: `grep -rn "sku_combination"` over resources/, public/ and packages/ returns ZERO hits, so no view and no JavaScript in the product reaches `POST products/sku_combination`. (2) ITS VIEW DOES NOT EXIST: `sku_combination()` ends `return view('product.sku_combinations')`, and `View::exists('product.sku_combinations')` is FALSE -- `find . -name "sku_combination*"` finds only `sku_combinations_edit.blade.php`. So the route would answer HTTP 500, not a fragment, if anything did call it. THE RECORD AT routes/web.php:1016-1029 IS CORRECTED BY THIS: it kept the route on the stated grounds that "its method exists, so it does not 500". The method does exist; its VIEW does not, so it 500s for the other reason. That note was written while removing the PUT sibling, whose method was missing and whose view is the one that survives -- a crossed pair. Removing the route is a contract change this phase is not authorised to make, so it stays and is named in the closure report as a one-line owner decision. Nothing a merchant can reach is affected either way. |
+| SKU combination table | ``POST /products/sku_combination → products.sku_combination`` | deficient | **OUT OF SCOPE** | NOT A SCREEN, AND NOT A JUDGEMENT CALL -- two independent measurements. (1) NOTHING CALLS IT: `grep -rn "sku_combination"` over resources/, public/ and packages/ returns ZERO hits, so no view and no JavaScript in the product reaches `POST products/sku_combination`. (2) ITS VIEW DOES NOT EXIST: `sku_combination()` ends `return view('product.sku_combinations')`, and `View::exists('product.sku_combinations')` is FALSE -- `find . -name "sku_combination*"` finds only `sku_combinations_edit.blade.php`. So the route would answer HTTP 500, not a fragment, if anything did call it. THE RECORD IN `routes/web.php`'s `P1-INV-10 (b)` comment -- the block opening "`PUT products/sku_combination/edit` IS GONE", cited by its opening words rather than by a line number, which has already outrun this comment twice -- IS CORRECTED BY THIS: it kept the route on the stated grounds that "its method exists, so it does not 500". The method does exist; its VIEW does not, so it 500s for the other reason. That note was written while removing the PUT sibling, whose method was missing and whose view is the one that survives -- a crossed pair. Removing the route is a contract change this phase is not authorised to make, so it stays and is named in the closure report as a one-line owner decision. Nothing a merchant can reach is affected either way. |
 | Attribute-option picker fragment | ``POST /products/attrinbute_option → products.attribute_option`` | unknown | **OUT OF SCOPE** | not a screen: ProductController::attribute_option returns response()->json(...) and never a view. It is called over XHR from product/create.blade.php:848 and product/edit.blade.php:1128 to fill a picker, so its OUTPUT is already rendered and captured inside those screens; photographing it separately would reuse their evidence. |
 | Attribute options list (DS pilot) | ``GET /attribute-option/{id?} → product-attribute-option.show`` | premium-already | **REDESIGNED AND VERIFIED** | P2.5-WEB-FINAL; four captures under evidence/web-p25-final-2026-11-09/ |
 | Attribute option create / edit (modal) | ``GET /add-attribute-option/{id?} → product-attribute-option.cr` | premium-already | **REDESIGNED AND VERIFIED** | P2.5-CLOSURE; four captures under evidence/web-closure-2026-11-10/ |
@@ -403,6 +403,15 @@ actually been done to it since. They are different questions and the matrix keep
 | x-ss.setup-checklist | ``partial/component`` | premium-already | **REDESIGNED AND VERIFIED** | P2.5-DS-GALLERY; four captures under evidence/ds-gallery-2026-11-09/ |
 | x-ss.progress | ``partial/component`` | needs-polish | **REDESIGNED AND VERIFIED** | P2.5-DS-GALLERY; four captures under evidence/ds-gallery-2026-11-09/ |
 | Super Admin dashboard | ``GET /dashboard (type='super admin' branch)`` | unknown | **OUT OF SCOPE** | Phase 06 (SaaS & Super Admin), not Phase 2.5 Merchant Experience |
+
+<!--
+Everything ABOVE the marker on the next line is generated from
+PHASE-2.5-SURFACE-INVENTORY.md by docs/development/phase-2.5/tools/build-coverage-matrix.py.
+Do not edit it by hand: a regeneration overwrites it, and `--check` compares only this far.
+Everything BELOW the marker is hand-maintained, and a regeneration carries it over
+byte-for-byte. Add such a section below the marker, never above it.
+-->
+<!-- SS-MATRIX: GENERATED ABOVE / HAND-MAINTAINED BELOW -->
 
 ## Inherited from Phase 02 — the un-deferred partials, carried forward BY NAME (`P02-XC-07`, `P02-B4`)
 

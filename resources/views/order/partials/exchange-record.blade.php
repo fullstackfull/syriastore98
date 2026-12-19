@@ -219,21 +219,51 @@
                                     NO PHYSICAL DIRECTION: only Bootstrap 5's logical utilities,
                                     which flip with the layout's `dir`.
                                 --}}
+                                {{-- THE STATE A MERCHANT READS IS A DESIGN-SYSTEM TONE, NOT A HOST
+                                     UTILITY, AND THAT IS A CONTRAST FIX RATHER THAN A STYLE
+                                     PREFERENCE. The vendored theme REDEFINES the `.bg-*` and
+                                     `.text-danger` utilities with both a background and a
+                                     foreground, each !important -- style.css's `.bg-warning`
+                                     rule paints #f4b41a on a 15% tint of itself, 1.68:1 on a
+                                     light card, and its `.text-danger` rule resolves
+                                     `--bs-danger-rgb` to #ff3a6e, 3.45:1 light and 4.12:1 dark
+                                     (and custom.css then overrides that with plain `red`, which
+                                     is no better). `.bg-success` is the worst and looks the
+                                     best: white on var(--theme-color), the MERCHANT'S OWN
+                                     brand, so its ratio is whatever they picked (1.39:1 for a
+                                     light one). No CSS override is open, for the reason the
+                                     reasoning block above `.ss-text-danger` in
+                                     store-syria-ds.css records in full, so the markup is the fix
+                                     -- as it already is in the SIBLING partial on this same
+                                     screen, shipments.blade.php, which uses `.ss-text-danger`.
+                                     Cited by SELECTOR because the first form of this comment
+                                     cited `style.css:3302` for a rule that lives at 9414.
+
+                                     THE LABEL IS A PROP AND NEVER A SLOT:
+                                     status-badge.blade.php prints the `label` prop and ignores
+                                     the slot, so content passed as a slot compiles and renders
+                                     an empty 6px dot. Named rather than quoted on purpose: an
+                                     echo inside a Blade comment is stripped correctly, but this
+                                     compiler runs storeUncompiledBlocks() BEFORE
+                                     compileComments(), so prose about Blade syntax is the one
+                                     place in this file where being literal is a hazard.
+                                     Measured and pinned by
+                                     ExchangeCollectionStateLegibilityTest. --}}
                                 <td class="text-sm exchange-collection-cell">
                                     @if ((string) ($ssExchange->direction ?? '') !== 'collect_from_customer')
                                         <span class="text-muted">&mdash;</span>
                                     @elseif (isset($ssExchangeRequests[(int) ($ssExchange->id ?? 0)]))
                                         @switch((string) ($ssExchangeRequests[(int) $ssExchange->id]->state ?? ''))
                                             @case('requested')
-                                                <span class="badge bg-warning exchange-collection-state">{{ __('Payment requested') }}</span>
+                                                <x-ss.status-badge tone="warning" :label="__('Payment requested')" class="exchange-collection-state" />
                                                 <span class="d-block mt-1">{{ __('The customer has been asked and has not answered yet.') }}</span>
                                                 @break
                                             @case('accepted')
-                                                <span class="badge bg-info exchange-collection-state">{{ __('Awaiting payment') }}</span>
+                                                <x-ss.status-badge tone="info" :label="__('Awaiting payment')" class="exchange-collection-state" />
                                                 <span class="d-block mt-1">{{ __('The customer agreed to pay. The money has not arrived.') }}</span>
                                                 @break
                                             @case('settled')
-                                                <span class="badge bg-success exchange-collection-state">{{ __('Difference paid') }}</span>
+                                                <x-ss.status-badge tone="success" :label="__('Difference paid')" class="exchange-collection-state" />
                                                 <span class="d-block mt-1">
                                                     {{ __('Confirmed by the payment provider.') }}
                                                 </span>
@@ -293,7 +323,7 @@
                                          not. --}}
                                     @if ((string) ($ssExchange->direction ?? '') === 'collect_from_customer'
                                         && (string) ($ssExchange->settlement_state ?? '') !== 'settled')
-                                        <span class="d-block mt-2 text-danger exchange-collection-hold">
+                                        <span class="d-block mt-2 ss-text-danger exchange-collection-hold">
                                             {{ __('Do not hand over the replacement until the difference is paid.') }}
                                         </span>
                                     @endif

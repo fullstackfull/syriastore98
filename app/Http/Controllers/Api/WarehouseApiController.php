@@ -375,6 +375,226 @@ class WarehouseApiController extends Controller
     }
 
     /**
+     * `POST api/admin/warehouses` — CREATE a warehouse (a PLACE), the phone's twin of the web
+     * {@see WarehouseController::store()}.
+     *
+     *     store_id     optional; selects among the PRINCIPAL's own stores only {@see AdminApiStore}.
+     *     name         required.
+     *     code         optional.
+     *     address      optional.
+     *     priority     optional; 0 when absent.
+     *     is_active    optional; absent reads as false, exactly as the web form's unchecked box.
+     *     is_default   optional; see below — the SERVICE decides the real default.
+     *
+     * **THE PLACE WRITES, NOT THE STOCK WRITES.** `allocate()`/`transfer()` above move units BETWEEN
+     * places and preserve Σ; these create, rename and remove the places themselves and touch no
+     * `products.product_stock` — deleting a place moves its allocations into the default's derived
+     * remainder, so the sellable total is untouched either way (the web twin's own invariant).
+     *
+     * **`is_default` IS PASSED THROUGH AND NOT DECIDED HERE**, exactly as on the web:
+     * {@see WarehouseInventory::createWarehouse()} makes a store's FIRST warehouse its default whether
+     * the form asked or not (a store with allocations and no default would have nowhere for the
+     * remainder to live), and the "is this the first?" read is inside its own locked transaction.
+     * Reproducing that rule here would be a second copy of it, and two copies drift.
+     */
+    public function storePlace(Request $request): JsonResponse
+    {
+        $resolved = $this->resolve($request);
+
+        if ($resolved instanceof JsonResponse) {
+            return $resolved;
+        }
+
+        $refusal = $this->placeFieldRefusal($request);
+
+        if ($refusal !== null) {
+            return $this->error([], $this->phrase($request, $refusal));
+        }
+
+        $id = WarehouseInventory::createWarehouse($resolved, [
+            'name' => $this->text($request, 'name'),
+            'code' => $this->optionalText($request, 'code'),
+            'address' => $this->optionalText($request, 'address'),
+            'priority' => (int) $request->input('priority', 0),
+            'is_active' => $request->boolean('is_active'),
+            'is_default' => $request->boolean('is_default'),
+            'created_by' => (int) auth('web')->id(),
+        ]);
+
+        if ($id <= 0) {
+            return $this->error([], $this->phrase($request, WarehouseController::REFUSED_WAREHOUSE_SAVE_FAILED));
+        }
+
+        return $this->success($this->placeStateAfterWriting($resolved), 'warehouse created');
+    }
+
+    /**
+     * `POST api/admin/warehouses/{warehouse}` — RENAME / re-flag a warehouse, twin of the web
+     * {@see WarehouseController::update()}.
+     *
+     *     warehouse    the route id; one of THIS store's, found through the service's own write-side
+     *                  ownership check — a foreign id answers "not found" before anything is written.
+     *     name/code/address/priority/is_active/is_default   as {@see storePlace()}.
+     *
+     * **A POST AND NOT A PUT**, which is the admin group's own convention (`allocate`/`transfer`/
+     * `stocktake` are all POSTs); the route id is the authority on WHICH warehouse and a posted
+     * `warehouse`/`id` body key is read by nothing. **`store_id`/`is_default`-clearing is the
+     * service's**: it never reassigns a row's store and the last default cannot be surrendered without
+     * naming a successor (the remainder would be homeless), so a merchant who wants a different default
+     * promotes the OTHER warehouse.
+     */
+    public function updatePlace(Request $request, $warehouse): JsonResponse
+    {
+        $resolved = $this->resolve($request);
+
+        if ($resolved instanceof JsonResponse) {
+            return $resolved;
+        }
+
+        $warehouseId = $this->strictInt($warehouse);
+
+        if ($warehouseId === null || ! WarehouseInventory::ownsWarehouse($resolved, $warehouseId)) {
+            return $this->error([], $this->phrase($request, WarehouseController::REFUSED_WAREHOUSE_NOT_FOUND));
+        }
+
+        $refusal = $this->placeFieldRefusal($request);
+
+        if ($refusal !== null) {
+            return $this->error([], $this->phrase($request, $refusal));
+        }
+
+        $attributes = [
+            'name' => $this->text($request, 'name'),
+            'code' => $this->optionalText($request, 'code'),
+            'address' => $this->optionalText($request, 'address'),
+            'priority' => (int) $request->input('priority', 0),
+            /* ABSENCE READS AS FALSE, so an unchecked "active" box takes the place out of service —
+               the web twin's own semantics, and the Flutter form always sends the flag explicitly. */
+            'is_active' => $request->boolean('is_active'),
+        ];
+
+        /* is_default IS ONLY EVER SENT AS TRUE: the service demotes the previous holder inside its own
+           transaction and there is deliberately no way to clear the flag without a successor. */
+        if ($request->boolean('is_default')) {
+            $attributes['is_default'] = true;
+        }
+
+        if (! WarehouseInventory::updateWarehouse($resolved, $warehouseId, $attributes)) {
+            return $this->error([], $this->phrase($request, WarehouseController::REFUSED_WAREHOUSE_SAVE_FAILED));
+        }
+
+        return $this->success($this->placeStateAfterWriting($resolved), 'warehouse updated');
+    }
+
+    /**
+     * `DELETE api/admin/warehouses/{warehouse}` — REMOVE a warehouse, twin of the web
+     * {@see WarehouseController::destroy()}.
+     *
+     * **THE DEFAULT'S REFUSAL IS NAMED BEFORE THE SERVICE CALL**, because
+     * {@see WarehouseInventory::deleteWarehouse()} answers `false` for BOTH "not yours" (settled by
+     * the ownership check above) and "it is the default and another exists" — opposite facts, one an
+     * attempt to reach another tenant and one a question about one's own store. Asking the remaining
+     * question here is what lets the merchant be told which rule fired rather than "it did not work".
+     *
+     * Its allocations go with it, which moves those units into the default's derived remainder — the
+     * honest reading of "that place no longer exists". The sellable total is untouched, so this can
+     * neither lose nor mint stock.
+     */
+    public function destroyPlace(Request $request, $warehouse): JsonResponse
+    {
+        $resolved = $this->resolve($request);
+
+        if ($resolved instanceof JsonResponse) {
+            return $resolved;
+        }
+
+        $warehouseId = $this->strictInt($warehouse);
+
+        if ($warehouseId === null || ! WarehouseInventory::ownsWarehouse($resolved, $warehouseId)) {
+            return $this->error([], $this->phrase($request, WarehouseController::REFUSED_WAREHOUSE_NOT_FOUND));
+        }
+
+        $isDefault = $warehouseId === WarehouseInventory::defaultWarehouseId($resolved);
+
+        if ($isDefault && count(WarehouseInventory::warehousesFor($resolved)) > 1) {
+            return $this->error([], $this->phrase($request, WarehouseController::REFUSED_WAREHOUSE_DEFAULT_LOCKED));
+        }
+
+        if (! WarehouseInventory::deleteWarehouse($resolved, $warehouseId)) {
+            return $this->error([], $this->phrase($request, WarehouseController::REFUSED_WAREHOUSE_REMOVE_FAILED));
+        }
+
+        return $this->success($this->placeStateAfterWriting($resolved), 'warehouse removed');
+    }
+
+    /**
+     * What the store's warehouse LIST is now, read back through the service the screens read. A phone
+     * has nowhere to be redirected, so the success envelope carries the post-write state and the app
+     * repaints from it. Nothing is computed here: a sum or a remainder worked out in this file would be
+     * a second opinion about stock.
+     *
+     * @return array<string,mixed>
+     */
+    private function placeStateAfterWriting(int $storeId): array
+    {
+        return [
+            'store_id' => $storeId,
+            'installed' => true,
+            'warehouses' => WarehouseInventory::warehousesFor($storeId),
+            'default_warehouse_id' => WarehouseInventory::defaultWarehouseId($storeId),
+        ];
+    }
+
+    /**
+     * The field rules the two place writes share, as a constant the caller can translate, or null when
+     * the fields are acceptable. The web twin leans on Laravel's own `Validator` messages; this API
+     * cannot translate those by request locale, so the rule is stated as a `REFUSED_` constant and
+     * {@see phrase()} renders it in the merchant's language.
+     */
+    private function placeFieldRefusal(Request $request): ?string
+    {
+        $name = $this->text($request, 'name');
+
+        if ($name === '') {
+            return WarehouseController::REFUSED_WAREHOUSE_NAME_REQUIRED;
+        }
+
+        if (mb_strlen($name) > 255
+            || mb_strlen($this->text($request, 'code')) > 64
+            || mb_strlen($this->text($request, 'address')) > 255) {
+            return WarehouseController::REFUSED_WAREHOUSE_FIELD_TOO_LONG;
+        }
+
+        $priority = $request->input('priority', 0);
+        $parsed = $this->strictInt($priority === '' || $priority === null ? 0 : $priority);
+
+        if ($parsed === null || $parsed < 0 || $parsed > 9999) {
+            return WarehouseController::REFUSED_WAREHOUSE_BAD_PRIORITY;
+        }
+
+        return null;
+    }
+
+    /**
+     * `is_string` FIRST, not a cast — the web twin's own parse. `name[]=a&name[]=b` makes `input()`
+     * an ARRAY, and `(string)` on one is a warning plus the literal `"Array"`, a name that would pass
+     * `required` through the back door. Anything that is not a string reads as empty.
+     */
+    private function text(Request $request, string $key): string
+    {
+        $value = $request->input($key, '');
+
+        return is_string($value) ? trim($value) : '';
+    }
+
+    private function optionalText(Request $request, string $key): ?string
+    {
+        $value = $this->text($request, $key);
+
+        return $value === '' ? null : $value;
+    }
+
+    /**
      * A refusal that names its reason in a field as well as in a sentence.
      *
      * **THE CONSTANT IS CARRIED BECAUSE THE SENTENCE IS NOT A PROTOCOL.** A client branching on

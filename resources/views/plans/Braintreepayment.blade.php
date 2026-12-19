@@ -19,9 +19,9 @@
     <link
         href="https://fonts.googleapis.com/css2?family=Noto+Sans:ital,wght@0,100..900;1,100..900&family=Readex+Pro:wght@160..700&display=swap"
         rel="stylesheet">
-    <link rel="stylesheet" href="{{ asset('public/assets/Braintree_payment/css/main-style.css') }}">
-    <link rel="stylesheet" href="{{ asset('public/assets/Braintree_payment/css/responsive.css') }}">
-    <link rel="icon" href="{{ asset('public/assets/Braintree_payment/images/favicon.png') }}">
+    <link rel="stylesheet" href="{{ asset('assets/Braintree_payment/css/main-style.css') }}">
+    <link rel="stylesheet" href="{{ asset('assets/Braintree_payment/css/responsive.css') }}">
+    <link rel="icon" href="{{ asset('assets/Braintree_payment/images/favicon.png') }}">
     <script src="https://js.braintreegateway.com/web/dropin/1.31.0/js/dropin.min.js"></script>
 </head>
 
@@ -30,7 +30,7 @@
     <div class="payment">
         <div class="payment-form">
             <div class="payment-logo">
-                <img src="{{ asset('public/assets/Braintree_payment/images/favicon.png') }}" alt="logo" loading="lazy">
+                <img src="{{ asset('assets/Braintree_payment/images/favicon.png') }}" alt="logo" loading="lazy">
                 <h1>{{ Module_Alias_Name('Braintree') }}</h1>
             </div>
 
@@ -66,7 +66,7 @@
     </div>
 
 
-    <script src="{{ asset('public/assets/Braintree_payment/js/custom.js') }}"></script>
+    <script src="{{ asset('assets/Braintree_payment/js/custom.js') }}"></script>
     <script>
         let isSubmitting = false;
 

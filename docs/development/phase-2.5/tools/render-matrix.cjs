@@ -31,7 +31,19 @@ const PATHS = arg('paths', '/dashboard').split(',').map((s) => s.trim()).filter(
 const EMAIL = arg('email', 'merchant@example.test');
 const PASSWORD = arg('password', 'password');
 const STORE = arg('store', '1');
-const REPO = arg('repo', '/home/user/syriastore98');
+/*
+ * THE REPOSITORY ROOT IS DERIVED FROM THIS FILE, NOT HARDCODED. This read
+ * `arg('repo', '/home/user/syriastore98')`, so run from a git worktree every path built from it --
+ * `set-admin-preview-state.php` and `database/p2dev.sqlite` -- left this checkout for another one.
+ * MEASURED 2026-12-17 from /home/user/wt/p25-pending: the state tool's own guard refused with
+ * "REFUSING TO WRITE: environment source $_SERVER names '/home/user/syriastore98/database/
+ * p2dev.sqlite'", which is the good outcome -- without that guard this run would have written the
+ * preview theme into another checkout's fixture and photographed whatever theme THIS server
+ * happened to be serving, the "my dark screenshots were not dark" failure serve-dev.sh records.
+ * Same remedy and same reason as shoot-fragments.cjs, audit-merchant-screens.cjs and
+ * census-low-contrast-text.cjs; --repo still overrides for the rare cross-checkout case.
+ */
+const REPO = path.resolve(arg('repo', path.join(__dirname, '../../../..')));
 const WIDTH = parseInt(arg('width', '1440'), 10);
 const HEIGHT = parseInt(arg('height', '900'), 10);
 const SHOT = arg('shot', '1') !== '0';
@@ -292,12 +304,91 @@ function setState(theme, dir, lang) {
   // only job is to record what happened must not be able to lose the record while printing it.
   fs.writeFileSync(path.join(OUT, 'render-matrix.json'), JSON.stringify(rows, null, 1));
 
+  /*
+   * AND THE SAME RUN WRITES THE RECORD THE EVIDENCE CENSUS READS (P2.5-G-03).
+   *
+   * `census-evidence-record-completeness.php` asks whether a directory's record covers every surface
+   * it vouches for, and it locates that record by the single filename `measurements.json`. This
+   * harness wrote only `render-matrix.json` -- a strictly richer record, 4 rows per page carrying
+   * status, expected-versus-observed `dir`, stylesheet, title, console errors and failed premises --
+   * so every directory this tool produced was classified as holding NO MACHINE-READABLE RECORD AT
+   * ALL, i.e. as evidence that could only be attested. Measured 2026-12-17: ten such directories,
+   * `p25-report-fragments-2026-12-17` among them.
+   *
+   * TEACHING THE CENSUS THIS FILENAME WAS TRIED FIRST AND REVERTED, and the reason is the useful
+   * part: the other nine waves' matrices cover FEWER paths than their directories hold captures for,
+   * so the census -- once it could read them -- reclassified all nine from "no record" to
+   * "under-recording", reddening two grandfather lists in both directions. Both ratchets say in
+   * terms that the remedy for an under-recorder is to re-run its harness unfiltered and NOT to
+   * declare it, and those nine are November waves outside this slice. So the census stays as it is,
+   * this harness writes the shape the census already reads, and the census's name-blindness is
+   * registered as its own finding rather than paid for with nine declarations.
+   *
+   * The record is DERIVED from the rows of this very run -- never hand-written, never assembled from
+   * a previous one -- which is the whole standard: the record and the captures come from one run.
+   * `combos` is the number of language/theme combinations actually driven for that path, so a
+   * dropped combination shows up as 3 rather than being silently absent.
+   */
+  /*
+   * THE RECORD IS KEYED ON THE CAPTURE'S OWN SLUG, NOT ON THE PATH, because the census's
+   * denominator is the set of PNG prefixes in the directory. `/reports` photographs as
+   * `_reports__en_ltr_light.png`, so a record keyed `/reports` counts 1 against a denominator
+   * spelled `_reports` -- the arithmetic agrees and the two documents name different things,
+   * which is the stale-key hazard one layer down. `slugOf` is the SAME expression the capture
+   * uses, so the two cannot drift apart without this line changing too.
+   *
+   * A TAB CAPTURE IS ITS OWN SURFACE in that denominator (`<path>_<tab>__<combo>.png`), so a
+   * surfaced tab gets its own entry rather than being folded into its page's. Without this a
+   * tabbed page would record 1 surface against the 1 + n prefixes it really wrote, i.e. the
+   * under-recording this record exists to refuse, arriving from the record's side.
+   */
+  const slugOf = (p) => p.replace(/[^a-z0-9]+/gi, '_');
+
+  const perPath = new Map();
+  const note = (key, r) => {
+    const seen = perPath.get(key) || { combos: 0, statuses: [], consoleErrors: 0 };
+    seen.combos += 1;
+    if (! seen.statuses.includes(r.status)) { seen.statuses.push(r.status); }
+    seen.consoleErrors += (r.consoleErrors || []).length;
+    perPath.set(key, seen);
+  };
+  for (const r of rows) {
+    note(slugOf(r.path), r);
+    if (SHOT && typeof r.tabs === 'string' && r.tabs !== '') {
+      for (const t of r.tabs.split(' ')) {
+        const name = t.split(':')[0];
+        if (name !== '') { note(slugOf(r.path) + '_' + name, r); }
+      }
+    }
+  }
+
+  const findings = rows
+    .filter(r => (r.premiseFail || []).length > 0 || (r.consoleErrors || []).length > 0)
+    .map(r => ({
+      path: r.path, lang: r.lang, theme: r.theme,
+      premiseFail: r.premiseFail || [], consoleErrors: r.consoleErrors || [],
+    }));
+
+  fs.writeFileSync(
+    path.join(OUT, 'measurements.json'),
+    JSON.stringify({ findings, surfaces: [...perPath.entries()] }, null, 2)
+  );
+
   let bad = 0;
   console.log('\npath                 lang want obs  theme  HTTP  ss-theme  premise  title');
   console.log('-'.repeat(108));
   for (const r of rows) {
-    const flag = r.premiseFail.length ? 'PREMISE-FAIL' : (r.status === 200 ? 'ok' : 'HTTP ' + r.status);
-    if (r.premiseFail.length || r.status !== 200) bad++;
+    /* A CONSOLE ERROR MAKES A ROW NOT CLEAN. It did not until 2026-12-17, and that is how
+       this harness photographed five report pages as clean in all four combinations while
+       each threw an uncaught "Element not found" on every load: it collected the errors,
+       printed them, and then counted the row against `premiseFail` and `status` only. The
+       pages answered HTTP 200 with a correct body and a correct title, so every premise
+       this tool checks was genuinely satisfied -- the gap was that a thrown exception was
+       not one of them. 16 rows, 0 not clean, 20 real exceptions. */
+    const flag = r.premiseFail.length ? 'PREMISE-FAIL'
+      : (r.status !== 200 ? 'HTTP ' + r.status
+      : (r.consoleErrors.length ? 'CONSOLE-ERROR' : 'ok'));
+    if (r.premiseFail.length || r.status !== 200 || r.consoleErrors.length) bad++;
     // Every cell goes through pad(), which stringifies first: a null `dir` is a READING (the page
     // exposed no dir attribute), not a reason to lose the whole report.
     const pad = (v, n) => String(v === null || v === undefined ? '-' : v).padEnd(n);
@@ -308,6 +399,6 @@ function setState(theme, dir, lang) {
     if (r.premiseFail.length) console.log(`${' '.repeat(22)}-> ${r.premiseFail.join('; ')}`);
     if (r.consoleErrors.length) console.log(`${' '.repeat(22)}console: ${r.consoleErrors.join(' | ')}`);
   }
-  console.log(`\n${rows.length} rows, ${bad} not clean. screenshots+json in ${OUT}`);
+  console.log(`\n${rows.length} rows, ${bad} not clean (a console error counts). screenshots+json in ${OUT}`);
   process.exit(bad ? 1 : 0);
 })();

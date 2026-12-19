@@ -97,7 +97,9 @@ $pdo->exec("SET SESSION sql_mode = 'NO_ENGINE_SUBSTITUTION'");
 $sqlMode = (string) $pdo->query('SELECT @@SESSION.sql_mode')->fetchColumn();
 
 $failures = 0;
-$check = static function (string $label, bool $ok, string $detail = '') use (&$failures): void {
+$checks = 0;
+$check = static function (string $label, bool $ok, string $detail = '') use (&$failures, &$checks): void {
+    $checks++;
     printf("%s  %s%s\n", $ok ? '[PASS]' : '[FAIL]', $label, $detail === '' ? '' : "\n        {$detail}");
     if (! $ok) {
         $failures++;
@@ -287,7 +289,8 @@ $check(
 
 $pdo->exec("DROP DATABASE `{$database}`");
 
-printf("\n%s\n", $failures === 0
+printf("\n%d checks, %d failure(s)\n", $checks, $failures);
+printf("%s\n", $failures === 0
     ? 'ALL ASSERTIONS HELD.'
     : "{$failures} ASSERTION(S) FAILED.");
 

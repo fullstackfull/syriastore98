@@ -318,7 +318,7 @@ final class MarketingAppointmentListCellEscapingTest extends SecurityTestCase
      * then asserted only that the result DIFFERED from the vendored source — a single `assertNotSame`
      * that one surviving substitution satisfies for all of them. Each expression is now required to
      * occur EXACTLY ONCE in the vendored file before it is substituted, so a module update that
-     * moves, duplicates or removes any one of the four fails here naming that expression, instead
+     * moves, duplicates or removes any one of them fails here naming that expression, instead
      * of being absorbed by the others.
      */
     public function test_the_override_view_differs_from_the_vendored_one_only_in_the_named_expressions(): void
@@ -342,6 +342,16 @@ final class MarketingAppointmentListCellEscapingTest extends SecurityTestCase
                 => 'title="{{ __(\'Apply\') }}" aria-label="{{ __(\'Apply\') }}" id="applyfilter"',
             'title="{{ __(\'Reset\') }}" id="clearfilter"'
                 => 'title="{{ __(\'Reset\') }}" aria-label="{{ __(\'Reset\') }}" id="clearfilter"',
+            /*
+             * GAP-642 (fb852e105): a translation key with a TRAILING SPACE, which resolves in
+             * neither `en.json` nor `ar.json` and so printed the raw English key on both locales.
+             * Six of that sweep's 31 keys were trailing-space cases and this is the one in this
+             * view. It is a substitution rather than an exemption: the loop below still asserts
+             * the vendored side holds it exactly once, so a module update that reworded the line
+             * fails here naming it.
+             */
+            '{{ __(\'This data is only for current month \') }}'
+                => '{{ __(\'This data is only for current month\') }}',
         ];
 
         $expected = (string) file_get_contents($vendored);
@@ -356,7 +366,7 @@ final class MarketingAppointmentListCellEscapingTest extends SecurityTestCase
         }
 
         $this->assertSame($expected, (string) file_get_contents($override),
-            'The override view is no longer the vendored file with ONLY the four named expressions '
+            'The override view is no longer the vendored file with ONLY the named expressions '
             . 'changed. Either the module was updated (re-copy it and re-apply each change above) '
             . 'or the override has drifted.');
     }

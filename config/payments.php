@@ -608,6 +608,32 @@ return [
      * The value is the in-code verification marker, so that losing the verification shows up as
      * a lie in this file rather than as silence.
      *
+     * ---------------------------------------------------------------------------------------
+     * THE BACKTICK IS THE CONVENTION, AND IT IS NOW ASSERTED (`GAP-842`, 2026-12-16)
+     * ---------------------------------------------------------------------------------------
+     *
+     * Everything a marker puts INSIDE BACKTICKS is an ANCHOR and must occur verbatim in that
+     * handler's comment-stripped source;
+     * `PlanPaymentVerificationInventoryTest::test_every_recorded_verification_marker_names_code_that_is_still_there`
+     * checks every one of them and reports a marker that carries NO anchor at all, so a
+     * sentence-shaped marker now fails on arrival. Everything outside the backticks is prose for
+     * a reader and is not checked.
+     *
+     * WHY THE RULE WAS NEEDED: until that test existed, the only assertions over this map were
+     * "the key is present" and "the value is non-empty" -- which a sentence about anything
+     * satisfies -- and FOUR of the eighteen markers were measurably wrong when the rule was first
+     * applied: Paynow named `$this->paynowgetstatus()` against a call that passes an argument,
+     * Khalti named a static `Khalti::verifyPayment()` and a status check that had moved into
+     * PaymentVerificationService, Powertranz claimed a STRICT `=== true` where the code is loose,
+     * and Paystack quoted an expression that describes the requirement correctly and appears
+     * nowhere in the handler.
+     *
+     * DO NOT BACKTICK A DECISION ID OR A DOCUMENT NAME HERE. This repository backticks `J4`,
+     * `GAP-842` and file paths everywhere else as a typographic habit, and the first draft of this
+     * pass did exactly that inside a marker -- which the new test reported as an anchor naming
+     * code that is not in BenefitPaymentController, correctly. Inside a marker, a backtick means
+     * "this is in the handler". Write a decision id as plain text.
+     *
      * NOTE: every one of these ALSO used to record a REQUEST-SUPPLIED price. That is a
      * data-integrity defect rather than a free activation (the plan_orders row could carry an
      * amount the caller chose), and it has been closed for all of them: the recorded price is
@@ -629,17 +655,29 @@ return [
         // time this one value has gone stale, which is the argument for naming a SYMBOL rather than
         // a spelling of an expression. `TapChargeCapture::isCaptured` is greppable and cannot be
         // satisfied by prose once the inventory that reads it strips comments, which it now does.
-        'TapPaymnetController'          => 'TapChargeCapture::isCaptured',
-        'CashfreeController'            => '$info->payment_status == "SUCCESS"',
+        'TapPaymnetController'          => 'gates on `TapChargeCapture::isCaptured`',
+        'CashfreeController'            => 'provider order lookup, then `$info->payment_status == "SUCCESS"`',
         // CORRECTED 2026-12-02 (owner decision `J4`): the ACQUIRER response code no longer decides
         // this rail. It gates on the same shared predicate as the storefront Benefit branch and the
         // Tap plan rail, which is what `J4` asked for -- one predicate, tap's own CAPTURED state.
-        'BenefitPaymentController'      => 'TapChargeCapture::isCapturedStatus',
-        'PaynowController'              => '$this->paynowgetstatus()',
-        'PaytmPaymentController'        => '$transaction->isSuccessful()',
-        'XenditPaymentController'       => "\$getInvoice['status'] == 'PAID'",
-        'CinetPayController'            => "\$this->getPaymentStatus(...) then \$response_body['code'] == '00'",
-        'PowertranzPaymentController'   => "Http::post(.../api/spi/Payment) then ['Approved'] === true && ['IsoResponseCode'] == '00'",
+        'BenefitPaymentController'      => 'gates on `TapChargeCapture::isCapturedStatus`, the shared predicate owner decision J4 asked for',
+        // CORRECTED 2026-12-16 (`GAP-842`): this read '$this->paynowgetstatus()' and the handler
+        // calls `$this->paynowgetstatus($pay)`, so the marker's own text occurred NOWHERE in the
+        // code it describes. Wrong by two characters, in the direction that makes a marker
+        // unverifiable rather than false -- which is why no assertion that compared it with the
+        // handler could be written until the markers carried anchors.
+        'PaynowController'              => 'gates on the result of `$this->paynowgetstatus(`',
+        'PaytmPaymentController'        => 'gates on `$transaction->isSuccessful()`',
+        'XenditPaymentController'       => "invoice lookup, then `\$getInvoice['status'] == 'PAID'`",
+        'CinetPayController'            => "`\$this->getPaymentStatus(` then `\$response_body['code'] == '00'`",
+        // CORRECTED 2026-12-16 (`GAP-842`): this claimed `['Approved'] === true`, a STRICT
+        // comparison. The handler's approve branch is `$response_data['Approved'] == true`, loose,
+        // so the marker described a tighter control than the rail has -- the only one of the four
+        // found by this pass that overstated rather than mis-spelled. It is not a live defect: the
+        // same `if` also requires `$response_data['IsoResponseCode'] == "00"`, and an ISO 00 is the
+        // acquirer's approval, so a truthy non-boolean in `Approved` cannot carry a decline
+        // through on its own. The marker now says what the code says.
+        'PowertranzPaymentController'   => "posts `api/spi/Payment`, then `\$response_data['Approved'] == true` and `\$response_data['IsoResponseCode'] == \"00\"`",
 
         // ALSO OUTSIDE THE OLD CENSUS -- they write through PlanOrder::create([...]) or
         // $planorder->price -- and all three resolve onto the SAFE side on reading.
@@ -649,9 +687,9 @@ return [
         // `if ($price > 0.0)`, and $price is computed from $plan->price minus a validated
         // coupon -- so the fabricated success only happens on a SERVER-computed zero price,
         // i.e. a free plan where no charge is due. That is legitimate.
-        'CyberSourceController'         => '"AUTHORIZED"',
-        'MolliePaymentController'       => '$payment->isPaid()',
-        'StripePaymentController'       => "Stripe\\Charge::create(...) then ['paid'] == 1 && ['captured'] == 1",
+        'CyberSourceController'         => 'gates on the provider status `"AUTHORIZED"`',
+        'MolliePaymentController'       => 'gates on `$payment->isPaid()`',
+        'StripePaymentController'       => "`Stripe\\Charge::create` then `['paid'] == 1` and `['captured'] == 1`",
 
         // ------------------------------------------------------------------------------------
         // SEVEN FOUND BY READING THE NINETEEN HANDLERS THAT HAD NEVER BEEN CLASSIFIED.
@@ -667,12 +705,18 @@ return [
         // because it DOES curl its provider -- and then never reads the answer, which is why
         // Razorpay is on the disabled map above and these seven are not.
         // ------------------------------------------------------------------------------------
-        'AuthorizeNetPaymnetController' => 'executeWithApiResponse(...) then getResultCode() == "Ok" && $tresponse->getMessages() != null',
-        'BraintreeController'           => '$gateway->transaction()->sale(...) then $result->success',
-        'FlutterwaveController'         => "outbound POST api.ravepay.co/flwv3-pug/getpaidx/api/v2/verify then \$response['status'] == 'success'",
-        'KhaltiPaymnetController'       => "Khalti::verifyPayment() POSTs khalti.com/api/v2/payment/verify/ with the merchant secret; gates on \$response['status_code'] == '200'",
-        'NMIPayController'              => "outbound POST secure.networkmerchants.com/api/transact.php type=sale then \$parsedResponse['response'] == 1",
-        'PaypalPaymentController'       => "capturePaymentOrder(\$request['token']) then \$response['status'] == 'COMPLETED'",
+        'AuthorizeNetPaymnetController' => '`executeWithApiResponse(` then `getResultCode() == "Ok"` and `$tresponse->getMessages() != null`',
+        'BraintreeController'           => '`$gateway->transaction()->sale(` then `$result->success`',
+        'FlutterwaveController'         => "outbound POST to `api.ravepay.co/flwv3-pug/getpaidx/api/v2/verify`, then `\$response['status'] == 'success'` -- the ENVELOPE and not the transaction state, which is the residual weakness PlanPaymentVerificationInventoryTest records at length",
+        // CORRECTED 2026-12-16 (`GAP-842`): this named `Khalti::verifyPayment()` statically and
+        // said the rail "gates on \$response['status_code'] == '200'". Neither spelling is in the
+        // handler: it resolves the helper through `app(Khalti::class)` and calls it on the
+        // INSTANCE, and the status check moved into `PaymentVerificationService` -- which also
+        // binds the CAPTURED AMOUNT to the server price, a stronger control than the marker
+        // claimed. So this one understated the rail while naming code that had moved file.
+        'KhaltiPaymnetController'       => "`\$khalti->verifyPayment(` -- App\\Khalti\\Khalti POSTs khalti.com/api/v2/payment/verify/ with the merchant secret -- then `verifyKhaltiCapture(` and `->isVerified()`, which require HTTP 200 AND the captured amount to equal the server-priced payable",
+        'NMIPayController'              => "outbound POST to `secure.networkmerchants.com`/api/transact.php with type=sale, then `\$parsedResponse['response'] == 1`",
+        'PaypalPaymentController'       => "`capturePaymentOrder(` on the returned token, then the captured order's status must be `'COMPLETED'`",
         /*
          * D-12 / F87, F88. REWRITTEN BECAUSE THE OLD MARKER WAS ACCURATE AND THE CLASSIFICATION
          * WAS STILL WRONG: it read "then $result['status'] == true", which is the API ENVELOPE,
@@ -681,7 +725,7 @@ return [
          * on the payment state. A marker must now describe what the code REQUIRES, not what it
          * calls.
          */
-        'PaystackPaymentController'     => "outbound GET api.paystack.co/transaction/verify/{ref} then \$result['data']['status'] === 'success' AND data.reference === the requested reference AND data.amount === the server-owned plan price in minor units AND data.currency matches; replay refused by (payment_type, txn_id) across every locale spelling",
+        'PaystackPaymentController'     => "`paystackVerificationOutcome(` over an outbound GET `api.paystack.co/transaction/verify`, requiring `\$state === 'success'` and a `hash_equals(` match on the reference. Stated as F88 asked, for a reader: \$result['data']['status'] === 'success' AND data.reference === the requested reference AND data.amount === the server-owned plan price in minor units AND data.currency matches; replay refused by (payment_type, txn_id) across every locale spelling",
     ],
 
     /**

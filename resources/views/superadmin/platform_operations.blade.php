@@ -253,97 +253,99 @@
             none; `deliveryIsWired` is the reader's own answer and it is false.
         --}}
         <div class="ss-card mb-4">
-            <h2 class="h5 mb-1">{{ __('Operational controls') }}</h2>
+            <div class="ss-card__body">
+                <h2 class="h5 mb-1">{{ __('Operational controls') }}</h2>
 
-            <p class="ss-muted">
-                {{ __('Five decisions about how this platform watches itself. Each can be configured; none has been, so each line below says what that means today.') }}
-            </p>
+                <p class="ss-muted">
+                    {{ __('Five decisions about how this platform watches itself. Each can be configured; none has been, so each line below says what that means today.') }}
+                </p>
 
-            <div class="table-responsive ss-table-wrap">
-                <table class="table ss-table mb-0 ss-table--stack">
-                    <caption class="ss-visually-hidden">{{ __('Operational controls') }}</caption>
-                    <thead>
-                        <tr>
-                            <th scope="col">{{ __('Control') }}</th>
-                            <th scope="col">{{ __('What it is today') }}</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <tr>
-                            <th scope="row">{{ __('When a figure becomes an incident') }}</th>
-                            <td>
-                                @if ($thresholds === [])
-                                    {{ __('Not set. Nothing is judged against a value, because no value has been approved.') }}
-                                @else
-                                    @foreach ($thresholds as $figure => $value)
-                                        <span class="ss-num">{{ $figure }}: {{ $value }}</span>@if (! $loop->last), @endif
-                                    @endforeach
-                                @endif
-                            </td>
-                        </tr>
-                        <tr>
-                            <th scope="row">{{ __('Who is told, and how') }}</th>
-                            <td>
-                                @if ($recipients === [])
-                                    {{ __('Nobody. No recipient and no channel are approved, and nothing is built to deliver to one.') }}
-                                @else
-                                    {{ implode(', ', $recipients) }}
-                                    @if ($deliveryChannel !== null)
-                                        ({{ $deliveryChannel }})
+                <div class="table-responsive ss-table-wrap">
+                    <table class="table ss-table mb-0 ss-table--stack">
+                        <caption class="ss-visually-hidden">{{ __('Operational controls') }}</caption>
+                        <thead>
+                            <tr>
+                                <th scope="col">{{ __('Control') }}</th>
+                                <th scope="col">{{ __('What it is today') }}</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <th scope="row">{{ __('When a figure becomes an incident') }}</th>
+                                <td>
+                                    @if ($thresholds === [])
+                                        {{ __('Not set. Nothing is judged against a value, because no value has been approved.') }}
+                                    @else
+                                        @foreach ($thresholds as $figure => $value)
+                                            <span class="ss-num">{{ $figure }}: {{ $value }}</span>@if (! $loop->last), @endif
+                                        @endforeach
                                     @endif
-                                    <span class="ss-stat__hint">
-                                        @if (! $deliveryIsWired)
-                                            {{ __('Nothing is delivered to them: no sender is built, so a crossing is visible here and nobody is told.') }}
+                                </td>
+                            </tr>
+                            <tr>
+                                <th scope="row">{{ __('Who is told, and how') }}</th>
+                                <td>
+                                    @if ($recipients === [])
+                                        {{ __('Nobody. No recipient and no channel are approved, and nothing is built to deliver to one.') }}
+                                    @else
+                                        {{ implode(', ', $recipients) }}
+                                        @if ($deliveryChannel !== null)
+                                            ({{ $deliveryChannel }})
                                         @endif
-                                    </span>
-                                @endif
-                            </td>
-                        </tr>
-                        <tr>
-                            <th scope="row">{{ __('What a severity commits the platform to') }}</th>
-                            <td>
-                                @if ($responseTargets === [])
-                                    {{ __('Nothing. No severity carries a response commitment.') }}
-                                @else
-                                    @foreach ($responseTargets as $severity => $minutes)
-                                        {{ $severity }}: <span class="ss-num">{{ $minutes }}</span> {{ __('minutes') }}@if (! $loop->last), @endif
-                                    @endforeach
-                                @endif
-                            </td>
-                        </tr>
-                        <tr>
-                            <th scope="row">{{ __('What a merchant sees of a platform incident') }}</th>
-                            <td>
-                                @if (! $merchantsMaySee)
-                                    {{ __('Nothing. A platform incident is visible to the operator only.') }}
-                                @else
-                                    {{ $merchantVisibility }}
-                                @endif
-                            </td>
-                        </tr>
-                        <tr>
-                            <th scope="row">{{ __('How long an incident and its trail are kept') }}</th>
-                            <td>
-                                @if (collect($retention)->filter(fn ($days) => $days !== null)->isEmpty())
-                                    {{ __('For ever. Nothing removes an incident or its trail, which is why this is stated rather than left to be discovered.') }}
-                                @else
-                                    @foreach ($retention as $subject => $days)
-                                        {{ $subject }}:
-                                        @if ($days === null)
-                                            {{ __('for ever') }}
-                                        @else
-                                            <span class="ss-num">{{ $days }}</span> {{ __('days') }}
-                                        @endif
-                                        @if (! $loop->last), @endif
-                                    @endforeach
-                                    <span class="ss-stat__hint">
-                                        {{ __('A period here removes nothing on its own: no sweep acts on it, because deleting an operational history cannot be undone.') }}
-                                    </span>
-                                @endif
-                            </td>
-                        </tr>
-                    </tbody>
-                </table>
+                                        <span class="ss-stat__hint">
+                                            @if (! $deliveryIsWired)
+                                                {{ __('Nothing is delivered to them: no sender is built, so a crossing is visible here and nobody is told.') }}
+                                            @endif
+                                        </span>
+                                    @endif
+                                </td>
+                            </tr>
+                            <tr>
+                                <th scope="row">{{ __('What a severity commits the platform to') }}</th>
+                                <td>
+                                    @if ($responseTargets === [])
+                                        {{ __('Nothing. No severity carries a response commitment.') }}
+                                    @else
+                                        @foreach ($responseTargets as $severity => $minutes)
+                                            {{ $severity }}: <span class="ss-num">{{ $minutes }}</span> {{ __('minutes') }}@if (! $loop->last), @endif
+                                        @endforeach
+                                    @endif
+                                </td>
+                            </tr>
+                            <tr>
+                                <th scope="row">{{ __('What a merchant sees of a platform incident') }}</th>
+                                <td>
+                                    @if (! $merchantsMaySee)
+                                        {{ __('Nothing. A platform incident is visible to the operator only.') }}
+                                    @else
+                                        {{ $merchantVisibility }}
+                                    @endif
+                                </td>
+                            </tr>
+                            <tr>
+                                <th scope="row">{{ __('How long an incident and its trail are kept') }}</th>
+                                <td>
+                                    @if (collect($retention)->filter(fn ($days) => $days !== null)->isEmpty())
+                                        {{ __('For ever. Nothing removes an incident or its trail, which is why this is stated rather than left to be discovered.') }}
+                                    @else
+                                        @foreach ($retention as $subject => $days)
+                                            {{ $subject }}:
+                                            @if ($days === null)
+                                                {{ __('for ever') }}
+                                            @else
+                                                <span class="ss-num">{{ $days }}</span> {{ __('days') }}
+                                            @endif
+                                            @if (! $loop->last), @endif
+                                        @endforeach
+                                        <span class="ss-stat__hint">
+                                            {{ __('A period here removes nothing on its own: no sweep acts on it, because deleting an operational history cannot be undone.') }}
+                                        </span>
+                                    @endif
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
             </div>
         </div>
 

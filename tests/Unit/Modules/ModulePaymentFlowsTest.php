@@ -333,13 +333,29 @@ class ModulePaymentFlowsTest extends TestCase
             ],
         ], $reached);
 
-        $this->assertSame(97, count(array_filter(
+        $this->assertSame(96, count(array_filter(
             ModuleRouteManifest::ANONYMOUS_BY_DESIGN,
             fn ($category) => $category === 'storefront'
-        )), 'premise: the storefront category is the 97 keys the boundary document says it is. Was '
-            . '100, then 98 (P05-09 moved two quote routes behind ModuleStorefrontInputGuard), now '
-            . '97 (the 2026-12-07 integration moved one more the same way, storefront -> guarded); '
+        )), 'premise: the storefront category is the 96 keys the boundary document says it is. Was '
+            . '100, then 98 (P05-09 moved two quote routes behind ModuleStorefrontInputGuard), then '
+            . '97 (the 2026-12-07 integration moved one more the same way, storefront -> guarded), '
+            . 'now 96 (`GAP-1143` moved request-amount-cancel the same way); '
             . 'if this is red, re-measure the categories and correct every statement of them '
             . 'together, rather than re-pointing this one.');
+
+        /*
+         * RE-DERIVED RATHER THAN ADJUSTED BY ONE, which this message has asked for since P05-09 and
+         * which `GAP-1143` is the first change to be able to check: the whole bucket census was read
+         * off the BOOTED constant, not off the previous statement of it, and the TOTAL is asserted
+         * beside the one bucket so that a transfer between buckets cannot pass unnoticed -- the
+         * failure mode `P01-IN-REVIEW-AUDIT-FINDINGS.md` records for this very table, where three of
+         * eight buckets had drifted while the sum stayed at 243.
+         */
+        $this->assertSame(26, count(array_filter(
+            ModuleRouteManifest::ANONYMOUS_BY_DESIGN,
+            fn ($category) => str_starts_with($category, 'guarded:')
+        )), 'premise: the guarded category is 26 keys (was 24, then 25, now 26 with request-amount-cancel).');
+
+        $this->assertCount(243, ModuleRouteManifest::ANONYMOUS_BY_DESIGN, 'premise: the total did not move -- a storefront key became a guarded one, it did not leave the table.');
     }
 }
