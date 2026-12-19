@@ -1265,6 +1265,34 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . 'The run writes nothing. Every refusal is `status: 0` at HTTP 200 and anything but '
                 . '401.',
         ],
+        'store-staff' => [
+            'file' => 'tests/Feature/Security/StoreStaffApiDoorTest.php',
+            'class' => \Tests\Feature\Security\StoreStaffApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_user_is_refused',
+            'owner' => 'test_the_owning_merchant_reads_their_team_with_roles',
+            'tenancy' => 'test_a_foreign_merchant_reads_only_their_own_team',
+            'reason' => '2026-12-19. `STAFF-001` — the merchant\'s own TEAM roster, `GET store-staff`, '
+                . 'the admin-API READ twin of the web `users` roster (`UserController::index`), added '
+                . 'long after the four censuses. READ ONLY: inviting/editing/enabling a login stay on '
+                . 'the web. THE MOST DEFECT-PRONE SURFACE IN THIS CODEBASE, so the gate is named limb '
+                . 'by limb and the OPERATOR trap is driven explicitly. The verdict leg is a staff '
+                . 'member of the owning store holding a role WITHOUT `Manage User`, refused — the '
+                . 'census shape; the owner leg reads the team and finds the staff rows (created_by = '
+                . 'owner) with their role names, the owner\'s own row absent (created_by null); the '
+                . 'tenancy leg is a foreign merchant who reads only their OWN store\'s staff, the '
+                . 'roster scoped by TWO named predicates (`created_by = creatorId()` AND '
+                . '`current_store`) because `User` is in no `scoped_models` list. Beyond the three: '
+                . 'the PLATFORM OPERATOR is refused EVEN WITH A STORE SELECTED '
+                . '(`test_the_platform_operator_is_refused_even_with_a_store`), because '
+                . '`User::creatorId()` returns `$this->id` for a `super admin` too and the '
+                . 'tenant-owner limb would otherwise admit them — the `type === \'admin\'` check is '
+                . 'what refuses them, the `UserPolicy::sameTenant()` hardening applied here; a '
+                . 'staff-WITH-`Manage User` member reads the team and is flagged `is_self`; a '
+                . 'shopper\'s and a driver\'s token each pass `custom.auth` and are refused; NO '
+                . 'contact PII travels (name/roles/type/status only, never email or phone — asserted '
+                . 'recursively); and the door writes nothing. Every refusal is `status: 0` at HTTP '
+                . '200 and anything but 401.',
+        ],
         'product-price-explanation' => [
             'file' => 'tests/Feature/Security/ProductPriceExplanationApiDoorTest.php',
             'class' => \Tests\Feature\Security\ProductPriceExplanationApiDoorTest::class,

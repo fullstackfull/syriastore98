@@ -1270,6 +1270,21 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
         ->middleware(['custom.auth', 'AdminApiLog']);
 
     /*
+     * `STAFF-001` — the merchant's own TEAM, the admin-API READ twin of the web `users` roster
+     * ({@see \App\Http\Controllers\UserController::index()}). Lists this store's colleagues with
+     * their role names and status; READ ONLY (inviting/editing/enabling a login stay on the web).
+     * NO contact PII travels — name, roles, type and two status flags, never email or phone. The
+     * gate mirrors the web (`Manage User`) with a type-`admin` tenant-owner pass that EXCLUDES the
+     * platform operator (`creatorId() === id` is true for `super admin` too, so `type` is checked),
+     * and the roster is scoped by TWO named predicates (`created_by = creatorId()` and
+     * `current_store`), because `User` is in no `scoped_models` list. Store from the principal via
+     * `AdminApiStore`; every refusal HTTP 200 + `status: 0`, never a 401.
+     * {@see \App\Http\Controllers\Api\StoreStaffApiController::index()}.
+     */
+    Route::get('store-staff', [\App\Http\Controllers\Api\StoreStaffApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
      * `PRICE-006` — "explain how this price was calculated", the admin-API twin of
      * `GET product-price-explanation/{id}` in `routes/web.php`. READ ONLY: it reads an already
      * computed, charge-reconciled breakdown from the shipped pricing engine and writes nothing.

@@ -729,6 +729,11 @@
             "commented": false
         },
         {
+            "field": "storeStaffUrl",
+            "path": "/store-staff",
+            "commented": false
+        },
+        {
             "field": "taxRatesUrl",
             "path": "/tax-rates",
             "commented": false

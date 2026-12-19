@@ -108,7 +108,7 @@ class FlutterEndpointManifestTest extends TestCase
     public function test_the_endpoint_count_is_the_measured_one(): void
     {
         $this->assertCount(
-            149,
+            150,
             $this->manifest()['endpoints'],
             /*
              * 92 -> 94 on 2026-11-27 [SUPPORT-002], and it was a REGENERATION rather than an
@@ -1050,6 +1050,20 @@ class FlutterEndpointManifestTest extends TestCase
              * carries money, as a SERVER-COMPOSED STRING never a float (counts as ints). Pinned by
              * repo B's `endpoint_contract_test` (147 -> 148), `client-endpoints.json`, the
              * orphan-constant call-site census, and the screen file it is reached from.
+             *
+             * 149 -> 150 on 2026-12-19 [`STAFF-001` store-staff roster, the client half], a
+             * REGENERATION rather than an edit:
+             * `php tests/Support/ApiContract/bin/generate-manifests.php --app-repo=<repo B>`.
+             *
+             * THE DELTA, ONE addition, a GET:
+             *     storeStaffUrl   /store-staff
+             *
+             * The merchant's own TEAM roster, the READ twin of the web `users` roster, reached from
+             * the Settings hub. **`server-api-routes.json` moved in the SAME change (270 -> 271).** No
+             * new fragment (store from the principal; `lang` existing). NO contact PII travels — name,
+             * role names, type and two status flags, never email or phone. Pinned by repo B's
+             * `endpoint_contract_test` (148 -> 149), `client-endpoints.json`, the orphan-constant
+             * call-site census, and the `screen_state_census`/`semantics_breadth` screen censuses.
              */
             'flutter-endpoints.json no longer holds the expected number of endpoints. That is not automatically '
             . 'wrong -- repo B may legitimately have added or removed one -- but it must be a '
@@ -1070,7 +1084,7 @@ class FlutterEndpointManifestTest extends TestCase
         $hash = hash('sha256', json_encode($actual, JSON_UNESCAPED_SLASHES));
 
         $this->assertSame(
-            '2ecbb7039ac23a52119169928e07f60d1537e5fbb8ed224ee648efcc6fabc789',
+            'cdfed0a5ec0822cebb69372eb2bb002f0dc2cb113388058d85a771551131e71d',
             $hash,
             "The committed field-to-path map has changed.\n\n"
             . "If you regenerated from repo B, this is expected: recompute the hash with\n"
