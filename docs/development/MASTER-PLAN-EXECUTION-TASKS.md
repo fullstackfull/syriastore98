@@ -212,6 +212,18 @@ P04-P2-03   | 04 | VERIFY | 7/7 pricing questions decided+implemented+tested | r
 P04-P7-01   | 04 | VERIFY | per-ungated-verdict dispositions (prose mostly done) | finish prose | none | docs | S | dispositions complete
 
 # WAVE 05 (storefront) — verify-first; many reported fixed
+# VERIFIED 2026-12-19: full tests/Feature/{Storefront,Theme,Seo} run = 1283 passed, 2 reds triaged.
+#   (1) tests/Feature/Seo/UntranslatedArticleLanguageVersionsTest paired-corpus ratchet drifted
+#       75->80 when this session's/batch's Phase 02/03 doc pairs landed out-of-slice — REAL, fixed
+#       + integrated (dacd6fa07), re-derived from files (0 unpaired).
+#   (2) tests/Feature/Storefront/StorefrontEmptyImageSrcTest premise — CONTAINER ARTIFACT, not a
+#       code/test defect: a manual dev symlink public/themes -> ../themes (created Dec 18, gitignored
+#       at /public/themes, documented in StorefrontImageSizes.php as `ln -sfn ../themes public/themes`
+#       for a local `artisan serve` image-measurement run) made public_path('themes/...') resolve and
+#       broke the premise that the asset is root-only. Absent on a clean CI checkout, so CI is green;
+#       removed the stray symlink locally (untracked, no commit) and the test passes (5). Committed
+#       code/tests untouched. The storefront wave's engineering is built (Group A integrator-promote,
+#       Group B/C owner acceptance per PHASE-03-BLOCKED-DISPOSITIONS); this pass confirms it is green.
 GAP-233/234/235/238/280 | 03/04 | IMPL | storefront-API reads not scoped to slug-resolved store | drive failing-first (customer+merchant+driver token); scope to slug store; refuse missing ids | none | laravel/storefront | M each | cross-tenant read refused by a driven test
 GAP-1399/1430/1431/1438 | 03/05 | VERIFY | latent storefront/report 500s (reported fixed) | reproduce, confirm fix or redo | none | laravel | S each | route green under a test
 P03-C-02    | 03 | VERIFY | front-door operator choice (answered; default unchanged) | record | none | docs | S | recorded
