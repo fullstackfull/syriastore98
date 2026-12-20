@@ -360,7 +360,9 @@ GAP-1434 + §3.8e 55 files/110 ids | 01 | DONE (verified 2026-12-20) | **FIXED 2
 
 These ~139 requirements have their engineering discharged (or genuinely cannot be built here); the
 remaining step is a human/owner/production action. **No row here is self-executed.** Grouped by gate
-(IDs from the traceability matrix + gap/remaining-action registers):
+(IDs from the traceability matrix + gap/remaining-action registers). **An actionable handoff of this
+register — owner, scope, evidence base, exact artifact and the action required per gate — is
+`WAVE-10-HUMAN-REVIEW-HANDOFF-2026-12-20.md`.**
 
 - **Human security review (H1):** the `.github/SECURITY-DIFF-REVIEW.md` 18-item pack → PR #154.
 - **Independent human financial review (H2):** incl. `P04-COD-01`, `P04-P6-03` partial-refund, `GAP-1425/1426`, the `J24` FLOAT_PRECISION withdrawal.
