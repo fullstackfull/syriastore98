@@ -285,7 +285,7 @@ Each row: `ID | phase | status | what-is-missing | subtasks | deps | repo/surfac
 # WAVE 01 (foundation)
 GAP-840     | 01 | IMPL   | flush module caches between tests before candidate freeze | add cache flush in test teardown/helper | none | laravel/tests | S | module-dependent tests deterministic
 P01-D2      | 01 | VERIFY | idempotency re-assessment across 16 writers (found nothing absent) | re-run assessment, record | none | docs | S | disposition recorded
-P01-G9/G10  | 01 | VERIFY | re-run MySQL roster + re-attest green at the acceptance commit | run roster, record head | W09 | docs/tests | S | roster 0-fail on the offered head
+P01-G9/G10  | 01 | ROSTER GREEN 2026-12-20 (acceptance re-attest stays W10) | re-run MySQL roster + re-attest green at the acceptance commit | **DONE (roster half): full `run-mysql-verifications.sh` on MariaDB 10.11.14 at head `5072e6dc0` = passed 133 / failed 0 / skipped 0, completeness guard fired.** Evidence `docs/development/phase-1/evidence/MYSQL-ROSTER-2026-12-20.md`. The "acceptance commit" re-attest is the human acceptance artifact → W10 | W09 | docs/tests | S | **roster 0-fail on the head (met); acceptance sign-off W10** 
 
 # WAVE 02 (merchant)
 P02-B4      | 02 | IMPL   | admin header styling not on design-system tokens | move header to ss-* tokens; contrast RTL/LTR+dark | none | laravel/blade | M | header on DS tokens, contrast AA both dirs
