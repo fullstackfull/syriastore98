@@ -1161,3 +1161,45 @@ memory (`memory.usage_in_bytes` vs `limit_in_bytes`), not `free`; scratchpad is 
 for commit messages). Do not stop after each slice to ask — continue the next unblocked one.
 
 `PROJECT-STATE.md`'s NEXT EXECUTABLE ACTION should point here as the active queue.
+
+---
+
+# PHASE 07 — STORE SYRIA APP BUILDER & CUSTOMER MOBILE COMMERCE (Amendment 04, 2026-12-21)
+
+Owner-authorized **additive** extension (منشئ تطبيقات المتجر). Scope, components, requirement IDs
+(`AB-REQ-*`) and boundaries: `docs/development/master-plan/AMENDMENT-04-PHASE-07-APP-BUILDER.md`.
+**This section is reported on its own ledger and is NOT folded into the 394 baseline figures.**
+Three repos: A `syriastore98` (Laravel, hosts the App Builder service), B `StoreSyria_app98` (merchant
+admin Flutter, kept separate), C `app-unlock` (White-Label customer template + generator).
+
+**Two tracks, reported separately, never equated:** A = generation service (config→validate→generate→
+verified source package); B = customer commerce integration (generated app talks to current Store Syria
+via contract-tested APIs). A generated ZIP is source, not a production app.
+
+Each row: `WAVE | status | objective | deps | repo | acceptance`.
+
+```
+AB-01 | DONE (this session) | register amendment + roadmap; reconcile baseline; verify D-044; feature branches | none | A | amendment+roadmap committed, baseline untouched, D-044 retired-key verified in app-unlock source
+AB-02 | IN PROGRESS | verify generator contract end-to-end; two-merchant generator-level isolation + 0 legacy-identity findings | AB-01 | C | generator runs on 2 synthetic merchants → distinct verified trees; scan_legacy_identity 0 hard; verify_merchant_export passes
+AB-03 | TODO | Laravel App Builder persistence + tenant authorization + private storage | AB-01 | A | additive dev migrations; tenant-scoped models (manifest draft, revision, asset, job, export, template-revision, audit); ownership enforced; private disk; tests
+AB-04 | TODO | premium bilingual merchant App Builder workspace (identity/branding/capabilities/Firebase/export) | AB-03 | A | AR/EN RTL/LTR on design system; validation preview labelled simulated; capability options derived from template schema; no Health Tools
+AB-05 | TODO | isolated generation worker + jobs + verified private exports | AB-03 | A | async queue job; argument-array invocation (no shell); check-mode→generate→verify→digest→private store→short-lived link; no success before artifact verification; retries/timeouts/cleanup
+AB-06 | TODO | Super Admin App Builder ops + SaaS activation gate | AB-03,AB-05 | A | operator visibility within existing RBAC/tenant boundary; commercial activation gate defaults OFF; new commercial permissions blocked pending decision
+AB-07 | TODO | two-merchant end-to-end generation + cross-tenant isolation tests | AB-05 | A+C | 2 synthetic merchants generate independently; neither reads other's manifest/assets/jobs/exports/links; expired-link + retry + idempotency + artifact-access tests
+AB-08 | TODO | customer commerce API compatibility matrix + essential adapters | AB-01 | C | re-measure 167-call matrix vs current main; versioned contract-tested matrix; adapters behind existing Flutter interfaces (no parallel engines)
+AB-09 | TODO | complete approved customer mobile commerce journeys | AB-08 | C | discovery→auth→profile→catalogue→search→cart→checkout→COD→orders→coupons→loyalty→notifications; tested; no live financial txns
+AB-10 | TODO | integrated automated verification across all three repos | AB-07,AB-09 | A+B+C | each repo gates green; cross-repo contract tests; tenant isolation + security
+AB-11 | TODO | final engineering handoff + deferred commercial-release checklist | AB-10 | A | three-track readiness report; gates documented; nothing merged to main
+```
+
+**Hard boundaries (Amendment 04 §5):** no merge to main / no deploy; additive reversible dev migrations
+only; reuse existing auth/tenant/RBAC/audit/storage/queue/SaaS; no competing commerce engines; no
+invented commercial/financial semantics; commercial activation + public purchase + source redistribution
+stay DISABLED; never store production signing secrets or Firebase Admin keys; safe argument-array
+process invocation only; D-044 Health Tools stay retired; app-unlock template stays merchant-neutral;
+Store Syria read-only from C's side. Gated/separate: H2, new security reviews, #120, APP_KEY rotation,
+production migrations, human visual/linguistic acceptance, live-provider verification, commercial rights.
+
+**Continuation point (Phase 07):** AB-01 complete; AB-02 generator verification in progress; critical
+path AB-03→AB-05→AB-07 (Track A service) and AB-08→AB-09 (Track B) parallelisable. Next executable:
+finish AB-02 evidence, then AB-03 Laravel persistence.
