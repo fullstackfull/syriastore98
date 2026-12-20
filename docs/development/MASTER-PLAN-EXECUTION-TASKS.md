@@ -142,8 +142,16 @@ store-scoped query), and `AnalyticsEloquentTenancyCensusTest` + `AnalyticsTenanc
 `MerchantAnalyticsFigures::forStore()` caller). **Full `tests/Feature/Tenancy` now 514 passed / 0
 failed.**
 
-**CONTINUATION POINT (2026-12-19).** The safely-autonomous quick-OPEN set is exhausted: everything
-above is DONE/integrated or has an evidence-backed disposition. What remains is genuinely gated:
+**CONTINUATION POINT (updated 2026-12-20).** The four blocking gates are now CERTIFIED GREEN on the
+integration head (`8b9bc8893`; see the WAVE 09 record below), and the last non-gated candidate family
+was verified rather than assumed: the storefront cross-tenant read-scoping set (`GAP-233`/`GAP-234`
+product-detail + sub-category, `GAP-238`/`GAP-280` closed earlier, and the `GAP-335`/`GAP-335-R1`
+reviewer-email disclosure) is fixed AND tested — `StorefrontProductDetailTenancyTest`,
+`StorefrontSubCategoryTenancyTest`, `StorefrontProductDetailVariantCrashTest`,
+`Gap335ReviewAuthorTenancyTest`, `Gap335R1ReviewAuthorDisclosureTest` and `Gap244StorefrontProductPayloadTest`
+= **63 passed / 703 assertions** on the integration head. The safely-autonomous quick-OPEN set is
+exhausted: everything above is DONE/integrated or has an evidence-backed disposition. What remains is
+genuinely gated:
 `GAP-008`/`GAP-017` (re-state the C5/E4 A–H acceptance verdicts — the engineering closing evidence
 is green, `ReturnRestoresExactlyWhatWasTakenTest` et al. 81 passed, but the A–H refresh is the
 Phase-01 **human-acceptance** artifact → Wave 10); `GAP-386` (payment-path stock give-back →
