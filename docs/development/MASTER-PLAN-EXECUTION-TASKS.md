@@ -350,10 +350,10 @@ P02-K17 / GAP-063 | 02 | OWNER-GATED (corrected 2026-12-20; was mislabelled IMPL
 (+ the Flutter half of every W03/W06/W07 door as it lands)
 
 # DOCS / I18N / GOVERNANCE HYGIENE (Stream D, any wave, zero cross-dependency)
-GAP-642           | 02/03 | IMPL | 251 first-party keys missing from en.json+ar.json (reported fixed) | verify; fill residue | none | laravel | M | both files symmetric; census green
-GAP-640/641/643/644/647/648/1189 | 02/03 | IMPL | action-label register / per-locale wording | fill keys | native-AR acceptance→W10 | laravel | S each | keys declared both files
-GAP-304/327/332/359/1400 | 01 | IMPL | convert file:line citations to method/symbol names | convert | none | docs/laravel | S each | citations are symbols
-GAP-1434 + §3.8e 55 files/110 ids | 01 | IMPL | repair blockquote/whitespace-wrapped id rows + add header/delimiter | one-line fixes | none | docs | M | id rows parse
+GAP-642           | 02/03 | DONE (verified 2026-12-20) | **CLOSED 2026-12-16 in the register (re-measured at 34, NOT 251 — the stale figure had escalated an owner decision); the first-party key symmetry census is GREEN.** `tests/Unit/Localisation` (incl. `FirstPartyKeysAreDeclaredInBothFilesTest`) = part of 210 passed / 0 failed on the integration head. No residue. | — | — | — | — (no work)
+GAP-640/641/643/644/647/648/1189 | 02/03 | OUT OF SCOPE / owner | action-label register / per-locale wording | ja/fr/de button-grammar in vendored JSON are OUT OF APPROVED SCOPE (AR/EN only); native-AR wording is owner acceptance → W10 | native-AR acceptance→W10 | laravel | S each | keys declared both files
+GAP-304/327/332/359/1400 | 01 | DONE | convert file:line citations to method/symbol names | completed earlier this session (task #56) | none | docs/laravel | S each | citations are symbols
+GAP-1434 + §3.8e 55 files/110 ids | 01 | DONE (verified 2026-12-20) | **FIXED 2026-12-17 in the register; `DocumentationTablesReachTheReaderTest` + `EveryRowSaysWhoOwnsItTest` GREEN** (part of 210 passed / 0 failed). id rows parse. No genuine defect remains. | — | — | — | — (no work)
 ```
 
 ### 4. Wave 10 — DEFERRED release-readiness register (NOT executed; each names its exact gate)
