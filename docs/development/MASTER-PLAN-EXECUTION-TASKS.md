@@ -1203,3 +1203,41 @@ production migrations, human visual/linguistic acceptance, live-provider verific
 **Continuation point (Phase 07):** AB-01 complete; AB-02 generator verification in progress; critical
 path AB-03→AB-05→AB-07 (Track A service) and AB-08→AB-09 (Track B) parallelisable. Next executable:
 finish AB-02 evidence, then AB-03 Laravel persistence.
+
+## PHASE 07 — AB-03 continuation brief (next executable, 2026-12-21)
+
+**Blueprint:** `app-unlock/docs/architecture/STORE-SYRIA-PLATFORM-INTEGRATION-DESIGN.md` §4 (data model)
+gives the full `app_studio_*` schema, columns, constraints, immutability rules (I-1..I-8),
+content-addressed assets (§4.3), Firebase handling (§4.4, refuse admin/private-key material at upload),
+audit via `AuditLog::record` with the `app_studio.` action prefix (§4.5), and tenancy (§4.6).
+
+**Verified live Laravel conventions (2026-12-21, main 1a4bddd1a):**
+- `app/Models/Concerns/BelongsToStore.php` exists; adds `StoreScope`; **does NOT auto-populate
+  `store_id` on create**; controllers MUST still `abort_unless($model->isOwnedByStore($id) && $callerOwns($id), 403)`.
+  `StoreScope::apply()` filters `current_store ∪ {stores whose created_by = creatorId()}` (merchant root).
+- `config/tenancy.php` `scoped_models` is the allow-list; `null_tenant => 'open'` means the scope adds
+  NO predicate when no tenant resolves — never rely on the scope alone (per-controller 403 is mandatory).
+- `AuditLog::record($action, $subject, $old, $new)` exists (`app/Models/AuditLog.php`); old/new carry
+  ids/hashes/field-names only, never secrets/manifest content.
+
+**AB-03 first slice (do this first):** migration `app_studio_projects` + `app_studio_drafts` (additive,
+dev-only, idempotent `Schema::hasTable` guards, no GATE-F names, no money columns); models
+`AppStudioProject` (BelongsToStore; `store_key` = `st_`+ULID, immutable; unique `store_id`; only `state`
++ `template_pin` mutable) and `AppStudioDraft` (unique `project_id`, `row_version` optimistic lock);
+add both to `scoped_models`; a tenant-scoped service with explicit 403 ownership checks; a cross-tenant
+denial Feature test (store A cannot read/mutate store B's project/draft) driving customer+merchant+driver
+principals per CLAUDE.md §1; run via `php artisan test`.
+
+**KNOWN RATCHET COST (CLAUDE.md), handle up front or the build goes red out-of-slice:**
+adding files under `app/Models/` is asserted against `glob('app/Models/*.php')` by
+`tests/Unit/Tenancy/ClaudeMdCachableModelClaimTest` (the "most models Cachable" totals) and the
+scoped-models table by `ClaudeMdScopedModelClaimTest`. Update the CLAUDE.md model-caching paragraph
+totals and the scoped-model table **in the same commit** as the new models (the integrator-approved
+way; do NOT make a new model `Cachable` to dodge the exception list, and do NOT hide it in a
+subdirectory). New App-Builder models are NOT `Cachable` (they are operational/audited like
+`AuditLog`), so they join the exception list. Run `tenant-authz-reviewer` before committing (new
+multi-tenant tables holding merchant Firebase config + export links = exactly the sensitive surface).
+
+**Then:** AB-04 (dashboard), AB-05 (worker/exports), AB-06 (super admin), in Track A; AB-08/AB-09 Track B
+(re-measure the 167-call customer API matrix vs current main, build adapters behind existing interfaces).
+Branch `claude/phase07-app-builder` (Laravel) off main 1a4bddd1a; app-unlock clone de-shallowed at 88d7123d.
