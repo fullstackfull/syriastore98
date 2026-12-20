@@ -26,11 +26,17 @@ usage: tests/Support/bin/normalise-j197-payment-views.py <base-ref>
        e.g. tests/Support/bin/normalise-j197-payment-views.py 2c9cf7423
 """
 import hashlib
+import os
 import re
 import subprocess
 import sys
 
-REPO = '/home/user/wt/l9-rec4'
+# `bin` -> `Support` -> `tests` -> the repository root. THIS LINE USED TO BE THE ABSOLUTE
+# PATH OF A WORKTREE THAT NO LONGER EXISTS (/home/user/wt/l9-rec4), which made this harness
+# unrunnable anywhere -- a dead instrument of the class CLAUDE.md section 3 records for the
+# MySQL roster, where four harnesses printed a skip against a running server and a reader
+# concluded the container had none. Repaired 2026-12-16; no assertion changed.
+REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..'))
 
 # The nine first-party payment documents J197 corrected.
 J197_VIEWS = [

@@ -1,0 +1,795 @@
+{
+  "base": "http://127.0.0.1:8319",
+  "totals": {
+    "loads": 32,
+    "failedLoads": 0,
+    "premiseFails": 0,
+    "rows": 32,
+    "declaredArabic": 168,
+    "undeclaredArabic": 3048,
+    "declaredLatin": 15730,
+    "undeclaredLatin": 17703
+  },
+  "rows": [
+    {
+      "theme": "stylique",
+      "slug": "damascus-textiles",
+      "locale": "en",
+      "route": "/home",
+      "marked": 248,
+      "nodes": 248,
+      "declared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 2733
+      },
+      "families": {
+        "latin|Liberation Sans": 2733
+      },
+      "undeclaredFamilies": {
+        "latin|Liberation Sans": 2733
+      }
+    },
+    {
+      "theme": "stylique",
+      "slug": "damascus-textiles",
+      "locale": "en",
+      "route": "/product-list",
+      "marked": 126,
+      "nodes": 126,
+      "declared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 1517
+      },
+      "families": {
+        "latin|Liberation Sans": 1517
+      },
+      "undeclaredFamilies": {
+        "latin|Liberation Sans": 1517
+      }
+    },
+    {
+      "theme": "stylique",
+      "slug": "damascus-textiles",
+      "locale": "en",
+      "route": "/cart",
+      "marked": 63,
+      "nodes": 63,
+      "declared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 453
+      },
+      "families": {
+        "latin|Liberation Sans": 453
+      },
+      "undeclaredFamilies": {
+        "latin|Liberation Sans": 453
+      }
+    },
+    {
+      "theme": "stylique",
+      "slug": "damascus-textiles",
+      "locale": "en",
+      "route": "/login",
+      "marked": 61,
+      "nodes": 61,
+      "declared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 497
+      },
+      "families": {
+        "latin|Liberation Sans": 497
+      },
+      "undeclaredFamilies": {
+        "latin|Liberation Sans": 497
+      }
+    },
+    {
+      "theme": "stylique",
+      "slug": "damascus-textiles",
+      "locale": "ar",
+      "route": "/home",
+      "marked": 248,
+      "nodes": 248,
+      "declared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "undeclared": {
+        "arabic": 432,
+        "latin": 2392
+      },
+      "families": {
+        "arabic|DejaVu Sans": 378,
+        "arabic|Liberation Sans": 54,
+        "latin|Liberation Sans": 2392
+      },
+      "undeclaredFamilies": {
+        "arabic|DejaVu Sans": 378,
+        "arabic|Liberation Sans": 54,
+        "latin|Liberation Sans": 2392
+      }
+    },
+    {
+      "theme": "stylique",
+      "slug": "damascus-textiles",
+      "locale": "ar",
+      "route": "/product-list",
+      "marked": 126,
+      "nodes": 126,
+      "declared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "undeclared": {
+        "arabic": 433,
+        "latin": 1137
+      },
+      "families": {
+        "arabic|DejaVu Sans": 372,
+        "arabic|Liberation Sans": 61,
+        "latin|Liberation Sans": 1137
+      },
+      "undeclaredFamilies": {
+        "arabic|DejaVu Sans": 372,
+        "arabic|Liberation Sans": 61,
+        "latin|Liberation Sans": 1137
+      }
+    },
+    {
+      "theme": "stylique",
+      "slug": "damascus-textiles",
+      "locale": "ar",
+      "route": "/cart",
+      "marked": 63,
+      "nodes": 63,
+      "declared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "undeclared": {
+        "arabic": 121,
+        "latin": 318
+      },
+      "families": {
+        "arabic|DejaVu Sans": 106,
+        "arabic|Liberation Sans": 15,
+        "latin|Liberation Sans": 318
+      },
+      "undeclaredFamilies": {
+        "arabic|DejaVu Sans": 106,
+        "arabic|Liberation Sans": 15,
+        "latin|Liberation Sans": 318
+      }
+    },
+    {
+      "theme": "stylique",
+      "slug": "damascus-textiles",
+      "locale": "ar",
+      "route": "/login",
+      "marked": 61,
+      "nodes": 61,
+      "declared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "undeclared": {
+        "arabic": 61,
+        "latin": 430
+      },
+      "families": {
+        "arabic|DejaVu Sans": 53,
+        "arabic|Liberation Sans": 8,
+        "latin|Liberation Sans": 430
+      },
+      "undeclaredFamilies": {
+        "arabic|DejaVu Sans": 53,
+        "arabic|Liberation Sans": 8,
+        "latin|Liberation Sans": 430
+      }
+    },
+    {
+      "theme": "techzonix",
+      "slug": "p3fixt-homs-tech",
+      "locale": "en",
+      "route": "/home",
+      "marked": 166,
+      "nodes": 166,
+      "declared": {
+        "arabic": 0,
+        "latin": 2307
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "families": {
+        "latin|Inter SemiBold": 57,
+        "latin|Inter": 1520,
+        "latin|Inter Medium": 730
+      },
+      "undeclaredFamilies": {}
+    },
+    {
+      "theme": "techzonix",
+      "slug": "p3fixt-homs-tech",
+      "locale": "en",
+      "route": "/product-list",
+      "marked": 104,
+      "nodes": 104,
+      "declared": {
+        "arabic": 0,
+        "latin": 771
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "families": {
+        "latin|Inter SemiBold": 103,
+        "latin|Inter": 447,
+        "latin|Inter Medium": 221
+      },
+      "undeclaredFamilies": {}
+    },
+    {
+      "theme": "techzonix",
+      "slug": "p3fixt-homs-tech",
+      "locale": "en",
+      "route": "/cart",
+      "marked": 60,
+      "nodes": 60,
+      "declared": {
+        "arabic": 0,
+        "latin": 494
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "families": {
+        "latin|Inter SemiBold": 85,
+        "latin|Inter": 390,
+        "latin|Inter Medium": 19
+      },
+      "undeclaredFamilies": {}
+    },
+    {
+      "theme": "techzonix",
+      "slug": "p3fixt-homs-tech",
+      "locale": "en",
+      "route": "/login",
+      "marked": 58,
+      "nodes": 58,
+      "declared": {
+        "arabic": 0,
+        "latin": 558
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "families": {
+        "latin|Inter SemiBold": 57,
+        "latin|Inter": 447,
+        "latin|Inter Medium": 54
+      },
+      "undeclaredFamilies": {}
+    },
+    {
+      "theme": "techzonix",
+      "slug": "p3fixt-homs-tech",
+      "locale": "ar",
+      "route": "/home",
+      "marked": 166,
+      "nodes": 166,
+      "declared": {
+        "arabic": 41,
+        "latin": 2059
+      },
+      "undeclared": {
+        "arabic": 274,
+        "latin": 0
+      },
+      "families": {
+        "arabic|Inter SemiBold": 3,
+        "arabic|DejaVu Sans": 274,
+        "latin|Inter": 1495,
+        "arabic|Inter": 3,
+        "latin|Inter Medium": 527,
+        "arabic|Inter Medium": 35,
+        "latin|Inter SemiBold": 37
+      },
+      "undeclaredFamilies": {
+        "arabic|DejaVu Sans": 274
+      }
+    },
+    {
+      "theme": "techzonix",
+      "slug": "p3fixt-homs-tech",
+      "locale": "ar",
+      "route": "/product-list",
+      "marked": 104,
+      "nodes": 104,
+      "declared": {
+        "arabic": 49,
+        "latin": 468
+      },
+      "undeclared": {
+        "arabic": 298,
+        "latin": 0
+      },
+      "families": {
+        "arabic|Inter SemiBold": 6,
+        "arabic|DejaVu Sans": 298,
+        "latin|Inter": 345,
+        "arabic|Inter": 20,
+        "arabic|Inter Medium": 23,
+        "latin|Inter Medium": 86,
+        "latin|Inter SemiBold": 37
+      },
+      "undeclaredFamilies": {
+        "arabic|DejaVu Sans": 298
+      }
+    },
+    {
+      "theme": "techzonix",
+      "slug": "p3fixt-homs-tech",
+      "locale": "ar",
+      "route": "/cart",
+      "marked": 60,
+      "nodes": 60,
+      "declared": {
+        "arabic": 13,
+        "latin": 381
+      },
+      "undeclared": {
+        "arabic": 92,
+        "latin": 0
+      },
+      "families": {
+        "arabic|Inter SemiBold": 4,
+        "arabic|DejaVu Sans": 92,
+        "latin|Inter": 325,
+        "arabic|Inter": 9,
+        "latin|Inter Medium": 19,
+        "latin|Inter SemiBold": 37
+      },
+      "undeclaredFamilies": {
+        "arabic|DejaVu Sans": 92
+      }
+    },
+    {
+      "theme": "techzonix",
+      "slug": "p3fixt-homs-tech",
+      "locale": "ar",
+      "route": "/login",
+      "marked": 58,
+      "nodes": 58,
+      "declared": {
+        "arabic": 6,
+        "latin": 513
+      },
+      "undeclared": {
+        "arabic": 39,
+        "latin": 0
+      },
+      "families": {
+        "arabic|Inter SemiBold": 3,
+        "arabic|DejaVu Sans": 39,
+        "latin|Inter": 422,
+        "arabic|Inter": 3,
+        "latin|Inter Medium": 54,
+        "latin|Inter SemiBold": 37
+      },
+      "undeclaredFamilies": {
+        "arabic|DejaVu Sans": 39
+      }
+    },
+    {
+      "theme": "greentic",
+      "slug": "p3fixt-latakia-green",
+      "locale": "en",
+      "route": "/home",
+      "marked": 141,
+      "nodes": 141,
+      "declared": {
+        "arabic": 0,
+        "latin": 2344
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "families": {
+        "latin|Poppins SemiBold": 430,
+        "latin|Poppins": 1816,
+        "latin|Poppins Medium": 98
+      },
+      "undeclaredFamilies": {}
+    },
+    {
+      "theme": "greentic",
+      "slug": "p3fixt-latakia-green",
+      "locale": "en",
+      "route": "/product-list",
+      "marked": 96,
+      "nodes": 96,
+      "declared": {
+        "arabic": 0,
+        "latin": 1113
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "families": {
+        "latin|Poppins SemiBold": 204,
+        "latin|Poppins": 869,
+        "latin|Poppins Medium": 40
+      },
+      "undeclaredFamilies": {}
+    },
+    {
+      "theme": "greentic",
+      "slug": "p3fixt-latakia-green",
+      "locale": "en",
+      "route": "/cart",
+      "marked": 60,
+      "nodes": 60,
+      "declared": {
+        "arabic": 0,
+        "latin": 419
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "families": {
+        "latin|Poppins SemiBold": 104,
+        "latin|Poppins": 309,
+        "latin|Poppins Medium": 6
+      },
+      "undeclaredFamilies": {}
+    },
+    {
+      "theme": "greentic",
+      "slug": "p3fixt-latakia-green",
+      "locale": "en",
+      "route": "/login",
+      "marked": 58,
+      "nodes": 58,
+      "declared": {
+        "arabic": 0,
+        "latin": 435
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "families": {
+        "latin|Poppins SemiBold": 64,
+        "latin|Poppins": 316,
+        "latin|Poppins Medium": 55
+      },
+      "undeclaredFamilies": {}
+    },
+    {
+      "theme": "greentic",
+      "slug": "p3fixt-latakia-green",
+      "locale": "ar",
+      "route": "/home",
+      "marked": 141,
+      "nodes": 141,
+      "declared": {
+        "arabic": 7,
+        "latin": 2277
+      },
+      "undeclared": {
+        "arabic": 56,
+        "latin": 0
+      },
+      "families": {
+        "arabic|DejaVu Sans": 56,
+        "arabic|Poppins SemiBold": 3,
+        "latin|Poppins": 1790,
+        "latin|Poppins Medium": 86,
+        "arabic|Poppins": 3,
+        "latin|Poppins SemiBold": 401,
+        "arabic|Poppins Medium": 1
+      },
+      "undeclaredFamilies": {
+        "arabic|DejaVu Sans": 56
+      }
+    },
+    {
+      "theme": "greentic",
+      "slug": "p3fixt-latakia-green",
+      "locale": "ar",
+      "route": "/product-list",
+      "marked": 96,
+      "nodes": 96,
+      "declared": {
+        "arabic": 33,
+        "latin": 897
+      },
+      "undeclared": {
+        "arabic": 194,
+        "latin": 0
+      },
+      "families": {
+        "arabic|DejaVu Sans": 194,
+        "arabic|Poppins SemiBold": 7,
+        "latin|Poppins": 766,
+        "latin|Poppins Medium": 6,
+        "arabic|Poppins": 20,
+        "arabic|Poppins Medium": 6,
+        "latin|Poppins SemiBold": 125
+      },
+      "undeclaredFamilies": {
+        "arabic|DejaVu Sans": 194
+      }
+    },
+    {
+      "theme": "greentic",
+      "slug": "p3fixt-latakia-green",
+      "locale": "ar",
+      "route": "/cart",
+      "marked": 60,
+      "nodes": 60,
+      "declared": {
+        "arabic": 13,
+        "latin": 305
+      },
+      "undeclared": {
+        "arabic": 92,
+        "latin": 0
+      },
+      "families": {
+        "arabic|DejaVu Sans": 92,
+        "arabic|Poppins SemiBold": 4,
+        "latin|Poppins": 243,
+        "latin|Poppins Medium": 6,
+        "arabic|Poppins": 9,
+        "latin|Poppins SemiBold": 56
+      },
+      "undeclaredFamilies": {
+        "arabic|DejaVu Sans": 92
+      }
+    },
+    {
+      "theme": "greentic",
+      "slug": "p3fixt-latakia-green",
+      "locale": "ar",
+      "route": "/login",
+      "marked": 58,
+      "nodes": 58,
+      "declared": {
+        "arabic": 6,
+        "latin": 389
+      },
+      "undeclared": {
+        "arabic": 39,
+        "latin": 0
+      },
+      "families": {
+        "arabic|DejaVu Sans": 39,
+        "arabic|Poppins SemiBold": 3,
+        "latin|Poppins": 290,
+        "latin|Poppins Medium": 55,
+        "arabic|Poppins": 3,
+        "latin|Poppins SemiBold": 44
+      },
+      "undeclaredFamilies": {
+        "arabic|DejaVu Sans": 39
+      }
+    },
+    {
+      "theme": "fallback(no theme_id)",
+      "slug": "p3fixt-no-theme",
+      "locale": "en",
+      "route": "/home",
+      "marked": 161,
+      "nodes": 161,
+      "declared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 2425
+      },
+      "families": {
+        "latin|Liberation Sans": 2425
+      },
+      "undeclaredFamilies": {
+        "latin|Liberation Sans": 2425
+      }
+    },
+    {
+      "theme": "fallback(no theme_id)",
+      "slug": "p3fixt-no-theme",
+      "locale": "en",
+      "route": "/product-list",
+      "marked": 106,
+      "nodes": 106,
+      "declared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 1156
+      },
+      "families": {
+        "latin|Liberation Sans": 1156
+      },
+      "undeclaredFamilies": {
+        "latin|Liberation Sans": 1156
+      }
+    },
+    {
+      "theme": "fallback(no theme_id)",
+      "slug": "p3fixt-no-theme",
+      "locale": "en",
+      "route": "/cart",
+      "marked": 62,
+      "nodes": 62,
+      "declared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 453
+      },
+      "families": {
+        "latin|Liberation Sans": 453
+      },
+      "undeclaredFamilies": {
+        "latin|Liberation Sans": 453
+      }
+    },
+    {
+      "theme": "fallback(no theme_id)",
+      "slug": "p3fixt-no-theme",
+      "locale": "en",
+      "route": "/login",
+      "marked": 60,
+      "nodes": 60,
+      "declared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 497
+      },
+      "families": {
+        "latin|Liberation Sans": 497
+      },
+      "undeclaredFamilies": {
+        "latin|Liberation Sans": 497
+      }
+    },
+    {
+      "theme": "fallback(no theme_id)",
+      "slug": "p3fixt-no-theme",
+      "locale": "ar",
+      "route": "/home",
+      "marked": 161,
+      "nodes": 161,
+      "declared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "undeclared": {
+        "arabic": 372,
+        "latin": 2116
+      },
+      "families": {
+        "arabic|DejaVu Sans": 326,
+        "arabic|Liberation Sans": 46,
+        "latin|Liberation Sans": 2116
+      },
+      "undeclaredFamilies": {
+        "arabic|DejaVu Sans": 326,
+        "arabic|Liberation Sans": 46,
+        "latin|Liberation Sans": 2116
+      }
+    },
+    {
+      "theme": "fallback(no theme_id)",
+      "slug": "p3fixt-no-theme",
+      "locale": "ar",
+      "route": "/product-list",
+      "marked": 106,
+      "nodes": 106,
+      "declared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "undeclared": {
+        "arabic": 363,
+        "latin": 831
+      },
+      "families": {
+        "arabic|DejaVu Sans": 312,
+        "arabic|Liberation Sans": 51,
+        "latin|Liberation Sans": 831
+      },
+      "undeclaredFamilies": {
+        "arabic|DejaVu Sans": 312,
+        "arabic|Liberation Sans": 51,
+        "latin|Liberation Sans": 831
+      }
+    },
+    {
+      "theme": "fallback(no theme_id)",
+      "slug": "p3fixt-no-theme",
+      "locale": "ar",
+      "route": "/cart",
+      "marked": 62,
+      "nodes": 62,
+      "declared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "undeclared": {
+        "arabic": 121,
+        "latin": 318
+      },
+      "families": {
+        "arabic|DejaVu Sans": 106,
+        "arabic|Liberation Sans": 15,
+        "latin|Liberation Sans": 318
+      },
+      "undeclaredFamilies": {
+        "arabic|DejaVu Sans": 106,
+        "arabic|Liberation Sans": 15,
+        "latin|Liberation Sans": 318
+      }
+    },
+    {
+      "theme": "fallback(no theme_id)",
+      "slug": "p3fixt-no-theme",
+      "locale": "ar",
+      "route": "/login",
+      "marked": 60,
+      "nodes": 60,
+      "declared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "undeclared": {
+        "arabic": 61,
+        "latin": 430
+      },
+      "families": {
+        "arabic|DejaVu Sans": 53,
+        "arabic|Liberation Sans": 8,
+        "latin|Liberation Sans": 430
+      },
+      "undeclaredFamilies": {
+        "arabic|DejaVu Sans": 53,
+        "arabic|Liberation Sans": 8,
+        "latin|Liberation Sans": 430
+      }
+    }
+  ]
+}

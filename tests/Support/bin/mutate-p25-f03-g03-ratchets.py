@@ -139,11 +139,34 @@ MUTATIONS = [
     # `components/ss/choice-group.blade.php` contains the literal example `:hint="__('...')"` -- so
     # the test demanded an Arabic translation for an ellipsis. Reverting to the raw read must redden
     # it again, or the repair is not what fixed it.
+    # RE-POINTED 2026-12-16. The comment-stripped read moved out of `ArabicUiCoverageTest` into
+    # `Tests\Support\ExtractsTranslationKeys` when `PanelSurfaceTranslationCensusTest` became a
+    # second reader of the same extraction, so this anchor matched ZERO times from that refactor
+    # onwards and the arm proved nothing. The case it must redden is unchanged, and so is the
+    # claim: let prose back into the scan and the gate must go red again. The trait, not
+    # `StripsSourceComments` beneath it -- that one is read across the whole suite, so a mutation
+    # there would redden far more than this census and would say nothing about it.
+    # RE-POINTED AGAIN 2026-12-16, AND BY AN ADDITION RATHER THAN A MOVE, WHICH IS THE HALF NOBODY
+    # EXPECTS. `GAP-642` widened this trait with `everyTranslatableCallIn()` for a whole-tree census,
+    # and that method opens with the IDENTICAL line -- so the anchor stopped occurring exactly once and
+    # both arms of this battery changed zero bytes while `run()` reported SURVIVED.
+    # `MutationHarnessAnchorsResolveTest` caught it; nothing in the diff that broke it was a harness.
+    # The anchor now carries the `preg_match_all(` that follows it in `translationKeysIn()` ALONE, so it
+    # names the strip this census actually depends on and a third reader of the trait cannot collide
+    # with it. The claims are unchanged.
     Mutation(
         name="THE ARABIC CENSUS READS COMMENTS AGAIN: the stripper is removed",
-        path=ARABIC,
-        old='                $source = $this->sourceWithoutComments($file);',
-        new='                $source = (string) file_get_contents($file);',
+        path='tests/Support/ExtractsTranslationKeys.php',
+        old=(
+            '        $source = $this->sourceWithoutComments($absolutePath);\n'
+            '\n'
+            '        preg_match_all('
+        ),
+        new=(
+            '        $source = (string) file_get_contents($absolutePath);\n'
+            '\n'
+            '        preg_match_all('
+        ),
         test_file=ARABIC,
         filter='test_every_phase_02_surface_string_has_an_arabic_translation',
     ),

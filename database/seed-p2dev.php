@@ -1270,3 +1270,64 @@ if (\App\Models\SupportAccessGrant::count() === 0) {
         . " customers=" . $grantIds[\App\Support\SupportAccess\SupportAccessScope::CUSTOMERS]
         . "), so platform/support-console and the queue's cards render\n";
 }
+
+/**
+ * `P06-06` — TWO HOST CLAIMS AND ONE RECORDED RELEASE, so `/platform/host-claims` renders its
+ * register rather than two empty states.
+ * =================================================================================================
+ *
+ * THE SAME FINDING AS `platform/approvals`, `plan-coupon/edit` AND THE SUPPORT GRANTS ABOVE, which
+ * this file now records for the fourth time: a screen whose primary content renders only for a row
+ * the fixture does not have is UNMEASURABLE, not clean. `/platform/host-claims` has been on the
+ * contrast harness's TIER_A since `P01-LEDGER-SEC-32` shipped, and every run of it measured an
+ * empty claims table, an empty trail, and none of the five badge tones, the `dir="ltr"` host runs
+ * or the stacked-table treatment that carry this screen's colour.
+ *
+ * ONE CLAIM LIVE AND ONE HELD BUT SWITCHED OFF, deliberately: those are the two states the
+ * "Serving" column distinguishes, and a fixture with only the first renders one badge and hides the
+ * other. `enable_domain` is the flag `HostClaims::row()` requires for a claim to count as live, so
+ * the second store's claim is saved with the flag absent — which is exactly what a merchant who
+ * saved a domain and then switched it off leaves behind.
+ *
+ * INVENTED HOSTS. `acme-dev.example` and `fixture.example` are in the IANA-reserved `example` TLD
+ * and resolve nowhere; no real customer domain is in this repository.
+ *
+ * THE TRAIL ROW IS WRITTEN AS AN `AuditLog`, which is what `SuperAdminHostClaimsController::index`
+ * reads, and with the key shape the view prints (`old_values.host`,
+ * `old_values.previous_holder_store_name`, `new_values.new_holder`, `new_values.reason`). It is NOT
+ * put through `HostClaimRelease::release()`: that writer would have to TAKE a claim away to record
+ * one, so using it would delete the very rows seeded above. A fixture that cannot be assembled by
+ * the real writer is stated as such rather than left looking like product output.
+ */
+if (DB::table('settings')->whereIn('name', ['domains', 'subdomain'])->whereNotNull('store_id')->count() === 0) {
+    $claimStoreId = (int) $store->id;
+
+    DB::table('settings')->insert([
+        ['name' => 'domains', 'value' => 'acme-dev.example', 'store_id' => $claimStoreId,
+            'created_by' => $op->id, 'created_at' => now(), 'updated_at' => now()],
+        ['name' => 'enable_domain', 'value' => 'on', 'store_id' => $claimStoreId,
+            'created_by' => $op->id, 'created_at' => now(), 'updated_at' => now()],
+        ['name' => 'subdomain', 'value' => 'fixture.example', 'store_id' => $claimStoreId,
+            'created_by' => $op->id, 'created_at' => now(), 'updated_at' => now()],
+    ]);
+
+    \App\Models\AuditLog::create([
+        'action' => \App\Services\HostClaimRelease::ACTION_RELEASED,
+        'auditable_type' => 'setting',
+        'auditable_id' => 0,
+        'user_id' => $op->id,
+        'old_values' => [
+            'host' => 'old-dev.example',
+            'name' => 'domains',
+            'previous_holder_store_id' => $claimStoreId,
+            'previous_holder_store_name' => (string) $store->name,
+        ],
+        'new_values' => [
+            'new_holder' => null,
+            'reason' => 'Dev fixture only. Invented release so the trail table renders a row.',
+        ],
+    ]);
+
+    echo "seeded: host claims=2 (one live, one switched off) + 1 release in the trail, so "
+        . "platform/host-claims renders its register\n";
+}

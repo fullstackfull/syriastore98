@@ -27,7 +27,7 @@
  * measurement -- `text-transform: uppercase` is a no-op in Arabic and real in English -- and the
  * README says which of the two claims survived.
  */
-const S = require('/home/user/wt/f-return/tests/Support/bin/check-storefront-keyboard-live.cjs');
+const S = require(require('path').resolve(__dirname, '../../../../../tests/Support/bin/check-storefront-keyboard-live.cjs'));
 
 (async () => {
     const { chromium } = S.playwright();

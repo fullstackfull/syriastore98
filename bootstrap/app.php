@@ -458,6 +458,34 @@ return Application::configure(basePath: dirname(__DIR__))
         // counts toward max('bid_amount'), which has no store predicate in the vendored reads. A
         // reconciliation pass belongs with the P1-OWN-07 data-residue work, not here.
         $middleware->appendToGroup('web', \App\Http\Middleware\AuctionBidIdentityGuard::class);
+        // S39-3 / P1-INV-16 (#61): `AuctionProductOrder::product_return()` restocks
+        // `Product::find($request->product_id)` and `ProductVariant::where('product_id', $request->product_id)`
+        // -- the row comes from the REQUEST, not from the order -- and `Product` is absent from
+        // config/tenancy.php's `scoped_models`, so `StoreScope::isActiveFor()` short-circuits and the lookup
+        // carries no predicate for any principal. `ModuleOrderMutationGuard` above authorises the auction ORDER
+        // the request names and its own docblock says it cannot authorise this second row; that is what this
+        // guard adds, for that one uri. REGISTERED AFTER IT ON PURPOSE: the order and permission questions are
+        // then answered first, so this guard's refusal reason is only ever reached by a caller already
+        // authorised for the order -- which is what lets a test tell the two 403s apart. The path is LATENT
+        // today for three measured reasons (the loop shape faults, the non-variant restock is `+= null`, and
+        // `auction_product_orders` has no `final_price`/`return_price` column), every one of them asserted in
+        // tests/Feature/Security/AuctionReturnRestockLatencyTest -- and the stock write LANDS AND COMMITS
+        // before the money save fails, so a loop-shape fix alone arms the cross-tenant variant restock.
+        $middleware->appendToGroup('web', \App\Http\Middleware\AuctionReturnProductOwnershipGuard::class);
+        // GAP-322: `AuctionProductOrder::order_status_change()` is the first-party writer's whole branch chain hand-copied
+        // over `auction_product_orders` with LOOSE comparisons and NO call to FulfilmentStateMachine -- so it carries GAP-321's
+        // boolean (`{"delivered": true}` ran the cancel arm, 0 -> 2 with cancel_date stamped, measured on the live door) AND a
+        // defect the host writer never had: no from-state rules at all beyond two ad-hoc checks, so a CANCELLED order was
+        // shipped (2 -> 6) and a DELIVERED one moved back to pickedup (1 -> 5). Vendored, so the control is here. REGISTERED
+        // AFTER ModuleOrderMutationGuard AND THE RETURN GUARD ON PURPOSE: the row and permission questions are answered first,
+        // so a cross-tenant caller gets their 403 and never reads a business-rule sentence. Unlike those two this guard answers
+        // 200 with {status: error, message} -- the shape the vendored handler's own two refusals and the first-party
+        // refuseIllegalTransition() already use -- because its question is a business rule, not authorization, and a new
+        // refusal STATUS on a path a client calls is a user-visible regression. LATENT today only because `auction:order` is
+        // unscheduled by owner decision D-03; GAP-322's disposition is "MUST CLOSE BEFORE D-03 IS REVISITED". See the class for
+        // the four things it deliberately does not do, including the vendored `return` arm's HTTP 500 (it writes `return_date`
+        // and `return_status`, columns this table does not have), which is registered separately and NOT masked here.
+        $middleware->appendToGroup('web', \App\Http\Middleware\AuctionOrderStatusTransitionGuard::class);
         // P1-SEC-70: the two vendored sign-in settings handlers (SignInWithFacebook, SignInWithLinkedIn) delete the file named by the
         // OLDEST `<provider>_sign_in_image` row -- `Setting::where(['name' => ...])->first()`, no store predicate, `Setting` is not in
         // config/tenancy.php's scoped_models -- so every later tenant's save deleted the first tenant's image, and a merchant who writes their
@@ -542,9 +570,13 @@ return Application::configure(basePath: dirname(__DIR__))
          *      the module's own entitlement gate refuses afterwards --
          *      `ModulePaymentFlows::completionIsEntitlementGated()` exists because of it, and
          *      without it the boundary recorded a payment as honoured that was then refused.
-         *   2. IT RUNS AFTER `LotteryTicketWriteGuard` (:280) AND `CampaignIntentOwnershipGuard`
-         *      (:299), both of which redirect a session-less return before it is reached. So the
-         *      expired-session case this guard records is recorded for Donation only. Moving this
+         *   2. IT RUNS AFTER `LotteryTicketWriteGuard::class` AND
+         *      `CampaignIntentOwnershipGuard::class` in this same `append()` list -- CITED BY CLASS,
+         *      NOT BY LINE: the two numbers that used to stand here, `:280` and `:299`, were both
+         *      stale by the time an independent review read them on 2026-12-16 (the registrations
+         *      had moved to 300 and 319), which is the drift CLAUDE.md records for every absolute
+         *      line citation. Both of them redirect a session-less return before it is reached, so
+         *      the expired-session case this guard records is recorded for Donation only. Moving this
          *      guard earlier would widen that, and would also move it ahead of two ownership checks
          *      -- which is a decision, not a tidy-up, and is not taken here.
          *

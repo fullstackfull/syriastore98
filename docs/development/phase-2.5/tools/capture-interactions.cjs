@@ -52,7 +52,7 @@ const ONLY = (arg('only', '') || '').split(',').map((s) => s.trim()).filter(Bool
 const EMAIL = arg('email', 'merchant@example.test');
 const PASSWORD = arg('password', 'password');
 const STORE = arg('store', '1');
-const REPO = arg('repo', '/home/user/syriastore98');
+const REPO = arg('repo', require('path').resolve(__dirname, '../../../..'));
 const STATE_TOOL = path.join(REPO, 'docs/development/phase-2/tools/set-admin-preview-state.php');
 
 const COMBOS = [

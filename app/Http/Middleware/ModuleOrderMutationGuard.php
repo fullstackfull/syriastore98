@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Http\Middleware\Concerns\ComparesRowOwnership;
+use App\Support\Webhooks\ForeignOrderWebhookSuppression;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -119,9 +120,9 @@ use Symfony\Component\HttpFoundation\Response;
  * ===========================================================================================
  *
  * It authorises the row the request NAMES. It cannot authorise a second row that the vendored
- * handler then picks out of the first one's data, and `AuctionProductOrder::product_return`
- * (packages/workdo/AuctionProduct/src/app/Models/AuctionProductOrder.php:285) does exactly that:
- * it restocks `Product::find($product_id)` / `ProductVariant::where('product_id', ...)` with NO
+ * handler then picks out of the first one's data, and `AuctionProductOrder::product_return()`
+ * (packages/workdo/AuctionProduct/src/app/Models/AuctionProductOrder.php) does exactly that: it
+ * restocks `Product::find($product_id)` / `ProductVariant::where('product_id', ...)` with NO
  * store predicate, and `Product` carries no effective global scope -- it is absent from
  * config/tenancy.php's `scoped_models`, so `StoreScope::isActiveFor()` short-circuits for it.
  * That method has three further defects, all in code this repository may not edit: no replay
@@ -131,10 +132,10 @@ use Symfony\Component\HttpFoundation\Response;
  *
  * The LOTTERY routes are not affected by that: they call the HOST `App\Models\Order::product_return`,
  * which P1-INV-02 hardened with both a store anchor and a replay guard. The auction equivalents
- * are filed separately, because the vehicle for them is a host-side control over `Product` writes
- * and not this middleware. Closing an anonymous mutation is this guard's job and is done; the
- * residual needs an authenticated, entitled merchant whose own order already references another
- * tenant's product id.
+ * are filed separately as S39-3 / P1-INV-16 (#61) -- and the vehicle turned out to be a SECOND
+ * MIDDLEWARE, not the host-side `Product` control this line used to predict. Measured: the
+ * restocked row comes from `$request->product_id`, NOT from the order's `product_json`, whose ids
+ * are only compared -- so `AuctionReturnProductOwnershipGuard` authorises that request value.
  *
  * FOR THE HOST-ORDER ROUTES THIS PREDICATE IS DELIBERATELY EQUIVALENT TO `OrderPolicy::allow`:
  * platform operator first, then the seeded permission, then same-store. It is implemented once
@@ -190,6 +191,10 @@ class ModuleOrderMutationGuard
             'table' => 'auction_product_orders',
             'keys' => ['id'],
             'permission' => 'Manage Auction Product Order',
+            // S39-6 / #62. This handler reads the HOST `orders` table with the SAME integer --
+            // `Order::order_detail($request->id)` -- and webhooks whatever it finds. See
+            // withholdForeignHostOrderWebhook() for why that is a suppression and not a refusal.
+            'host_order_table' => 'orders',
         ],
         'auction-order-return' => [
             'table' => 'auction_product_orders',
@@ -262,6 +267,33 @@ class ModuleOrderMutationGuard
         // on a database built from source no role holds 'Manage Order', so checking the
         // permission first would lock the operator out of the support workflow.
         if ($this->isPlatformOperator($user)) {
+            /*
+             * S39-6 / #62, SECOND ROUND -- THE EGRESS QUESTION IS NOT THE AUTHORISATION QUESTION,
+             * AND THIS SHORT-CIRCUIT ANSWERED ONLY THE FIRST.
+             *
+             * Returning here is right for *may this principal act*: the operator legitimately
+             * drives every store's support workflow. It is the WRONG answer for *is this payload
+             * the destination's to receive*, because the destination is not the operator -- the
+             * vendored handler resolves it as `Store::find(getCurrentStore())` and reads the
+             * `webhooks` row of whichever MERCHANT'S store the operator is parked in. So an
+             * operator parked in merchant A's store, changing the status of an auction order
+             * there, posted merchant B's host order to merchant A's endpoint: the same leak this
+             * finding is about, on the one principal the first round exempted.
+             *
+             * Found by the independent tenancy review of the first round, not by a test. The
+             * arming call is made here, with the id resolved for this purpose only, and
+             * `storeMatches()` carries NO operator exemption (it compares
+             * `getCurrentStore($user->id)` to the row's `store_id` and nothing else), so the
+             * operator's own store still sends and every other store is withheld -- which is the
+             * same rule as for a merchant, reached by a different route.
+             */
+            $this->withholdForeignHostOrderWebhook(
+                $request,
+                $user,
+                $target,
+                $this->resolveId($request, $route, $target['keys'])
+            );
+
             return $next($request);
         }
 
@@ -299,7 +331,94 @@ class ModuleOrderMutationGuard
             return $this->deny($request, 'other store');
         }
 
+        $this->withholdForeignHostOrderWebhook($request, $user, $target, $rowId);
+
         return $next($request);
+    }
+
+    /**
+     * S39-6 / #62 — ONE ID, TWO TABLES: WITHHOLD A WEBHOOK WHOSE PAYLOAD IS ANOTHER TENANT'S ORDER.
+     *
+     * `AuctionOrdersController::order_status_change()` reads the AUCTION order everywhere except
+     * its webhook block, which reads the HOST one:
+     *
+     *     $order = Order::order_detail($request->id);     // App\Models\Order, same integer
+     *     Utility::WebhookCall($webhook['url'], json_encode($order), $webhook['method']);
+     *
+     * `auction_product_orders` and `orders` have independent id sequences, so that row is usually
+     * a different tenant's, and `App\Models\Order` carries no global scope at all (CLAUDE.md §1 —
+     * no `StoreScope` registered, absent from `config/tenancy.php`'s `scoped_models`). The
+     * destination is the caller's own `webhooks` row. MEASURED before this limb existed: the
+     * captured payload carried the victim's `store_id`, both contact blocks with their e-mail and
+     * telephone, the delivery address, the line items and the totals.
+     *
+     * **A SUPPRESSION, NOT A REFUSAL, AND THE DISTINCTION IS THE WHOLE REASON THIS ROW STAYED OPEN.**
+     * Everything else in this guard denies. Denying here would mean requiring the integer to name
+     * an own-store row in `orders` as well as in `auction_product_orders` — which refuses a
+     * legitimate auction status change on every collision between two unrelated sequences, i.e.
+     * most of them. The work queue's own words: *"Not closable by widening the guard … The fix
+     * belongs where the leak is."* The leak is the egress. So the write proceeds, the merchant's
+     * action succeeds, and `Utility::webhook()` answers `false` for this request only.
+     *
+     * **THE SAFE SET IS THE CALLER'S OWN ROW, AND EVERYTHING ELSE ARMS THE FLAG** — a missing row,
+     * an unreadable table, an id this guard cannot use, and a foreign row alike. Three of those
+     * four fire for an ordinary principal; *an id this guard cannot use* fires only on the platform
+     * operator's path, which reaches this method before the `no id` limb exists for it. Only the
+     * foreign-row limb LOGS, and the division is stated in `ForeignOrderWebhookSuppression::arm()`
+     * and in `docs/security/P01-OBSERVABILITY-INVENTORY.md` rather than left to be inferred here. CLAUDE.md §3's
+     * rule about enumerating the safe set rather than the dangerous spellings; the alternative
+     * (*"arm it only when the row is foreign"*) leaves `{"message":"Order not found."}` and any
+     * future shape nobody thought of travelling to the merchant's endpoint.
+     *
+     * **IT CANNOT MAKE THE CORRECT CASE WORSE.** Even when the host row IS the caller's own, it is
+     * still not the order whose status changed — that is a vendored correctness bug, out of scope
+     * here, and it is left alone rather than papered over: the own-store case still sends, pinned
+     * by `AuctionStatusChangeWebhookPayloadTest::
+     * test_the_control_a_caller_whose_own_host_order_sits_at_that_id_still_gets_their_webhook`.
+     *
+     * The flag is read off the request's attribute bag and lives nowhere else, so it dies with the
+     * request — load-bearing, because `Utility::webhook()` serves nine call sites across the host
+     * and two modules.
+     */
+    private function withholdForeignHostOrderWebhook(Request $request, $user, array $target, ?int $rowId): void
+    {
+        $hostTable = $target['host_order_table'] ?? null;
+
+        if ($hostTable === null) {
+            return;
+        }
+
+        if ($rowId === null) {
+            ForeignOrderWebhookSuppression::arm($request, 'unusable id');
+
+            return;
+        }
+
+        // The SAME reader the ownership limb above uses, so an unreadable table fails closed here
+        // for the same reason it denies there: a module's tables do not exist until it is enabled.
+        [$status, $hostStore] = $this->readRowStore($hostTable, $rowId);
+
+        if ($status !== 'ok') {
+            ForeignOrderWebhookSuppression::arm($request, $status);
+
+            return;
+        }
+
+        if (! $this->storeMatches($user, $hostStore)) {
+            ForeignOrderWebhookSuppression::arm($request, 'foreign host order');
+
+            // The message carries no apostrophe ON PURPOSE. `SecurityLogInventoryTest` keys this
+            // inventory on (file, message) and captures the message with `[^'"]{10,200}`, so an
+            // escaped apostrophe truncates the captured text at the backslash and the documented
+            // row would read as a sentence fragment.
+            Log::warning('Webhook withheld: the payload would have described an order in another store', [
+                'route' => $request->route()?->uri(),
+                'row_id' => $rowId,
+                'host_table' => $hostTable,
+                'reason' => ForeignOrderWebhookSuppression::reason(),
+                'actor_id' => is_object($user) && method_exists($user, 'getKey') ? $user->getKey() : null,
+            ]);
+        }
     }
 
     /**

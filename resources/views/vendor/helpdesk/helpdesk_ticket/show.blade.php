@@ -63,7 +63,7 @@
                                     @endphp
                                     @if (count($attachments))
                                         <div class="m-1">
-                                            <b>{{ __('Attacbhments') }} :</b>
+                                            <b>{{ __('Attachments') }} :</b>
                                             <ul class="list-group list-group-flush">
 
                                                 @foreach ($attachments as $index => $attachment)
@@ -97,7 +97,7 @@
                                                     {{ $errors->first('reply_description') }}
                                                 </div>
                                                 <p class="text-danger d-none" id="skill_validation">
-                                                    {{ __('Description filed is required.') }}</p>
+                                                    {{ __('Description field is required.') }}</p>
                                             </div>
                                             <div class="form-group col-md-12 file-group">
                                                 <label class="require form-label">{{ __('Attachments') }}</label>

@@ -219,6 +219,13 @@ final class AnalyticsTenancyCensus
            strongest case: it is the very table `CouponRedemption` sums for the coupon-discount tile
            a merchant reads on `/analytics`. */
         'OrderCouponDetail', 'OrderTaxDetail', 'OrderBillingDetail', 'Tax', 'Shipping',
+        /* `TaxMethod` added 2026-12-19 [`P05-19` integration reconciliation]. It is the sibling of
+           `Tax` already watched above -- a tax-rate model with no `StoreScope` and absent from
+           `scoped_models` -- so a censused file reading it is watched rather than exempted, the
+           rigorous half this list exists for. Every read of it in the censused surfaces carries
+           `->where('store_id', ...)` with a principal-derived id (verified), so each classifies as
+           `principal`/`parameter` and none is a `none` exposure. */
+        'TaxMethod',
         /* THE LOYALTY POINT LOG (`P05-11` / §17, added 2026-11-29 with `LoyaltyPointActivity`).
            Absent from `scoped_models` and carrying no `StoreScope` at all, so it adds no predicate
            for any principal -- and `customers.id` values repeat across tenants in this shared

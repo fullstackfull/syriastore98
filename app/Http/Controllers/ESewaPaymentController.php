@@ -16,7 +16,13 @@ class ESewaPaymentController extends Controller
         $objUser               = \Auth::user();
         $planID                = \Illuminate\Support\Facades\Crypt::decrypt($request->plan_id);
         $plan                  = Plan::find($planID);
-        $admin_payment_setting = getSuperAdminAllSetting($objUser->id, getCurrentStore());
+        // GAP-529. The two arguments were DISCARDED: getSuperAdminAllSetting() declares none.
+        // The operator's bag is nevertheless the right answer on this handler -- it is a PLAN
+        // purchase (a merchant paying the platform), and CURRENCY_NAME is the platform's own
+        // display label -- so the call is corrected to its real arity and the behaviour is
+        // unchanged. Written out rather than left misleading: the shape invited a future reader
+        // to 'fix' it towards the merchant's currency, which would be the wrong direction here.
+        $admin_payment_setting = getSuperAdminAllSetting();
         $currency = $admin_payment_setting['CURRENCY_NAME'];
         if ($plan) {
             try {

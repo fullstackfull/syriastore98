@@ -1,7 +1,7 @@
 /** Every Bootstrap button variant's COMPOSITED contrast, injected into the real admin page. */
 const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
-const REPO='/home/user/syriastore98', TOOL=REPO+'/docs/development/phase-2/tools/set-admin-preview-state.php';
+const REPO = require('path').resolve(__dirname, '../../../..'), TOOL=REPO+'/docs/development/phase-2/tools/set-admin-preview-state.php';
 const env={...process.env, DB_CONNECTION:'sqlite', DB_DATABASE:REPO+'/database/p2dev.sqlite', CACHE_STORE:'file'};
 const lum=c=>{const f=v=>{v/=255;return v<=0.03928?v/12.92:Math.pow((v+0.055)/1.055,2.4)};return 0.2126*f(c[0])+0.7152*f(c[1])+0.0722*f(c[2])};
 const ratio=(a,b)=>{const x=lum(a),y=lum(b);return (Math.max(x,y)+0.05)/(Math.min(x,y)+0.05)};

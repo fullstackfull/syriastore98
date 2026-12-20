@@ -1,7 +1,7 @@
 const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
 const path=require('path');
-const REPO='/home/user/syriastore98';
+const REPO = require('path').resolve(__dirname, '../../../..');
 const STATE=path.join(REPO,'docs/development/phase-2/tools/set-admin-preview-state.php');
 (async()=>{
   execFileSync('php',[STATE,'1','light','ltr','en','merchant@example.test'],{cwd:path.dirname(STATE),

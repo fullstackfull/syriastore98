@@ -346,6 +346,13 @@ class RowsDoNotNameCompletedRequirementsTest extends TestCase
         'CTRL-004' => [
             'SAAS-003' => 'cites the pair as the same PROHIBITION shape, and records that their MySQL half is closed while no equivalent run exists here — then argues the hazard is absent by construction for this clause',
             'SAAS-006' => 'the same sentence; the pair is named together as the precedent',
+            /* ADDED 2026-12-16. A reconciliation pass put this row to its own evidence and found
+               the sentence "at the same bar `SAAS-006` was promoted on" claimed more than the
+               evidence carries, so the correction has to name the rule that does the barring. The
+               register settles it: of the four recovered CTRL texts only `CTRL-004` is a
+               prohibition and the other three are positive obligations, so the universal negative
+               that freed the SAAS pair cannot free this one. Not a claim about `P06-08`'s state. */
+            'P06-08' => 'cites it as the rule under which the `SAAS-006` bar does NOT transfer to this family — "`P06-08`\'s count-matched ordered reading cannot land either of them on an obligation the evidence misses"',
         ],
 
         /*
@@ -751,7 +758,14 @@ class RowsDoNotNameCompletedRequirementsTest extends TestCase
         'PRICE-005' => ['PRICE-004' => 'records the SHARED merchant screen, so one human acceptance covers both rows — "schedule human acceptance with `PRICE-004`\'s screen". Promotion of `PRICE-004` made this MORE accurate, not stale: the screen it names is the one that was verified'],
         'PRICE-006' => ['PRICE-004' => 'cites Owner Decision 4\'s "make the selected policy visible and understandable" clause at the row that carries it — "bears on it (see `PRICE-004`)" — because the preview and the policy screen are the same obligation seen from two requirements'],
 
-        'ADM-002' => ['SAAS-004' => 'names it as the closure that made the operator-side gap a defect — the guard SAAS-004 delivered refuses the merchant where no operator screen could see it'],
+        'ADM-002' => [
+            'SAAS-004' => 'names it as the closure that made the operator-side gap a defect — the guard SAAS-004 delivered refuses the merchant where no operator screen could see it',
+            /* ADDED 2026-12-16. This row's promotion sentence said "the only thing between this
+               row and VERIFIED COMPLETE is (d) human acceptance" while its own `Gap` also lists
+               `(e)`, the family pairing caveat — it understated its bars by one, so the correction
+               names the rule that acting on "only (d)" would have breached. */
+            'P06-08' => 'cites it as the rule the understated promotion sentence would have breached — "Acting on \"only (d)\" would promote in breach of `P06-08`\'s ordered reading"',
+        ],
 
     ];
 

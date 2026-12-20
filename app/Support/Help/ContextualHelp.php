@@ -158,11 +158,22 @@ final class ContextualHelp
             'orders/how-an-order-moves',
             'orders/payment-and-delivery',
             'orders/refunds-and-returns',
+            /* 2026-12-19 — three articles that existed and were reachable only by browsing the
+               centre, each answering a question an orders screen raises: the follow-up centre that
+               surfaces orders needing attention, the exchange flow beside refunds, and the picking/
+               packing/dispatch worklist. Added to this surface rather than $centreOnly because they
+               are about the orders screens a merchant is already on. */
+            'orders/orders-that-need-attention',
+            'orders/exchanges',
+            'orders/picking-packing-and-dispatch',
         ],
         'customers' => [
             'customers/your-customer-list',
             'customers/groups-and-segments',
             'customers/carts-left-behind',
+            /* 2026-12-19 — the membership-tiers article belongs on the customers surface: tiers are
+               a property of the customer list / segments screens a merchant manages here. */
+            'customers/membership-tiers',
         ],
         'promotions' => [
             /* `P05-09`. THE CAMPAIGN COMPOSER'S OWN ARTICLE, FIRST, because the campaign screens are
@@ -225,6 +236,7 @@ final class ContextualHelp
         ],
         'channels' => [
             'other-sales-channels/shops-you-run-elsewhere',
+            'other-sales-channels/keeping-your-channels-in-step',
         ],
         'storefront' => [
             'your-storefront/choose-a-theme',

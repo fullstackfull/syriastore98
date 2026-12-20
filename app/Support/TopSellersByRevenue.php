@@ -67,8 +67,31 @@ use Illuminate\Support\Facades\DB;
  * quoted literal equal to the key is followed by `=>` — the WRITER position, comments excluded
  * because the tokenizer sees them as comments:
  *
- *     `product_id` = 221, `price` = 81, `final_price` = 64, `variant_id` = 105,
+ *     `product_id` = 228, `price` = 81, `final_price` = 64, `variant_id` = 111,
  *     **`quantity` = 75 and `qty` = 53**, in 39 and 24 distinct files respectively.
+ *
+ * (RE-MEASURED 2026-12-18 -- THE EIGHTH TIME, THE SAME TWO KEYS AGAIN. `product_id` 222 -> 228 in
+ * 84 -> 89 files and `variant_id` 106 -> 111 in 44 -> 48 files; the other four unmoved. The new
+ * sites are the admin-API inventory and price-list door payloads integrated 2026-12-13..18, which
+ * echo the product and variant a stock or price row is for -- `StockHoldPayload` (2 each),
+ * `PriceListApiController` and `WarehouseApiController` (1 each) and their siblings. Re-measured in
+ * ONE pass, not bumped: both keys moved, so correcting only the one the ratchet named first would
+ * have gone red on the next run -- this docblock's standing lesson. The red landed in
+ * `tests/Unit/Metrics`, outside the door lanes' per-slice set, which is the CLAUDE.md §3 hazard.)
+ *
+ * (RE-MEASURED 2026-12-16 -- THE SEVENTH TIME, THE SAME TWO KEYS AGAIN, AND THIS TIME THE CAUSE IS
+ * WORTH NAMING: `product_id` 221 -> 222 and `variant_id` 105 -> 106, the other four unmoved. Both
+ * new sites are ONE `\Log::warning` context in `OrderRefundController::show()`, added by the
+ * commit whose own subject was stale figures -- a drift warning for a variant the order names that
+ * does not resolve. **The FILE counts did not move**, 84 and 44 as before, because that controller
+ * already held both keys; so a reader comparing only file counts would have seen nothing, which is
+ * this docblock's own lesson about a figure that reconciles while another does not. The census went
+ * red in `tests/Unit/Metrics`, the one census directory that commit's verification did not run --
+ * exactly the hazard `CLAUDE.md` §3 records, where a census outside a lane's per-slice set reddens
+ * on a pushed commit. Found by an independent harness-anchor census, which first MISATTRIBUTED it to
+ * the `INV-003` lane because that lane's commits were the last to touch the census file; the keys
+ * were added by a later commit to a different file, so "who last touched the test" is not "who moved
+ * the figure".)
  *
  * (RE-MEASURED 2026-12-15 BY THE LANE PUBLISHING `INV-003`'S STOCKTAKE AND ADJUSTMENT DOORS -- THE
  * SIXTH TIME, THE SECOND IN ONE DAY, AND THE SAME TWO KEYS AS THE PARAGRAPH DIRECTLY BELOW IT.
@@ -84,7 +107,7 @@ use Illuminate\Support\Facades\DB;
  *
  * AND THE DELTA WAS CROSS-CHECKED BEFORE THE FIGURES ABOVE WERE WRITTEN, which is the one thing
  * this round did that the five before it did not: the new file alone was censused with the same
- * token definition and holds exactly 3 and 3, so `218 + 3 = 221` and `102 + 3 = 105` reconcile the
+ * token definition and holds exactly 3 and 3, so `218 + 3 = 221` and `102 + 3 = 105` reconciled the
  * measurement against the quoted base from two directions rather than one. That matters here
  * because the base is exactly what a quoted figure cannot vouch for -- `CLAUDE.md` §3 records a
  * Contract figure that passed its own `182 + 6 = 188` cross-check while being wrong by one case,

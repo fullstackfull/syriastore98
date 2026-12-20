@@ -237,7 +237,34 @@ Not a defect.
   product, coupon and storefront handlers are a different piece of work from the analytics subject
   this row names.
 * `P05-19`'s gap (2) — "review every metric with the `tenant-authz-reviewer` as one pass over the
-  layer" — is not done here.
+  layer" — **DONE 2026-12-19.** The reviewer read every data-reading class under
+  `app/Support/{Metrics,Reports,Analytics}` and `app/Services/Reports`, plus the shared base
+  `Metric` and the predicate value `MetricScope`, and returned **CLEAN (certain)**: no tenant-table
+  read is unconfined. The layer holds *by construction* — `Metric`'s four `final` accessors
+  (`orders()`/`financials()`/`transactions()`/`wallets()`) bind `whereIn('store_id',
+  $scope->storeIds())` in the same expression that names the table, and `MetricScope` has no `all()`
+  constructor and throws on empty (so it can never compile to `whereIn('store_id', [])` → `0=1` → a
+  silent zero). The hand-written raw producers (`LedgerCoverage`, `CouponRedemptionCoverage`,
+  `WalletEntitlementFigure::siblings`, `CouponRedemptionsByCoupon::forStore`) each carry their
+  predicate in-statement and fail closed on `storeId <= 0`, and the operator path
+  (`PlatformAnalyticsFigures`) enumerates stores from the `Store` table, never request input. This
+  qualitatively confirms the census's two negative findings (0 unscoped analytics reads, 0
+  request-sourced store predicates). Two hardening notes came out of the pass, **neither a tenancy
+  hole**:
+  * **H2 (fixed):** `Metric`'s raw-query enumeration docblock named three raw `DB::table` producers
+    in the namespace and `CouponRedemptionsByCoupon::forStore()` (added for `P05-10`/`MKT-001(d)`
+    after the 2026-12-04 re-measurement) was a fourth, unnamed there — the enumeration-drift the
+    docblock itself warns about. The site was already pinned (`RawQueryTenancyInventoryTest`'s
+    per-table ledger, and `CouponRedemptionsByCouponTest::test_it_counts_only_this_store`); the
+    docblock now names it with its predicate and pin, proved by deleting `->where('orders.store_id',
+    $storeId)` and watching that case red, then restoring byte-identical.
+  * **H1 (documented caller-contract, no change):** `AppliedCouponDiscountPerOrder::of()` reads
+    `order_coupon_details` by a caller-supplied order-id set with no store predicate (that table has
+    no `store_id`); every current caller primes from `Order::newSales()->where('store_id',
+    OperatorStoreSelection::reportStoreId())`, so it is only ever asked about store-scoped ids, and
+    its own docblock states the dependence. Safe today; the residual is a future caller passing an
+    unscoped order id. Left as a preserved caller-contract rather than refactored (adding a
+    `MetricScope` parameter would change the signature and every `ReportController` call site).
 * `P05-19`'s gap (3) — independent acceptance — is not something engineering can grant.
 * No request-sourced store predicate exists anywhere in the report and analytics surfaces this
   workstream owns. Measured: zero `request` verdicts in 39 sites, and a direct search for

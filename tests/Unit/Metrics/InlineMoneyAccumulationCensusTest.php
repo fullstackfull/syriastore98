@@ -6,20 +6,39 @@ use Tests\Support\StripsSourceComments;
 use Tests\TestCase;
 
 /**
- * P05-02 (1) — WHERE `ReportController`'S REMAINING INLINE MONEY ACCUMULATIONS ARE, ASSERTED.
+ * P05-02 (1) — `ReportController` NO LONGER COMPUTES MONEY INLINE, ASSERTED IN BOTH DIRECTIONS.
  * =================================================================================================
  *
- * The requirement's fifth clause is "No controller computes money inline". It is not met, and the
- * SHAPE of what is left decides how it can be worked on at all: every surviving `+= (float)`
- * accumulation sits inside two handlers that carry MySQL-only date functions, so the suite answers
- * HTTP 500 on both and no Feature test can drive them.
- * `tests/Support/Security/bin/verify-p0502-inline-chart-money-on-mysql.php` is the evidence for
- * what they compute, on a real server, per CLAUDE.md §1.
+ * The requirement's fifth clause is "No controller computes money inline". **It is met as of
+ * 2026-12-16**, and this file is what keeps it met. The last thirty `+= (float)` accumulations --
+ * fifteen in `order_reports_chart()` and fifteen in `order_reports_chart_data()`, five period arms
+ * apiece -- moved onto `App\Support\Reports\OrderChartMoneySeries`, which applies the rules that
+ * were already applied in those loops and changes no figure: the move is pinned to the cent, in all
+ * ten (handler, arm) pairs, by `tests/Feature/Reports/OrderChartMoneyCharacterisationTest`.
  *
- * THIS FILE IS THE PREMISE THAT SCRIPT RESTS ON, and it is here rather than in the script because
- * the script does not run in CI and the premise can decay without it: an accumulation added to a
- * THIRD handler would be money computed inline on a surface nobody's evidence covers, and nothing
- * would say so. It is engine-independent (it reads source, not SQL), so it costs the suite nothing.
+ * THIS FILE STATED THE OPPOSITE UNTIL THEN, AND HALF OF WHAT IT STATED HAD BEEN STALE SINCE
+ * 2026-12-01. It read *"every surviving `+= (float)` accumulation sits inside two handlers that
+ * carry MySQL-only date functions, so the suite answers HTTP 500 on both and no Feature test can
+ * drive them"*. The `GAP-221` dialect rewrite removed all 43 of those constructs that day and
+ * INVERTED the case below which asserted it -- but not this docblock, so the prose went on
+ * describing a suite-blind surface that `ChartReportsSuiteReachabilityTest` had been driving for a
+ * fortnight. A docblock is not a ratchet; only the cases are.
+ *
+ * `tests/Support/Security/bin/verify-p0502-inline-chart-money-on-mysql.php` measures what the two
+ * handlers compute on a real MariaDB, and remains the value-preserving baseline the relocation was
+ * measured against.
+ *
+ * WHAT THIS FILE NOW GUARDS, AND WHY THE SECOND HALF IS THE LOAD-BEARING ONE.
+ *
+ *   * NO HANDLER IN THE FILE ACCUMULATES MONEY INLINE -- the clause itself, over every body rather
+ *     than a named list, because a list is short by whichever handler is added next.
+ *   * THE FOUR FIGURES ARE STILL COMPUTED, AND BY THE ACCUMULATOR. An absence census is satisfied
+ *     by code that computes NOTHING: deleting the four money figures outright would make the first
+ *     case greener than moving them did. So the second case counts the accumulator's call sites per
+ *     arm, which is this repository's rule of enumerating the SAFE set rather than hunting the
+ *     dangerous spelling.
+ *
+ * It is engine-independent (it reads source, not SQL), so it costs the suite nothing.
  *
  * IT ALSO OWNS THE FIGURE. CLAUDE.md records eleven docblocks that carried a stale model-caching
  * number with nothing asserting them; the P05-02 row quotes this count, so the last case here
@@ -196,46 +215,59 @@ final class InlineMoneyAccumulationCensusTest extends TestCase
 
         $this->assertSame([], $elsewhere, sprintf(
             'ReportController now computes money inline OUTSIDE the two chart handlers: %s. '
-            . 'P05-02\'s whole method rests on the accumulations being confined to two '
-            . 'suite-unreachable handlers covered by verify-p0502-inline-chart-money-on-mysql.php. '
-            . 'A third site is money computed inline on a surface no evidence covers — either put '
-            . 'the figure through the metric layer, or extend that script and this census together.',
+            . 'Those two were the last sites in the file and their arithmetic moved onto '
+            . 'App\\Support\\Reports\\OrderChartMoneySeries; a new site anywhere else is P05-02(1) '
+            . 'reopening on a surface no evidence covers. Accumulate through that class, which '
+            . 'already carries the currency decision and the coupon basis — do not start a third '
+            . 'copy of the arithmetic, and do not relax this census.',
             json_encode($elsewhere)
         ));
     }
 
     /**
-     * THE TWO CHART HANDLERS STILL HOLD THE ACCUMULATIONS, AND ARE NOW SUITE-REACHABLE.
+     * NEITHER CHART HANDLER ACCUMULATES MONEY INLINE ANY MORE, AND BOTH STAY SUITE-REACHABLE.
      *
-     * THIS CASE USED TO ASSERT THE OPPOSITE OF ITS SECOND HALF, and the inversion is the point
-     * rather than an edit. It read `..._and_cannot_be_reached_by_the_suite` and required each
+     * THIS CASE HAS NOW BEEN INVERTED TWICE, AND BOTH INVERSIONS WERE ITS OWN INSTRUCTIONS BEING
+     * CARRIED OUT RATHER THAN EDITS TO GET GREEN.
+     *
+     * FIRST, on 2026-12-01: it read `..._and_cannot_be_reached_by_the_suite` and required each
      * handler to contain at least one MySQL-only construct, with the failure message *"so it may
      * now be reachable by the suite — which would mean its money figures can carry ordinary Feature
-     * evidence instead of a standalone script. Measure it and move the evidence."* That is exactly
-     * what happened on 2026-12-01: the 43 `MONTH()`/`YEAR()` projections across `reports_chart`,
-     * `order_reports_chart` and `order_reports_chart_data` are gone, the month is read by
-     * `ReportController::monthOf()`, and the figures were proved identical on MariaDB before and
-     * after by `verify-report-chart-dialect-equivalence-on-mysql.php`. So the census now asserts
-     * the new fact and would fail if a dialect-only construct came back.
+     * evidence instead of a standalone script. Measure it and move the evidence."* The `GAP-221`
+     * dialect rewrite removed all 43 `MONTH()`/`YEAR()` projections, the month is read by
+     * `ReportController::monthOf()`, and the evidence moved to `ChartReportsSuiteReachabilityTest`.
      *
-     * THE ACCUMULATIONS THEMSELVES ARE UNTOUCHED, and that distinction is the whole reason this
-     * case still exists. Removing the dialect dependency made the handlers testable; it did not
-     * re-point one money figure at the metric layer. `P05-02`(1) is still open and still waits on
-     * `D1`/`D2`, because re-pointing changes numbers merchants read.
+     * SECOND, on 2026-12-16: it required each handler to HOLD its accumulations, and said in terms
+     * *"If the figures were moved to the metric layer, that is P05-02(1) closing — update the row,
+     * this census and the MySQL script in one change rather than leaving a census asserting the old
+     * shape."* They moved, onto `App\Support\Reports\OrderChartMoneySeries`, so the census asserts
+     * the new fact: **zero** inline accumulations, measured over every body in the file, which is
+     * strictly stronger than the per-handler claim it replaces.
+     *
+     * THE SUITE-REACHABILITY HALF IS UNCHANGED and is still the half that fails on a regression: a
+     * dialect-only construct coming back would make `ChartReportsSuiteReachabilityTest` and
+     * `OrderChartMoneyCharacterisationTest` answer HTTP 500 instead of a figure.
+     *
+     * READ THIS CASE WITH THE ONE BELOW IT. On its own, "zero accumulations" is also what deleting
+     * the four money figures would produce.
      */
-    public function test_both_chart_handlers_still_hold_the_accumulations_and_are_now_suite_reachable(): void
+    public function test_neither_chart_handler_accumulates_money_inline_and_both_stay_suite_reachable(): void
     {
         $counts = $this->accumulations();
         $bodies = $this->methodBodies();
 
-        foreach (self::SUBJECTS as $name) {
-            $this->assertArrayHasKey($name, $counts, sprintf(
-                'ReportController::%s no longer accumulates money inline. If the figures were moved '
-                . 'to the metric layer, that is P05-02(1) closing — update the row, this census and '
-                . 'the MySQL script in one change rather than leaving a census asserting the old shape.',
-                $name
-            ));
+        $this->assertSame([], $counts, sprintf(
+            'ReportController computes money inline again, in %s. P05-02(1) was closed on '
+            . '2026-12-16 by moving the last thirty `+= (float)` statements onto '
+            . 'App\\Support\\Reports\\OrderChartMoneySeries, with every figure pinned to the cent by '
+            . 'tests/Feature/Reports/OrderChartMoneyCharacterisationTest. Accumulate through that '
+            . 'class instead; if a new figure genuinely needs arithmetic the class does not have, '
+            . 'add it THERE and extend the characterisation test, rather than reopening the clause '
+            . 'in a controller.',
+            json_encode($counts)
+        ));
 
+        foreach (self::SUBJECTS as $name) {
             $this->assertSame([], $this->mysqlOnlyConstructsIn($bodies[$name]), sprintf(
                 'ReportController::%s uses a construct SQLite does not have again, so it has '
                 . 'stopped being reachable by the suite and `ChartReportsSuiteReachabilityTest` is '
@@ -245,6 +277,71 @@ final class InlineMoneyAccumulationCensusTest extends TestCase
                 . 'SQLITE_SAFE -- after checking, not to get green.',
                 $name
             ));
+        }
+    }
+
+    /**
+     * THE FOUR MONEY FIGURES ARE STILL COMPUTED, AND THE ACCUMULATOR IS WHERE.
+     * =============================================================================================
+     *
+     * THIS IS THE CASE THAT MAKES THE ONE ABOVE MEAN SOMETHING. "No `+= (float)` in this file" is a
+     * statement about an ABSENCE, and the cheapest way to satisfy it is to stop computing the money
+     * at all: delete the four figures and the census above goes green, the screens print `0.00`, and
+     * nothing in this file objects. CLAUDE.md's rule for a census hunting a dangerous spelling is to
+     * enumerate the SAFE set instead, so this counts the safe shape per arm.
+     *
+     * FIVE PERIOD ARMS APIECE, AND THE COUNTS ARE PER ARM RATHER THAN "AT LEAST ONE". An arm that
+     * silently stopped reading the accumulator would answer zeroes on one screen for one period --
+     * the kind of defect a status assertion photographs as a working page, and the reason
+     * `OrderReportChartsCoverOneOrderSetTest` and the characterisation test drive every arm.
+     *
+     * `summingOrders` FOUR TIMES AND `summingBuckets` ONCE, in each handler, is not decoration: the
+     * `seven-day` arm totals each date and then adds the dates up, and the other four keep one
+     * running total over every order. Floating-point addition is not associative, so those are two
+     * different numbers -- `OrderChartMoneySeries`' docblock carries the measurement. If a later
+     * change collapses the two constructors, this count moves and says so.
+     *
+     * COMMENTS ARE STRIPPED, which matters here more than anywhere else in this file: the handlers'
+     * own prose names `OrderChartMoneySeries` and `summingBuckets()` while explaining them, and a
+     * raw `substr_count` over the unstripped bodies reads 10 where the code has 5 -- measured, on
+     * this very change.
+     */
+    public function test_the_four_money_figures_are_computed_by_the_accumulator_in_every_arm(): void
+    {
+        $bodies = $this->methodBodies();
+
+        /* figure => how many times each handler must read it: one per period arm for a total, and
+           one per series loop for a bucket (the custom-range arm has two, for its empty case). */
+        $expected = [
+            'OrderChartMoneySeries::' => 5,
+            'OrderChartMoneySeries::summingOrders(' => 4,
+            'OrderChartMoneySeries::summingBuckets(' => 1,
+            '$money->accumulate(' => 5,
+            '$money->totalGross()' => 5,
+            '$money->totalNet()' => 5,
+            '$money->totalCoupon()' => 5,
+            '$money->totalShipping()' => 5,
+            '$money->gross(' => 6,
+            '$money->net(' => 6,
+            '$money->coupon(' => 6,
+            '$money->shipping(' => 6,
+            '$money->averageGross(' => 6,
+            '$money->averageNet(' => 6,
+        ];
+
+        foreach (self::SUBJECTS as $name) {
+            foreach ($expected as $call => $times) {
+                $this->assertSame($times, substr_count($bodies[$name], $call), sprintf(
+                    'ReportController::%s reads `%s` a different number of times than the five '
+                    . 'period arms need. Either an arm has stopped getting its money from '
+                    . 'OrderChartMoneySeries — which is a screen answering 0.00 for one period, not '
+                    . 'a compile error — or an arm was added or removed. Drive every arm with '
+                    . 'OrderChartMoneyCharacterisationTest and update this count deliberately; do '
+                    . 'not loosen it to "at least one", which is what let a whole arm go unmeasured '
+                    . 'before.',
+                    $name, $call
+                ));
+            }
         }
     }
 
@@ -362,15 +459,23 @@ final class InlineMoneyAccumulationCensusTest extends TestCase
     /**
      * THE FIGURE THE P05-02 ROW QUOTES IS MEASURED AGAINST THE CODE.
      *
-     * A duplicated number is only safe if something checks it. The row says the accumulations are
-     * all inside the two handlers and states how many; this reads the row's own section and refuses
-     * a disagreement in either direction.
+     * A duplicated number is only safe if something checks it. The row states how many inline
+     * accumulations the file holds; this reads the row's own section and refuses a disagreement in
+     * either direction — **including the disagreement that matters now, which is the row still
+     * claiming a residual after the residual reached zero.**
+     *
+     * THE `assertGreaterThan(0, $total, 'premise: there are accumulations to count.')` THAT STOOD
+     * HERE IS GONE, and that is a measurement changing rather than a guard being relaxed: zero IS
+     * the measurement as of 2026-12-16. What it really guarded — "the matcher broke and this census
+     * is reading nothing" — is now guarded twice over and better, by
+     * `::test_the_premise_that_the_census_read_the_controller_at_all` (which needs more than twenty
+     * bodies and all four named handlers) and by
+     * `::test_the_four_money_figures_are_computed_by_the_accumulator_in_every_arm` (whose fourteen
+     * per-handler counts all collapse to 0 if `methodBodies()` stops working).
      */
     public function test_the_traceability_row_states_the_number_this_census_measures(): void
     {
         $total = array_sum($this->accumulations());
-
-        $this->assertGreaterThan(0, $total, 'premise: there are accumulations to count.');
 
         $document = (string) file_get_contents(base_path(self::DOC));
         $start = strpos($document, '### `P05-02`');

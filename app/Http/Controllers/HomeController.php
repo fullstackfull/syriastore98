@@ -28,6 +28,7 @@ use Illuminate\Support\Facades\Cache;
 use App\Support\Metrics\GrossMerchandiseValue;
 use App\Support\Metrics\MetricScope;
 use App\Support\Metrics\MetricWindow;
+use App\Support\Reports\OrderProductLines;
 use App\Support\Search\ProductNameIndex;
 use App\Support\Storefront\ProductFacets;
 use App\Support\Storefront\StorefrontProductQuery;
@@ -2663,7 +2664,7 @@ class HomeController extends Controller
                 $CouponTotalArray[$day][] = (float) $order['coupon_price'];
                 $ShippingTotalArray[$day][] = (float) $order->delivery_price;
                 $OrderTotalArray[$day][] = 1;
-                $products = json_decode($order['product_json'], true);
+                $products = OrderProductLines::of($order);
                 foreach ($products as $product) {
                     $totalProductQuantity = intval(($product['qty'] ?? ($product['quantity'] ?? '1')));
                     $PurchasedItemArray[$day][] = $totalProductQuantity;
@@ -2727,7 +2728,7 @@ class HomeController extends Controller
                 $CouponTotalArray[$day][] = (float) $order['coupon_price'];
                 $ShippingTotalArray[$day][] = (float) $order->delivery_price;
                 $OrderTotalArray[$day][] = 1;
-                $products = json_decode($order['product_json'], true);
+                $products = OrderProductLines::of($order);
                 foreach ($products as $product) {
                     $totalProductQuantity = intval(($product['qty'] ?? ($product['quantity'] ?? '1')));
                     $PurchasedItemArray[$day][] = $totalProductQuantity;
@@ -2791,10 +2792,14 @@ class HomeController extends Controller
                 $totalPurchasedItemsForDate = 0;
 
                 foreach ($ordersForDate as $order) {
-                    $products = json_decode($order->product_json, true);
+                    $products = OrderProductLines::of($order);
 
                     $totalProductQuantity = array_reduce($products, function ($carry, $product) {
-                        return $carry + intval($product['qty']);
+                        /* The same chain the four sibling arms of this method write. A bare read
+                           here is an undefined array key on any line carrying neither spelling,
+                           which Laravel throws rather than defaults; and this arm was the only one
+                           of the five that never honoured `quantity`. */
+                        return $carry + intval($product['qty'] ?? ($product['quantity'] ?? '1'));
                     }, 0);
                     $totalPurchasedItemsForDate += $totalProductQuantity;
                     $PurchasedProductItemTotal += $totalProductQuantity;
@@ -2865,7 +2870,7 @@ class HomeController extends Controller
                 $CouponTotalArray[$order->month][] = (float) $order['coupon_price'];
                 $ShippingTotalArray[$order->month][] = (float) $order->delivery_price;
                 $OrderTotalArray[$order->month][] = 1;
-                $products = json_decode($order['product_json'], true);
+                $products = OrderProductLines::of($order);
                 foreach ($products as $product) {
                     $totalProductQuantity = intval(($product['qty'] ?? ($product['quantity'] ?? '1')));
                     $PurchasedItemArray[$order->month][] = $totalProductQuantity;
@@ -2962,7 +2967,7 @@ class HomeController extends Controller
                 $CouponTotalArray[$day][] = (float) $order['coupon_price'];
                 $ShippingTotalArray[$day][] = (float) $order->delivery_price;
                 $OrderTotalArray[$day][] = 1;
-                $products = json_decode($order['product_json'], true);
+                $products = OrderProductLines::of($order);
                 foreach ($products as $product) {
                     $totalProductQuantity = intval(($product['qty'] ?? ($product['quantity'] ?? '1')));
                     $PurchasedItemArray[$day][] = $totalProductQuantity;

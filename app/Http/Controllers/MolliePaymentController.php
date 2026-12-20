@@ -402,6 +402,17 @@ class MolliePaymentController extends Controller
                              */
                             session()->forget('mollie_payment_id');
 
+                            /*
+                             * `GAP-841` — back-fill the purchase intent with the plan order it
+                             * produced. The intent row was verified above by `consumeForPlanBinding()`
+                             * but its `plan_order_id` stayed NULL, so an operator reconciler could not
+                             * tie this captured payment to its plan order. Mirrors Tap/Xendit/Toyyibpay:
+                             * only on the successful-assignPlan branch, idempotent (whereNull) inside
+                             * the service, and placed after the entitlement exists so a retry is still
+                             * possible if assignPlan had failed.
+                             */
+                            \App\Services\PlanPurchaseIntent::attachOrder('Mollie', (string) $mollieReference, $planorder->id);
+
                             return redirect()->route('plan.index')->with('success', __('Plan activated Successfully.'));
                         }
                         else

@@ -72,6 +72,36 @@ class PlanPurchaseIntent
     public const REFUSED = 'refused';
 
     /**
+     * HOW OLD A `pending` INTENT MUST BE BEFORE A PERSON MAY ANSWER FOR IT.  `GAP-1190`.
+     *
+     * THE SAME NUMBER AS `payments:reconcile`'s `--days` DEFAULT, and that is the whole of the
+     * reasoning rather than a coincidence worth noting: `--days` is *"do not ask a provider about an
+     * intent older than this"*, so this is the age at which the application STOPS ASKING. Up to that
+     * age the command examines the intent every run and {@see self::needingAPerson()}'s own argument
+     * applies -- a clean pending purchase is not a finding, its buyer may still be at the provider,
+     * and silencing it would make a capture permanently unsettleable with one console command.
+     * Past it, nobody is asking any more, and the command adds the row to its exit status instead:
+     * `ReconcileInitiatedPayments::handle()` counts what it did not examine, so the run goes red and
+     * STAYS red. Before this constant existed there was nothing an operator could do about that --
+     * measured, in `PlanPaymentReconciliationTest::test_an_abandoned_checkout_outside_the_window
+     * _can_be_answered_so_the_run_stops_being_red`: run 1, acknowledge 2, run 1, for ever.
+     *
+     * THE TWO ARE HELD EQUAL BY A TEST AND NOT BY THIS SENTENCE
+     * (`test_the_examination_window_default_is_the_age_at_which_an_intent_becomes_answerable`), for
+     * the reason CLAUDE.md gives for every duplicated figure: an option's default inside a signature
+     * STRING is invisible to everything else, and if the two drifted apart a run on the defaults
+     * would again hold rows against an operator that they cannot answer.
+     *
+     * WHY THIS SIDE AND NOT THE COUNTER. The other way to make the two agree is to stop counting an
+     * unexamined clean intent, and that DELETES AN ALARM: `outsideReconciliationWindow()`'s own
+     * docblock records that the count exists because an independent financial review measured *"a
+     * verified capture that failed to settle aged past the window and the run went green with the
+     * payment still unsettled"*. Widening answerability keeps every alarm and adds a way to answer
+     * one.
+     */
+    public const ANSWERABLE_AFTER_DAYS = 30;
+
+    /**
      * The outcomes of a verification attempt — requirement 8's vocabulary.
      *
      * Three states and not a bool, for the reason the `GatewayReference` audit recorded about
@@ -1106,6 +1136,19 @@ class PlanPurchaseIntent
                     ->orWhere(function ($spentWithNothingToShow) {
                         $spentWithNothingToShow->where('status', self::CONSUMED)
                             ->whereNull('plan_order_id');
+                    })
+                    /*
+                     * `GAP-1190` -- A PENDING INTENT NOBODY IS ASKING ABOUT ANY MORE. See
+                     * {@see self::ANSWERABLE_AFTER_DAYS} for why the age is that constant and why
+                     * this side was widened rather than the counter narrowed. Deliberately the whole
+                     * of `pending AND old` and not `pending AND old AND clean`: it is exactly the
+                     * set `outsideReconciliationWindow()` counts into the command's exit status, so
+                     * the two agree by construction instead of by two predicates that have to be
+                     * kept in step.
+                     */
+                    ->orWhere(function ($nobodyIsAskingAnyMore) {
+                        $nobodyIsAskingAnyMore->where('status', self::PENDING)
+                            ->where('created_at', '<', now()->subDays(self::ANSWERABLE_AFTER_DAYS));
                     });
             });
     }

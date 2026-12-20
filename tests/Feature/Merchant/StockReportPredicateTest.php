@@ -348,6 +348,22 @@ class StockReportPredicateTest extends SecurityTestCase
      * and `--ss-dt-card-bg` is undefined, so the sticky cell would scroll content under a
      * transparent background. Both halves are asserted, on all three tabs, because two of the
      * three were a copy of the first and a fix applied to one is easy to miss on the others.
+     *
+     * `P2.5-F-02`, 2026-12-16 -- THE CARD-BODY HALF NOW COUNTS THE RENDERED PAGE RATHER THAN THE
+     * SOURCE, AND THE REASON IS THE SENTENCE DIRECTLY ABOVE. The three panes are no longer three
+     * copies: that redesign folded them into one loop, precisely so that "a fix applied to one is
+     * easy to miss on the others" stops being possible. A source count of three was the right
+     * instrument while there were three copies to count and is the wrong one now -- it would read
+     * 1 and fail against markup that is MORE correct than what it was written for.
+     *
+     * It is not relaxed, it is moved to a stronger place. The rendered page is what a merchant's
+     * browser receives and what the CSS selector actually has to match, so counting three there
+     * asserts the property this case is about instead of a spelling of it. The `ss-col-pinned`
+     * half still counts the source because those three sites are in the three DataTables
+     * configuration blocks, which are still written out three times.
+     *
+     * Proved to still bite by `tests/Support/bin/mutate-p25-f02-premium-merchant.py`: dropping the
+     * class from the single looped card body takes the rendered count from 3 to 0.
      */
     public function test_every_stock_tab_pins_its_action_column_to_the_visible_edge(): void
     {
@@ -359,9 +375,18 @@ class StockReportPredicateTest extends SecurityTestCase
         $this->assertSame(3, substr_count($view, 'ss-col-pinned'),
             'every tab\'s action column must carry `ss-col-pinned`, or its actions sit outside '
             . 'the wrapper at scroll 0 and cannot be clicked');
-        $this->assertSame(3, substr_count($view, 'ss-dt-card-body'),
-            'and every table\'s card body must carry `ss-dt-card-body`, which is what scopes the '
-            . 'pin rules and defines --ss-dt-card-bg; without it the sticky cell is transparent');
+        [$merchant] = $this->tenantWithThreshold(5);
+
+        $html = $this->actingAs($merchant)->get('/stock-reports')->assertOk()->getContent();
+
+        $this->assertSame(3, substr_count($html, 'ss-dt-card-body'),
+            'and every table\'s card body must carry `ss-dt-card-body` ON THE RENDERED PAGE, '
+            . 'which is what scopes the pin rules and defines --ss-dt-card-bg; without it the '
+            . 'sticky cell is transparent. Counted in the response rather than in the source '
+            . 'because the three panes are one loop: see this case\'s docblock.');
+
+        $this->assertSame(3, substr_count($html, 'ss-col-pinned'),
+            'the rendered page no longer pins three action columns, whatever the source says');
 
         $css = file_get_contents(public_path('css/store-syria-ds.css'));
         $this->assertNotFalse($css);

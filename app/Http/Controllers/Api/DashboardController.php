@@ -380,6 +380,131 @@ public function DeleteOrderNote(Request $request)
 }
 
 
+/**
+ * `ORD-005` — CORRECT THE WORDING OF A NOTE SOMEBODY TYPED, FROM THE ADMIN APP.
+ *
+ * The web panel has been able to correct a note's wording since `ORD-005`
+ * ({@see \App\Http\Controllers\OrderNoteController::update()}, authorised by
+ * {@see \App\Policies\OrderNotePolicy::update()}); the admin app could only ADD
+ * ({@see AddOrderNote}) and REMOVE ({@see DeleteOrderNote}) a note, so a merchant
+ * away from a desk could fix a typo only by deleting the note and writing a new
+ * one — which moves it to the bottom of the timeline and changes its timestamp,
+ * so the record stops matching when the thing was said, and a `to_customer` note
+ * the shopper has already seen is retracted and re-posted. This is the EDIT twin,
+ * and it invents no rule: every condition below is {@see OrderNotePolicy::update()}
+ * reproduced in this controller's own sibling shape (see {@see AddOrderNote}).
+ *
+ * ONLY THE TEXT MOVES. `note_type` IS NOT ACCEPTED, and that is a rule rather than
+ * an omission — the two values differ in WHO CAN SEE the note (`to_customer` is
+ * read back on the shopper's own order page, `private_note` is not), so flipping
+ * it is a disclosure or a retraction, not a correction of wording. `order_id`,
+ * `store_id` and `created_by` are not accepted either: this door rewrites one
+ * column.
+ *
+ * FOUR CONDITIONS, each refusing something a looser rule would allow:
+ *
+ *   1. BOTH `Create Order Note` AND `Delete Order Note`, and no new permission
+ *      name. An edit IS a delete and a rewrite: it destroys the words that were
+ *      stored. `callerMayActInStore()` is `allowsAny`, so each permission is
+ *      required in its OWN call (a store owner short-circuits both). This matches
+ *      the policy's two-`isAbleTo` guard; a fourth `Edit Order Note` name would
+ *      exist in no merchant's seeded role and lock everyone out.
+ *   2. ONLY THE AUTHOR — the platform operator included. The operator keeps the
+ *      cross-store hatch for `create`/`delete` (`resolveOwnedStore` admits them),
+ *      but `order_notes` records no editor, so letting a non-author rewrite a
+ *      note would attribute somebody else's words to the person named beside it.
+ *      The operator is refused as a non-author, like anybody else; a note the
+ *      operator wrote themselves they may still correct.
+ *   3. A HUMAN TYPED IT. `created_by` is NULL for generated notes (event
+ *      descriptions), which are uneditable; the column is unfillable so an author
+ *      cannot be invented.
+ *   4. THE NOTE IS THIS STORE'S — the `resolveOwnedStore()` result scopes the
+ *      lookup, the whole tenancy control, and not-found and not-yours answer
+ *      alike so the door cannot probe which note ids exist in other stores.
+ *
+ * There is no status condition: unlike delivery data, correcting a typo in a note
+ * after dispatch misleads nobody (see the policy's own note). 403 for every
+ * denial, NEVER 401 — a 401 logs the shipped app out (`network.dart:285`).
+ */
+public function UpdateOrderNote(Request $request)
+{
+    $validator = \Validator::make($request->all(), [
+        'store_id' => 'required|integer',
+        'note_id'  => 'required|integer',
+        'note'     => 'required|string|max:5000',
+        // note_type is DELIBERATELY ABSENT -- ORD-005: only the text moves.
+    ]);
+
+    if ($validator->fails()) {
+        return $this->error([
+            'message' => $validator->errors()->first(),
+        ]);
+    }
+
+    // Store from the caller's OWN set, 403 (never 401) on denial -- the sibling
+    // AddOrderNote/DeleteOrderNote convention. resolveOwnedStore() scopes to
+    // created_by = creatorId() for everyone except a super admin.
+    $store = $this->resolveOwnedStore($request->store_id);
+
+    if (!$store) {
+        return $this->storeAccessDenied();
+    }
+
+    /*
+     * ORD-005 condition 1: BOTH grants, each its own allowsAny call. An edit is a
+     * delete AND a rewrite, so a holder of one alone must not gain the other in a
+     * single step. A store owner passes both via callerIsStoreOwner().
+     * ABOVE THE NOTE LOOKUP, so an unpermitted caller cannot probe note ids.
+     */
+    if (! $this->callerMayActInStore(['Create Order Note'], $store->id)
+        || ! $this->callerMayActInStore(['Delete Order Note'], $store->id)) {
+        return $this->storePermissionDenied();
+    }
+
+    // ORD-005 condition 4: scoped to the resolved store, the whole tenancy
+    // control (OrderNote is scoped, but the explicit predicate is reproduced for
+    // the same reason the web twin and the siblings carry it). Not-found and
+    // not-yours answer alike.
+    $note = OrderNote::query()
+        ->where('id', $request->note_id)
+        ->where('store_id', $store->id)
+        ->first();
+
+    if (!$note) {
+        return $this->error([
+            'message' => __('Order note not found!'),
+        ]);
+    }
+
+    /*
+     * ORD-005 conditions 2 and 3, reproduced from OrderNotePolicy::update():
+     *  - a generated note has no author (created_by NULL) and is uneditable;
+     *  - only the author may correct their own words -- the operator included,
+     *    who gets a cross-store hatch for create/delete but NOT to put words in a
+     *    merchant's mouth. storePermissionDenied() is 403, never 401.
+     */
+    if (empty($note->created_by) || (int) $note->created_by !== (int) \Auth::id()) {
+        return $this->storePermissionDenied();
+    }
+
+    $note->notes = trim((string) $request->note);
+    $note->save();
+
+    return $this->success([
+        'message' => __('Order note updated successfully.'),
+        'note' => [
+            'id' => $note->id,
+            'order_id' => $note->order_id,
+            'customer_id' => $note->customer_id,
+            'note' => $note->notes,
+            'note_type' => $note->note_type,
+            'status' => $note->status,
+            'created_at' => $note->created_at?->toISOString(),
+        ],
+    ]);
+}
+
+
 
 
 
@@ -3820,6 +3945,190 @@ public function UpdateCoupon(Request $request)
         } else {
             return $this->error(['message' => __('Tax data not found.')]);
         }
+    }
+
+    /**
+     * TAX-RATES(b) — THE ADMIN-API WRITERS FOR A TAX METHOD (a rate), the WRITE twin of the web
+     * `TaxMethodController::store/update/destroy`.
+     * =============================================================================================
+     *
+     * The admin app could READ a store's tax classes and their rates (`TaxRateApiController`,
+     * TAX-RATES(a)) and could create/rename/delete the CLASSES (`AddTax`/`UpdateTax`/`DeleteTax`
+     * above), but it had no way to add, edit or remove the RATES themselves — a merchant on a phone
+     * saw "VAT charges 15%" and could not change it. These three doors close that, reusing the web
+     * controller's own business rules verbatim rather than a second engine.
+     *
+     * A TAX RATE IS A MONEY INPUT. `TaxMethod::tax_rate` feeds the cart's tax calculation
+     * (`Cart::getProductTaxAmount()` → `Product::ProductPrice()`), so these writers reproduce the
+     * web controller's F263 controls exactly, because each one closed a measured cross-tenant
+     * money defect:
+     *
+     *   - TENANCY: `TaxMethod` registers no `StoreScope` and is absent from `scoped_models`, so a
+     *     bare id reaches every tenant. The store is resolved through the CALLER first
+     *     (`resolveOwnedStore`, which validates ownership — never a raw request store_id), and both
+     *     the group lookup (create) and the row lookup (update/delete) carry
+     *     `where('store_id', $store->id)`, so a foreign id resolves to null and refuses.
+     *   - `tax_id` THROUGH THE STORE (create): the group is found by the caller's own store before
+     *     it is assigned, so a `tax_id` naming another tenant's class cannot be written — the F263
+     *     "create that was a cross-tenant write" is closed here the same way the web writer closes
+     *     it.
+     *   - `store_id`/`tax_id` ARE NEVER REASSIGNED ON UPDATE: the row is found BY this store's id,
+     *     so writing them back is at best a no-op and at worst the F258/F263 row theft.
+     *   - JURISDICTION: a state needs a country and a city needs a state, or the row is charged to
+     *     nobody (AUD-4). Same `?: null` reads as the web writer, so "empty" means the same thing.
+     *
+     * AUTHORIZATION mirrors the sibling tax-class doors (`callerMayActInStore`, operator-or
+     * store-scoped permission), not a 401: `ApiResponser::error()` is HTTP 200 `{status:0}` for a
+     * not-found/validation refusal, and `storePermissionDenied()` is a 403 for a permission refusal
+     * (never 401 — the shipped app force-logs-out on 401). The seeded names are the web
+     * controller's own `Create/Edit/Delete Tax Method`.
+     */
+    public function AddTaxMethod(Request $request)
+    {
+        $store = $this->resolveOwnedStore($request->store_id);
+        if (empty($store)) {
+            return $this->error(['message' => __('Store not found!')]);
+        }
+
+        if (! $this->callerMayActInStore(['Create Tax Method', 'Manage Tax'], $store->id)) {
+            return $this->storePermissionDenied();
+        }
+
+        $validator = \Validator::make(
+            $request->all(),
+            [
+                'tax_id' => 'required',
+                'name' => 'required',
+                'tax_rate' => 'required',
+            ]
+        );
+
+        if ($validator->fails()) {
+            return $this->error(['message' => $validator->getMessageBag()->first()]);
+        }
+
+        if ($message = $this->taxMethodJurisdictionError($request)) {
+            return $this->error(['message' => $message]);
+        }
+
+        // `tax_id` RESOLVED THROUGH THE CALLER'S STORE — the F263 create-injection control. Only a
+        // class this store owns can be written, so a foreign `tax_id` refuses here.
+        $group = Tax::where('store_id', $store->id)->find($request->tax_id);
+
+        if ($group === null) {
+            return $this->error(['message' => __('Tax data not found.')]);
+        }
+
+        $taxmethod = new \App\Models\TaxMethod();
+        $taxmethod->name = $request->name;
+        $taxmethod->tax_rate = $request->tax_rate;
+        $taxmethod->tax_id = $group->id;
+        $taxmethod->country_id = $request->country_id ?: null;
+        $taxmethod->state_id = $request->state_id ?: null;
+        $taxmethod->city_id = $request->city_id ?: null;
+        $taxmethod->priority = $request->priority;
+        $taxmethod->enable_shipping = $request->enable_shipping;
+        $taxmethod->store_id = $store->id;
+        $taxmethod->save();
+
+        return $this->success(['message' => __('Tax-method successfully created.')]);
+    }
+
+    public function UpdateTaxMethod(Request $request)
+    {
+        $store = $this->resolveOwnedStore($request->store_id);
+        if (empty($store)) {
+            return $this->error(['message' => __('Store not found!')]);
+        }
+
+        if (! $this->callerMayActInStore(['Edit Tax Method', 'Manage Tax'], $store->id)) {
+            return $this->storePermissionDenied();
+        }
+
+        $validator = \Validator::make(
+            $request->all(),
+            [
+                'tax_method_id' => 'required',
+                'name' => 'required',
+                'tax_rate' => 'required',
+            ]
+        );
+
+        if ($validator->fails()) {
+            return $this->error(['message' => $validator->getMessageBag()->first()]);
+        }
+
+        if ($message = $this->taxMethodJurisdictionError($request)) {
+            return $this->error(['message' => $message]);
+        }
+
+        // SCOPED BY THIS STORE'S ID — a foreign or absent id resolves to null and refuses with the
+        // same message, so it is not an existence oracle.
+        $taxmethod = \App\Models\TaxMethod::where('store_id', $store->id)->find($request->tax_method_id);
+
+        if ($taxmethod === null) {
+            return $this->error(['message' => __('Tax-method not found.')]);
+        }
+
+        $taxmethod->name = $request->name;
+        $taxmethod->tax_rate = $request->tax_rate;
+        $taxmethod->country_id = $request->country_id ?: null;
+        $taxmethod->state_id = $request->state_id ?: null;
+        $taxmethod->city_id = $request->city_id ?: null;
+        $taxmethod->priority = $request->priority;
+        $taxmethod->enable_shipping = $request->enable_shipping;
+        // `store_id` and `tax_id` are NOT reassigned — the row is found by this store, so writing
+        // them back is the F258/F263 row theft the web writer also refuses to perform.
+        $taxmethod->save();
+
+        return $this->success(['message' => __('Tax-method successfully updated.')]);
+    }
+
+    public function DeleteTaxMethod(Request $request)
+    {
+        $store = $this->resolveOwnedStore($request->store_id);
+        if (empty($store)) {
+            return $this->error(['message' => __('Store not found!')]);
+        }
+
+        if (! $this->callerMayActInStore(['Delete Tax Method', 'Manage Tax'], $store->id)) {
+            return $this->storePermissionDenied();
+        }
+
+        $validator = \Validator::make($request->all(), ['tax_method_id' => 'required']);
+
+        if ($validator->fails()) {
+            return $this->error(['message' => $validator->getMessageBag()->first()]);
+        }
+
+        $taxmethod = \App\Models\TaxMethod::where('store_id', $store->id)->find($request->tax_method_id);
+
+        if ($taxmethod === null) {
+            return $this->error(['message' => __('Tax-method not found.')]);
+        }
+
+        $taxmethod->delete();
+
+        return $this->success(['message' => __('Tax-method delete successfully.')]);
+    }
+
+    /**
+     * A state needs a country and a city needs a state, or the row matches no shopper and is charged
+     * to nobody (AUD-4). The web `TaxMethodController::jurisdictionRefusal()`'s rule, verbatim,
+     * reusing the same `?: null` reads so the `0` placeholder and an empty string both count as
+     * unset. Returns the error message, or null when the jurisdiction is well-formed.
+     */
+    private function taxMethodJurisdictionError(Request $request): ?string
+    {
+        $country = $request->country_id ?: null;
+        $state = $request->state_id ?: null;
+        $city = $request->city_id ?: null;
+
+        if (($state && ! $country) || ($city && ! $state)) {
+            return __('Choose a country before a state, and a state before a city.');
+        }
+
+        return null;
     }
 
     public function AddVariant(Request $request)
@@ -11626,10 +11935,24 @@ private function buildStoreUrlLikeWeb($store, $settings)
         ], 422);
     }
 
-    $products = Product::where('store_id', $store->id)
-        ->where('name', 'LIKE', '%' . $request->name . '%')
+    /*
+     * GAP-374 / CUST-003 -- THE FOLDED NAME LIMB, AND THIS IS THE DOOR THE SHIPPED FLUTTER APP
+     * CALLS. `CUST-003`'s Arabic fold stopped at the storefront by design (`GAP-351`), so a
+     * merchant searching their own Arabic catalogue from the phone got the unfolded behaviour a
+     * shopper no longer gets -- a parity gap, measured rather than inferred.
+     *
+     * `ProductNameIndex::applyNameFilter()` wraps its limbs in a `where(Closure)`, so the
+     * `store_id` predicate above survives the folded `orWhere`. Without that group an `orWhere`
+     * escapes every predicate the caller applied, because AND binds tighter than OR; `GAP-341` is
+     * the measured precedent, and `Product` is in no `scoped_models` list, so no global scope
+     * would catch the leak. `MerchantArabicProductSearchTest` drives a foreign store holding the
+     * same name on this door for exactly that reason.
+     */
+    $products = \App\Support\Search\ProductNameIndex::applyNameFilter(
+        Product::where('store_id', $store->id),
+        $request->name
+    )
         ->with(['ProductData', 'brand', 'label'])
-       
         ->paginate(15);
 
     if ($products->isNotEmpty()) {

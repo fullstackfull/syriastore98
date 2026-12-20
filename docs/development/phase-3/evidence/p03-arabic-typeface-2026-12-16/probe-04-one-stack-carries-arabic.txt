@@ -1,0 +1,48 @@
+
+stylique /home (ar) -- distinct stacks on elements: 4
+   1457  Roboto, "IBM Plex Sans Arabic", "Noto Sans Arabic", Cairo, "Segoe UI", "DejaVu Sans", sans-serif
+     62  "Font Awesome 6 Free"
+      4  "Font Awesome 6 Brands"
+      1  "Segoe UI", Tahoma, Calibri, Verdana, sans-serif
+   -- stacks carrying ARABIC text: 1
+   AR  72  Roboto, "IBM Plex Sans Arabic", "Noto Sans Arabic", Cairo, "Segoe UI", "DejaVu Sans", sans-serif
+
+stylique /product-list (ar) -- distinct stacks on elements: 4
+    585  Roboto, "IBM Plex Sans Arabic", "Noto Sans Arabic", Cairo, "Segoe UI", "DejaVu Sans", sans-serif
+     25  "Font Awesome 6 Free"
+      4  "Font Awesome 6 Brands"
+      1  "Segoe UI", Tahoma, Calibri, Verdana, sans-serif
+   -- stacks carrying ARABIC text: 1
+   AR  52  Roboto, "IBM Plex Sans Arabic", "Noto Sans Arabic", Cairo, "Segoe UI", "DejaVu Sans", sans-serif
+
+techzonix /home (ar) -- distinct stacks on elements: 4
+    820  Inter, "IBM Plex Sans Arabic", "Noto Sans Arabic", Cairo, "Segoe UI", "DejaVu Sans", sans-serif
+      9  "Font Awesome 6 Free"
+      4  "Font Awesome 6 Brands"
+      1  "Segoe UI", Tahoma, Calibri, Verdana, sans-serif
+   -- stacks carrying ARABIC text: 1
+   AR  30  Inter, "IBM Plex Sans Arabic", "Noto Sans Arabic", Cairo, "Segoe UI", "DejaVu Sans", sans-serif
+
+techzonix /product-list (ar) -- distinct stacks on elements: 4
+    463  Inter, "IBM Plex Sans Arabic", "Noto Sans Arabic", Cairo, "Segoe UI", "DejaVu Sans", sans-serif
+     12  "Font Awesome 6 Free"
+      4  "Font Awesome 6 Brands"
+      1  "Segoe UI", Tahoma, Calibri, Verdana, sans-serif
+   -- stacks carrying ARABIC text: 1
+   AR  45  Inter, "IBM Plex Sans Arabic", "Noto Sans Arabic", Cairo, "Segoe UI", "DejaVu Sans", sans-serif
+
+greentic /home (ar) -- distinct stacks on elements: 4
+    871  Poppins, "IBM Plex Sans Arabic", "Noto Sans Arabic", Cairo, "Segoe UI", "DejaVu Sans", sans-serif
+     68  "Font Awesome 6 Free"
+      4  "Font Awesome 6 Brands"
+      1  "Segoe UI", Tahoma, Calibri, Verdana, sans-serif
+   -- stacks carrying ARABIC text: 1
+   AR  13  Poppins, "IBM Plex Sans Arabic", "Noto Sans Arabic", Cairo, "Segoe UI", "DejaVu Sans", sans-serif
+
+greentic /product-list (ar) -- distinct stacks on elements: 4
+    454  Poppins, "IBM Plex Sans Arabic", "Noto Sans Arabic", Cairo, "Segoe UI", "DejaVu Sans", sans-serif
+     32  "Font Awesome 6 Free"
+      4  "Font Awesome 6 Brands"
+      1  "Segoe UI", Tahoma, Calibri, Verdana, sans-serif
+   -- stacks carrying ARABIC text: 1
+   AR  37  Poppins, "IBM Plex Sans Arabic", "Noto Sans Arabic", Cairo, "Segoe UI", "DejaVu Sans", sans-serif

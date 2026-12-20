@@ -231,6 +231,16 @@ class OrderDocumentRouteResolutionTest extends TestCase
             'subscription/invoice/{number}' => 'platform subscription invoice, not an order '
                 . 'document: the owner predicate is on the repository call and is driven by '
                 . 'MerchantSubscriptionScreenTest::test_one_merchant_cannot_open_anothers_invoice',
+            // The admin-API twins of the web route above (SAAS-001, routes/api.php:1567/1570), the
+            // merchant app's subscription-invoice doors. NOT order documents, so OrderDocumentAccess
+            // Guard (which resolves an order and tests the caller against its store) is the wrong
+            // guard: there is no order to resolve. They carry `custom.auth`, derive the owner from
+            // the AUTHENTICATED principal and predicate `plan_invoices` on it, so a guessed number
+            // answers null rather than another merchant's document — the same shape as the web route.
+            'subscription-invoices' => 'SAAS-001 admin-API subscription-invoice list, not an order '
+                . 'document: owner derived from the principal and predicated on plan_invoices',
+            'subscription-invoice' => 'SAAS-001 admin-API single subscription invoice, not an order '
+                . 'document: owner derived from the principal and predicated on plan_invoices',
         ];
 
         // THE EXEMPTIONS MUST BE REACHABLE. The first version of this test carried five entries

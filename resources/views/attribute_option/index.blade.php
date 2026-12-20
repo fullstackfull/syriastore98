@@ -75,161 +75,162 @@
                             </span>
                         @endif
                     </div>
+                    <div class="ss-card__body ss-card__body--flush">
 
-                    @if (count($attribute_option) === 0)
+                        @if (count($attribute_option) === 0)
 
-                        {{-- The screen previously rendered an empty card with no
-                             explanation when an attribute had no options yet. --}}
-                        <div class="ss-empty">
-                            <div class="ss-empty__icon" aria-hidden="true">
-                                {{-- ti-list-check, not ti-list-details: the bundled
-                                     tabler-icons.min.css does not ship the latter. --}}
-                                <i class="ti ti-list-check"></i>
+                            {{-- The screen previously rendered an empty card with no
+                                 explanation when an attribute had no options yet. --}}
+                            <div class="ss-empty">
+                                <div class="ss-empty__icon" aria-hidden="true">
+                                    {{-- ti-list-check, not ti-list-details: the bundled
+                                         tabler-icons.min.css does not ship the latter. --}}
+                                    <i class="ti ti-list-check"></i>
+                                </div>
+                                <h3 class="ss-empty__title">{{ __('No options yet') }}</h3>
+                                <p class="ss-empty__body">
+                                    {{ __('Options are the values a customer picks from, such as Small, Medium and Large.') }}
+                                </p>
+                                @if ($attribute)
+                                    @permission('Create Attributes Option')
+                                        <p class="ss-empty__body">{{ __('Add the first one to get started.') }}</p>
+                                        <a href="#" class="ss-btn ss-btn--primary add_attribute" data-ajax-popup="true"
+                                            data-size="md" data-title="{{ __('Add Attribute Option') }}"
+                                            data-url="{{ route('product-attribute-option.create', $attribute->id) }}">
+                                            <i class="ti ti-plus" aria-hidden="true"></i>
+                                            <span>{{ __('Add Attribute Option') }}</span>
+                                        </a>
+                                    @endpermission
+                                @endif
                             </div>
-                            <h3 class="ss-empty__title">{{ __('No options yet') }}</h3>
-                            <p class="ss-empty__body">
-                                {{ __('Options are the values a customer picks from, such as Small, Medium and Large.') }}
-                            </p>
-                            @if ($attribute)
-                                @permission('Create Attributes Option')
-                                    <p class="ss-empty__body">{{ __('Add the first one to get started.') }}</p>
-                                    <a href="#" class="ss-btn ss-btn--primary add_attribute" data-ajax-popup="true"
-                                        data-size="md" data-title="{{ __('Add Attribute Option') }}"
-                                        data-url="{{ route('product-attribute-option.create', $attribute->id) }}">
-                                        <i class="ti ti-plus" aria-hidden="true"></i>
-                                        <span>{{ __('Add Attribute Option') }}</span>
-                                    </a>
-                                @endpermission
-                            @endif
-                        </div>
 
-                    @else
+                        @else
 
-                        {{-- `.sortable` and `li[data-id]` are the jQuery-UI
-                             contract the reorder script below depends on; the
-                             class names around them are free to change, these
-                             two are not.
+                            {{-- `.sortable` and `li[data-id]` are the jQuery-UI
+                                 contract the reorder script below depends on; the
+                                 class names around them are free to change, these
+                                 two are not.
 
-                             `role="list"` is not redundant beside `list-unstyled`:
-                             that class sets `list-style: none`, which drops list
-                             semantics from the accessibility tree in Safari, and
-                             the per-row position announcements are only meaningful
-                             inside a list. The list therefore also needs a NAME --
-                             "Position 1 of 4" otherwise describes a position in
-                             nothing. --}}
-                        <ul class="ss-sort-list sortable stage list-unstyled" role="list"
-                            aria-label="{{ __('Attribute options, in the order they appear') }}">
-                            @foreach ($attribute_option as $option)
-                                <li class="ss-sort-item" data-id="{{ $option->id }}" data-ss-option-item
-                                    data-ss-option-label="{{ $option->terms }}">
-                                    <span class="ss-sort-item__handle" aria-hidden="true"
-                                        title="{{ __('Drag to reorder') }}">
-                                        <i class="ti ti-arrows-maximize" data-feather="move"></i>
-                                    </span>
+                                 `role="list"` is not redundant beside `list-unstyled`:
+                                 that class sets `list-style: none`, which drops list
+                                 semantics from the accessibility tree in Safari, and
+                                 the per-row position announcements are only meaningful
+                                 inside a list. The list therefore also needs a NAME --
+                                 "Position 1 of 4" otherwise describes a position in
+                                 nothing. --}}
+                            <ul class="ss-sort-list sortable stage list-unstyled" role="list"
+                                aria-label="{{ __('Attribute options, in the order they appear') }}">
+                                @foreach ($attribute_option as $option)
+                                    <li class="ss-sort-item" data-id="{{ $option->id }}" data-ss-option-item
+                                        data-ss-option-label="{{ $option->terms }}">
+                                        <span class="ss-sort-item__handle" aria-hidden="true"
+                                            title="{{ __('Drag to reorder') }}">
+                                            <i class="ti ti-arrows-maximize" data-feather="move"></i>
+                                        </span>
 
-                                    <span class="ss-sort-item__label ss-grow">{{ $option->terms }}</span>
+                                        <span class="ss-sort-item__label ss-grow">{{ $option->terms }}</span>
 
-                                    {{-- THE POSITION IS A DESCRIPTION, NOT PART OF THE NAME. A
-                                         control whose accessible name changes under the user is
-                                         re-announced as a different control; a description can
-                                         change freely. Both buttons point at this one element,
-                                         and the script rewrites its text after every move, drag
-                                         included. --}}
-                                    <span class="ss-visually-hidden" data-ss-option-position
-                                        id="ss-option-position-{{ $option->id }}">{{ __('Position :n of :total', ['n' => $loop->iteration, 'total' => $loop->count]) }}</span>
+                                        {{-- THE POSITION IS A DESCRIPTION, NOT PART OF THE NAME. A
+                                             control whose accessible name changes under the user is
+                                             re-announced as a different control; a description can
+                                             change freely. Both buttons point at this one element,
+                                             and the script rewrites its text after every move, drag
+                                             included. --}}
+                                        <span class="ss-visually-hidden" data-ss-option-position
+                                            id="ss-option-position-{{ $option->id }}">{{ __('Position :n of :total', ['n' => $loop->iteration, 'total' => $loop->count]) }}</span>
 
-                                    {{-- GAP-100 / P03-B-07 -- THE KEYBOARD PATH, and the second
-                                         of the two sortables the measurement covers.
-                                         `PHASE-03-M4-THEME-EDITOR-PLAN.md:298` measured BOTH
-                                         first-party sortables at `keydown` count 0 and called it
-                                         a WCAG 2.1.1 and 2.5.7 failure. `5608bd54` answered
-                                         `theme_customize/order.blade.php`; this is the other one,
-                                         re-measured at 0 `keydown`, 0 `tabindex` and two buttons
-                                         (Edit and Delete) immediately before this change.
+                                        {{-- GAP-100 / P03-B-07 -- THE KEYBOARD PATH, and the second
+                                             of the two sortables the measurement covers.
+                                             `PHASE-03-M4-THEME-EDITOR-PLAN.md:298` measured BOTH
+                                             first-party sortables at `keydown` count 0 and called it
+                                             a WCAG 2.1.1 and 2.5.7 failure. `5608bd54` answered
+                                             `theme_customize/order.blade.php`; this is the other one,
+                                             re-measured at 0 `keydown`, 0 `tabindex` and two buttons
+                                             (Edit and Delete) immediately before this change.
 
-                                         Two real buttons answer both criteria: Enter and Space
-                                         drive them with no key convention to discover, and a
-                                         pointer user can reorder without a dragging movement,
-                                         which is what 2.5.7 asks for and an arrow-key handler
-                                         alone would not give.
+                                             Two real buttons answer both criteria: Enter and Space
+                                             drive them with no key convention to discover, and a
+                                             pointer user can reorder without a dragging movement,
+                                             which is what 2.5.7 asks for and an arrow-key handler
+                                             alone would not give.
 
-                                         THE END STOPS ARE `aria-disabled`, NOT `disabled`, and
-                                         that is a focus decision rather than a style one.
-                                         `disabled` takes the control out of the tab order, so
-                                         moving a row to the last position would disable the very
-                                         button that was pressed and drop focus to the document.
-                                         The design system paints both states identically
-                                         (store-syria-ds.css:891), so the script has to refuse an
-                                         inert control itself.
+                                             THE END STOPS ARE `aria-disabled`, NOT `disabled`, and
+                                             that is a focus decision rather than a style one.
+                                             `disabled` takes the control out of the tab order, so
+                                             moving a row to the last position would disable the very
+                                             button that was pressed and drop focus to the document.
+                                             The design system paints both states identically
+                                             (store-syria-ds.css:891), so the script has to refuse an
+                                             inert control itself.
 
-                                         `type="button"` matters MORE here than on the sibling
-                                         screen: the next span opens a DELETE form, so a button
-                                         without a type inside this row is a submit button for it.
+                                             `type="button"` matters MORE here than on the sibling
+                                             screen: the next span opens a DELETE form, so a button
+                                             without a type inside this row is a submit button for it.
 
-                                         PLAIN `title`, NO `data-bs-toggle="tooltip"`, unlike the
-                                         Edit and Delete buttons beside it. A Bootstrap tooltip
-                                         shows on FOCUS as well as hover, so it would pop on every
-                                         tab stop; and the move handler reparents the row while
-                                         the button inside it is focused, which strands the
-                                         tooltip with no element to close it.
+                                             PLAIN `title`, NO `data-bs-toggle="tooltip"`, unlike the
+                                             Edit and Delete buttons beside it. A Bootstrap tooltip
+                                             shows on FOCUS as well as hover, so it would pop on every
+                                             tab stop; and the move handler reparents the row while
+                                             the button inside it is focused, which strands the
+                                             tooltip with no element to close it.
 
-                                         The colours are tokens, not new ones: `ss-btn--ghost`
-                                         with `ss-btn--sm ss-btn--icon` is the same combination
-                                         the Edit button in this row already uses, so no new pair
-                                         enters the contrast budget. --}}
-                                    <span class="ss-table__actions">
-                                        <button type="button" class="ss-btn ss-btn--ghost ss-btn--sm ss-btn--icon"
-                                            data-ss-option-move="up"
-                                            aria-describedby="ss-option-position-{{ $option->id }}"
-                                            @if ($loop->first) aria-disabled="true" @endif
-                                            title="{{ __('Move :option up', ['option' => $option->terms]) }}">
-                                            <i class="ti ti-chevron-up" aria-hidden="true"></i>
-                                            <span class="ss-visually-hidden">{{ __('Move :option up', ['option' => $option->terms]) }}</span>
-                                        </button>
-
-                                        <button type="button" class="ss-btn ss-btn--ghost ss-btn--sm ss-btn--icon"
-                                            data-ss-option-move="down"
-                                            aria-describedby="ss-option-position-{{ $option->id }}"
-                                            @if ($loop->last) aria-disabled="true" @endif
-                                            title="{{ __('Move :option down', ['option' => $option->terms]) }}">
-                                            <i class="ti ti-chevron-down" aria-hidden="true"></i>
-                                            <span class="ss-visually-hidden">{{ __('Move :option down', ['option' => $option->terms]) }}</span>
-                                        </button>
-                                    </span>
-
-                                    <span class="ss-table__actions">
-                                        @permission('Edit Attributes Option')
+                                             The colours are tokens, not new ones: `ss-btn--ghost`
+                                             with `ss-btn--sm ss-btn--icon` is the same combination
+                                             the Edit button in this row already uses, so no new pair
+                                             enters the contrast budget. --}}
+                                        <span class="ss-table__actions">
                                             <button type="button" class="ss-btn ss-btn--ghost ss-btn--sm ss-btn--icon"
-                                                data-url="{{ route('product-attribute-option.edit', $option->id) }}"
-                                                data-size="md" data-ajax-popup="true"
-                                                data-title="{{ __('Edit Attribute Option') }}"
-                                                data-bs-toggle="tooltip" title="{{ __('Edit') }}">
-                                                <i class="ti ti-pencil" aria-hidden="true"></i>
-                                                <span class="ss-visually-hidden">{{ __('Edit') }} {{ $option->terms }}</span>
+                                                data-ss-option-move="up"
+                                                aria-describedby="ss-option-position-{{ $option->id }}"
+                                                @if ($loop->first) aria-disabled="true" @endif
+                                                title="{{ __('Move :option up', ['option' => $option->terms]) }}">
+                                                <i class="ti ti-chevron-up" aria-hidden="true"></i>
+                                                <span class="ss-visually-hidden">{{ __('Move :option up', ['option' => $option->terms]) }}</span>
                                             </button>
-                                        @endpermission
 
-                                        @permission('Delete Attributes Option')
-                                            {!! Form::open([
-                                                'method' => 'DELETE',
-                                                'route' => ['product-attribute-option.destroy', $option->id],
-                                                'class' => 'd-inline',
-                                            ]) !!}
-                                            <button type="button" class="ss-btn ss-btn--danger-quiet ss-btn--sm ss-btn--icon show_confirm"
-                                                data-bs-toggle="tooltip" data-confirm="{{ __('Are You Sure?') }}"
-                                                data-text="{{ __('This action can not be undone. Do you want to continue?') }}"
-                                                data-text-yes="{{ __('Yes') }}" data-text-no="{{ __('No') }}"
-                                                title="{{ __('Delete') }}">
-                                                <i class="ti ti-trash" aria-hidden="true"></i>
-                                                <span class="ss-visually-hidden">{{ __('Delete') }} {{ $option->terms }}</span>
+                                            <button type="button" class="ss-btn ss-btn--ghost ss-btn--sm ss-btn--icon"
+                                                data-ss-option-move="down"
+                                                aria-describedby="ss-option-position-{{ $option->id }}"
+                                                @if ($loop->last) aria-disabled="true" @endif
+                                                title="{{ __('Move :option down', ['option' => $option->terms]) }}">
+                                                <i class="ti ti-chevron-down" aria-hidden="true"></i>
+                                                <span class="ss-visually-hidden">{{ __('Move :option down', ['option' => $option->terms]) }}</span>
                                             </button>
-                                            {!! Form::close() !!}
-                                        @endpermission
-                                    </span>
-                                </li>
-                            @endforeach
-                        </ul>
+                                        </span>
 
+                                        <span class="ss-table__actions">
+                                            @permission('Edit Attributes Option')
+                                                <button type="button" class="ss-btn ss-btn--ghost ss-btn--sm ss-btn--icon"
+                                                    data-url="{{ route('product-attribute-option.edit', $option->id) }}"
+                                                    data-size="md" data-ajax-popup="true"
+                                                    data-title="{{ __('Edit Attribute Option') }}"
+                                                    data-bs-toggle="tooltip" title="{{ __('Edit') }}">
+                                                    <i class="ti ti-pencil" aria-hidden="true"></i>
+                                                    <span class="ss-visually-hidden">{{ __('Edit') }} {{ $option->terms }}</span>
+                                                </button>
+                                            @endpermission
+
+                                            @permission('Delete Attributes Option')
+                                                {!! Form::open([
+                                                    'method' => 'DELETE',
+                                                    'route' => ['product-attribute-option.destroy', $option->id],
+                                                    'class' => 'd-inline',
+                                                ]) !!}
+                                                <button type="button" class="ss-btn ss-btn--danger-quiet ss-btn--sm ss-btn--icon show_confirm"
+                                                    data-bs-toggle="tooltip" data-confirm="{{ __('Are You Sure?') }}"
+                                                    data-text="{{ __('This action can not be undone. Do you want to continue?') }}"
+                                                    data-text-yes="{{ __('Yes') }}" data-text-no="{{ __('No') }}"
+                                                    title="{{ __('Delete') }}">
+                                                    <i class="ti ti-trash" aria-hidden="true"></i>
+                                                    <span class="ss-visually-hidden">{{ __('Delete') }} {{ $option->terms }}</span>
+                                                </button>
+                                                {!! Form::close() !!}
+                                            @endpermission
+                                        </span>
+                                    </li>
+                                @endforeach
+                            </ul>
+                    </div>
                         <div class="ss-card__footer">
                             <p class="ss-field__hint" style="margin:0">
                                 <i class="ti ti-info-circle" aria-hidden="true"></i>

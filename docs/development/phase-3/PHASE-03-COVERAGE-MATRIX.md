@@ -19,8 +19,8 @@ every figure in the traceability matrix.
 
 | | |
 |---|---|
-| captures parsed | **1104** |
-| evidence directories declared | **11** |
+| captures parsed | **1200** |
+| evidence directories declared | **12** |
 | captures that could not be parsed | **0** |
 | directories holding captures with no declared convention | **0** |
 
@@ -28,12 +28,12 @@ every figure in the traceability matrix.
 
 Both are derived from the counts above, not asserted:
 
-- **392 of 1104 captures carry NO appearance dimension at all.** They are the M0/M1 baseline
+- **392 of 1200 captures carry NO appearance dimension at all.** They are the M0/M1 baseline
   family, taken before the appearance work existed, so their filenames have no appearance
   field. **They are not light captures** — the appearance was never photographed, and
   counting them as light is the mistake CLAUDE.md records as how 32 focus-ring failures sat
   behind a documented pass.
-- **The storefront capture set is 9 surfaces** (§3). `P03-A-03`'s two highest-value
+- **The storefront capture set is 10 surfaces** (§3). `P03-A-03`'s two highest-value
   shopper surfaces, `product` and `checkout`, are the ones that question turned on:
   **`checkout`, `product` now photographed** (both locales x both appearances), in 36 capture(s).
   Nothing in that pair is left un-photographed. Until 2026-12-01 BOTH were: the work
@@ -57,6 +57,7 @@ Both are derived from the counts above, not asserted:
 | M7 public platform site and documentation centre | `m7-platform-2026-11-15` | platform | 44 | 11 | ar, en | dark, light | desktop |
 | P03-A-03 product detail and checkout, 2 of 5 fixture stores | `p03-a03-product-checkout-shots-2026-12-01` | storefront | 16 | 2 | ar, en | dark, light | desktop |
 | P03-A-03 product detail and checkout on techzonix and greentic | `p03-a03-themes-product-checkout-2026-12-01` | storefront | 20 | 2 | ar, en | dark, light | desktop |
+| P03-A-02 Arabic typeface, before and after, 4 stores x 3 surfaces | `p03-arabic-typeface-2026-12-16` | storefront | 96 | 3 | ar, en | dark, light | desktop |
 | P03-B-02/E-03 theme editor shell, four combinations | `p03-b02-theme-editor-shell` | editor | 20 | 5 | ar, en | dark, light | desktop |
 | M0/M1 storefront baseline, first pass | `storefront-baseline-2026-11-12` | storefront | 56 | 7 | ar, en | (not captured) | desktop, mobile, tablet |
 | M0/M1 storefront baseline, second pass | `storefront-baseline-2026-11-12b` | storefront | 126 | 7 | ar, en | (not captured) | desktop, mobile, tablet |
@@ -84,35 +85,39 @@ documented pass.
 | damascus-textiles | `checkout` | 4 | ar, en | dark, light | desktop |
 | damascus-textiles | `collections` | 42 | ar, en | (not captured), dark, light | desktop, mobile, tablet |
 | damascus-textiles | `contact_us` | 42 | ar, en | (not captured), dark, light | desktop, mobile, tablet |
-| damascus-textiles | `home` | 42 | ar, en | (not captured), dark, light | desktop, mobile, tablet |
+| damascus-textiles | `home` | 50 | ar, en | (not captured), dark, light | desktop, mobile, tablet |
+| damascus-textiles | `login` | 8 | ar, en | dark, light | desktop |
 | damascus-textiles | `product` | 4 | ar, en | dark, light | desktop |
-| damascus-textiles | `product_list` | 42 | ar, en | (not captured), dark, light | desktop, mobile, tablet |
+| damascus-textiles | `product_list` | 50 | ar, en | (not captured), dark, light | desktop, mobile, tablet |
 | damascus-textiles | `track_order` | 42 | ar, en | (not captured), dark, light | desktop, mobile, tablet |
 | damascus-textiles | `wishlist` | 42 | ar, en | (not captured), dark, light | desktop, mobile, tablet |
 | p3fixt-homs-tech | `cart` | 30 | ar, en | (not captured), dark, light | desktop, mobile, tablet |
 | p3fixt-homs-tech | `checkout` | 4 | ar, en | dark, light | desktop |
 | p3fixt-homs-tech | `collections` | 30 | ar, en | (not captured), dark, light | desktop, mobile, tablet |
 | p3fixt-homs-tech | `contact_us` | 30 | ar, en | (not captured), dark, light | desktop, mobile, tablet |
-| p3fixt-homs-tech | `home` | 30 | ar, en | (not captured), dark, light | desktop, mobile, tablet |
+| p3fixt-homs-tech | `home` | 38 | ar, en | (not captured), dark, light | desktop, mobile, tablet |
+| p3fixt-homs-tech | `login` | 8 | ar, en | dark, light | desktop |
 | p3fixt-homs-tech | `product` | 4 | ar, en | dark, light | desktop |
-| p3fixt-homs-tech | `product_list` | 30 | ar, en | (not captured), dark, light | desktop, mobile, tablet |
+| p3fixt-homs-tech | `product_list` | 38 | ar, en | (not captured), dark, light | desktop, mobile, tablet |
 | p3fixt-homs-tech | `track_order` | 30 | ar, en | (not captured), dark, light | desktop, mobile, tablet |
 | p3fixt-homs-tech | `wishlist` | 30 | ar, en | (not captured), dark, light | desktop, mobile, tablet |
 | p3fixt-latakia-green | `cart` | 18 | ar, en | (not captured), dark, light | desktop, mobile, tablet |
 | p3fixt-latakia-green | `checkout` | 4 | ar, en | dark, light | desktop |
 | p3fixt-latakia-green | `collections` | 18 | ar, en | (not captured), dark, light | desktop, mobile, tablet |
 | p3fixt-latakia-green | `contact_us` | 18 | ar, en | (not captured), dark, light | desktop, mobile, tablet |
-| p3fixt-latakia-green | `home` | 18 | ar, en | (not captured), dark, light | desktop, mobile, tablet |
+| p3fixt-latakia-green | `home` | 26 | ar, en | (not captured), dark, light | desktop, mobile, tablet |
+| p3fixt-latakia-green | `login` | 8 | ar, en | dark, light | desktop |
 | p3fixt-latakia-green | `product` | 4 | ar, en | dark, light | desktop |
-| p3fixt-latakia-green | `product_list` | 18 | ar, en | (not captured), dark, light | desktop, mobile, tablet |
+| p3fixt-latakia-green | `product_list` | 26 | ar, en | (not captured), dark, light | desktop, mobile, tablet |
 | p3fixt-latakia-green | `track_order` | 18 | ar, en | (not captured), dark, light | desktop, mobile, tablet |
 | p3fixt-latakia-green | `wishlist` | 18 | ar, en | (not captured), dark, light | desktop, mobile, tablet |
 | p3fixt-no-theme | `cart` | 24 | ar, en | (not captured), dark, light | desktop, mobile, tablet |
 | p3fixt-no-theme | `checkout` | 4 | ar, en | dark, light | desktop |
 | p3fixt-no-theme | `collections` | 24 | ar, en | (not captured), dark, light | desktop, mobile, tablet |
 | p3fixt-no-theme | `contact_us` | 24 | ar, en | (not captured), dark, light | desktop, mobile, tablet |
-| p3fixt-no-theme | `home` | 24 | ar, en | (not captured), dark, light | desktop, mobile, tablet |
-| p3fixt-no-theme | `product_list` | 24 | ar, en | (not captured), dark, light | desktop, mobile, tablet |
+| p3fixt-no-theme | `home` | 32 | ar, en | (not captured), dark, light | desktop, mobile, tablet |
+| p3fixt-no-theme | `login` | 8 | ar, en | dark, light | desktop |
+| p3fixt-no-theme | `product_list` | 32 | ar, en | (not captured), dark, light | desktop, mobile, tablet |
 | p3fixt-no-theme | `track_order` | 24 | ar, en | (not captured), dark, light | desktop, mobile, tablet |
 | p3fixt-no-theme | `wishlist` | 24 | ar, en | (not captured), dark, light | desktop, mobile, tablet |
 | platform | `contact` | 4 | ar, en | dark, light | desktop |

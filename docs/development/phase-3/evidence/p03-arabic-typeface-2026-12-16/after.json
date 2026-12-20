@@ -1,0 +1,783 @@
+{
+  "base": "http://127.0.0.1:8319",
+  "totals": {
+    "loads": 32,
+    "failedLoads": 0,
+    "premiseFails": 0,
+    "rows": 32,
+    "declaredArabic": 3086,
+    "undeclaredArabic": 0,
+    "declaredLatin": 33434,
+    "undeclaredLatin": 0
+  },
+  "rows": [
+    {
+      "theme": "stylique",
+      "slug": "damascus-textiles",
+      "locale": "en",
+      "route": "/home",
+      "marked": 248,
+      "nodes": 248,
+      "declared": {
+        "arabic": 0,
+        "latin": 2735
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "families": {
+        "latin|IBM Plex Sans Arabic SemiBold": 116,
+        "latin|IBM Plex Sans Arabic": 2117,
+        "latin|IBM Plex Sans Arabic Medium": 502
+      },
+      "undeclaredFamilies": {}
+    },
+    {
+      "theme": "stylique",
+      "slug": "damascus-textiles",
+      "locale": "en",
+      "route": "/product-list",
+      "marked": 126,
+      "nodes": 126,
+      "declared": {
+        "arabic": 0,
+        "latin": 1516
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "families": {
+        "latin|IBM Plex Sans Arabic SemiBold": 122,
+        "latin|IBM Plex Sans Arabic": 1100,
+        "latin|IBM Plex Sans Arabic Medium": 294
+      },
+      "undeclaredFamilies": {}
+    },
+    {
+      "theme": "stylique",
+      "slug": "damascus-textiles",
+      "locale": "en",
+      "route": "/cart",
+      "marked": 63,
+      "nodes": 63,
+      "declared": {
+        "arabic": 0,
+        "latin": 453
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "families": {
+        "latin|IBM Plex Sans Arabic SemiBold": 94,
+        "latin|IBM Plex Sans Arabic": 319,
+        "latin|IBM Plex Sans Arabic Medium": 40
+      },
+      "undeclaredFamilies": {}
+    },
+    {
+      "theme": "stylique",
+      "slug": "damascus-textiles",
+      "locale": "en",
+      "route": "/login",
+      "marked": 61,
+      "nodes": 61,
+      "declared": {
+        "arabic": 0,
+        "latin": 497
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "families": {
+        "latin|IBM Plex Sans Arabic SemiBold": 66,
+        "latin|IBM Plex Sans Arabic": 356,
+        "latin|IBM Plex Sans Arabic Medium": 75
+      },
+      "undeclaredFamilies": {}
+    },
+    {
+      "theme": "stylique",
+      "slug": "damascus-textiles",
+      "locale": "ar",
+      "route": "/home",
+      "marked": 248,
+      "nodes": 248,
+      "declared": {
+        "arabic": 410,
+        "latin": 2394
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "families": {
+        "arabic|IBM Plex Sans Arabic SemiBold": 25,
+        "arabic|IBM Plex Sans Arabic": 298,
+        "arabic|IBM Plex Sans Arabic Medium": 87,
+        "latin|IBM Plex Sans Arabic": 1871,
+        "latin|IBM Plex Sans Arabic Medium": 427,
+        "latin|IBM Plex Sans Arabic SemiBold": 96
+      },
+      "undeclaredFamilies": {}
+    },
+    {
+      "theme": "stylique",
+      "slug": "damascus-textiles",
+      "locale": "ar",
+      "route": "/product-list",
+      "marked": 126,
+      "nodes": 126,
+      "declared": {
+        "arabic": 416,
+        "latin": 1137
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "families": {
+        "arabic|IBM Plex Sans Arabic SemiBold": 75,
+        "arabic|IBM Plex Sans Arabic": 277,
+        "arabic|IBM Plex Sans Arabic Medium": 64,
+        "latin|IBM Plex Sans Arabic": 855,
+        "latin|IBM Plex Sans Arabic SemiBold": 56,
+        "latin|IBM Plex Sans Arabic Medium": 226
+      },
+      "undeclaredFamilies": {}
+    },
+    {
+      "theme": "stylique",
+      "slug": "damascus-textiles",
+      "locale": "ar",
+      "route": "/cart",
+      "marked": 63,
+      "nodes": 63,
+      "declared": {
+        "arabic": 117,
+        "latin": 318
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "families": {
+        "arabic|IBM Plex Sans Arabic SemiBold": 51,
+        "arabic|IBM Plex Sans Arabic": 50,
+        "arabic|IBM Plex Sans Arabic Medium": 16,
+        "latin|IBM Plex Sans Arabic": 253,
+        "latin|IBM Plex Sans Arabic Medium": 19,
+        "latin|IBM Plex Sans Arabic SemiBold": 46
+      },
+      "undeclaredFamilies": {}
+    },
+    {
+      "theme": "stylique",
+      "slug": "damascus-textiles",
+      "locale": "ar",
+      "route": "/login",
+      "marked": 61,
+      "nodes": 61,
+      "declared": {
+        "arabic": 59,
+        "latin": 430
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "families": {
+        "arabic|IBM Plex Sans Arabic SemiBold": 25,
+        "arabic|IBM Plex Sans Arabic": 18,
+        "arabic|IBM Plex Sans Arabic Medium": 16,
+        "latin|IBM Plex Sans Arabic": 330,
+        "latin|IBM Plex Sans Arabic Medium": 54,
+        "latin|IBM Plex Sans Arabic SemiBold": 46
+      },
+      "undeclaredFamilies": {}
+    },
+    {
+      "theme": "techzonix",
+      "slug": "p3fixt-homs-tech",
+      "locale": "en",
+      "route": "/home",
+      "marked": 166,
+      "nodes": 166,
+      "declared": {
+        "arabic": 0,
+        "latin": 2307
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "families": {
+        "latin|Inter SemiBold": 57,
+        "latin|Inter": 1520,
+        "latin|Inter Medium": 730
+      },
+      "undeclaredFamilies": {}
+    },
+    {
+      "theme": "techzonix",
+      "slug": "p3fixt-homs-tech",
+      "locale": "en",
+      "route": "/product-list",
+      "marked": 104,
+      "nodes": 104,
+      "declared": {
+        "arabic": 0,
+        "latin": 771
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "families": {
+        "latin|Inter SemiBold": 103,
+        "latin|Inter": 447,
+        "latin|Inter Medium": 221
+      },
+      "undeclaredFamilies": {}
+    },
+    {
+      "theme": "techzonix",
+      "slug": "p3fixt-homs-tech",
+      "locale": "en",
+      "route": "/cart",
+      "marked": 60,
+      "nodes": 60,
+      "declared": {
+        "arabic": 0,
+        "latin": 494
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "families": {
+        "latin|Inter SemiBold": 85,
+        "latin|Inter": 390,
+        "latin|Inter Medium": 19
+      },
+      "undeclaredFamilies": {}
+    },
+    {
+      "theme": "techzonix",
+      "slug": "p3fixt-homs-tech",
+      "locale": "en",
+      "route": "/login",
+      "marked": 58,
+      "nodes": 58,
+      "declared": {
+        "arabic": 0,
+        "latin": 558
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "families": {
+        "latin|Inter SemiBold": 57,
+        "latin|Inter": 447,
+        "latin|Inter Medium": 54
+      },
+      "undeclaredFamilies": {}
+    },
+    {
+      "theme": "techzonix",
+      "slug": "p3fixt-homs-tech",
+      "locale": "ar",
+      "route": "/home",
+      "marked": 166,
+      "nodes": 166,
+      "declared": {
+        "arabic": 297,
+        "latin": 2062
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "families": {
+        "arabic|Inter SemiBold": 3,
+        "arabic|IBM Plex Sans Arabic SemiBold": 22,
+        "latin|Inter": 1495,
+        "arabic|IBM Plex Sans Arabic": 15,
+        "arabic|Inter": 3,
+        "latin|Inter Medium": 530,
+        "arabic|Inter Medium": 35,
+        "arabic|IBM Plex Sans Arabic Medium": 219,
+        "latin|Inter SemiBold": 37
+      },
+      "undeclaredFamilies": {}
+    },
+    {
+      "theme": "techzonix",
+      "slug": "p3fixt-homs-tech",
+      "locale": "ar",
+      "route": "/product-list",
+      "marked": 104,
+      "nodes": 104,
+      "declared": {
+        "arabic": 335,
+        "latin": 468
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "families": {
+        "arabic|Inter SemiBold": 6,
+        "arabic|IBM Plex Sans Arabic SemiBold": 69,
+        "latin|Inter": 345,
+        "arabic|IBM Plex Sans Arabic": 80,
+        "arabic|Inter": 20,
+        "arabic|Inter Medium": 23,
+        "arabic|IBM Plex Sans Arabic Medium": 137,
+        "latin|Inter Medium": 86,
+        "latin|Inter SemiBold": 37
+      },
+      "undeclaredFamilies": {}
+    },
+    {
+      "theme": "techzonix",
+      "slug": "p3fixt-homs-tech",
+      "locale": "ar",
+      "route": "/cart",
+      "marked": 60,
+      "nodes": 60,
+      "declared": {
+        "arabic": 101,
+        "latin": 381
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "families": {
+        "arabic|Inter SemiBold": 4,
+        "arabic|IBM Plex Sans Arabic SemiBold": 47,
+        "latin|Inter": 325,
+        "arabic|IBM Plex Sans Arabic": 41,
+        "arabic|Inter": 9,
+        "latin|Inter Medium": 19,
+        "latin|Inter SemiBold": 37
+      },
+      "undeclaredFamilies": {}
+    },
+    {
+      "theme": "techzonix",
+      "slug": "p3fixt-homs-tech",
+      "locale": "ar",
+      "route": "/login",
+      "marked": 58,
+      "nodes": 58,
+      "declared": {
+        "arabic": 43,
+        "latin": 513
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "families": {
+        "arabic|Inter SemiBold": 3,
+        "arabic|IBM Plex Sans Arabic SemiBold": 22,
+        "latin|Inter": 422,
+        "arabic|IBM Plex Sans Arabic": 15,
+        "arabic|Inter": 3,
+        "latin|Inter Medium": 54,
+        "latin|Inter SemiBold": 37
+      },
+      "undeclaredFamilies": {}
+    },
+    {
+      "theme": "greentic",
+      "slug": "p3fixt-latakia-green",
+      "locale": "en",
+      "route": "/home",
+      "marked": 141,
+      "nodes": 141,
+      "declared": {
+        "arabic": 0,
+        "latin": 2344
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "families": {
+        "latin|Poppins SemiBold": 430,
+        "latin|Poppins": 1816,
+        "latin|Poppins Medium": 98
+      },
+      "undeclaredFamilies": {}
+    },
+    {
+      "theme": "greentic",
+      "slug": "p3fixt-latakia-green",
+      "locale": "en",
+      "route": "/product-list",
+      "marked": 96,
+      "nodes": 96,
+      "declared": {
+        "arabic": 0,
+        "latin": 1113
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "families": {
+        "latin|Poppins SemiBold": 204,
+        "latin|Poppins": 869,
+        "latin|Poppins Medium": 40
+      },
+      "undeclaredFamilies": {}
+    },
+    {
+      "theme": "greentic",
+      "slug": "p3fixt-latakia-green",
+      "locale": "en",
+      "route": "/cart",
+      "marked": 60,
+      "nodes": 60,
+      "declared": {
+        "arabic": 0,
+        "latin": 419
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "families": {
+        "latin|Poppins SemiBold": 104,
+        "latin|Poppins": 309,
+        "latin|Poppins Medium": 6
+      },
+      "undeclaredFamilies": {}
+    },
+    {
+      "theme": "greentic",
+      "slug": "p3fixt-latakia-green",
+      "locale": "en",
+      "route": "/login",
+      "marked": 58,
+      "nodes": 58,
+      "declared": {
+        "arabic": 0,
+        "latin": 435
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "families": {
+        "latin|Poppins SemiBold": 64,
+        "latin|Poppins": 316,
+        "latin|Poppins Medium": 55
+      },
+      "undeclaredFamilies": {}
+    },
+    {
+      "theme": "greentic",
+      "slug": "p3fixt-latakia-green",
+      "locale": "ar",
+      "route": "/home",
+      "marked": 141,
+      "nodes": 141,
+      "declared": {
+        "arabic": 60,
+        "latin": 2277
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "families": {
+        "arabic|Poppins SemiBold": 3,
+        "arabic|IBM Plex Sans Arabic SemiBold": 26,
+        "latin|Poppins": 1790,
+        "latin|Poppins Medium": 86,
+        "arabic|IBM Plex Sans Arabic": 15,
+        "arabic|Poppins": 3,
+        "latin|Poppins SemiBold": 401,
+        "arabic|Poppins Medium": 1,
+        "arabic|IBM Plex Sans Arabic Medium": 12
+      },
+      "undeclaredFamilies": {}
+    },
+    {
+      "theme": "greentic",
+      "slug": "p3fixt-latakia-green",
+      "locale": "ar",
+      "route": "/product-list",
+      "marked": 96,
+      "nodes": 96,
+      "declared": {
+        "arabic": 223,
+        "latin": 897
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "families": {
+        "arabic|Poppins SemiBold": 7,
+        "arabic|IBM Plex Sans Arabic SemiBold": 82,
+        "latin|Poppins": 766,
+        "latin|Poppins Medium": 6,
+        "arabic|IBM Plex Sans Arabic": 80,
+        "arabic|Poppins": 20,
+        "arabic|Poppins Medium": 6,
+        "arabic|IBM Plex Sans Arabic Medium": 28,
+        "latin|Poppins SemiBold": 125
+      },
+      "undeclaredFamilies": {}
+    },
+    {
+      "theme": "greentic",
+      "slug": "p3fixt-latakia-green",
+      "locale": "ar",
+      "route": "/cart",
+      "marked": 60,
+      "nodes": 60,
+      "declared": {
+        "arabic": 101,
+        "latin": 305
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "families": {
+        "arabic|Poppins SemiBold": 4,
+        "arabic|IBM Plex Sans Arabic SemiBold": 47,
+        "latin|Poppins": 243,
+        "latin|Poppins Medium": 6,
+        "arabic|IBM Plex Sans Arabic": 41,
+        "arabic|Poppins": 9,
+        "latin|Poppins SemiBold": 56
+      },
+      "undeclaredFamilies": {}
+    },
+    {
+      "theme": "greentic",
+      "slug": "p3fixt-latakia-green",
+      "locale": "ar",
+      "route": "/login",
+      "marked": 58,
+      "nodes": 58,
+      "declared": {
+        "arabic": 43,
+        "latin": 389
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "families": {
+        "arabic|Poppins SemiBold": 3,
+        "arabic|IBM Plex Sans Arabic SemiBold": 22,
+        "latin|Poppins": 290,
+        "latin|Poppins Medium": 55,
+        "arabic|IBM Plex Sans Arabic": 15,
+        "arabic|Poppins": 3,
+        "latin|Poppins SemiBold": 44
+      },
+      "undeclaredFamilies": {}
+    },
+    {
+      "theme": "fallback(no theme_id)",
+      "slug": "p3fixt-no-theme",
+      "locale": "en",
+      "route": "/home",
+      "marked": 161,
+      "nodes": 161,
+      "declared": {
+        "arabic": 0,
+        "latin": 2423
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "families": {
+        "latin|IBM Plex Sans Arabic SemiBold": 116,
+        "latin|IBM Plex Sans Arabic": 2009,
+        "latin|IBM Plex Sans Arabic Medium": 298
+      },
+      "undeclaredFamilies": {}
+    },
+    {
+      "theme": "fallback(no theme_id)",
+      "slug": "p3fixt-no-theme",
+      "locale": "en",
+      "route": "/product-list",
+      "marked": 106,
+      "nodes": 106,
+      "declared": {
+        "arabic": 0,
+        "latin": 1155
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "families": {
+        "latin|IBM Plex Sans Arabic SemiBold": 112,
+        "latin|IBM Plex Sans Arabic": 885,
+        "latin|IBM Plex Sans Arabic Medium": 158
+      },
+      "undeclaredFamilies": {}
+    },
+    {
+      "theme": "fallback(no theme_id)",
+      "slug": "p3fixt-no-theme",
+      "locale": "en",
+      "route": "/cart",
+      "marked": 62,
+      "nodes": 62,
+      "declared": {
+        "arabic": 0,
+        "latin": 453
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "families": {
+        "latin|IBM Plex Sans Arabic SemiBold": 94,
+        "latin|IBM Plex Sans Arabic": 319,
+        "latin|IBM Plex Sans Arabic Medium": 40
+      },
+      "undeclaredFamilies": {}
+    },
+    {
+      "theme": "fallback(no theme_id)",
+      "slug": "p3fixt-no-theme",
+      "locale": "en",
+      "route": "/login",
+      "marked": 60,
+      "nodes": 60,
+      "declared": {
+        "arabic": 0,
+        "latin": 497
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "families": {
+        "latin|IBM Plex Sans Arabic SemiBold": 66,
+        "latin|IBM Plex Sans Arabic": 356,
+        "latin|IBM Plex Sans Arabic Medium": 75
+      },
+      "undeclaredFamilies": {}
+    },
+    {
+      "theme": "fallback(no theme_id)",
+      "slug": "p3fixt-no-theme",
+      "locale": "ar",
+      "route": "/home",
+      "marked": 161,
+      "nodes": 161,
+      "declared": {
+        "arabic": 354,
+        "latin": 2114
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "families": {
+        "arabic|IBM Plex Sans Arabic SemiBold": 25,
+        "arabic|IBM Plex Sans Arabic": 242,
+        "arabic|IBM Plex Sans Arabic Medium": 87,
+        "latin|IBM Plex Sans Arabic": 1807,
+        "latin|IBM Plex Sans Arabic Medium": 211,
+        "latin|IBM Plex Sans Arabic SemiBold": 96
+      },
+      "undeclaredFamilies": {}
+    },
+    {
+      "theme": "fallback(no theme_id)",
+      "slug": "p3fixt-no-theme",
+      "locale": "ar",
+      "route": "/product-list",
+      "marked": 106,
+      "nodes": 106,
+      "declared": {
+        "arabic": 351,
+        "latin": 831
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "families": {
+        "arabic|IBM Plex Sans Arabic SemiBold": 75,
+        "arabic|IBM Plex Sans Arabic": 212,
+        "arabic|IBM Plex Sans Arabic Medium": 64,
+        "latin|IBM Plex Sans Arabic": 695,
+        "latin|IBM Plex Sans Arabic Medium": 90,
+        "latin|IBM Plex Sans Arabic SemiBold": 46
+      },
+      "undeclaredFamilies": {}
+    },
+    {
+      "theme": "fallback(no theme_id)",
+      "slug": "p3fixt-no-theme",
+      "locale": "ar",
+      "route": "/cart",
+      "marked": 62,
+      "nodes": 62,
+      "declared": {
+        "arabic": 117,
+        "latin": 318
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "families": {
+        "arabic|IBM Plex Sans Arabic SemiBold": 51,
+        "arabic|IBM Plex Sans Arabic": 50,
+        "arabic|IBM Plex Sans Arabic Medium": 16,
+        "latin|IBM Plex Sans Arabic": 253,
+        "latin|IBM Plex Sans Arabic Medium": 19,
+        "latin|IBM Plex Sans Arabic SemiBold": 46
+      },
+      "undeclaredFamilies": {}
+    },
+    {
+      "theme": "fallback(no theme_id)",
+      "slug": "p3fixt-no-theme",
+      "locale": "ar",
+      "route": "/login",
+      "marked": 60,
+      "nodes": 60,
+      "declared": {
+        "arabic": 59,
+        "latin": 430
+      },
+      "undeclared": {
+        "arabic": 0,
+        "latin": 0
+      },
+      "families": {
+        "arabic|IBM Plex Sans Arabic SemiBold": 25,
+        "arabic|IBM Plex Sans Arabic": 18,
+        "arabic|IBM Plex Sans Arabic Medium": 16,
+        "latin|IBM Plex Sans Arabic": 330,
+        "latin|IBM Plex Sans Arabic Medium": 54,
+        "latin|IBM Plex Sans Arabic SemiBold": 46
+      },
+      "undeclaredFamilies": {}
+    }
+  ]
+}

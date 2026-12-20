@@ -214,6 +214,41 @@ const SURFACES = [
     waitForRows: false,
   },
   /*
+   * P2.5-REPORT-BODIES (2026-12-17): the last three PENDING report fragments.
+   *
+   * These were BLOCKED, then PENDING, for the same reason for five weeks: the 2026-11-10 sweep
+   * got HTTP 500 from all three because ReportController built its buckets out of MySQL-only
+   * date functions against the SQLite dev fixture. The controller was rewritten to portable
+   * builder calls on 2026-12-01, so the host page's document-ready fetch now succeeds and the
+   * fragment really lands in `.chart_data`. Measured here before these targets were written,
+   * with the fixture signed in: one `.chart_data` per page, 1169px wide, 942-1217px tall,
+   * carrying 2 / 2 / 1 captioned tables and 1160 / 2631 / 2587 characters of text.
+   *
+   * They are clipped rather than claimed off a whole-page shot because that is the standard the
+   * sibling fragment rows already meet -- `brand-sales-body` and `category-sales-body` directly
+   * above -- and a page screenshot is evidence for the host, not for the fragment. The 2026-11-10
+   * captures of these same three HOST pages are already claimed by their own page rows, and they
+   * show the page with an EMPTY body, because the fetch behind it was answering 500.
+   */
+  {
+    slug: 'customer-report-body',
+    route: '/reports',
+    container: '.chart_data',
+    waitForRows: false,
+  },
+  {
+    slug: 'sales-report-body',
+    route: '/order-reports',
+    container: '.chart_data',
+    waitForRows: false,
+  },
+  {
+    slug: 'sales-report-bar-body',
+    route: '/order-reports-data',
+    container: '.chart_data',
+    waitForRows: false,
+  },
+  /*
    * THE PRODUCT SALES BODY, which completes inventory row 245 ("Category / Product sales bodies").
    *
    * That row names two routes, `category-order-reports` and `product-order-reports`, and only the

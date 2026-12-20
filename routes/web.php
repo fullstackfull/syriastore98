@@ -4547,13 +4547,124 @@ Route::post('/zid/events/{v?}', function (\Illuminate\Http\Request $r) {
     $raw     = json_encode($r->all(), JSON_UNESCAPED_UNICODE);
     $storeId = $r->input('store_id') ?? $r->input('store.id');
 
-    DB::table('zid_events')->insert([
-        'store_id'   => $storeId,
-        'event'      => $event,
-        'payload'    => $raw,
-        'created_at' => now(),
-        'updated_at' => now(),
-    ]);
+    /*
+     * GAP-925 -- DELIVERY-LEVEL IDEMPOTENCY. THE CLAIM AND THE ROW IT GATES COMMIT TOGETHER.
+     *
+     * This endpoint used to insert one `zid_events` row per HTTP DELIVERY with nothing keyed on the
+     * delivery, so a provider redelivery produced a second inbox row. Harmless at the ORDER level
+     * today -- `ZidProcessEvents::saveOrder()` keys on `zid_orders.zid_order_id`, which carries a
+     * UNIQUE index -- and the hazard is any future event type that is NOT idempotent, which a
+     * redelivery would then apply twice. Built before a second event type exists rather than after.
+     *
+     * WHAT IDENTIFIES A DELIVERY, AND WHAT THIS REPOSITORY DOES NOT KNOW. See
+     * `App\Support\Channels\ChannelWebhookDelivery` for the whole account: NOTHING HERE ESTABLISHES
+     * THAT ZID SENDS A DELIVERY IDENTIFIER. `X-Zid-Event` carries an event TYPE, the payload root
+     * carries the ORDER's id (two status updates for one order share it), and the subscription this
+     * application registers asks for none. So the key is read from one DECLARED header --
+     * `Idempotency-Key`, whose definition IS "a retry carries the same value" -- and is NULL for
+     * every Zid delivery until Zid's own header is established, which is a one-line change to that
+     * constant. No header name was invented to make this look live, and the body is NEVER hashed:
+     * two legitimately identical events hash the same, and deduplicating on that discards a real
+     * provider event, which is worse than recording a duplicate of an idempotent one.
+     *
+     * A NULL key collides with nothing -- both engines permit any number of NULLs in a unique index,
+     * measured on each -- so a keyless delivery is recorded exactly as it is today.
+     *
+     * `insertOrIgnore` AND THE UNIQUE INDEX TOGETHER, never a read-then-insert: two concurrent
+     * redeliveries would both read "absent" and both proceed, which is the race
+     * `ExternalOrderImport`'s header calls "the obvious reinvention". The guarantee is the engine's.
+     *
+     * IN ONE TRANSACTION WITH THE `zid_events` INSERT, and that is the part that makes this safe
+     * rather than merely correct. Claim-then-write without one leaves a window where the claim is
+     * committed and the event is not, and the retry is then answered "already handled" -- turning a
+     * loud repeated failure into a SILENTLY DROPPED EVENT. That insert can fail on its own:
+     * production's `zid_events` carries a `json_valid(payload)` CHECK and `json_encode` answers
+     * `false` for malformed UTF-8.
+     *
+     * AND IT FAILS **OPEN** ON EVERY OTHER PROBLEM. The ledger's migration is development-and-test
+     * only until an owner decides otherwise, so `available()` answers false where it has not run;
+     * refusing there would answer 500 to every Zid delivery and record nothing at all. Both
+     * directions are driven by `ZidWebhookDeliveryIdempotencyTest`.
+     *
+     * NOT CHANGED BY THIS SLICE: the credential gate above, and the uninstall trigger below. A
+     * redelivery does return before the unlink, which is the point -- the gate must stop the WORK
+     * and not only the audit row. The one residual, stated rather than hidden: if the unlink itself
+     * throws after this transaction has committed, the claim stands and no retry will re-attempt it.
+     * That leaves a merchant LINKED, which `NEW-ZID-UNINSTALL-SUBSTRING-01` already argues is the
+     * visible and reversible direction -- "not unlinking is visible and reversible, unlinking
+     * wrongly is neither".
+     */
+    [$deliveryKey, $deliveryKeySource] = \App\Support\Channels\ChannelWebhookDelivery::keyFrom($r);
+
+    // The two FORENSIC columns are normalised HERE and the key is not, which is deliberate: an
+    // over-long key is refused and an over-long event name is truncated. `recordable()` carries the
+    // reason, and the asymmetry is asserted rather than described.
+    $deliveryEvent = \App\Support\Channels\ChannelWebhookDelivery::recordable(
+        $event,
+        \App\Support\Channels\ChannelWebhookDelivery::MAX_EVENT_LENGTH
+    );
+    $deliveryStoreId = \App\Support\Channels\ChannelWebhookDelivery::recordable(
+        $storeId,
+        \App\Support\Channels\ChannelWebhookDelivery::MAX_STORE_ID_LENGTH
+    );
+
+    $isFirstDelivery = DB::transaction(static function () use (
+        $event,
+        $raw,
+        $storeId,
+        $deliveryKey,
+        $deliveryKeySource,
+        $deliveryEvent,
+        $deliveryStoreId
+    ): bool {
+        if (\App\Support\Channels\ChannelWebhookDelivery::available()) {
+            try {
+                $claimed = DB::table(\App\Support\Channels\ChannelWebhookDelivery::TABLE)->insertOrIgnore([
+                    'channel_code'        => \App\Support\Channels\ChannelWebhookDelivery::ZID,
+                    'delivery_key'        => $deliveryKey,
+                    'delivery_key_source' => $deliveryKeySource,
+                    'event'               => $deliveryEvent,
+                    'channel_store_id'    => $deliveryStoreId,
+                    'received_at'         => now(),
+                    'created_at'          => now(),
+                    'updated_at'          => now(),
+                ]) > 0;
+            } catch (\Throwable $theDeliveryCouldNotBeClaimed) {
+                // FAIL OPEN: a ledger that cannot be written must not cost us the event itself.
+                \Illuminate\Support\Facades\Log::warning(
+                    'Zid webhook: the delivery ledger could not be written, so this delivery was '
+                    . 'recorded WITHOUT a duplicate check. See GAP-925.',
+                    [
+                        'event' => $event,
+                        'had_delivery_key' => $deliveryKey !== null,
+                        'error' => $theDeliveryCouldNotBeClaimed->getMessage(),
+                    ]
+                );
+
+                $claimed = true;
+            }
+
+            if (! $claimed) {
+                return false;
+            }
+        }
+
+        DB::table('zid_events')->insert([
+            'store_id'   => $storeId,
+            'event'      => $event,
+            'payload'    => $raw,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        return true;
+    });
+
+    if (! $isFirstDelivery) {
+        // A REDELIVERY. Answered 200 so the provider stops retrying something already handled --
+        // and deliberately BEFORE the uninstall branch below, so the key gates the work too.
+        return response()->json(['ok' => true]);
+    }
 
     /*
      * NEW-ZID-UNINSTALL-SUBSTRING-01 -- THE UNLINK IS DRIVEN BY THE EVENT NAME, NOT BY A

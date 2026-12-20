@@ -11,9 +11,20 @@
   <meta name="csrf-token" content="{{ csrf_token() }}">
    {!! metaKeywordSetting($metakeyword ?? null,$metadesc ?? null,$metaimage ?? null,$slug) !!}
   <title>{{ storefrontPageTitle($__env->yieldContent('page-title')) }}</title>
-  <link
-    href="https://fonts.googleapis.com/css2?family=Poppins:ital,wght@0,100;0,200;0,300;0,400;0,500;0,600;0,700;0,800;0,900;1,100;1,200;1,300;1,400;1,500;1,600;1,700;1,800;1,900&display=swap"
-    rel="stylesheet">
+  {{-- P03 ARABIC TYPEFACE. THE GOOGLE FONTS LINK THAT STOOD HERE FETCHED A FAMILY THIS THEME
+       NEVER NAMES. All four storefront layouts carried the identical Poppins link; a
+       comment-stripped census of `themes/` and `resources/views/front_end/` finds exactly ONE
+       declaration of that family in the whole storefront, and it is greentic's. So on this layout
+       the request downloaded a typeface no rule could use, on every page load, against the owner's
+       2026-11-04 requirement of no runtime Google Fonts
+       (`docs/design-system/TYPOGRAPHY-DECISION.md` §3, whose own table lists this file as the
+       outstanding row). Removing it cannot move a glyph, and that is asserted rather than argued:
+       the Latin glyph counts of this theme are measured before and after in
+       `docs/development/phase-3/evidence/p03-arabic-typeface-2026-12-16/`.
+
+       greentic's copy of this link is DELIBERATELY KEPT -- that theme really does render in
+       Poppins, and dropping its only delivered face to tidy up a request would be changing a
+       theme's identity on the strength of a performance argument nobody made. --}}
   <link rel="stylesheet" href="{{ asset('themes/' . $currentTheme . '/assets/css/all.min.css') }}">
   <link rel="stylesheet" href="{{ asset('themes/' . $currentTheme . '/assets/css/swiper-bundle.min.css') }}" />
 

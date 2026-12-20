@@ -7,8 +7,8 @@
     $khalti_public_key = \App\Models\Utility::GetValueByName('khalti_public_key', $store->id);
     $CURRENCY_NAME = \App\Models\Utility::GetValueByName('CURRENCY_NAME', $store->id);
 @endphp
-<script src="{{ asset('public/js/jquery-3.6.0.min.js') }}"></script>
-<script src="{{ asset('public/js/custom.js') }}"></script>
+<script src="{{ asset('js/jquery-3.6.0.min.js') }}"></script>
+<script src="{{ asset('js/custom.js') }}"></script>
 <script src="https://khalti.s3.ap-south-1.amazonaws.com/KPG/dist/2020.12.17.0.0.0/khalti-checkout.iffe.js"></script>
 <script src="http://ajax.googleapis.com/ajax/libs/jquery/1/jquery.min.js"></script>
 <script>

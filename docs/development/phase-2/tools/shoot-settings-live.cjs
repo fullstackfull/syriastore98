@@ -69,7 +69,7 @@ const fs = require('fs');
 const crypto = require('crypto');
 
 const BASE = 'http://127.0.0.1:8899';
-const REPO = '/home/user/syriastore98';
+const REPO = require('path').resolve(__dirname, '../../../..');
 const OUT = REPO + '/docs/development/phase-2/evidence/p2-05-7';
 const ENV = Object.assign({}, process.env, {
     DB_CONNECTION: 'sqlite', DB_DATABASE: REPO + '/database/p2dev.sqlite', CACHE_STORE: 'file',

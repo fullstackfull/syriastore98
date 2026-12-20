@@ -234,4 +234,105 @@ final class OffOriginAssetHostCensusTest extends TestCase
             $total(self::POLICY_DECISION),
         ));
     }
+
+    /**
+     * The off-origin executable/style assets in the SHARED CHROME carry Subresource Integrity.
+     * =============================================================================================
+     *
+     * §9 of the final engineering report recorded *"unpinned third-party assets with no SRI in
+     * `layouts/app.blade.php` and `partision/footerlink.blade.php`"* as a supply-chain exposure:
+     * a CDN that is compromised, or that silently reships a different build at the same URL, serves
+     * executable JavaScript or styling into an authenticated admin page. SRI pins the exact bytes —
+     * the browser refuses a file whose hash does not match — and `crossorigin` is what makes the
+     * integrity check run on a cross-origin fetch at all.
+     *
+     * THIS IS A BOUNDED GUARD, NOT A CLAIM THAT THE WHOLE CHROME HAS SRI. Vendoring or hashing every
+     * off-origin reference across 683 views is the owner-level `POLICY_DECISION` the census above
+     * measures and does not repair. What this asserts is only that the three assets that WERE pinned
+     * stay pinned: a regression that dropped the `integrity` attribute would reopen the exposure
+     * silently, and the leaflet URL in particular was UNVERSIONED (`unpkg.com/leaflet/dist`), so SRI
+     * there was impossible until it was pinned to a release.
+     *
+     * THE HASH ITSELF IS NOT DUPLICATED HERE. The Blade file holds the authoritative
+     * `sha384-...` value; a second copy in this test would be the duplicated-figure hazard
+     * `CLAUDE.md` records. This asserts the SHAPE — a well-formed `sha384-` base64 integrity plus
+     * `crossorigin` — so a dropped or malformed attribute fails while a legitimate version bump
+     * (new URL, new hash) stays a one-place edit in the view.
+     */
+    #[Test]
+    public function test_the_pinned_shared_chrome_cdn_assets_carry_sri(): void
+    {
+        $root = $this->root();
+
+        /* url substring => the file it must appear SRI-protected in. */
+        $pinned = [
+            'unpkg.com/leaflet@' => '/resources/views/layouts/app.blade.php',
+            'cdnjs.cloudflare.com/ajax/libs/pickadate.js/3.5.3/picker.js'
+                => '/resources/views/partision/footerlink.blade.php',
+            'cdnjs.cloudflare.com/ajax/libs/pickadate.js/3.5.3/picker.date.js'
+                => '/resources/views/partision/footerlink.blade.php',
+        ];
+
+        foreach ($pinned as $needle => $file) {
+            $source = (string) file_get_contents($root . $file);
+
+            /* The single tag (src or href) that loads this asset, up to its closing '>'. */
+            $pattern = '~<(?:script|link)\b[^>]*(?:src|href)\s*=\s*["\'][^"\']*'
+                . preg_quote($needle, '~') . '[^"\']*["\'][^>]*>~i';
+
+            $this->assertMatchesRegularExpression($pattern, $source, sprintf(
+                '%s no longer loads %s — if the asset was removed, drop it from this guard in the '
+                . 'same change.', $file, $needle,
+            ));
+
+            preg_match($pattern, $source, $tag);
+            $tag = $tag[0];
+
+            $this->assertMatchesRegularExpression(
+                '~integrity\s*=\s*["\']sha(?:256|384|512)-[A-Za-z0-9+/]{40,}={0,2}["\']~i',
+                $tag,
+                sprintf(
+                    "the %s tag in %s carries no well-formed Subresource Integrity attribute.\n\n"
+                    . "A third-party CDN serving executable or style content into an authenticated "
+                    . "admin page must be byte-pinned. Compute the hash from the EXACTLY served "
+                    . "bytes:\n"
+                    . "  curl -fsSL <url> | openssl dgst -sha384 -binary | openssl base64 -A\n"
+                    . "and add integrity=\"sha384-<that>\" crossorigin=\"anonymous\". A wrong hash "
+                    . "makes the browser refuse the file, so it must match the real bytes.",
+                    $needle, $file,
+                ),
+            );
+
+            $this->assertMatchesRegularExpression(
+                '~crossorigin\s*=~i',
+                $tag,
+                sprintf(
+                    'the %s tag in %s has integrity but no crossorigin; the integrity check does '
+                    . 'not run on a cross-origin fetch without it.', $needle, $file,
+                ),
+            );
+        }
+    }
+
+    /**
+     * The leaflet reference stays VERSION-PINNED. An SRI hash is only meaningful against an
+     * immutable URL; `unpkg.com/leaflet/dist/leaflet.css` (no `@version`) resolves to whatever is
+     * latest, so its bytes — and therefore the correct hash — can change without any edit here. The
+     * fix pinned it to `@1.9.4`; a reversion to the bare path would re-break SRI silently.
+     */
+    #[Test]
+    public function test_the_leaflet_reference_is_version_pinned(): void
+    {
+        $source = (string) file_get_contents(
+            $this->root() . '/resources/views/layouts/app.blade.php',
+        );
+
+        $this->assertDoesNotMatchRegularExpression(
+            '~unpkg\.com/leaflet/~i',
+            $source,
+            'layouts/app.blade.php references unpkg.com/leaflet without an @version. An SRI hash '
+            . 'cannot protect an unversioned URL, whose bytes can change under it. Pin the release '
+            . '(e.g. leaflet@1.9.4) and hash that.',
+        );
+    }
 }

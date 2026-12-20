@@ -399,10 +399,10 @@ $activeTab = session()->get('setting_tab') ?? 'email_setting';
         data: { tab_type: tab_type, _token: "{{ csrf_token() }}" },
         beforeSend: function() {
             $panel.attr('aria-busy', 'true').html(
-                '<div class="ss-card">'
+                '<div class="ss-card"><div class="ss-card__body">'
                 + '<div class="ss-skeleton ss-skeleton--line"></div>'
                 + '<div class="ss-skeleton ss-skeleton--line"></div>'
-                + '<div class="ss-skeleton ss-skeleton--line"></div></div>');
+                + '<div class="ss-skeleton ss-skeleton--line"></div></div></div>');
         },
         success: function(result) {
             if (!result || result.is_success === false

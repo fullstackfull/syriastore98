@@ -2535,8 +2535,23 @@ if (!function_exists('default_currency_format_with_sym')) {
 
     function default_currency_format_with_sym($price, $store_id = null)
     {
+        /* GAP-529. `getSuperAdminAllSetting()` DECLARES NO PARAMETERS, and PHP discards extra
+           arguments to a user-defined function without a warning -- so this limb named a store and
+           then formatted with the PLATFORM OPERATOR's symbol, separators and decimals. Measured:
+           zero of the three live call sites pass a store id (both platform plan-price views and
+           LandingPage's, all `($plan->price)` only), so the defect was LATENT, not live -- the
+           first caller to use the parameter would have been silently answered by the operator's
+           bag. `getAdminAllSetting($user_id, $store_id)` is the reader that really takes them, and
+           `currency_format_with_sym()` -- this function's sibling, four lines of logic apart --
+           already resolves its store branch exactly this way. The `else` limb is LEFT ALONE on
+           purpose: with no store named this is the platform's *default* format, which is what the
+           three callers want for a platform plan price, and changing it would move the figure on a
+           live surface for no defect. `DefaultCurrencyFormatStoreBranchTest` pins both limbs
+           behaviourally; `HelperCallArityTest` pins the CLASS -- no call anywhere in `app/` may
+           pass more arguments than its helper declares, which is the defect rather than this one
+           instance of it. */
         if (!empty($store_id)) {
-            $company_settings = getSuperAdminAllSetting(null, $store_id);
+            $company_settings = getAdminAllSetting(null, $store_id);
         } else {
             $company_settings = getSuperAdminAllSetting();
         }

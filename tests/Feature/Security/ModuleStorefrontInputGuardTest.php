@@ -48,7 +48,14 @@ class ModuleStorefrontInputGuardTest extends SecurityTestCase
          * would let a future one be claimed by the guard and driven by nothing. Its own cases are in
          * `ReviewReminderOrderReviewTenantBindingTest`.
          */
-        $failed = $this->enableWorkdoModules(['SpamPrevent', 'ProductReview', 'SkipCart', 'BoostSales', 'FrequentlyProduct', 'ReviewReminder']);
+        /*
+         * ProductAffiliate owns `request.amount.cancel`, added to this guard for `GAP-1143` on
+         * 2026-12-16. Loaded for the same reason as the four above: the premise loop below asserts
+         * the guard's WHOLE rule set is reachable in this file, and an exemption would let a future
+         * route be claimed by the guard and driven by nothing. Its own cases are in
+         * `AffiliatePayoutCancellationOwnershipTest`.
+         */
+        $failed = $this->enableWorkdoModules(['SpamPrevent', 'ProductReview', 'SkipCart', 'BoostSales', 'FrequentlyProduct', 'ReviewReminder', 'ProductAffiliate']);
 
         foreach (\App\Http\Middleware\ModuleStorefrontInputGuard::ROUTE_NAMES as $name) {
             $this->assertTrue(Route::has($name), "Premise: the route {$name} is not loaded, so this test reaches nothing. Failed migrations: " . implode('; ', $failed));

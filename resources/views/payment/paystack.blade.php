@@ -7,7 +7,7 @@
     $paystack_public_key = \App\Models\Utility::GetValueByName('paystack_public_key');
     $CURRENCY_NAME = \App\Models\Utility::GetValueByName('CURRENCY_NAME');
 @endphp
-<script src="{{ asset('public/js/jquery-3.6.0.min.js') }}"></script>
+<script src="{{ asset('js/jquery-3.6.0.min.js') }}"></script>
 <script src="https://js.paystack.co/v1/inline.js"></script>
 <script src="https://checkout.paystack.com/service-worker.js"></script>
 {{-- PAYSTACK JAVASCRIPT FUNCTION --}}

@@ -477,6 +477,102 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . 'nothing.',
         ],
         /*
+         * `MKT-004` / `MKT-005` / `MKT-camp` -- FIVE marketing doors that merged to the integration
+         * branch in an earlier session and never reached this gate, because `tests/Feature/Security`
+         * is in no lane's per-slice set (the blind spot CLAUDE.md §3 records). They were declared
+         * here on 2026-12-19 when a sibling ANA door turned the gate red on them; extending the
+         * declared set is the fix, never relaxing it. Each path's three legs live in its own door
+         * test under `tests/Feature/Marketing/`, which drives the three principals.
+         */
+        'customer-segments/{id}' => [
+            'file' => 'tests/Feature/Marketing/Mkt005SegmentTierApiDoorTest.php',
+            'class' => \Tests\Feature\Marketing\Mkt005SegmentTierApiDoorTest::class,
+            'verdict' => 'test_staff_without_the_permission_cannot_create_or_delete_and_is_refused_by_reason',
+            'owner' => 'test_the_owner_deletes_their_segment_and_its_memberships',
+            'tenancy' => 'test_another_tenants_segment_cannot_be_deleted_and_is_not_found',
+            'reason' => '2026-12-19. `MKT-004`\'s segment DELETE (`destroy`) door, `DELETE '
+                . 'customer-segments/{id}` (the POST `store` upsert shares the `customer-segments` '
+                . 'path already declared above, and the gate is method-agnostic). The verdict leg is '
+                . 'an unpermissioned staff member of the owning store refused BY REASON on both the '
+                . 'create and delete handlers, so `Manage Customer` is a question that can be asked of '
+                . 'them; the owner leg deletes their own segment AND its memberships, a positive '
+                . 'control that goes all the way through; the tenancy leg asks to delete ANOTHER '
+                . 'tenant\'s segment by id and is `not_found` rather than served, the segment resolved '
+                . 'through `CustomerSegment::forStore()` and never `find()` (the model is in neither '
+                . '`scoped_models` nor under any global scope). Beyond the three, a customer token and '
+                . 'a driver token each pass `custom.auth` and cannot create or delete, and the handler '
+                . 'never answers 401 (the shipped app force-clears its session on one).',
+        ],
+        'customer-segments/{id}/members' => [
+            'file' => 'tests/Feature/Marketing/Mkt005SegmentTierApiDoorTest.php',
+            'class' => \Tests\Feature\Marketing\Mkt005SegmentTierApiDoorTest::class,
+            'verdict' => 'test_a_customer_token_and_a_driver_token_cannot_manage_members',
+            'owner' => 'test_the_owner_adds_lists_and_removes_a_member',
+            'tenancy' => 'test_another_tenants_segment_members_are_not_found_for_list_add_or_remove',
+            'reason' => '2026-12-19. `MKT-004`\'s static-segment MEMBER management, `GET` (list) and '
+                . '`POST` (add) on `customer-segments/{id}/members`. THE VERDICT LEG IS A '
+                . 'TOKEN-BOUNDARY REFUSAL rather than a permission one, deliberately and like '
+                . '`cod-collection-confirm` above: the member doors share one gate with the '
+                . 'create/delete handlers (whose staff-permission verdict is named on the '
+                . '`customer-segments/{id}` entry), and the leg that drives the MEMBER path is the '
+                . 'customer/driver refusal -- each passes `custom.auth` while `auth(\'web\')` stays '
+                . 'null and is still refused. The owner leg adds, lists and removes a member, a '
+                . 'positive control across all three member verbs; the tenancy leg asks for ANOTHER '
+                . 'tenant\'s segment\'s members for list, add AND remove and is `not_found` for each. '
+                . 'A dynamic segment refuses hand-added members, and a customer of another store '
+                . 'cannot be added -- the cross-store control on the member rows themselves.',
+        ],
+        'customer-segments/{id}/members/{customer}' => [
+            'file' => 'tests/Feature/Marketing/Mkt005SegmentTierApiDoorTest.php',
+            'class' => \Tests\Feature\Marketing\Mkt005SegmentTierApiDoorTest::class,
+            'verdict' => 'test_a_customer_token_and_a_driver_token_cannot_manage_members',
+            'owner' => 'test_the_owner_adds_lists_and_removes_a_member',
+            'tenancy' => 'test_another_tenants_segment_members_are_not_found_for_list_add_or_remove',
+            'reason' => '2026-12-19. `MKT-004`\'s member REMOVE, `DELETE '
+                . 'customer-segments/{id}/members/{customer}`, sharing the file and the gate with the '
+                . 'list/add door above. All three named legs drive THIS path and not only the sibling: '
+                . 'the owner leg removes a member (so it hits `/members/{customer}`), the tenancy leg '
+                . 'asserts another tenant\'s segment is `not_found` for remove as well as list and add, '
+                . 'and the customer/driver verdict leg exercises the whole member surface. The '
+                . 'customer id travels in the PATH here because it is a numeric key, not merchant-typed '
+                . 'text; resolution is through the store\'s own segment, so another tenant\'s id '
+                . 'removes nothing.',
+        ],
+        'marketing-campaigns' => [
+            'file' => 'tests/Feature/Marketing/MarketingCampaignApiDoorTest.php',
+            'class' => \Tests\Feature\Marketing\MarketingCampaignApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_campaigns_is_refused',
+            'owner' => 'test_the_entitled_merchant_reads_their_campaigns_without_the_body',
+            'tenancy' => 'test_a_foreign_merchant_reads_only_their_own_campaigns',
+            'reason' => '2026-12-19. `MKT-camp`\'s campaigns LIST read door, `GET marketing-campaigns`, '
+                . 'reusing `Campaigns::page()` and `CampaignStatus` so the phone and the web campaign '
+                . 'list cannot disagree. READ ONLY, no body, no money -- status travels as a machine '
+                . 'key plus a label. The verdict leg is an unpermissioned staff member of the owning '
+                . 'store refused, so `Manage Marketing` is a question that can be asked of them; the '
+                . 'owner leg reads the campaigns and finds no money/body key; the tenancy leg is a '
+                . 'foreign merchant who reads only their own campaigns, the store resolved from the '
+                . 'PRINCIPAL. Beyond the three: a staff member WITH the permission is admitted, a '
+                . 'foreign `store_id` in the query resolves nothing, an operator who selected no store '
+                . 'is refused `no_store`, a shopper\'s and a driver\'s token are refused, and the read '
+                . 'writes nothing.',
+        ],
+        'referral-programme' => [
+            'file' => 'tests/Feature/Marketing/ReferralProgrammeApiDoorTest.php',
+            'class' => \Tests\Feature\Marketing\ReferralProgrammeApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_referrals_is_refused',
+            'owner' => 'test_the_entitled_merchant_reads_the_programme',
+            'tenancy' => 'test_a_foreign_merchant_reads_only_their_own_programme',
+            'reason' => '2026-12-19. `MKT-005`\'s referral-programme summary read door, `GET '
+                . 'referral-programme`, summary-only with money as server-composed strings. The '
+                . 'verdict leg is an unpermissioned staff member of the owning store refused, so '
+                . '`Manage Marketing` is a question that can be asked of them; the owner leg reads the '
+                . 'programme; the tenancy leg is a foreign merchant who reads only their own programme, '
+                . 'the store resolved from the PRINCIPAL. Beyond the three: a staff member WITH the '
+                . 'permission is admitted, a foreign `store_id` in the query resolves nothing, an '
+                . 'operator who selected no store is refused `no_store`, a shopper\'s and a driver\'s '
+                . 'token are refused, and the read writes nothing and carries no ledger row.',
+        ],
+        /*
          * `INV-001` / `INV-002` -- the two warehouse READ doors. ONE door test carries both, because
          * both evaluate ONE resolver (`WarehouseApiController::resolve()`) and every authorization
          * case below drives BOTH paths in a loop -- so splitting the verdict across two files would
@@ -520,7 +616,15 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . 'coercions and nine sentences, every one of which this suite measures exactly as it measures the'
                 . 'web twin\'s; and the harnesses the sentence called a reason to withhold the doors ALREADY'
                 . 'EXISTED in this repository and were re-run before the doors were declared (18 checks / 0'
-                . 'failures and 16 / 0 on MariaDB 10.11.14). The two write doors are declared below.',
+                . 'failures and 16 / 0 on MariaDB 10.11.14). The two STOCK write doors are declared below. AND ON'
+                . ' 2026-12-18 A THIRD VERB LANDED ON THIS PATH: `POST warehouses` CREATES a warehouse-PLACE, the'
+                . ' phone\'s twin of the web `warehouses` resource, driven with three principals by'
+                . ' `WarehousePlaceWriteDoorTest` (`test_the_first_warehouse_is_created_as_the_default...`, the'
+                . ' staff-refusal verdict, and the foreign-store tenancy case). The gate is keyed on the PATH and'
+                . ' is method-agnostic, so the read door\'s verdict named here still covers it; the create\'s own'
+                . ' three-principal coverage, and the RENAME/REMOVE on `warehouses/{warehouse}`, are recorded in'
+                . ' that file and in the `warehouses/{warehouse}` entry below (the `stock-holds` GET+POST pair is'
+                . ' the precedent for one path, one entry).',
         ],
         'warehouses/stock' => [
             'file' => 'tests/Feature/Commerce/WarehouseApiDoorTest.php',
@@ -616,6 +720,38 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . 'earlier register entry said it had to be built: an entry naming an artefact as missing must'
                 . 'name the path it looked at.',
         ],
+        'warehouses/{warehouse}' => [
+            'file' => 'tests/Feature/Commerce/WarehousePlaceWriteDoorTest.php',
+            'class' => \Tests\Feature\Commerce\WarehousePlaceWriteDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_the_product_permission_is_refused_by_reason',
+            'owner' => 'test_the_owning_merchant_renames_a_warehouse',
+            'tenancy' => 'test_update_of_a_foreign_or_missing_warehouse_is_not_found',
+            'reason' => '2026-12-18. `INV-001` PLACE CRUD -- the RENAME (`POST warehouses/{warehouse}`) and REMOVE'
+                . ' (`DELETE warehouses/{warehouse}`) doors, which share this one path and this one entry because'
+                . ' the gate is keyed on the path and both verbs run the same resolver. (The CREATE, `POST'
+                . ' warehouses`, shares the `warehouses` path above, whose entry already carries a verdict; the'
+                . ' three place writes are the phone\'s twin of the web `warehouses` resource.) These manage the'
+                . ' PLACES, not the stock: nothing here touches `products.product_stock`, which is why they are a'
+                . ' scope decision the owner did not need to re-approve, unlike the stocktake/adjustment pair. The'
+                . ' gate is the READ door\'s own resolver, unchanged: `Api\WarehouseApiController::resolve()` asks'
+                . ' the named `web` guard, then `instanceof User` (so a shopper\'s or driver\'s token that passed'
+                . ' `custom.auth` is refused), then `AdminApiStore::forPrincipal()` (which INTERSECTS the asked'
+                . ' store with the principal\'s own, so an outsider naming a foreign store is refused for want of'
+                . ' one of theirs, not served the foreign store), then the web twin\'s own'
+                . ' `WarehouseController::permits()`, then `WarehouseInventory::available()`. STORE BEFORE'
+                . ' PERMISSION is required and not tidy, because `MerchantPermissions::allows()` filters roles ON'
+                . ' `store_id`. The verdict leg is an unpermissioned member of the owning store refused BY REASON'
+                . ' on all three doors; the owner leg renames a warehouse and reads the new name back from the'
+                . ' `warehouses` table rather than the envelope; the tenancy leg names another tenant\'s warehouse'
+                . ' id and is answered "not found" (the same sentence as a missing id, so the door is not an'
+                . ' existence oracle), proving the row survived -- which matters because `Warehouse` is in no'
+                . ' `scoped_models` list, so the service\'s explicit `store_id` predicate plus `ownsWarehouse()`'
+                . ' is the whole tenancy control. Beyond the three: the field rules each earn their own sentence'
+                . ' (blank name, over-long field, bad priority), the default warehouse cannot be removed while'
+                . ' another exists (named before the service call, because `deleteWarehouse()` answers false for'
+                . ' both "not yours" and "the locked default" -- opposite facts), the sole remaining default CAN'
+                . ' be removed, and an unchecked active flag on update takes the warehouse out of service.',
+        ],
         'stocktake' => [
             'file' => 'tests/Feature/Commerce/Inv003StocktakeApiDoorTest.php',
             'class' => \Tests\Feature\Commerce\Inv003StocktakeApiDoorTest::class,
@@ -696,6 +832,60 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . 'that AGREED still writes a row, stating one position twice, because the table has no'
                 . 'direction and no quantity column (`D-15`) and the row answers *"when was this last counted"*.',
         ],
+        'backorder-policy/default' => [
+            'file' => 'tests/Feature/Commerce/BackorderPolicyApiWriteDoorTest.php',
+            'class' => \Tests\Feature\Commerce\BackorderPolicyApiWriteDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_edit_products_is_refused_and_writes_nothing',
+            'owner' => 'test_the_owning_merchant_sets_the_store_default',
+            'tenancy' => 'test_a_body_store_id_cannot_redirect_the_write',
+            'reason' => '2026-12-18. `INV-006`\'s WRITE half -- the store default door, the phone\'s twin of the'
+                . ' web `BackorderPolicyController::storeDefault`, gated by `Edit Products` where the READ beside'
+                . ' it (`backorder-policy`, in a census) asks only `Manage Products`: an employee who may LOOK at'
+                . ' the policy may not RAISE the store\'s floor, which no single route can express. The gate is'
+                . ' the shared `BackorderPolicyApiController::resolve()`, limb-for-limb the read door\'s own:'
+                . ' `instanceof User` first (so a shopper\'s or driver\'s token that passed `custom.auth` is'
+                . ' refused), then operator-first `isAbleTo($permission)` (because `permissions_as_gates => false`'
+                . ' makes `isAbleTo()` ALONE refuse the operator), then `AdminApiStore::forPrincipal()`, which'
+                . ' INTERSECTS the asked store with the principal\'s own -- so the store is from the PRINCIPAL and'
+                . ' never the request. It reuses `BackorderPromises::rememberDefault()` and invents no rule: the'
+                . ' default applies to products CREATED FROM HERE ON and touches no existing'
+                . ' `products.stock_order_status`, so it is not the live stock-rule change CLAUDE.md s2 reserves'
+                . ' to the owner. The verdict leg is an employee of the owning store holding no role, refused by'
+                . ' reason with BOTH the settings-row count and `defaultChoiceFor()` asserted afterwards so a'
+                . ' refusal that still wrote would be caught; the owner leg sets the default and reads it back'
+                . ' through the one authority; the tenancy leg names a FOREIGN `store_id` in the BODY and proves'
+                . ' the merchant\'s own store took the default while the named store stayed on its strict floor,'
+                . ' which is the whole control since `Setting` is in no `scoped_models` list. Beyond the three: an'
+                . ' invalid or absent choice is refused as `invalid_choice` and writes nothing, an operator naming'
+                . ' no store is `no_store`, an operator naming one is served, and a missing bearer token is the'
+                . ' one 401 `custom.auth` answers before the handler runs.',
+        ],
+        'backorder-policy/products/{product}/promise' => [
+            'file' => 'tests/Feature/Commerce/BackorderPolicyApiWriteDoorTest.php',
+            'class' => \Tests\Feature\Commerce\BackorderPolicyApiWriteDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_edit_products_is_refused_and_writes_nothing',
+            'owner' => 'test_a_date_is_promised_on_an_owned_product',
+            'tenancy' => 'test_a_foreign_product_is_refused_as_foreign',
+            'reason' => '2026-12-18. `INV-006`\'s second WRITE door -- the per-product promised-date, twin of the'
+                . ' web `BackorderPolicyController::promise`, sharing the `resolve()` gate and therefore the three'
+                . ' limbs with the default door above, and gated by the same `Edit Products`. THE PRODUCT ID IS'
+                . ' THE ROUTE PARAMETER, NEVER A BODY KEY: `Request::__get` reads `all()` ahead of route'
+                . ' parameters, so a posted `product` would authorise one row while the handler mutated another --'
+                . ' `promise()` takes it as a method argument and `BackorderPromises::rememberPromise()` re-checks'
+                . ' the product\'s own store (a foreign id refused AS foreign, an unknown one AS unknown) BEFORE'
+                . ' storing, which is possible only because `Product` is outside `scoped_models` so the lookup'
+                . ' reaches every tenant by design. A promised date is INFORMATION about an already-permitted'
+                . ' sale, never a permission: the two readers that decide whether a sale happens'
+                . ' (`ProductStockService::mustNotOversell()` and `PaymentController::assertStockAvailable()`) read'
+                . ' neither the list nor this document. The verdict leg is the owning store\'s unpermissioned'
+                . ' employee refused by reason; the owner leg promises a future date on an owned permissive'
+                . ' product and reads it back off `promisedDateFor()` AND the refreshed envelope; the tenancy leg'
+                . ' promises a date on ANOTHER store\'s product and proves the writer refused it `product_not_in'
+                . '_store` while that store\'s promise stayed null. Beyond the three: an empty date CLEARS a'
+                . ' promise (the screen\'s one control is a date input), an unknown id is `unknown_product`, a'
+                . ' past date `date_in_past`, one past the `HORIZON_DAYS` ceiling `date_too_far`, a malformed'
+                . ' calendar day `invalid_date`, and a body `product` key cannot redirect the route\'s own target.',
+        ],
         'orders/pick-list' => [
             'file' => 'tests/Feature/Commerce/Ord008PickListApiDoorTest.php',
             'class' => \Tests\Feature\Commerce\Ord008PickListApiDoorTest::class,
@@ -716,6 +906,1050 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . 'cannot name the wave (`query()`, not `input()`), an operator naming no store is '
                 . 'refused rather than served store 1 with a decoy tenant burning id 1, and no money '
                 . 'travels on the wave -- pinned as an ABSENCE by the contract suite.',
+        ],
+        'merchant-release-notes' => [
+            'file' => 'tests/Feature/Support/Gap1045MerchantSurfaceApiTest.php',
+            'class' => \Tests\Feature\Support\Gap1045MerchantSurfaceApiTest::class,
+            'verdict' => 'test_an_unpermissioned_staff_member_of_the_store_is_admitted_to_both_new_doors',
+            'owner' => 'test_the_owning_merchant_is_served_the_published_release_note',
+            'tenancy' => 'test_two_merchants_of_two_stores_receive_identical_release_notes',
+            'reason' => '2026-12-16. `GAP-1045` / `J46` -- the merchant-readable release notes, which '
+                . 'shipped on the web and had no `api/admin` door, so an operator could publish what '
+                . 'the product now does and every app-only merchant would read nothing. Added long '
+                . 'after the four censuses were written, which is why it lands here. THE VERDICT IS '
+                . 'UNGATED AND THAT IS THE DECISION, not an oversight: the handler gates on '
+                . '`instanceof User` alone because `MerchantReleaseNotesController` does, so a '
+                . 'merchant\'s STAFF read what changed in the product too -- a Laratrust permission '
+                . 'would be a DIFFERENT gate rather than a safer one, since a merchant mints their '
+                . 'own roles through the product and `isAbleTo()` alone refuses the platform '
+                . 'operator. The tenancy leg is an EQUALITY rather than a refusal: '
+                . '`platform_release_notes` has no `store_id` and no audience at all (that is '
+                . '`ReleaseNotes`\' reading of `J47`, and `J345` is the owner question about '
+                . 'changing it), so there is no per-tenant channel for a refusal to protect and a '
+                . 'DIFFERENCE between two principals would be the finding. Its non-empty premise is '
+                . 'load-bearing for the reason `help-topics` records: two refusals are identical '
+                . 'too. Beyond the three: a draft and a withdrawn note never travel (asserted '
+                . 'against a published control, so an empty answer cannot satisfy it), a shopper\'s '
+                . 'and a driver\'s token are both refused -- both pass `custom.auth` while '
+                . '`auth(\'web\')` stays null -- and every refusal is a 200 with `status: 0`, '
+                . 'pinned by the contract suite because the shipped app force-logs-out on any 401.',
+        ],
+        'my-features' => [
+            'file' => 'tests/Feature/Support/Gap1045MerchantSurfaceApiTest.php',
+            'class' => \Tests\Feature\Support\Gap1045MerchantSurfaceApiTest::class,
+            'verdict' => 'test_an_unpermissioned_staff_member_of_the_store_is_admitted_to_both_new_doors',
+            'owner' => 'test_the_owning_merchant_is_served_their_own_availability',
+            'tenancy' => 'test_each_tenant_reads_its_own_availability_and_cannot_ask_for_anothers',
+            'reason' => '2026-12-16. `GAP-1045` / `J47` -- the merchant\'s accurate feature '
+                . 'explanation, the second surface of the same gap and the same slice as '
+                . '`merchant-release-notes` above. THE VERDICT IS UNGATED for the identical reason '
+                . 'and is shared with that entry: one case drives both doors with one unpermissioned '
+                . 'staff principal, because they have one gate. **THE TENANCY LEG IS THE OPPOSITE '
+                . 'SHAPE TO ITS SIBLING\'S AND THAT IS THE WHOLE DIFFERENCE BETWEEN THE TWO DOORS**: '
+                . 'availability IS per store, so what honesty demands here is a DIFFERENCE -- the '
+                . 'targeted store is told it has the feature and an untargeted one is told it does '
+                . 'not, with the feature DISCLOSED to both so the two answers are comparable -- and '
+                . 'then that the difference is driven by the PRINCIPAL. The same request carrying '
+                . 'the other tenant\'s id in `?store_id=` and in `?store=` answers identically; the '
+                . 'store comes from `MerchantFeatureAvailabilityController::availabilityStoreIdFor()'
+                . '`, the web twin\'s own predicate promoted to `public static` in this change so '
+                . 'its three limbs are not restated beside it. Beyond the three: an operator with no '
+                . '`current_store` reads the EMPTY list rather than store 1\'s (`getCurrentStore()` '
+                . 'answers the literal 1 for such a principal, and the case asserts a store 1 exists '
+                . 'so it cannot pass for the wrong reason), an undisclosed flag is invisible, and '
+                . 'the payload carries no `key`, `label`, bucket or percentage -- asserted over the '
+                . 'ENCODED body by the contract suite, because a nested key hides from '
+                . '`array_keys()`.',
+        ],
+        'order-exchanges' => [
+            'file' => 'tests/Feature/Commerce/OrderExchangeApiDoorTest.php',
+            'class' => \Tests\Feature\Commerce\OrderExchangeApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_order_is_refused',
+            'owner' => 'test_the_read_door_lists_this_orders_exchanges',
+            'tenancy' => 'test_another_stores_merchant_cannot_read_this_orders_exchanges',
+            'reason' => '2026-12-17. `RET-003`/`RET-004`\'s READ -- the exchanges recorded against one '
+                . 'delivered order, added long after the four censuses were written, which is why it '
+                . 'lands here. The ORDER is the anchor and the POLICY is the gate: `Order` is in '
+                . 'neither `scoped_models` nor under any global scope, so `Order::find()` reaches '
+                . 'every tenant and the scope is not the control -- `OrderPolicy::updateStatus` is, '
+                . 'operator-first, the same ability the web handler and `OrderExchange::record()` '
+                . 'use, re-checked here because `OrderExchange::forOrder()` is a raw read with no gate '
+                . 'of its own. The verdict leg is an unpermissioned staff member OF THE OWNING STORE, '
+                . 'so `Manage Order` is a question that can be asked of them and the answer is no; the '
+                . 'owner leg records one exchange and then lists it, so the read is proved to return '
+                . 'this order\'s own rows (`forOrder()` keys on `store_id` AND `original_order_id`, '
+                . 'the store taken from the authorised order and never the request); the tenancy leg '
+                . 'is another tenant\'s merchant holding a valid `web` token and `Manage Order`, '
+                . 'refused by the OWNERSHIP limb and not the permission one. Every refusal is '
+                . '`status: 0` at HTTP 200 and asserted to be anything but 401, because the shipped '
+                . 'app force-clears its session on one; a shopper\'s and a driver\'s token each pass '
+                . '`custom.auth` and are refused by `instanceof User` on the named `web` guard.',
+        ],
+        'order-exchange' => [
+            'file' => 'tests/Feature/Commerce/OrderExchangeApiDoorTest.php',
+            'class' => \Tests\Feature\Commerce\OrderExchangeApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_order_is_refused',
+            'owner' => 'test_the_owning_merchant_records_an_exchange_and_is_told_the_figures',
+            'tenancy' => 'test_another_stores_merchant_is_refused_and_not_a_401',
+            'reason' => '2026-12-17. `RET-003`/`RET-004`\'s WRITE -- record one exchange against a '
+                . 'delivered order, the admin-API mirror of the web `order.exchange` handler. It is a '
+                . 'faithful TRANSPORT mirror and invents nothing: it forwards the merchant\'s values '
+                . 'to `OrderExchange::record()`, which gates FIRST (so a non-owner learns nothing '
+                . 'about the order), then validates every identifier against the order and its own '
+                . 'store. O3\'s reserved variant-picker LIMB is parked -- the Flutter journey adds no '
+                . 'replacement-variant picker, exactly as the web panel surfaces none -- so no '
+                . 'money-path behaviour choice is made here. The verdict leg is the shared '
+                . 'unpermissioned staff member; the owner leg records an exchange and is handed the '
+                . 'figures (`difference` is SIGNED, money two-place on both engines), proving the '
+                . 'door is not merely unrefused; the tenancy leg is another store\'s merchant refused '
+                . 'by ownership with nothing written. Beyond the three, each with the '
+                . '`order_exchanges` count asserted after it: a shopper\'s token and a driver\'s '
+                . 'token each pass `custom.auth` and record nothing, a missing order is '
+                . '`order_not_found` where a foreign one is `not_authorised` (web parity, 404 vs '
+                . '403), and a line that is on the order but not returned earns the engine\'s own '
+                . '`line_not_returned` rather than a generic error, proving the state travels '
+                . 'through. Never a 401 on any path.',
+        ],
+        'order-returns' => [
+            'file' => 'tests/Feature/Commerce/OrderReturnQueueApiDoorTest.php',
+            'class' => \Tests\Feature\Commerce\OrderReturnQueueApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_order_is_refused',
+            'owner' => 'test_the_owning_merchant_reads_the_return_worklist',
+            'tenancy' => 'test_another_stores_merchant_sees_only_their_own_worklist',
+            'reason' => '2026-12-17. `RET-002`\'s READ -- the return-inspection worklist for one '
+                . 'store, the admin-API door onto `ReturnInspectionQueue::forStore()`, the builder '
+                . 'the web return queue has rendered since `RET-002`. Added long after the four '
+                . 'censuses were written, which is why it lands here. Unlike the exchange doors it is '
+                . 'STORE-anchored, not order-anchored: the store is resolved from the PRINCIPAL by '
+                . '`AdminApiStore::forPrincipal()` and never from request input, and the builder '
+                . 'store-scopes its own Eloquent read -- the whole tenancy control, because `Order` '
+                . 'is in no `scoped_models` list. The gate is operator-first then `Manage Order`, the '
+                . 'same permission the web twin\'s worklist requires. The verdict leg is an '
+                . 'unpermissioned staff member of the owning store, so `Manage Order` is a question '
+                . 'that can be asked of them and the answer is no; the owner leg reads the worklist '
+                . 'and finds the store\'s own returned order with its lines, so the read is proved to '
+                . 'return rows and not merely to be unrefused; the tenancy leg is another tenant\'s '
+                . 'merchant holding a valid `web` token and `Manage Order`, who reads THEIR OWN empty '
+                . 'worklist and never this store\'s returns, because the store comes from the '
+                . 'principal. Beyond the three: an operator who has selected no store is refused '
+                . '`no_store` (a different fact from `not_authorised`, and never store 1 by a '
+                . 'literal), a shopper\'s and a driver\'s token each pass `custom.auth` and are '
+                . 'refused by `instanceof User` on the named `web` guard, the state filter narrows to '
+                . 'one `return_status`, pagination bounds the page, and NO per-line money key travels '
+                . '-- asserted both at the door and over the encoded body by the contract suite, '
+                . 'because `RefundIntegrityService` owns money and a second answer is `ARCH-002`. '
+                . 'READ ONLY; every refusal is `status: 0` at HTTP 200 and anything but 401.',
+        ],
+        'order-return-inspection' => [
+            'file' => 'tests/Feature/Commerce/OrderReturnQueueApiDoorTest.php',
+            'class' => \Tests\Feature\Commerce\OrderReturnQueueApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_order_cannot_record_a_verdict',
+            'owner' => 'test_the_owning_merchant_records_a_verdict',
+            'tenancy' => 'test_a_foreign_merchant_cannot_record_a_verdict',
+            'reason' => '2026-12-17. `RET-002`\'s WRITE -- recording one returned line\'s inspection '
+                . 'verdict from the phone, the admin-API twin of '
+                . '`OrderController::order_return_inspection()`. Order-anchored, not store-anchored: '
+                . 'the order is resolved by `Order::whereKey()` (in no `scoped_models` list, so it '
+                . 'reaches every tenant) and `OrderPolicy::updateStatus` is the control, checked with '
+                . '`Gate::allows()` rather than `authorize()` so a non-owner gets the refusal envelope '
+                . 'and not a thrown 403. The verdict leg is an unpermissioned staff member of the '
+                . 'owning store, refused by the permission limb with nothing written; the owner leg '
+                . 'records `resellable` and the inspection row is counted present; the tenancy leg is '
+                . 'another tenant\'s merchant holding `Manage Order`, refused by the OWNERSHIP limb of '
+                . '`updateStatus` (not the permission one) with nothing written -- the row count '
+                . 'stays zero. Beyond the three: a shopper\'s and a driver\'s token each pass '
+                . '`custom.auth` and are refused by `instanceof User` with nothing written, an invalid '
+                . 'verdict earns `invalid_verdict` and records nothing, a product not in the order\'s '
+                . '`product_json` earns `line_not_on_order` (distinct from the invalid-verdict '
+                . 'refusal, proving the state travels through), and a missing order is '
+                . '`order_not_found` where a foreign one is `not_authorised` -- web parity, 404 vs '
+                . '403. The only write is `ReturnInspection::record()`; it invents no stock or refund '
+                . 'semantics. Never a 401 on any path.',
+        ],
+        /*
+         * TAX-RATES(b) -- the three tax-METHOD (rate) WRITE doors, declared 2026-12-18, the WRITE
+         * twin of the web `TaxMethodController` and the write half of the TAX-RATES(a) read door.
+         * One door test carries all three; the three entries differ only in the positive-control
+         * method each names, because the gate, the tenancy control and the refusal shape are one.
+         */
+        'addtaxmethod' => [
+            'file' => 'tests/Feature/Security/AdminApiTaxMethodWritePermissionTest.php',
+            'class' => \Tests\Feature\Security\AdminApiTaxMethodWritePermissionTest::class,
+            'verdict' => 'test_a_staff_member_without_a_tax_method_permission_cannot_mint_a_rate',
+            'owner' => 'test_the_store_owner_mints_a_rate',
+            'tenancy' => 'test_a_foreign_tax_id_cannot_be_targeted_on_create',
+            'reason' => '2026-12-18. `TAX-RATES(b)` CREATE -- mint a tax rate from the phone, the WRITE '
+                . 'twin of `TaxMethodController::store()` on the admin-API write convention '
+                . '(`resolveOwnedStore` then `callerMayActInStore`, never a 401). A TAX RATE IS A '
+                . 'MONEY INPUT -- `TaxMethod::tax_rate` feeds `Cart::getProductTaxAmount()` -- so this '
+                . 'reproduces the web writer\'s F263 controls: the store is resolved through the '
+                . 'CALLER and the `tax_id` is resolved THROUGH that store before assignment, so a '
+                . 'foreign class cannot be targeted (the verdict\'s own tenancy leg mints nothing '
+                . 'against another tenant\'s class), and AUD-4 jurisdiction (a city needs a state) is '
+                . 'refused before the write. The verdict leg is an unpermissioned staff member of the '
+                . 'owning store refused 403 with no row minted; the owner leg mints a rate and the '
+                . 'row is counted present, so the gate is not short-circuiting the handler. '
+                . '`TaxMethod` is `Cachable` and in no `scoped_models` list, so every read here is '
+                . 'the query builder, not Eloquent. Never a 401.',
+        ],
+        'updatetaxmethod' => [
+            'file' => 'tests/Feature/Security/AdminApiTaxMethodWritePermissionTest.php',
+            'class' => \Tests\Feature\Security\AdminApiTaxMethodWritePermissionTest::class,
+            'verdict' => 'test_a_staff_member_without_a_tax_method_permission_cannot_change_a_rate',
+            'owner' => 'test_the_store_owner_changes_a_rate',
+            'tenancy' => 'test_another_tenants_member_is_refused_and_changes_no_rate',
+            'reason' => '2026-12-18. `TAX-RATES(b)` UPDATE -- change a tax rate, the WRITE twin of '
+                . '`TaxMethodController::update()`. The row is found BY this store\'s id '
+                . '(`where(store_id)`), so `store_id` and `tax_id` are never reassigned -- the line '
+                . 'that was the F258/F263 row theft is simply absent. The verdict leg is an '
+                . 'unpermissioned staff member refused 403 with the rate AND the name unchanged (a '
+                . 'status-only assertion could not tell admitted from refused, since '
+                . '`ApiResponser::error()` is HTTP 200 `{status:0}`); the owner leg changes the rate '
+                . 'and reads the new value from `tax_methods` itself; the tenancy leg is another '
+                . 'tenant\'s member holding `Edit Tax Method` in their OWN store, answered a success '
+                . 'envelope (`status:0`) for THIS store\'s rate and changing none of it. The operator '
+                . 'is admitted here as on the tax-class sibling -- a recorded pending-owner divergence '
+                . 'from the web, not a side effect. Never a 401.',
+        ],
+        'deletetaxmethod' => [
+            'file' => 'tests/Feature/Security/AdminApiTaxMethodWritePermissionTest.php',
+            'class' => \Tests\Feature\Security\AdminApiTaxMethodWritePermissionTest::class,
+            'verdict' => 'test_a_staff_member_without_a_tax_method_permission_cannot_delete_a_rate',
+            'owner' => 'test_the_store_owner_deletes_a_rate',
+            'tenancy' => 'test_another_tenants_member_is_refused_and_changes_no_rate',
+            'reason' => '2026-12-18. `TAX-RATES(b)` DELETE -- remove a tax rate, the WRITE twin of '
+                . '`TaxMethodController::destroy()`. Store-scoped lookup first, so a foreign or absent '
+                . 'id resolves to null and refuses with the same message (not an existence oracle). '
+                . 'The verdict leg is an unpermissioned staff member refused 403 with the row still '
+                . 'present; the owner leg deletes the rate and the row is gone from `tax_methods`; the '
+                . 'tenancy leg (shared with UPDATE, because one cross-tenant member drives both write '
+                . 'URIs) is another tenant\'s member holding `Delete Tax Method` in their OWN store, '
+                . 'answered a `status:0` envelope for THIS store\'s rate and deleting none of it. '
+                . 'Unlike the tax CLASS delete there is no cascade below this row -- a `tax_method` is '
+                . 'a leaf -- so the money at stake is the single rate, not a class\'s worth. Never a '
+                . '401.',
+        ],
+        'order-status-report' => [
+            'file' => 'tests/Feature/Commerce/OrderStatusAnalyticsApiDoorTest.php',
+            'class' => \Tests\Feature\Commerce\OrderStatusAnalyticsApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_the_permission_is_refused',
+            'owner' => 'test_the_owning_merchant_reads_status_counts',
+            'tenancy' => 'test_a_foreign_merchant_sees_only_their_own_counts',
+            'reason' => '2026-12-17. `ANA-002`\'s READ -- the order count by `delivered_status` for '
+                . 'one store, the admin-API door onto `OrderStatusAnalytics::countsFor()`, the SAME '
+                . 'aggregation reader the web order-status report '
+                . '(`ReportController::showOrderStatusReport`) now delegates to, so the panel and the '
+                . 'phone cannot disagree about the count. Added long after the four censuses were '
+                . 'written, which is why it lands here. STORE-anchored: the store is resolved from the '
+                . 'PRINCIPAL by `AdminApiStore::forPrincipal()` and never from request input, and the '
+                . 'reader\'s `store_id` predicate is the whole tenancy control because `Order` is in no '
+                . '`scoped_models` list. The gate is operator-first then `Manage Order Reports`, the '
+                . 'SAME permission the web twin requires (`ReportPermission`\'s `ORDERS` action, not '
+                . 'the general `Manage Reports`). The verdict leg is an unpermissioned staff member of '
+                . 'the owning store, so the report permission is a question that can be asked of them '
+                . 'and the answer is no; the owner leg reads the counts and finds the store\'s own '
+                . 'orders bucketed by status, so the read is proved to return figures and not merely '
+                . 'to be unrefused; the tenancy leg is another tenant\'s merchant holding a valid '
+                . '`web` token and the permission, who reads THEIR OWN zero total and never this '
+                . 'store\'s orders, because the store comes from the principal. Beyond the three: an '
+                . 'operator who has selected no store is refused `no_store` (a different fact from '
+                . '`not_authorised`, and never store 1 by a literal), a shopper\'s and a driver\'s '
+                . 'token each pass `custom.auth` and are refused by `instanceof User` on the named '
+                . '`web` guard, the period is OPT-IN (absent means all time, not a 30-day default) and '
+                . 'narrows the count when a key is given, an out-of-range status lands in the `-1` '
+                . '"other" bucket and never silently drops, and NO money key travels -- a status is an '
+                . 'operational fact, not a figure, asserted both at the door and over the encoded body '
+                . 'by the contract suite. READ ONLY; every refusal is `status: 0` at HTTP 200 and '
+                . 'anything but 401.',
+        ],
+        'merchant-analytics' => [
+            'file' => 'tests/Feature/Commerce/MerchantAnalyticsSummaryApiDoorTest.php',
+            'class' => \Tests\Feature\Commerce\MerchantAnalyticsSummaryApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_the_permission_is_refused',
+            'owner' => 'test_the_owning_merchant_reads_its_kpis',
+            'tenancy' => 'test_a_foreign_merchant_resolves_only_their_own_store',
+            'reason' => '2026-12-18. `ANA-SUMMARY`\'s READ -- the merchant analytics headline for one '
+                . 'store, the admin-API door onto `MerchantAnalyticsFigures::forStore()`, the SAME '
+                . 'aggregator the web `/analytics` screen (`MerchantAnalyticsController::index`) renders, '
+                . 'so the panel and the phone cannot disagree about a figure. Added long after the four '
+                . 'censuses were written, which is why it lands here. It surfaces ONLY the five '
+                . 'operational KPIs -- orders, visits, conversion, customers, retention -- each as a '
+                . '`{value, caveats, authoritative}` triple with the caveat MACHINE KEYS (the app '
+                . 'translates, because the admin API does not run `SetLocate`); the money tiles '
+                . '(`payments`, `profit`) and currency stay on the web dashboard pending the owner\'s '
+                . 'deferred financial review, so NO money travels -- asserted recursively over `data` at '
+                . 'the door and over the raw body (`max_price` pinned to 0) by the contract suite. '
+                . 'STORE-anchored: the store is resolved from the PRINCIPAL by '
+                . '`AdminApiStore::forPrincipal()` and never from request input. The gate is '
+                . '`ReportAccess::permits()`, the web `index` action\'s own predicate -- operator-first, '
+                . 'then the tenant owner (`creatorId() === id`), then `Manage Reports` -- STORE-UNAWARE '
+                . 'in faithful parity with the `ReportPermission` middleware. The verdict leg is an '
+                . 'unpermissioned staff member of the owning store, so the report permission is a '
+                . 'question that can be asked of them and the answer is no; the owner leg reads the KPIs '
+                . 'and finds the triple-shaped tiles with a non-null orders value, so the read is proved '
+                . 'to return figures and not merely to be unrefused; the tenancy leg is another tenant\'s '
+                . 'merchant holding a valid `web` token who resolves THEIR OWN store, never this one. '
+                . 'Beyond the three: a tenant owner with no report role still reads (the owner limb), an '
+                . 'operator who has selected no store is refused `no_store` (a different fact from '
+                . '`not_authorised`, never store 1 by a literal), a shopper\'s and a driver\'s token each '
+                . 'pass `custom.auth` and are refused by `instanceof User` on the named `web` guard, the '
+                . 'period is OPT-IN (absent means the screen\'s default window) and is echoed when a key '
+                . 'is given, and the door writes nothing. READ ONLY; every refusal is `status: 0` at '
+                . 'HTTP 200 and anything but 401.',
+        ],
+        'analytics-custom-reports' => [
+            'file' => 'tests/Feature/Analytics/CustomReportDefinitionApiDoorTest.php',
+            'class' => \Tests\Feature\Analytics\CustomReportDefinitionApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_the_permission_is_refused',
+            'owner' => 'test_the_owning_merchant_lists_builds_and_deletes',
+            'tenancy' => 'test_a_foreign_merchant_cannot_delete_this_stores_report',
+            'reason' => '2026-12-19. `ANA-003` -- custom report DEFINITIONS, the admin-API twin of the '
+                . 'web `analytics/reports` journey (`MerchantAnalyticsController::customReports`, '
+                . '`storeCustomReport`, `destroyCustomReport`), reusing the screen\'s own '
+                . '`CustomReportDefinition` value object and `CustomReportDefinitions` per-store '
+                . 'document, so the panel and the phone cannot disagree about what a definition is or '
+                . 'where it lives. Added long after the four censuses were written, which is why it '
+                . 'lands here. ONE PATH, THREE VERBS: GET lists this store\'s definitions plus the '
+                . 'closed vocabulary, POST saves or replaces one, DELETE removes one by name in the '
+                . 'BODY (merchant-typed text stays out of the URL, the web twin\'s own decision); the '
+                . 'gate is keyed on the path and is method-agnostic, and all three named legs drive the '
+                . 'path -- the verdict leg GET, the owner leg GET+POST+DELETE in one journey, the '
+                . 'tenancy leg DELETE. A definition is METADATA (one grouping, one-to-five measures, an '
+                . 'optional order-state filter, a name): no figure is computed here, so NO money and NO '
+                . 'PII travels -- asserted recursively over `data` for both money and customer keys. '
+                . 'STORE-anchored: the store is resolved from the PRINCIPAL by '
+                . '`AdminApiStore::forPrincipal()` and never from request input, and '
+                . '`CustomReportDefinitions` reads no request input and writes onto `Setting` through '
+                . 'its tenant-safe `booted()` hook. The gate is `ReportAccess::permits(.., '
+                . '\'Manage Reports\')`, the web routes\' own predicate -- operator-first, then the '
+                . 'tenant owner (`creatorId() === id`), then the named permission -- STORE-UNAWARE in '
+                . 'faithful parity. The verdict leg is an unpermissioned staff member of the owning '
+                . 'store, so the report permission is a question that can be asked of them and the '
+                . 'answer is no; the owner leg goes all the way through -- empty list with vocabulary '
+                . 'present, build one, list it back, delete it -- so the doors are proved to act and '
+                . 'not merely to be unrefused; the tenancy leg drives DELETE with THIS store\'s report '
+                . 'name as ANOTHER tenant\'s merchant, resolves their own store, is `not_found` there, '
+                . 'and store A keeps its report. Beyond the three: a tenant owner with no report role '
+                . 'still builds (the owner limb), an operator who has selected no store is refused '
+                . '`no_store` (a different fact from `not_authorised`, never store 1 by a literal), a '
+                . 'shopper\'s and a driver\'s token each pass `custom.auth` and are refused by '
+                . '`instanceof User` on the named `web` guard, a foreign merchant LISTS only their own '
+                . 'store, the three input refusals are named apart on `data.field` (name, dimension, '
+                . 'measures), a measure outside the closed set is DROPPED rather than accepted as text '
+                . '(the injection direction), the per-store cap holds while re-saving an existing name '
+                . 'at the cap updates, and the read door writes no setting row. Every refusal is '
+                . '`status: 0` at HTTP 200 and anything but 401.',
+        ],
+        'analytics-custom-report-run' => [
+            'file' => 'tests/Feature/Analytics/CustomReportDefinitionApiDoorTest.php',
+            'class' => \Tests\Feature\Analytics\CustomReportDefinitionApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_the_permission_cannot_run',
+            'owner' => 'test_the_owner_runs_a_saved_report_and_money_travels_as_a_string',
+            'tenancy' => 'test_a_foreign_merchant_cannot_run_this_stores_report',
+            'reason' => '2026-12-19. `ANA-003` (run) — the door that RUNS a saved definition and '
+                . 'returns its result, `GET analytics-custom-report-run`, the completion of the '
+                . 'custom-report journey whose list/save/delete sibling is the `analytics-custom-reports` '
+                . 'entry above. THE ONE DOOR OF THIS FAMILY THAT CARRIES MONEY, by the '
+                . '`product-price-explanation` argument — a report result with its figures removed '
+                . 'explains nothing — and it carries it as a SERVER-COMPOSED STRING '
+                . '(`MoneyText::amount`), never a float, with counts as integers, which the owner leg '
+                . 'asserts by type (orders an int, order_value a string containing the summed amount). '
+                . 'It reuses `CustomReportRun::compute`, the SAME computation the web screen and export '
+                . 'run. The verdict leg is an unpermissioned staff member of the owning store refused; '
+                . 'the owner leg runs a real report over two seeded orders and reads the typed totals, '
+                . 'a positive control that goes all the way through; the tenancy leg drives run with '
+                . 'THIS store\'s report name as another tenant\'s merchant, resolves their own store, '
+                . 'and is `report_not_found` there — the definition resolved through '
+                . '`CustomReportDefinitions::find()` on the principal\'s own store, never request input, '
+                . 'and `Order` carries a named `store_id` predicate (it is in no `scoped_models` list). '
+                . 'The run writes nothing. Every refusal is `status: 0` at HTTP 200 and anything but '
+                . '401.',
+        ],
+        'store-staff' => [
+            'file' => 'tests/Feature/Security/StoreStaffApiDoorTest.php',
+            'class' => \Tests\Feature\Security\StoreStaffApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_user_is_refused',
+            'owner' => 'test_the_owning_merchant_reads_their_team_with_roles',
+            'tenancy' => 'test_a_foreign_merchant_reads_only_their_own_team',
+            'reason' => '2026-12-19. `STAFF-001` — the merchant\'s own TEAM roster, `GET store-staff`, '
+                . 'the admin-API READ twin of the web `users` roster (`UserController::index`), added '
+                . 'long after the four censuses. READ ONLY: inviting/editing/enabling a login stay on '
+                . 'the web. THE MOST DEFECT-PRONE SURFACE IN THIS CODEBASE, so the gate is named limb '
+                . 'by limb and the OPERATOR trap is driven explicitly. The verdict leg is a staff '
+                . 'member of the owning store holding a role WITHOUT `Manage User`, refused — the '
+                . 'census shape; the owner leg reads the team and finds the staff rows (created_by = '
+                . 'owner) with their role names, the owner\'s own row absent (created_by null); the '
+                . 'tenancy leg is a foreign merchant who reads only their OWN store\'s staff, the '
+                . 'roster scoped by TWO named predicates (`created_by = creatorId()` AND '
+                . '`current_store`) because `User` is in no `scoped_models` list. Beyond the three: '
+                . 'the PLATFORM OPERATOR is refused EVEN WITH A STORE SELECTED '
+                . '(`test_the_platform_operator_is_refused_even_with_a_store`), because '
+                . '`User::creatorId()` returns `$this->id` for a `super admin` too and the '
+                . 'tenant-owner limb would otherwise admit them — the `type === \'admin\'` check is '
+                . 'what refuses them, the `UserPolicy::sameTenant()` hardening applied here; a '
+                . 'staff-WITH-`Manage User` member reads the team and is flagged `is_self`; a '
+                . 'shopper\'s and a driver\'s token each pass `custom.auth` and are refused; NO '
+                . 'contact PII travels (name/roles/type/status only, never email or phone — asserted '
+                . 'recursively); and the door writes nothing. Every refusal is `status: 0` at HTTP '
+                . '200 and anything but 401.',
+        ],
+        'store-roles' => [
+            'file' => 'tests/Feature/Security/StoreRoleApiDoorTest.php',
+            'class' => \Tests\Feature\Security\StoreRoleApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_role_is_refused',
+            'owner' => 'test_the_owning_merchant_reads_their_roles_with_permissions',
+            'tenancy' => 'test_a_foreign_merchant_reads_only_their_own_roles',
+            'reason' => '2026-12-19. `ROLE-001` — the tenant\'s ROLES and the permission names each '
+                . 'grants, `GET store-roles`, the READ twin of the web `roles` roster '
+                . '(`RoleController::index`) and the companion to `store-staff` (who is on the team '
+                . 'vs what each role may do). READ ONLY. NO PII — role and permission names only. The '
+                . 'gate and operator boundary are the staff door\'s discipline exactly: `Manage Role` '
+                . 'with a type-`admin` tenant-owner pass, and the platform operator refused UP FRONT '
+                . 'via `UserPolicy::isOperator` because the `super admin` holds every permission by '
+                . 'seeding (so the permission limb would admit them) and `creatorId() === id` answers '
+                . 'true for a super admin (so the owner limb would too); the `super admin` ROLE is '
+                . 'also excluded from the result by name. The verdict leg is a staff member of the '
+                . 'owning store without `Manage Role`, refused; the owner leg reads the roles with '
+                . 'their permission names; the tenancy leg is a foreign merchant who reads only their '
+                . 'OWN tenant\'s roles, scoped by `created_by = creatorId()` because `Role` is in no '
+                . '`scoped_models` list. Beyond the three: the operator is refused EVEN HOLDING '
+                . '`Manage Role` and a selected store '
+                . '(`test_the_platform_operator_is_refused_even_holding_manage_role_and_a_store`), a '
+                . 'staff-WITH-`Manage Role` member reads the roles, a shopper\'s and a driver\'s token '
+                . 'are each refused, no PII travels (asserted recursively), and the door writes '
+                . 'nothing. Every refusal is `status: 0` at HTTP 200 and anything but 401.',
+        ],
+        'product-price-explanation' => [
+            'file' => 'tests/Feature/Security/ProductPriceExplanationApiDoorTest.php',
+            'class' => \Tests\Feature\Security\ProductPriceExplanationApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_products_is_refused',
+            'owner' => 'test_the_owning_merchant_reads_the_breakdown',
+            'tenancy' => 'test_a_foreign_merchant_cannot_read_this_stores_breakdown',
+            'reason' => '2026-12-17. `PRICE-006` -- "explain how this price was calculated", the '
+                . 'admin-API twin of the web `product-price-explanation/{id}` preview, added long '
+                . 'after the four censuses were written, which is why it lands here rather than in '
+                . 'one of them. THE VERDICT IS AN ORDINARY PERMISSION ONE and is exactly the census '
+                . 'shape: an unpermissioned staff member OF THE OWNING STORE, so `Manage Products` '
+                . 'is a question that can be asked of the principal, and the refusal is asserted '
+                . 'against the ABSENCE of this store\'s price configuration from the body as well as '
+                . 'the `not_authorised` outcome -- a refusal that still carried the breakdown would '
+                . 'be a disclosure with a status painted on it, and `ApiResponser::error()` answers '
+                . 'HTTP 200 so the status cannot tell admission from refusal. The owner leg is a '
+                . 'positive control that goes all the way through, asserting the engine\'s reconciled '
+                . 'charge (the sale price overriding the list price), so a handler answering a '
+                . 'constant or an empty breakdown fails it. The tenancy leg is a FOREIGN merchant '
+                . 'holding `Manage Products`: the store is resolved from the PRINCIPAL and never the '
+                . 'request, so merchant B resolves their OWN store and STORE_A\'s product is '
+                . '`product_not_found`, with STORE_A\'s list and sale prices proved absent from the '
+                . 'body -- `Product` carries no effective scope (not in `scoped_models`), so the '
+                . 'hand-written store_id predicate IS the whole isolation. Beyond the three: a '
+                . 'shopper token and a driver token each pass `custom.auth` and are refused by the '
+                . '`instanceof User` guard and never 401 (the shipped app force-clears its session '
+                . 'on any 401); an operator naming no store is refused `no_store` where the web twin '
+                . 'reads any store, and an operator who DOES name one reads it, which keeps that case '
+                . 'honest; a non-integer id `5abc` is refused `invalid_id` by `filter_var` rather '
+                . 'than coerced to row 5; and a variant of another product is refused '
+                . '`variant_not_on_product` rather than used to price a foreign row through an '
+                . 'authorised product. READ ONLY -- no money is written; the breakdown it reads '
+                . 'carries money because that is the feature it explains.',
+        ],
+        'backorder-policy' => [
+            'file' => 'tests/Feature/Commerce/BackorderPolicyApiDoorTest.php',
+            'class' => \Tests\Feature\Commerce\BackorderPolicyApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_products_is_refused',
+            'owner' => 'test_the_owning_merchant_reads_the_backorder_policy',
+            'tenancy' => 'test_a_foreign_merchant_sees_only_their_own_policy',
+            'reason' => '2026-12-18. `INV-006`\'s READ -- the store\'s backorder default and the '
+                . 'promised dates, the admin-API door onto `BackorderPromises::defaultChoiceFor()` '
+                . 'and `::promises()`, the SAME readers the web backorder screen '
+                . '(`BackorderPolicyController::index`) renders. Added long after the four censuses '
+                . 'were written, which is why it lands here. STORE-anchored: the store is resolved '
+                . 'from the PRINCIPAL by `AdminApiStore::forPrincipal()` and never from request '
+                . 'input, and the explicit `products.store_id` predicate (plus the `store_id` the '
+                . 'readers name inside the `settings` document) is the whole tenancy control, '
+                . 'because `Product` and `Setting` are both in no `scoped_models` list and carry no '
+                . 'effective global scope. The gate is operator-first then `Manage Products` -- the '
+                . 'SAME permission the web twin\'s read screen requires; no new name. The web twin '
+                . 'has NO operator limb because its `getCurrentStore()` answers a literal 1 for an '
+                . 'operator who has chosen no store, a door into a real merchant\'s store; this '
+                . 'door does not share that hazard, because `forPrincipal()` refuses an operator who '
+                . 'has named no store (→ `no_store`) and never returns store 1 by a literal. The '
+                . 'verdict leg is an unpermissioned staff member OF THE OWNING STORE, so `Manage '
+                . 'Products` is a question that can be asked of them and the answer is no; the owner '
+                . 'leg reads the policy and finds the store\'s own default, the choice set and ONLY '
+                . 'the products whose own `stock_order_status` permits a backorder (the strict and '
+                . 'the legacy NULL-equivalent rows absent, exactly as the web screen lists them), '
+                . 'with a promised date travelling on the one that has one and null on the one that '
+                . 'does not -- so the read is proved to return the policy and not merely to be '
+                . 'unrefused; the tenancy leg is another tenant\'s merchant holding a valid `web` '
+                . 'token and `Manage Products`, who reads THEIR OWN strict floor and empty product '
+                . 'list and never this store\'s default or promise, because the store comes from '
+                . 'the principal. Beyond the three: an operator who has selected no store is refused '
+                . '`no_store` (a different fact from `not_authorised`, never store 1 by a literal), '
+                . 'a shopper\'s and a driver\'s token each pass `custom.auth` and are refused by '
+                . '`instanceof User` on the named `web` guard, pagination bounds the page, and a '
+                . 'GET writes NO `settings` row -- a read must not change whether any product may '
+                . 'oversell, which is the whole safety property of the slice (the write half -- the '
+                . 'store default and the promised date -- stays with the web screen\'s own `Edit '
+                . 'Products`-gated handlers). READ ONLY; every refusal is `status: 0` at HTTP 200 '
+                . 'and anything but 401.',
+        ],
+        'price-lists' => [
+            'file' => 'tests/Feature/Commerce/PriceListApiDoorTest.php',
+            'class' => \Tests\Feature\Commerce\PriceListApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_product_is_refused',
+            'owner' => 'test_the_owning_merchant_reads_the_price_lists',
+            'tenancy' => 'test_a_foreign_merchant_reads_only_their_own_price_lists',
+            'reason' => '2026-12-18. `PRICE-002`\'s READ -- the store\'s configured price-list rows '
+                . '(per-product base prices, each optionally targeted at a customer segment and a '
+                . 'market, with a priority and an active flag), the admin-API door onto '
+                . '`PriceListDirectory::forStore()`, the SAME single-table store-scoped reader the '
+                . 'web price-list screen (`PriceListController::index`) renders. Added long after the '
+                . 'four censuses were written, which is why it lands here. STORE-anchored: the store '
+                . 'is resolved from the PRINCIPAL by `AdminApiStore::forPrincipal()` and never from '
+                . 'request input, and the reader\'s own `where(\'price_lists.store_id\', ...)` is the '
+                . 'whole tenancy control, because `price_lists` is in no `scoped_models` list and '
+                . 'carries no global scope. The gate mirrors the web twin\'s three limbs exactly -- '
+                . 'operator-first (`isAbleTo()` alone refuses the operator under '
+                . '`permissions_as_gates => false`), then the type-`admin` tenant owner '
+                . '(`creatorId() === id`, which a self-demoted merchant FAILS because `creatorId()` '
+                . 'then drops to `created_by`), then `Manage Product` (the web twin\'s seeded name, '
+                . 'singular; no new row). The web twin has NO operator limb into store 1 by a '
+                . 'literal because `forPrincipal()` refuses an operator who has named no store '
+                . '(→ `no_store`). The verdict leg is an unpermissioned staff member OF THE OWNING '
+                . 'STORE, so `Manage Product` is a question that can be asked of them and the answer '
+                . 'is no; the owner leg is a type-`admin` merchant who is NOT granted the permission '
+                . '(so it also proves limb 2) reading their own rows -- the trimmed `unit_price` '
+                . 'string, the store-scoped segment and market NAMES, the priority and active flag -- '
+                . 'so the read is proved to return the list and not merely to be unrefused; the '
+                . 'tenancy leg is another tenant\'s merchant holding a valid `web` token who reads '
+                . 'THEIR OWN empty list and never this store\'s rows, prices or names, because the '
+                . 'store comes from the principal. Beyond the three: a foreign `store_id` in the '
+                . 'query resolves nothing (`forPrincipal` selects only among the principal\'s own '
+                . 'stores → `no_store`), an operator who has selected no store is refused `no_store` '
+                . '(never store 1), a shopper\'s and a driver\'s token each pass `custom.auth` and '
+                . 'are refused by `instanceof User` on the named `web` guard, a row naming a foreign '
+                . 'segment or market renders its name BLANK (store-scoped resolvers, no leak), '
+                . 'pagination bounds the page, and a GET re-prices and mints nothing -- a '
+                . '`unit_price` TRAVELS (a merchant must see their price) but cannot be MOVED here; '
+                . 'the pricing engine\'s own `PriceListReader` does not read this door and the '
+                . 'directory\'s write methods are not referenced. The write half stays with the web '
+                . 'screen\'s own `Manage Product`-gated handlers. READ ONLY; every refusal is '
+                . '`status: 0` at HTTP 200 and anything but 401. '
+                . 'UPDATE 2026-12-18 [`PRICE-002` WRITE]: the CREATE door (`POST api/admin/price-lists`, '
+                . '`PriceListApiController::store`) now also lands on this path, sharing the GET list\'s '
+                . 'URI with a distinct method, exactly as the `stock-holds` and `warehouses` precedents '
+                . 'carry a GET and a write under one entry. It is driven by `PriceListApiWriteDoorTest`, '
+                . 'reuses the same gate and `AdminApiStore::forPrincipal` store, and takes the target '
+                . 'from the body only for the product/segment/market it attaches (each checked against '
+                . 'the caller\'s own store); the re-price and remove doors are the sibling '
+                . '`price-lists/{priceList}` entry.',
+        ],
+        'price-lists/{priceList}' => [
+            'file' => 'tests/Feature/Commerce/PriceListApiWriteDoorTest.php',
+            'class' => \Tests\Feature\Commerce\PriceListApiWriteDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_the_product_permission_is_refused_by_reason',
+            'owner' => 'test_the_owning_merchant_reprices_a_row',
+            'tenancy' => 'test_update_of_a_foreign_or_missing_row_is_not_found',
+            'reason' => '2026-12-18. `PRICE-002`\'s WRITE selector -- re-price '
+                . '(`POST api/admin/price-lists/{priceList}`, `PriceListApiController::update`) and '
+                . 'remove (`DELETE .../{priceList}`, `::destroy`), the write twins of the web '
+                . '`PriceListController::update`/`destroy`, onto the SAME store-scoped writer '
+                . '`PriceListDirectory::update()`/`delete()`. The CREATE shares the `price-lists` path '
+                . '(sibling entry). The target ROW id is taken from the ROUTE segment only '
+                . '(`strictInt`, never the body), and the directory\'s own '
+                . '`where(\'price_lists.store_id\', ...)` is the whole tenancy control because '
+                . '`price_lists` is in no `scoped_models` list -- a foreign or missing id writes '
+                . 'NOTHING and comes back `not_found`, never success, which the tenancy leg proves by '
+                . 'having store B name store A\'s row id and finding store A\'s price untouched. The '
+                . 'gate mirrors the web twin\'s three limbs exactly (operator-first, then the '
+                . 'type-`admin` tenant owner, then `Manage Product`); the verdict leg is an '
+                . 'unpermissioned staff member of the owning store refused on all three verbs, and the '
+                . 'owner leg is a type-`admin` merchant (NOT granted the permission, so it also proves '
+                . 'limb 2) re-pricing their own row and seeing the new price stored. Beyond the three: '
+                . 'a shopper\'s and a driver\'s token each pass `custom.auth` and are refused by '
+                . '`instanceof User` on the named `web` guard (driver driven FIRST so no prior `web` '
+                . 'login leaks), an operator with no store selected is `no_store`, a non-positive or '
+                . 'non-numeric price is `price_invalid`, a foreign product/segment/market on create is '
+                . 'refused by reason, the `unit_price` is rounded to 2 dp before storing, and '
+                . '`market_id` is read with `has()` not `isset()` so a present-but-empty value clears '
+                . 'the market while an absent key leaves it -- the web twin\'s documented money rule. A '
+                . '`unit_price` TRAVELS (a merchant re-prices by typing one) but the only OTHER numeric '
+                . 'on the raw envelope is the framework\'s `max_price => 0`. Customer-segment targeting '
+                . 'on the Flutter side stays on the web (no segment catalogue on the admin API), so an '
+                . 'app-created row is every-customer. Every refusal is `status: 0` at HTTP 200 and '
+                . 'anything but 401.',
+        ],
+        'store-markets' => [
+            'file' => 'tests/Feature/Commerce/StoreMarketApiDoorTest.php',
+            'class' => \Tests\Feature\Commerce\StoreMarketApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_product_is_refused',
+            'owner' => 'test_the_owning_merchant_reads_the_markets',
+            'tenancy' => 'test_a_foreign_merchant_reads_only_their_own_markets',
+            'reason' => '2026-12-18. `PRICE-002`\'s FOURTH axis seen on a phone -- the store\'s '
+                . 'markets (the regions a store sells into and names for itself, "Gulf", "الشام", '
+                . 'that a `price_lists` row targets with its `market_id`), the admin-API door onto '
+                . '`MarketDirectory::forStore()`, the SAME single-table store-scoped reader the web '
+                . 'markets screen (`StoreMarketController::index`) renders. Added long after the four '
+                . 'censuses were written, which is why it lands here. STORE-anchored: the store is '
+                . 'resolved from the PRINCIPAL by `AdminApiStore::forPrincipal()` and never from '
+                . 'request input, and the reader\'s own `where(\'store_id\', ...)` is the whole '
+                . 'tenancy control because `store_markets` is in no `scoped_models` list and carries '
+                . 'no global scope. The per-market price count is counted over '
+                . '`price_lists.where(\'store_id\', $storeId)` -- this store\'s OWN price rows, never '
+                . 'another tenant\'s. The gate mirrors the web twin\'s three limbs exactly -- '
+                . 'operator-first (`isAbleTo()` alone refuses the operator under '
+                . '`permissions_as_gates => false`), then the type-`admin` tenant owner '
+                . '(`creatorId() === id`, which a self-demoted merchant FAILS because `creatorId()` '
+                . 'then drops to `created_by`), then `Manage Product` (the web twin\'s seeded name, '
+                . 'singular; no new row). The verdict leg is an unpermissioned staff member OF THE '
+                . 'OWNING STORE, so `Manage Product` is a question that can be asked of them and the '
+                . 'answer is no; the owner leg is a type-`admin` merchant who is NOT granted the '
+                . 'permission (so it also proves limb 2) reading their own markets -- the name '
+                . '(Arabic intact), the handle, the default and active flags, and the store\'s own '
+                . 'price count per market -- so the read is proved to return the list and not merely '
+                . 'to be unrefused; the tenancy leg is another tenant\'s merchant holding a valid '
+                . '`web` token who reads THEIR OWN empty market set and never this store\'s markets '
+                . 'or counts, because the store comes from the principal. Beyond the three: a foreign '
+                . '`store_id` in the query resolves nothing (`forPrincipal` selects only among the '
+                . 'principal\'s own stores → `no_store`), the price count is proved NOT to count '
+                . 'another store\'s price rows, an operator who has selected no store is refused '
+                . '`no_store` (never store 1 by a literal), a shopper\'s and a driver\'s token each '
+                . 'pass `custom.auth` and are refused by `instanceof User` on the named `web` guard, '
+                . 'pagination bounds the page, and a GET mints, renames, (de)activates or deletes no '
+                . 'market and does not move the default -- the directory\'s `create/update/'
+                . 'makeDefault/delete` are not referenced here; the write half stays with the web '
+                . 'screen\'s own handlers. NO money travels on this door at all -- a market is a name, '
+                . 'a handle and two flags, and the only number is the COUNT of price rows that point '
+                . 'at it (not a figure a shopper is charged). READ ONLY; every refusal is '
+                . '`status: 0` at HTTP 200 and anything but 401.',
+        ],
+        'inventory' => [
+            'file' => 'tests/Feature/Commerce/InventoryApiDoorTest.php',
+            'class' => \Tests\Feature\Commerce\InventoryApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_products_is_refused',
+            'owner' => 'test_the_owning_merchant_reads_the_catalogue',
+            'tenancy' => 'test_a_foreign_merchant_reads_only_their_own_catalogue',
+            'reason' => '2026-12-18. `INV-002`/`INV-009`\'s stock-levels CATALOGUE on a phone -- a '
+                . 'paged walk of the store\'s whole product list, each product and variant carrying '
+                . 'the three quantities a reorder decision needs (recorded / available / held / '
+                . 'over-committed / reserved / on-hand), the admin-API door onto the SAME engine the '
+                . 'web stock-levels screen (`InventoryController::index`) renders -- '
+                . '`InventoryFigures::forLine()` over `InventoryQuantities::forProduct()`, serialised '
+                . 'by the SAME `StockHoldPayload::line()` shape the `stock-holds` door emits. Distinct '
+                . 'from the existing `stock-holds` door, which lists the HELD ledger or one named '
+                . 'product rather than the catalogue; this one does not replace it. Added long after '
+                . 'the four censuses were written, which is why it lands here. STORE-anchored: the '
+                . 'store is resolved from the PRINCIPAL by `AdminApiStore::forPrincipal()` and never '
+                . 'from request input, and `Product`\'s own `where(\'store_id\', ...)` is the whole '
+                . 'tenancy control because `Product` is in no `scoped_models` list and its '
+                . '`StoreScope` short-circuits; the variant read names BOTH `store_id` and '
+                . '`product_id`, and `product_id` is already a store-owned product, so a variant '
+                . 'cannot surface under another store\'s product. The gate mirrors the web twin\'s '
+                . 'three limbs exactly -- operator-first (`isAbleTo()` alone refuses the operator '
+                . 'under `permissions_as_gates => false`), then the type-`admin` tenant owner '
+                . '(`creatorId() === id`, which a self-demoted merchant FAILS because `creatorId()` '
+                . 'then drops to `created_by`), then `Manage Products` (the web twin\'s seeded name, '
+                . 'plural; no new row). The verdict leg is an unpermissioned staff member OF THE '
+                . 'OWNING STORE, so `Manage Products` is a question that can be asked of them and the '
+                . 'answer is no; the owner leg is a type-`admin` merchant who is NOT granted the '
+                . 'permission (so it also proves limb 2) reading their own catalogue -- including that '
+                . 'a negative `recorded` clamps `available` to 0, which is `INV-009`; the tenancy leg '
+                . 'is another tenant\'s merchant holding a valid `web` token who reads THEIR OWN empty '
+                . 'catalogue and never this store\'s products or figures, because the store comes from '
+                . 'the principal. Beyond the three: a foreign `store_id` in the query resolves nothing '
+                . '(`forPrincipal` selects only among the principal\'s own stores → `no_store`), a '
+                . 'variant row naming another store is proved NOT to list under this store\'s product, '
+                . 'a variant product lists its own variant lines, an operator who has selected no '
+                . 'store is refused `no_store` (never store 1 by a literal), a shopper\'s and a '
+                . 'driver\'s token each pass `custom.auth` and are refused by `instanceof User` on '
+                . 'the named `web` guard, pagination bounds the page, and a GET writes no stock '
+                . 'column -- a read must not move `product_stock`, the only figure the oversell gate '
+                . 'reads; the write surfaces (stocktake, stock holds) stay with their own `Edit '
+                . 'Products` doors. NO money travels on this door at all -- every figure is a unit '
+                . 'count. READ ONLY; every refusal is `status: 0` at HTTP 200 and anything but 401.',
+        ],
+        'inventory-history' => [
+            'file' => 'tests/Feature/Commerce/InventoryHistoryApiDoorTest.php',
+            'class' => \Tests\Feature\Commerce\InventoryHistoryApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_products_is_refused',
+            'owner' => 'test_the_owning_merchant_reads_the_history',
+            'tenancy' => 'test_a_foreign_products_history_is_refused',
+            'reason' => '2026-12-18. `INV-003`\'s product stock-movement HISTORY on a phone -- the '
+                . 'time-ordered answer to "why is this 7 and not 9", what orders TOOK and GAVE BACK '
+                . '(`StockMovement`) interleaved with what a person or an import SET '
+                . '(`StockCorrections`) through the one reader `StockHistory::forProduct()`, the '
+                . 'admin-API door onto the SAME surface the web `InventoryController::history()` '
+                . 'renders. Added long after the four censuses were written, which is why it lands '
+                . 'here, and on the SAME controller as `inventory` (`InventoryApiController::history`) '
+                . 'so the authz is `index()`\'s exactly. STORE-anchored: the store is resolved from '
+                . 'the PRINCIPAL by `AdminApiStore::forPrincipal()`, never request input. The product '
+                . 'is read WITHOUT a store filter and its `store_id` compared -- the family convention '
+                . '`StockHoldApiController` uses for `?product=` -- so "no such product" (`not_found`) '
+                . 'and "another store\'s product" (`foreign_product`) are DIFFERENT sentences, and '
+                . '`Product` being in no `scoped_models` list the comparison is the whole tenancy '
+                . 'control. The gate mirrors the web twin\'s three limbs: operator-first, then the '
+                . 'type-`admin` tenant owner (`creatorId() === id`), then `Manage Products` (the web '
+                . 'twin\'s seeded name, plural; no new row). The verdict leg is an unpermissioned '
+                . 'staff member of the owning store; the owner leg a type-`admin` merchant (not '
+                . 'granted the permission, so it also proves limb 2) reading their own product\'s '
+                . 'history -- a movement and a correction, each keeping its own half and nulls in the '
+                . 'other\'s columns, with NO balance and NO total on the envelope (D-15 forbids '
+                . 'inferring stock from anything but `products.product_stock`); the tenancy leg is '
+                . 'merchant A naming store B\'s product id and getting `foreign_product`, never its '
+                . 'history. Beyond the three: a missing/invalid/absent `product` is `not_found`, a '
+                . 'foreign `store_id` selector resolves `no_store` before the product, a variant '
+                . 'product\'s movement (carried with `variant_id` and `product_id` NULL) IS listed '
+                . 'because the variant ids are read and passed, an operator with no store selected is '
+                . 'refused `no_store`, a shopper\'s and a driver\'s token each pass `custom.auth` and '
+                . 'are refused by `instanceof User`, NO money key travels in any row, and a GET writes '
+                . 'no stock column and mints no movement row. READ ONLY; every refusal is `status: 0` '
+                . 'at HTTP 200 and anything but 401.',
+        ],
+        'shipping-zones' => [
+            'file' => 'tests/Feature/Commerce/ShippingZoneApiDoorTest.php',
+            'class' => \Tests\Feature\Commerce\ShippingZoneApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_shipping_zone_is_refused',
+            'owner' => 'test_the_owning_merchant_reads_the_zones',
+            'tenancy' => 'test_a_foreign_merchant_reads_only_their_own_zones',
+            'reason' => '2026-12-18. `SHIP-ZONES(a)` -- the store\'s shipping ZONES on a phone, the '
+                . 'admin-API twin of the web zones screen (`ShippingZoneController::index`): a paged '
+                . 'walk of the store\'s zones, each with its region (country/state NAMES) and the '
+                . 'NAMES of the shipping methods attached. STORE-anchored: the store is resolved from '
+                . 'the PRINCIPAL by `AdminApiStore::forPrincipal()` and never from request input, and '
+                . '`shipping_zones`\' own `where(\'store_id\', ...)` is the whole tenancy control '
+                . 'because `ShippingZone` is in no `scoped_models` list and its `StoreScope` adds no '
+                . 'predicate (the class docblock on `ShippingZoneController` records the account-'
+                . 'takeover an unscoped `find($id)` produced here). The method NAMES are resolved by '
+                . '`zone_id IN (this store\'s zone ids)`, confined through the zones rather than by '
+                . '`shipping_methods.store_id` (which is nullable), so a method whose own store id was '
+                . 'never filled is still shown while another tenant\'s method name cannot leak -- '
+                . 'proved by the case that names a foreign store\'s method id in this store\'s CSV and '
+                . 'gets it dropped. The gate mirrors the web twin\'s limbs -- operator-first '
+                . '(`isAbleTo()` alone refuses the operator under `permissions_as_gates => false`), '
+                . 'then the type-`admin` tenant owner (`creatorId() === id`), then `Manage Shipping '
+                . 'Zone` (the web twin\'s SEEDED name, held by the tenant owner\'s admin role). The '
+                . 'verdict leg is an unpermissioned staff member OF THE OWNING STORE; the owner leg is '
+                . 'a type-`admin` merchant NOT granted the permission (so it also proves limb 2) '
+                . 'reading their own zones with both method names in CSV order; the tenancy leg is '
+                . 'another tenant\'s merchant holding a valid `web` token reading THEIR OWN empty zone '
+                . 'list, never this store\'s. Beyond the three: a foreign `store_id` in the query '
+                . 'resolves nothing (`forPrincipal` → `no_store`), an operator who has selected no '
+                . 'store is refused `no_store` (never store 1 by a literal), a shopper\'s and a '
+                . 'driver\'s token each pass `custom.auth` and are refused by `instanceof User`, '
+                . 'pagination bounds the page, and a GET writes no zone row. **NO money travels on '
+                . 'this door at all** -- `shipping_methods.cost` is never read; a zone is a name, a '
+                . 'region and a list of method names, and the only figure is the method COUNT, which '
+                . 'the contract asserts by pinning the absence of any `cost` key in the body. The '
+                . 'per-method charges and the create/rename/delete writes stay with their own web '
+                . 'handlers. READ ONLY; every refusal is `status: 0` at HTTP 200 and anything but 401.',
+        ],
+        'recovery-queue' => [
+            'file' => 'tests/Feature/Marketing/RecoveryQueueApiDoorTest.php',
+            'class' => \Tests\Feature\Marketing\RecoveryQueueApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_the_permission_is_refused',
+            'owner' => 'test_the_owning_merchant_reads_the_queue',
+            'tenancy' => 'test_a_foreign_merchant_sees_only_their_own_queue',
+            'reason' => '2026-12-17. `MKT-007`\'s READ -- the recovery queue (abandoned baskets and '
+                . 'unfinished payments worth recovering) for one store, the admin-API door onto '
+                . '`MarketingRecoveryCandidate::forStore()`, the SAME single tenant-scoped reader the '
+                . 'web screen (`RecoveryQueueController::index`) and the console sweep both use. Added '
+                . 'long after the four censuses were written, which is why it lands here. '
+                . 'STORE-anchored: the store is resolved from the PRINCIPAL by '
+                . '`AdminApiStore::forPrincipal()` and never from request input, and the reader\'s '
+                . '`store_id` predicate is the whole tenancy control because this model is in no '
+                . '`scoped_models` list and carries no `StoreScope`. The gate is operator-first, then '
+                . 'the tenant owner (`creatorId() === id`), then `Abandon Cart` -- the SAME seeded '
+                . 'name the web twin and the existing one-click recovery '
+                . '(`CartController::abandon_carts_emailsend`) require, because this is that activity '
+                . 'seen as a list; no new permission name is introduced. The verdict leg is an '
+                . 'unpermissioned staff member of the owning store, so `Abandon Cart` is a question '
+                . 'that can be asked of them and the answer is no; the owner leg reads the queue and '
+                . 'finds the store\'s own held candidates newest-first, so the read is proved to '
+                . 'return rows and not merely to be unrefused; the tenancy leg is another tenant\'s '
+                . 'merchant holding a valid `web` token who reads THEIR OWN empty queue and never '
+                . 'this store\'s candidates, because the store comes from the principal. Beyond the '
+                . 'three: a caller-supplied `?store_id=` naming another tenant\'s store resolves '
+                . 'NOTHING and is refused `no_store` fail-closed (it does not fall back to the '
+                . 'caller\'s own store), an operator who selected no store is refused `no_store` (a '
+                . 'different fact from `not_authorised`, never store 1 by a literal), a shopper\'s '
+                . 'and a driver\'s token each pass `custom.auth` and are refused by `instanceof User` '
+                . 'on the named `web` guard, the limit/offset bound and page the read (an '
+                . 'out-of-range limit clamps to the default rather than unbounding the page), and '
+                . 'the envelope STATES that nothing is sent (`sending.enabled` is a literal false) '
+                . 'because automatic promotional sending is off by owner decision -- there is no '
+                . 'send control on this door at all. NO money travels: '
+                . '`marketing_recovery_candidates` has no amount column, so a candidate is an '
+                . 'operational fact, not a figure -- asserted both at the door and over the encoded '
+                . 'body by the contract suite. READ ONLY; every refusal is `status: 0` at HTTP 200 '
+                . 'and anything but 401.',
+        ],
+        'loyalty-programme' => [
+            'file' => 'tests/Feature/Marketing/LoyaltyProgrammeApiDoorTest.php',
+            'class' => \Tests\Feature\Marketing\LoyaltyProgrammeApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_loyalty_is_refused',
+            'owner' => 'test_the_entitled_merchant_reads_the_programme',
+            'tenancy' => 'test_a_foreign_merchant_reads_only_their_own_programme',
+            'reason' => '2026-12-18. `MKT-005(a)` -- the merchant\'s loyalty programme on a phone, the '
+                . 'admin-API twin of the web loyalty screen (`LoyaltyProgrammeController::index`). It '
+                . 'reuses the SAME single authority the web screen reads -- `LoyaltyProgramme::forStore()` '
+                . 'for the rules and `::summaryFor()` for the totals -- and computes nothing of its own, '
+                . 'so the app, the web screen and a shopper\'s panel cannot disagree (the one-authority '
+                . 'invariant the programme was built around). STORE-anchored: the store is resolved from '
+                . 'the PRINCIPAL by `AdminApiStore::forPrincipal()` and never from request input, and the '
+                . 'service\'s own `store_id` predicates are the whole tenancy control. **THE AUTHZ HAS NO '
+                . 'TENANT-OWNER PASS, and that is the decisive difference from the inventory/pricing/'
+                . 'shipping doors**: the web twin gates through `MarketingScreenAccess`, which is '
+                . 'operator-first then `isAbleTo(\'Manage Loyalty\')` with NO `creatorId() === id` limb -- '
+                . 'an owner decision recorded in `MarketingScreenAccess`\'s docblock and pinned by '
+                . '`SavedViewPolicy` (admitting a marketing screen\'s owner would make configuring more '
+                . 'permissive than seeing). So this door mirrors that exactly rather than adding the '
+                . 'owner-pass. The verdict leg is an unpermissioned staff member of the owning store; the '
+                . 'owner leg is a merchant HOLDING `Manage Loyalty` reading their switched-on programme '
+                . 'with a non-trivial ledger summary; the tenancy leg is another tenant\'s merchant '
+                . 'reading THEIR OWN (off) programme, never this store\'s switched-on state. Beyond the '
+                . 'three, and proving the no-owner-pass directly: a type-`admin` tenant owner WITHOUT the '
+                . 'permission is REFUSED `not_authorised` (the leg that would fail if the door copied the '
+                . 'other doors\' owner-limb). Also: a foreign `store_id` resolves `no_store` fail-closed, '
+                . 'an operator who selected no store is refused `no_store`, a shopper\'s and a driver\'s '
+                . 'token each pass `custom.auth` and are refused by `instanceof User`, the vendored '
+                . 'reward-club add-on is reported as `vendored_elsewhere` rather than a broken feature, '
+                . 'and a GET writes neither a setting nor a ledger row. **The only money is the '
+                . 'merchant\'s OWN point value and the value of their OWN outstanding balance**, as the '
+                . 'web screen shows them, each quoted to the minor unit as a string; no point transaction '
+                . 'and no per-shopper balance travels, and the contract pins `max_price => 0` so a '
+                . 'per-order figure cannot slip in. The switch/rules/redeem WRITES stay with their own '
+                . 'web handlers. READ ONLY; every refusal is `status: 0` at HTTP 200 and anything but 401.',
+        ],
+        'subscription-invoices' => [
+            'file' => 'tests/Feature/Security/SubscriptionInvoiceApiDoorTest.php',
+            'class' => \Tests\Feature\Security\SubscriptionInvoiceApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_plan_is_refused',
+            'owner' => 'test_the_owning_merchant_lists_their_own_invoices',
+            'tenancy' => 'test_a_foreign_merchant_lists_only_their_own_invoices',
+            'reason' => '2026-12-17. `SAAS-001`\'s READ (list) -- the account\'s own subscription '
+                . 'invoices, the admin-API twin of the web billing screen '
+                . '(`SubscriptionController::index`), onto the SAME immutable repository '
+                . '`SubscriptionInvoices::forMerchant()`. Added long after the four censuses were '
+                . 'written, which is why it lands here. USER/OWNER-anchored, NOT store-anchored: the '
+                . 'subject is the tenant ROOT via `User::creatorId()`, and the owner `user_id` '
+                . 'predicate lives INSIDE the service (not optional, not defaulted), which is the '
+                . 'whole tenancy control because `plan_invoices` has no global scope. The gate is '
+                . 'operator-first, then the seeded `Manage Plan` -- the SAME name the web screen and '
+                . 'the plan catalogue require; no new name. The verdict leg is an unpermissioned '
+                . 'staff member of the owning store (refused `not_authorised`, no invoices leaked); '
+                . 'the owner leg lists the merchant\'s own two invoices newest-issued-first, so the '
+                . 'read is proved to return rows; the tenancy leg is another tenant\'s merchant with '
+                . 'a valid `web` token reading THEIR OWN empty set, never this merchant\'s, because '
+                . 'the owner predicate is keyed on the principal\'s tenant root. Beyond the three: a '
+                . 'staff member HOLDING `Manage Plan` reads their MERCHANT\'s invoices (subject is the '
+                . 'tenant root, not the actor); the operator lists their own empty set, matching the '
+                . 'web index; a shopper\'s and a driver\'s token each pass `custom.auth` and are '
+                . 'refused by `instanceof User` on the named `web` guard; and a GET writes NOTHING -- '
+                . '`issueMissing: false`, asserted by seeding an uninvoiced `plan_orders` row and '
+                . 'proving `plan_invoices` stays empty, because a read must not mint a financial '
+                . 'document. Money is MEANT to travel here (an invoice is a statement), quoted to two '
+                . 'exact places as a string and reaching only the owner. READ ONLY; every refusal is '
+                . '`status: 0` at HTTP 200 and anything but 401.',
+        ],
+        'order-follow-up' => [
+            'file' => 'tests/Feature/Commerce/OrderFollowUpApiDoorTest.php',
+            'class' => \Tests\Feature\Commerce\OrderFollowUpApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_order_is_refused',
+            'owner' => 'test_the_owning_merchant_reads_the_centre',
+            'tenancy' => 'test_a_foreign_stores_orders_never_appear',
+            'reason' => '2026-12-18. `ORD-009` -- the "needs follow-up" centre on a phone, the '
+                . 'admin-API twin of the web follow-up screen (`OrderFollowUpController::index`): every '
+                . 'order waiting on the merchant grouped by the REASON each one does. It reads the SAME '
+                . 'single authority the web screen renders -- `App\\Support\\Orders\\OrderFollowUp::'
+                . 'reasonsFor()` over the web controller\'s own `candidates()` superset query -- so no '
+                . 'age threshold and no second normalisation of the free-text `payment_status` column '
+                . 'is invented on this surface (both are owner decisions `OrderFollowUp` refuses, and a '
+                . 'second reading here would be the drift the project\'s censuses exist to refuse). '
+                . 'STORE-anchored: the store is resolved from the PRINCIPAL by '
+                . '`AdminApiStore::forPrincipal()` and never from request input, and because `Order` is '
+                . 'in NO `config/tenancy.php` `scoped_models` list and under no global scope, the '
+                . 'handler\'s `where(\'store_id\', ...)` is the WHOLE tenancy control. The authz carries '
+                . 'the owner-pass (operator-first, then `creatorId() === id`, then seeded '
+                . '`Manage Order`), mirroring the web twin\'s `permits()` exactly -- unlike the loyalty '
+                . 'door, because the web follow-up screen uses that three-limb shape rather than '
+                . '`MarketingScreenAccess`. The verdict leg is an unpermissioned staff member of the '
+                . 'owning store (refused `not_authorised`, no orders leaked); the owner leg is the '
+                . 'owning merchant reading a pending order and a delivered order with a return request, '
+                . 'each under its own reason with the per-page counts agreeing; the tenancy leg seeds a '
+                . 'waiting order in another store and proves it never appears for merchant A, having '
+                . 'first asserted the foreign order really needs follow-up so its absence is the '
+                . 'predicate and not the engine. Beyond the three: a foreign `store_id` resolves '
+                . '`no_store` fail-closed; an operator who selected no store is refused `no_store` while '
+                . 'one naming a store reads its centre; a shopper\'s and a driver\'s token each pass '
+                . '`custom.auth` and are refused by `instanceof User` on the named `web` guard; a row '
+                . 'carries every reason that applies in the engine\'s urgency order, each with a '
+                . 'server-composed heading and one-line next step keyed on `?lang=` (the admin API runs '
+                . 'no `SetLocate`), proved by the headings changing between `?lang=en` and `?lang=ar`; '
+                . 'an `AWAITING_PREPARATION` row is surfaced through the real `ORD-008` stage table; '
+                . 'and a GET mints no row and changes no order status. **NO MONEY travels** -- a reason '
+                . 'is a fact about `delivered_status`/`return_status`, the row carries no order total, '
+                . 'and the contract pins `max_price => 0` so a figure cannot slip in. READ ONLY; every '
+                . 'refusal is `status: 0` at HTTP 200 and anything but 401.',
+        ],
+        'return-policy' => [
+            'file' => 'tests/Feature/Commerce/ReturnPolicyApiDoorTest.php',
+            'class' => \Tests\Feature\Commerce\ReturnPolicyApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_setting_is_refused',
+            'owner' => 'test_the_owning_merchant_reads_the_window',
+            'tenancy' => 'test_a_foreign_store_id_resolves_no_store',
+            'reason' => '2026-12-18. `RET-02` -- the return window READ on a phone, the admin-API twin '
+                . 'of the web Refund-tab control (`ReturnPolicySettingController::update`, Owner '
+                . 'Decision 10). The web panel WRITES the figure; this door only reads it, so the '
+                . 'shipped Flutter app can show a merchant their configured window plus the reasons it '
+                . 'can never bound. It reads the SAME single authority the web panel and the storefront '
+                . 'refund gate use -- `App\\Services\\ReturnWindowPolicy::configuredDaysFor()` for the '
+                . 'window (so an unusable stored value falls back to the authorised default in the one '
+                . 'place that decision lives, never a second parse here) plus the service\'s own '
+                . 'constants for the ceiling, default, basis, terms version and the statutory '
+                . 'carve-out. The authz is the web twin\'s gate called DIRECTLY '
+                . '(`App\\Services\\StoreSettingsAccess::permits()`: operator-first, then '
+                . '`creatorId() === id`, then seeded `Manage Setting`) and is deliberately '
+                . 'STORE-UNAWARE, which is FAITHFUL PARITY because the web twin is itself store-unaware '
+                . '(it gates on `permits(Auth::user())` with no store argument and resolves the store '
+                . 'only afterwards) -- the opposite of the `order-follow-up` door, whose web twin gates '
+                . 'store-scoped and whose API twin therefore must too. The rule is to mirror EACH web '
+                . 'twin\'s own gate, and a dedicated case asserts `permits()` takes one parameter so a '
+                . 'later tightening of one surface and not the other reddens CI. The store is still '
+                . 'resolved from the PRINCIPAL by `AdminApiStore::forPrincipal()` and never from '
+                . 'request input, so a foreign `store_id` resolves nothing. The verdict leg is an '
+                . 'unpermissioned staff member of the owning merchant (refused `not_authorised`); the '
+                . 'owner leg is the owning merchant reading a configured 30-day window with the default '
+                . 'and ceiling constants; the tenancy leg names another merchant\'s store and gets '
+                . '`no_store` fail-closed. Beyond the three: an unconfigured store reads the authorised '
+                . 'default not zero, an unusable stored value falls back, a window of 0 is read as 0 '
+                . 'not defaulted, an operator naming a store reads its window while one naming none is '
+                . 'refused `no_store`, a staff member WITH `Manage Setting` reads, and a shopper\'s and '
+                . 'a driver\'s token each pass `custom.auth` and are refused by `instanceof User` on '
+                . 'the named `web` guard. **NO MONEY travels** -- a return window is a number of days '
+                . 'and a policy, the body carries no price or currency, and the contract pins '
+                . '`max_price => 0` so a figure cannot slip in. The GET door writes no setting. **The '
+                . 'POST door (`ReturnPolicyApiController::update`, `ReturnPolicyApiWriteDoorTest`) sets '
+                . 'the window and shares this path** -- same store-UNAWARE `permits()` gate checked '
+                . 'FIRST, same `AdminApiStore::forPrincipal()` store resolution from the principal (a '
+                . 'foreign or body `store_id` resolves nothing and writes nothing -- the store comes '
+                . 'from `query()`, never the POST body), and the web twin\'s own '
+                . '`integer|min:0|max:365` validator expressed as a parse (`invalid_window` on absent, '
+                . 'non-integer, decimal, negative or over-ceiling; 0 and 365 storable). It writes the '
+                . 'SAME `Setting::updateOrCreate` keyed on `(name, store_id)` the web twin writes and '
+                . '`configuredDaysFor()` reads back through Eloquent (model cache flushed), and answers '
+                . 'the read envelope with `outcome: saved`; it cannot remove the statutory carve-out '
+                . '(a constant) nor move an order already placed (terms snapshotted at creation). '
+                . 'Every refusal on BOTH verbs is `status: 0` at HTTP 200 and anything but 401; the one '
+                . '401 is `custom.auth`\'s missing-token refusal before either handler.',
+        ],
+        'sales-channels' => [
+            'file' => 'tests/Feature/Commerce/SalesChannelApiDoorTest.php',
+            'class' => \Tests\Feature\Commerce\SalesChannelApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_products_is_refused',
+            'owner' => 'test_the_owning_merchant_reads_its_channels',
+            'tenancy' => 'test_a_foreign_stores_channels_never_appear',
+            'reason' => '2026-12-18. `CHAN-001` -- the sales-channel list READ on a phone, the '
+                . 'admin-API twin of the web channel screen (`MerchantChannelController::index`). '
+                . 'Every channel this store registered, its two switches, the catalogue authority, '
+                . 'the default publication, the product-rule count and the per-channel sync tally '
+                . '(in step / failed / held back), plus the ledger of external orders claimed. It '
+                . 'reads the SAME services the web screen renders -- `App\\Support\\Channels\\'
+                . 'ChannelCatalogue`, `ChannelSyncLedger` and `ExternalOrderImport` -- and the '
+                . 'authorization is `App\\Support\\Channels\\MerchantChannelAccess` called WHOLE '
+                . '(`refusalFor()` then `storeIdFor()`), not reproduced: that service answers the '
+                . 'panel-principal question first (a `Customer` has no `isAbleTo()`), the '
+                . 'operator-first permission question second (`Manage Products`, store-UNAWARE, '
+                . 'exactly as the web screen gates), and resolves the store from the PRINCIPAL\'s '
+                . '`current_store` within their owned set -- never from request input, so this door '
+                . 'takes NO `?store_id` (the web twin does not). Its three refusal reasons map onto '
+                . 'this API\'s outcome vocabulary: not-a-panel-principal and no-permission -> '
+                . '`not_authorised`, no-store -> `no_store`. The verdict leg is a staff member of the '
+                . 'owning merchant without `Manage Products` (refused `not_authorised`); the owner '
+                . 'leg is the owning merchant reading a registered channel with its switches, '
+                . 'authority, rule count, full sync tally and a claimed import; the tenancy leg '
+                . 'registers a channel in another store and proves it never appears for merchant A, '
+                . 'having first asserted the foreign channel really exists through the raw table. '
+                . 'Beyond the three: a staff member WITH `Manage Products` reads; an operator whose '
+                . '`current_store` points at the store reads it while one with no pointer is refused '
+                . '`no_store` (no tenant guess, no literal store 1); the whole enumerated vocabulary '
+                . '(authorities / publication states / sync states) travels; a shopper\'s and a '
+                . 'driver\'s token each pass `custom.auth` and are refused by the non-User check on '
+                . 'the named `web` guard; and when the channel tables are not installed the door '
+                . 'answers a SUCCESS with `available: false` and empty lists (the web twin\'s '
+                . '`channels.unavailable`), a stated absence rather than an error. **NO MONEY '
+                . 'travels** -- a channel is a code, switches, an authority and a sync tally; an '
+                . 'import is a code, the channel shop id, the external reference and two timestamps; '
+                . 'the contract pins `max_price => 0`. READ ONLY; the door writes no channel and '
+                . 'every refusal is `status: 0` at HTTP 200 and anything but 401.',
+        ],
+        'tax-rates' => [
+            'file' => 'tests/Feature/Commerce/TaxRateApiDoorTest.php',
+            'class' => \Tests\Feature\Commerce\TaxRateApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_tax_is_refused',
+            'owner' => 'test_the_owning_merchant_reads_its_tax_rates',
+            'tenancy' => 'test_a_foreign_merchants_tax_rates_never_appear',
+            'reason' => '2026-12-18. `TAX-RATES` -- the store\'s tax CLASSES and their RATES on a '
+                . 'phone, READ ONLY, the admin-API twin of the web `taxes.index` (the classes) + '
+                . '`taxes.show` (one class\'s methods via `TaxMethodDataTable`) rendered in ONE read. '
+                . 'The admin API exposed only the bare class NAMES (`taxlist`) and never the rates, so '
+                . 'a merchant on a phone saw that a "VAT" class existed and not what percentage it '
+                . 'charges or where it applies. Each class carries its methods inline: the rate (a '
+                . 'trimmed percentage string), the priority, whether shipping is taxed, and the '
+                . 'country/state/city jurisdiction resolved from the GLOBAL reference tables (null = '
+                . 'applies everywhere, the datatable\'s `*`). **TENANCY IS THE EXPLICIT `store_id` '
+                . 'PREDICATE, STATED BECAUSE IT HAS TO BE: `Tax` and `TaxMethod` register NO global '
+                . 'scope and are absent from `config/tenancy.php`\'s `scoped_models`, so a bare '
+                . '`Tax::find()` reaches every tenant (the cross-tenant leak `TaxController::'
+                . 'callerOwnsTax()` and the F263 docblock on `TaxMethod::tax_methods()` both record).** '
+                . 'BOTH queries carry `->where(\'store_id\', $storeId)` where `$storeId` comes from the '
+                . 'PRINCIPAL (`AdminApiStore::forPrincipal()`), never request input; the method query '
+                . 'mirrors `TaxMethodDataTable::query()` exactly (strict `store_id`, so a null-store '
+                . 'legacy row or an injected foreign row the web screen does not show never travels). '
+                . 'Authorization is the web `index()` gate, three limbs: operator first (store from '
+                . '`forPrincipal`, no literal store 1), then the type-`admin` tenant owner (admitted to '
+                . 'their OWN taxes without a `Manage Tax` row), then `Manage Tax` (the seeded web '
+                . 'permission, no new name). The verdict leg is a staff member of the owning merchant '
+                . 'without `Manage Tax` (refused `not_authorised`); the owner leg is the owning merchant '
+                . '(a tenant owner, NOT granted the permission, so it proves limb 2) reading a class '
+                . 'with two rate methods and an empty exempt class; the tenancy leg registers a class '
+                . 'in another store and proves it never appears for merchant A, having first asserted '
+                . 'the foreign class exists. Beyond the three: a staff member WITH `Manage Tax` reads; '
+                . 'a `store_id` naming another tenant resolves `no_store`; a method row owned by store '
+                . 'B but naming store A\'s class id is dropped; an operator with no `current_store` is '
+                . 'refused `no_store`; a shopper\'s and a driver\'s token each pass `custom.auth` and '
+                . 'are refused by the non-User check on the `web` guard; the `tax_enabled` flag '
+                . 'reflects the store setting while the classes travel either way (the opposite of the '
+                . 'web screen, which redirects when tax is off); and pagination bounds the page in name '
+                . 'order. **NO MONEY travels** -- a tax rate is a percentage, a policy parameter, not a '
+                . 'currency amount; no price, order total or computed tax figure is surfaced, and the '
+                . 'contract pins `max_price => 0` plus a regex that no money-shaped key rode into '
+                . '`data`. READ ONLY; the door writes no class and no method, and every refusal is '
+                . '`status: 0` at HTTP 200 and anything but 401.',
+        ],
+        'subscription-invoice' => [
+            'file' => 'tests/Feature/Security/SubscriptionInvoiceApiDoorTest.php',
+            'class' => \Tests\Feature\Security\SubscriptionInvoiceApiDoorTest::class,
+            'verdict' => 'test_a_staff_member_without_manage_plan_is_refused_on_the_single_door',
+            'owner' => 'test_the_owning_merchant_opens_one_invoice_in_full',
+            'tenancy' => 'test_a_foreign_merchant_cannot_open_this_merchants_invoice',
+            'reason' => '2026-12-17. `SAAS-001`\'s READ (one invoice in full) -- the admin-API twin '
+                . 'of the web `SubscriptionController::invoice()`, onto `SubscriptionInvoices::find()`, '
+                . 'the number in the QUERY STRING (`?number=`) like every admin-API identifier rather '
+                . 'than a `{number}` path segment that could collide with a store `{slug}/` pattern or '
+                . 'need slash-encoding. The gate is operator-first then `Manage Plan`, as the list '
+                . 'door. The verdict leg is an unpermissioned staff member refused `not_authorised`; '
+                . 'the owner leg opens the merchant\'s own invoice and reads the full row (issuer '
+                . 'identity, tax note, merchant snapshot) the list row omits; the tenancy leg is a '
+                . 'foreign merchant naming THIS merchant\'s real number and getting `not_found` -- the '
+                . 'service\'s owner predicate answers null for a number outside the caller\'s account, '
+                . 'and the door reports not-found rather than leaking that the document exists. Beyond '
+                . 'the three: the OPERATOR is REFUSED here (`operator_use_store_360`) exactly as the '
+                . 'web `invoice()` refuses, because `creatorId()` resolves an operator to their own '
+                . 'row and a null read would otherwise look like "no such invoice" -- the operator '
+                . 'reads a merchant invoice through Store 360; a missing or unknown number is '
+                . '`not_found`. READ ONLY; every refusal is `status: 0` at HTTP 200 and anything but '
+                . '401.',
         ],
     ];
 

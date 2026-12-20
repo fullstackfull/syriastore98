@@ -89,8 +89,12 @@ config(['database.connections.snv' => $base]);
 config(['cache.default' => 'array']);
 
 $failed = false;
-$out = function (string $label, bool $ok, string $detail = '') use (&$failed): void {
+$checks = 0;
+$failures = 0;
+$out = function (string $label, bool $ok, string $detail = '') use (&$failed, &$checks, &$failures): void {
     printf("  [%s] %s%s\n", $ok ? ' OK ' : 'FAIL', $label, $detail === '' ? '' : "\n         " . $detail);
+    $checks++;
+    $ok or $failures++;
     $failed = $failed || ! $ok;
 };
 
@@ -277,4 +281,5 @@ try {
     DB::connection('snv_bootstrap')->statement("DROP DATABASE IF EXISTS `{$database}`");
 }
 
+printf("\n%d checks, %d failure(s)\n", $checks, $failures);
 exit($failed ? 1 : 0);

@@ -1,0 +1,20 @@
+BASELINE: the whole test on unmutated source (a battery cannot read red as CAUGHT unless green is established first)
+  baseline Tests:    8 passed (468 assertions)
+  baseline GREEN -- a red run below is now attributable to the mutation.
+
+  CAUGHT   stylique's Tailwind `sans` back to Roboto alone (its real pre-change state: 1,047 undeclared Arabic glyphs and 9,477 undeclared Latin)  ->  Tests:    1 failed (3 assertions)
+  CAUGHT   techzonix's body family back to Inter alone (703 undeclared Arabic glyphs)  ->  Tests:    1 failed (7 assertions)
+  CAUGHT   greentic's body family back to Poppins alone (381 undeclared Arabic glyphs)  ->  Tests:    1 failed (11 assertions)
+  CAUGHT   techzonix's inline `font-inter` utility back to Latin only -- the declaration the census found and reading would not have  ->  Tests:    1 failed (15 assertions)
+  CAUGHT   greentic declares the Arabic family BEFORE Poppins -- present, self-hosted, and it silently re-sets the theme's Latin in the shared family  ->  Tests:    1 failed (15 assertions)
+  CAUGHT   the design system points its 400 Arabic face at a file that is not on disk  ->  Tests:    1 failed (7 assertions)
+  CAUGHT   the appearance partial stops linking store-syria-ds.css, so no face reaches any page  ->  Tests:    1 failed (3 assertions)
+  CAUGHT   stylique stops including the appearance partial  ->  Tests:    1 failed (6 assertions)
+  CAUGHT   stylique fetches the dead Poppins link again (a family no rule of its own names)  ->  Tests:    1 failed (3 assertions)
+  CAUGHT   greentic's link is tidied away too -- the over-removal that drops the ONE delivered Latin face in the three themes and changes a theme's identity  ->  Tests:    1 failed (3 assertions)
+  CAUGHT   the ticket editor names the family but declares no face inside its iframe -- the family then resolves to nothing and the shopper's Arabic falls back as before  ->  Tests:    1 failed (5 assertions)
+  CAUGHT   the ticket editor body font loses the family and keeps the faces  ->  Tests:    1 failed (10 assertions)
+  CAUGHT   a sixth font declaration appears in a shared storefront view, Latin only  ->  Tests:    1 failed (356 assertions)
+
+ALL CAUGHT
+BATTERY EXIT 0

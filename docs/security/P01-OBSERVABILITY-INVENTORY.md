@@ -115,8 +115,21 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 458 lines
+### `warning` — 462 lines
 
+> **[2026-12-16, INTEGRATION] 458 -> 460, AND THE WAY IT NEARLY LANDED AT 459 IS THE REASON THIS
+> NOTE EXISTS: TWO BRANCHES BUMPED THIS HEADING TO THE SAME VALUE AND GIT MERGED THEM SILENTLY.**
+> `8b905e08d` added the *Webhook withheld* row for S39-6 and wrote 458 -> 459. `8c720c8ae` added
+> the auction-return refusal row and wrote 458 -> 459 as well. Each was correct on its own branch.
+> `git merge-tree` reported **no conflict** -- identical replacements of identical text are not a
+> conflict -- so the merge produced a heading of 459 above 460 rows, i.e. a figure that was wrong
+> in a merge whose every hunk applied cleanly. `SecurityLogInventoryTest` catches it, which is the
+> whole argument for the test: nothing in the diff, the conflict report or either branch's own
+> green run could have. **The merging session re-derived the figure from the rows rather than
+> adding the two branches' deltas**, as that test's own failure message instructs -- the two
+> happen to agree here, and would not if one branch had removed a row. A COUNTER IN A DOCUMENT IS
+> SAFE FROM A MERGE ONLY IF SOMETHING RE-COUNTS IT AFTERWARDS.
+>
 > **[2026-12-07, INTEGRATION, p-h-saas] 445 -> 447, TWO LINES, RE-DERIVED BY THE INSTRUMENT.**
 > Lane p-h-saas documented two new `warning` rows (SaaS/operator surfaces). The heading is the
 > count of `warning` rows in the table below, which `SecurityLogInventoryTest` names in its own
@@ -563,6 +576,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/OrderRefundController.php` | Refund cancellation refused: the record does not match the order |
 | `app/Http/Controllers/OrderRefundController.php` | Refund restock skipped a line with an unusable quantity |
 | `app/Http/Controllers/OrderRefundController.php` | Refund restock clamped to the units the order lines lost |
+| `app/Http/Controllers/OrderRefundController.php` | Refund screen could not resolve the variant the order names; the line shows the product name |
 | `app/Http/Controllers/OtpIntegrationController.php` (1 of 2) | OTP test refused: the provider address is not a permitted outbound host. |
 | `app/Http/Controllers/OtpIntegrationController.php` (2 of 2) | OTP test refused: the provider address is not a permitted outbound host. |
 | `app/Http/Controllers/OtpIntegrationController.php` | OTP test failed with an exception. |
@@ -658,6 +672,8 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Middleware/ActiveTheme.php` | Storefront visit log failed |
 | `app/Http/Middleware/AuctionBidIdentityGuard.php` | P1-SEC-61 auction bid refused: products.slug collision across stores. |
 | `app/Http/Middleware/AuctionBidIdentityGuard.php` | P1-SEC-61 auction bid refused: bid target does not belong to this storefront. |
+| `app/Http/Middleware/AuctionOrderStatusTransitionGuard.php` | auction order status transition refused |
+| `app/Http/Middleware/AuctionReturnProductOwnershipGuard.php` | auction return product ownership refused |
 | `app/Http/Middleware/BulkDeleteTenantGuard.php` | bulk category delete refused: products would be cascade-deleted with the categories |
 | `app/Http/Middleware/BundleProductMemberOwnershipGuard.php` | bundle product member write refused |
 | `app/Http/Middleware/DisabledModuleRouteGuard.php` | Disabled-module payment return refused: no initiation record is installed and the session holds none of the vendored payment state. |
@@ -666,6 +682,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Middleware/DisabledModuleRouteGuard.php` | Disabled-module payment return refused. |
 | `app/Http/Middleware/FlashedMessageSafety.php` | an exception object was flashed to a session and was replaced before it could be rendered |
 | `app/Http/Middleware/LotteryDrawOwnershipGuard.php` | lottery draw refused |
+| `app/Http/Middleware/ModuleOrderMutationGuard.php` | Webhook withheld: the payload would have described an order in another store |
 | `app/Http/Middleware/ModuleOrderMutationGuard.php` | module order mutation refused |
 | `app/Http/Middleware/ModuleResourceOwnershipGuard.php` | module resource mutation refused |
 | `app/Http/Middleware/RefuseCrossStoreCustomerSession.php` | refused a storefront sign-in that resolved a customer of another store |
@@ -916,6 +933,68 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 
 ---
 
+### The row added 2026-12-16 (`S39-3` / `P1-INV-16`, the auction return's product limb), with its destination and reader
+
+**A refusal on a route whose handler is LATENT, which is the only unusual thing about this row.**
+`POST auction-order-return` reaches `AuctionProductOrder::product_return()`, a vendored method that
+restocks `Product::find($request->product_id)` with no store predicate — `Product` is absent from
+`config/tenancy.php`'s `scoped_models`, so there is no scope to fall back on.
+`AuctionReturnProductOwnershipGuard` authorises that request value against the caller's store. The
+path is latent today for three measured reasons (queue §S39-3), so in production this line should
+fire **never**: a merchant returning their own auction order names their own product, and the
+handler faults before any write regardless. That makes the line a **tripwire** rather than
+diagnostics — if it ever fires, someone POSTed another store's product id at this door.
+
+| | |
+|---|---|
+| **line** | `app/Http/Middleware/AuctionReturnProductOwnershipGuard.php` :: *auction return product ownership refused* |
+| **level** | `warning` |
+| **destination** | the application log, exactly as every other ownership-guard refusal in this table — same channel, same retention, no new sink. `ModuleOrderMutationGuard`'s *module order mutation refused* lands in the same place from the same route. |
+| **reader** | whoever reads refusals on this route. The caller is told only *"This product is not from this store."*, so the `reason` key is the only record of WHICH question failed — `anonymous`, `unusable product`, `unreadable table` or `product outside store`, four states a single 403 cannot distinguish and which mean four different things (defence in depth, a malformed id, a missing table, and a genuine cross-tenant attempt). The context is `reason`, `uri`, `user_id` and `current_store`: **no product id, no price, no customer field, no credential.** The product id is deliberately absent — it is the attacker-controlled value and the store pair is what identifies the attempt. |
+| **it cannot become noise** | The guard returns `$next()` without logging for every non-matching route, for an absent `product_id`, for an id with no row, and for the platform operator. Only a present-and-unusable id or a product outside the caller's store logs, and both are states the shipped UI cannot produce — the module ships no markup carrying the `order_return` class that its own view binds the handler to, so there is no legitimate caller to generate a false positive. |
+
+**Why this row exists before the defect it guards is reachable.** The queue's §S39-3 records that a
+loop-shape fix alone arms the unscoped restock: measured, another store's `product_variants.stock`
+moved 4 → 9 and committed before the money tail threw. A guard written after that revival would be
+written under time pressure; this one is in place with its refusal already named and routed.
+
+### The row added 2026-12-17 (`GAP-322`, the auction status door's transition rules), with its destination and reader
+
+`POST auction-order-status-change/{id}` reaches `AuctionProductOrder::order_status_change()`, the
+first-party writer's whole branch chain hand-copied over `auction_product_orders` with LOOSE
+comparisons and **no** call to `FulfilmentStateMachine`. Measured on the live door before the guard
+existed: `{"delivered": true}` ran the cancel arm (0 → 2, `cancel_date` stamped) because
+`true == 'cancel'` is TRUE under PHP 8, a CANCELLED order was shipped (2 → 6), and a DELIVERED one
+moved back to `pickedup` (1 → 5). `AuctionOrderStatusTransitionGuard` asks the machine instead.
+
+| | |
+|---|---|
+| **line** | `app/Http/Middleware/AuctionOrderStatusTransitionGuard.php` :: *auction order status transition refused* |
+| **level** | `warning` |
+| **destination** | the application log, the same channel and retention as every guard refusal above it — no new sink. Its two nearest siblings on the same route, `ModuleOrderMutationGuard`'s *module order mutation refused* and `AuctionReturnProductOwnershipGuard`'s *auction return product ownership refused*, land in the same place. |
+| **reader** | whoever reads refusals on this route, and the `reason` key is the only record of WHICH rule answered: `non-string status`, `transition not permitted` or `unreadable table`. The three mean different things — a caller sending something no button can send, a merchant attempting a move the state machine forbids, and the module's table not being there at all — and the caller is told only the machine's sentence, which for `cancel` and `return` is the one the vendored handler itself would have sent. Context is `reason`, `uri`, `user_id` and `current_store`: **no order id, no money, no customer field, no credential.** |
+| **it cannot become noise** | The guard returns `$next()` without logging for every non-matching route, for an absent `delivered` key, for an ungoverned word (`banana`, and the literal `''`), for an id with no usable value, for a row that does not exist, and for every PERMITTED transition. What remains is a non-string and a forbidden move, and the shipped screen can produce neither — its buttons post one of six words, and the ones it offers are the permitted ones. |
+
+**Why this row's refusal is 200 and not 403, which matters to whoever reads the log beside the
+response.** Both siblings above answer a JSON **403** because their question is authorization. This
+guard's question is a business rule, and the product already answers those with
+`['status' => 'error', 'message' => ...]` at HTTP 200 — the vendored handler's own two refusals and
+the first-party `Order::refuseIllegalTransition()` both do. So a reader correlating the log with
+response codes will NOT find a 403 beside this line; the row did not move, and that is the signal.
+
+**One thing this line will never record, stated so nobody waits for it.** The vendored `return` arm
+writes `return_date` and `return_status`, and `auction_product_orders` has **neither column**, so
+from the only state its own rule admits the door answers HTTP 500
+(`no such column: return_date`, measured). The machine PERMITS `return` out of `STATE_DELIVERED`, so
+this guard passes it and logs nothing; the 500 is a separate finding on `GAP-322`'s row with its own
+next action, and masking it here would have been the easier and worse choice.
+
+**And the level heading above is not asserted by anything.** `### `warning` — 462 lines` was
+461 before this row and was accurate; `SecurityLogInventoryTest` checks the ROWS in both directions
+and never reads that number, so it is a reader's aid that drifts silently. It was re-counted against
+the rows of both sections before this edit (`critical` 40/40, `warning` 461/461) rather than
+incremented on faith.
+
 ### The row added 2026-12-14 (`GAP-214`, a reward redemption priced from a customer the order is not written for), with its destination and reader
 
 `app/Http/Controllers/Concerns/GuardsGatewayReturn.php` — *Gateway return: the reward redemption was
@@ -953,6 +1032,29 @@ and is charged without it, and will ask why.
 when a shopper disputes a gateway-paid total, alongside
 `tests/Feature/Commerce/RewardRedemptionGatewayReturnGateTest`, which drives the A-then-B scenario on
 four rails with raw ledger rows and pins the matching-customer control byte for byte.
+
+---
+
+### The row added 2026-12-16 (`S39-6`, a webhook that would have described another store's order)
+
+`app/Http/Middleware/ModuleOrderMutationGuard.php` — *Webhook withheld: the payload would have described an order in another store*
+
+**Why it exists.** `AuctionOrdersController`'s status change authorises the id against
+`auction_product_orders` and then hands the SAME integer to `Order::order_detail()`, the **host**
+table, whose id sequence is independent — so the outbound webhook body carried another tenant's
+billing and delivery name, address, email, telephone, line items and totals. Measured on the wire
+before the fix. The containment is a **suppression, not a refusal**: the merchant's status change on
+their own auction order still completes, and only the outbound copy is withheld, because refusing
+would false-deny on every id collision across the two sequences — which is frequent and is why the
+work queue's own entry said the fix belonged at the leak rather than at the guard.
+
+| | |
+|---|---|
+| **destination** | the application log, the same channel and retention as every other row here. No new sink, no new channel. |
+| **reader** | whoever audits whether an outbound integration ever described a row outside the caller's tenant, and a merchant support case asking why a configured webhook did not fire for one status change. It carries `route`, `row_id`, `host_table` and `actor_id` — the two sides of the decision and who drove it. |
+| **why it is a `warning` and not `info`** | It marks a control refusing something that would otherwise have left the platform. On a healthy tenant it is never reached: it fires only when an auction order id collides with a host order id belonging to a different store, which is a provable cross-tenant read, not a configuration mistake. |
+| **it cannot become noise** | Only the `auction-order-status-change/{id}` target carries `host_order_table`, so one route can reach it — on the merchant path AND, since the second round, on the platform operator's, which the first round's operator short-circuit had exempted. The other three arming conditions — an unusable id, an unreadable table, no host row — are deliberately silent: they are the ordinary absent-row cases and withholding the webhook is the whole of the answer, so logging them would turn a routine 404-shaped request into a line a human is asked to read. |
+| **the message carries no apostrophe, on purpose** | `SecurityLogInventoryTest` keys this inventory on `(file, message)` and captures the message with `[^'"]{10,200}`, so an escaped apostrophe truncates the captured text at the backslash and the documented row reads as a sentence fragment. The first draft was *"another store's order"*; it is now *"an order in another store"*. The census's own shape decided the wording, which is the same lesson as the `GAP-280` row below whose message had to become a constant. |
 
 ---
 

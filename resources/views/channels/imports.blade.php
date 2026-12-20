@@ -145,7 +145,7 @@
                     <x-ss.empty :title="__('Nothing is waiting')"
                                 :body="__('Every line of every order brought in from this channel matched one of your products.')" />
                 @else
-                    <div class="table-responsive">
+                    <div class="table-responsive ss-table-wrap">
                         <table class="table ss-table">
                             <caption class="ss-muted">
                                 {{ __('Lines from this channel that could not be matched, oldest first.') }}
@@ -228,7 +228,7 @@
                     <x-ss.empty :title="__('No external orders yet')"
                                 :body="__('When a connected channel sends an order, it is listed here with the reference the channel used.')" />
                 @else
-                    <div class="table-responsive">
+                    <div class="table-responsive ss-table-wrap">
                         <table class="table ss-table">
                             <caption class="ss-muted">
                                 {{ __('External orders this store has claimed, oldest first.') }}

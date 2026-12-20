@@ -31,6 +31,21 @@ class ProductDataTable extends DataTable
             ->addColumn('action', function (Product $product) {
                 return view('product.action', compact('product'));
             })
+            /*
+             * GAP-374 / CUST-003 -- THE PRODUCT LIST'S `name` COLUMN HAD NO FILTER AT ALL, so it
+             * fell through to yajra's generated `name LIKE %term%` and gave the merchant the
+             * unfolded behaviour a shopper no longer gets. This is the only one of the four
+             * merchant doors whose predicate was never written down in this repository.
+             *
+             * `applyNameFilter()` is handed a FRESH builder by `applyFilterColumn()`, which then
+             * adds the result as a NESTED where -- so the `store_id` predicate in `query()` below
+             * stays in force, and so does the global search's own `orWhere` grouping. The helper
+             * adds a second group of its own on top of that, which is belt and braces rather than
+             * the control: the control is the nesting.
+             */
+            ->filterColumn('name', function ($query, $keyword) {
+                \App\Support\Search\ProductNameIndex::applyNameFilter($query, $keyword);
+            })
             ->editColumn('category_id', function (Product $product) {
                 return !empty($product->ProductData) ? $product->ProductData->name : '-';
             })

@@ -1,0 +1,43 @@
+stylique               en /home          nodes= 248  declared ar/lat=0/2751  UNDECLARED ar/lat=0/0
+stylique               en /product-list  nodes= 126  declared ar/lat=0/1516  UNDECLARED ar/lat=0/0
+stylique               en /cart          nodes=  63  declared ar/lat=0/453  UNDECLARED ar/lat=0/0
+stylique               en /login         nodes=  61  declared ar/lat=0/497  UNDECLARED ar/lat=0/0
+stylique               ar /home          nodes= 248  declared ar/lat=410/2380  UNDECLARED ar/lat=0/0
+stylique               ar /product-list  nodes= 126  declared ar/lat=416/1137  UNDECLARED ar/lat=0/0
+stylique               ar /cart          nodes=  63  declared ar/lat=117/318  UNDECLARED ar/lat=0/0
+stylique               ar /login         nodes=  61  declared ar/lat=59/430  UNDECLARED ar/lat=0/0
+techzonix              en /home          nodes= 166  declared ar/lat=0/2307  UNDECLARED ar/lat=0/0
+techzonix              en /product-list  nodes= 104  declared ar/lat=0/771  UNDECLARED ar/lat=0/0
+techzonix              en /cart          nodes=  60  declared ar/lat=0/494  UNDECLARED ar/lat=0/0
+techzonix              en /login         nodes=  58  declared ar/lat=0/558  UNDECLARED ar/lat=0/0
+techzonix              ar /home          nodes= 166  declared ar/lat=297/2062  UNDECLARED ar/lat=0/0
+techzonix              ar /product-list  nodes= 104  declared ar/lat=335/468  UNDECLARED ar/lat=0/0
+techzonix              ar /cart          nodes=  60  declared ar/lat=101/381  UNDECLARED ar/lat=0/0
+techzonix              ar /login         nodes=  58  declared ar/lat=43/513  UNDECLARED ar/lat=0/0
+greentic               en /home          nodes= 141  declared ar/lat=0/2344  UNDECLARED ar/lat=0/0
+greentic               en /product-list  nodes=  96  declared ar/lat=0/1113  UNDECLARED ar/lat=0/0
+greentic               en /cart          nodes=  60  declared ar/lat=0/419  UNDECLARED ar/lat=0/0
+greentic               en /login         nodes=  58  declared ar/lat=0/435  UNDECLARED ar/lat=0/0
+greentic               ar /home          nodes= 141  declared ar/lat=60/2277  UNDECLARED ar/lat=0/0
+greentic               ar /product-list  nodes=  96  declared ar/lat=223/897  UNDECLARED ar/lat=0/0
+greentic               ar /cart          nodes=  60  declared ar/lat=101/305  UNDECLARED ar/lat=0/0
+greentic               ar /login         nodes=  58  declared ar/lat=43/389  UNDECLARED ar/lat=0/0
+fallback(no theme_id)  en /home          nodes= 161  declared ar/lat=0/2423  UNDECLARED ar/lat=0/0
+fallback(no theme_id)  en /product-list  nodes= 106  declared ar/lat=0/1155  UNDECLARED ar/lat=0/0
+fallback(no theme_id)  en /cart          nodes=  62  declared ar/lat=0/453  UNDECLARED ar/lat=0/0
+fallback(no theme_id)  en /login         nodes=  60  declared ar/lat=0/497  UNDECLARED ar/lat=0/0
+fallback(no theme_id)  ar /home          nodes= 161  declared ar/lat=354/2114  UNDECLARED ar/lat=0/0
+fallback(no theme_id)  ar /product-list  nodes= 106  declared ar/lat=351/831  UNDECLARED ar/lat=0/0
+fallback(no theme_id)  ar /cart          nodes=  62  declared ar/lat=117/318  UNDECLARED ar/lat=0/0
+fallback(no theme_id)  ar /login         nodes=  60  declared ar/lat=59/430  UNDECLARED ar/lat=0/0
+
+  ----------------------------------------------------------------
+  32 rows, 32 page loads, 0 failed, 0 premise failures
+  ARABIC glyphs: 3086 in a declared family, 0 UNDECLARED
+  LATIN  glyphs: 33436 in a declared family, 0 UNDECLARED
+
+  undeclared glyphs by theme (arabic / latin):
+    stylique                   0 /     0
+    techzonix                  0 /     0
+    greentic                   0 /     0
+    fallback(no theme_id)      0 /     0

@@ -104,7 +104,14 @@ print()
 print()
 print('=== B. the captured PNG, restricted to the pill region ===')
 import os
-GOLD = '/home/user/StoreSyria_app98/test/golden/goldens'
+GOLD = os.environ.get(
+    'FLUTTER_GOLDENS',
+    # THE FLUTTER APP IS A SIBLING REPOSITORY, so it cannot be derived from this one's
+    # location -- but the MACHINE must not be baked in either. The default is the sibling
+    # checkout beside this repository's root; override it when yours sits elsewhere.
+    os.path.join(os.path.dirname(os.path.abspath(__file__)).rsplit('/docs/', 1)[0],
+                 os.pardir, 'StoreSyria_app98', 'test', 'golden', 'goldens'),
+)
 # customer fixture status == 1 -> ACTIVE; delivery-boy fixture -> whichever the
 # capture rendered. Detect which tint is present rather than assume.
 cases = []

@@ -92,109 +92,111 @@
 <div class="row">
     <div class="col-12">
         <div class="ss-card">
-            @if (count($rows) === 0)
-                <x-ss.empty
-                    icon="inbox"
-                    :title="__('Nothing to show')"
-                    :body="__('This store has no rows of this kind. That is what the store holds, not a limit of your access.')" />
-            @else
-                <div class="ss-table-wrap">
-                    @if ($slice === \App\Support\SupportAccess\SupportAccessConsole::SLICE_ORDERS)
-                        <table class="table ss-table ss-table--stack mb-0">
-                            <caption class="ss-visually-hidden">
-                                {{ __('This store\'s orders, newest first, with how each was paid for and where it has got to. Shoppers are not named here.') }}
-                            </caption>
-                            <thead>
-                                <tr>
-                                    <th scope="col">{{ __('Order') }}</th>
-                                    <th scope="col">{{ __('When') }}</th>
-                                    <th scope="col">{{ __('Paid by') }}</th>
-                                    <th scope="col">{{ __('Payment') }}</th>
-                                    <th scope="col">{{ __('Where it has got to') }}</th>
-                                    <th scope="col">{{ __('Total') }}</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @foreach ($rows as $row)
+            <div class="ss-card__body ss-card__body--flush">
+                @if (count($rows) === 0)
+                    <x-ss.empty
+                        icon="inbox"
+                        :title="__('Nothing to show')"
+                        :body="__('This store has no rows of this kind. That is what the store holds, not a limit of your access.')" />
+                @else
+                    <div class="ss-table-wrap">
+                        @if ($slice === \App\Support\SupportAccess\SupportAccessConsole::SLICE_ORDERS)
+                            <table class="table ss-table ss-table--stack mb-0">
+                                <caption class="ss-visually-hidden">
+                                    {{ __('This store\'s orders, newest first, with how each was paid for and where it has got to. Shoppers are not named here.') }}
+                                </caption>
+                                <thead>
                                     <tr>
-                                        <th scope="row" dir="ltr">{{ $row->product_order_id ?: $row->id }}</th>
-                                        <td>{{ $when($row->order_date ?? $row->created_at) }}</td>
-                                        <td>{{ $row->payment_type ?: __('Not recorded') }}</td>
-                                        <td>{{ $row->payment_status ?: __('Not recorded') }}</td>
-                                        <td>{{ $row->delivered_status ?: __('Not recorded') }}</td>
-                                        <td dir="ltr">
-                                            {{ trim(($row->currency_symbol ?: '') . ' ' . number_format((float) $row->final_price, 2)) }}
-                                            @if ($row->currency_code)
-                                                <span class="ss-muted">{{ $row->currency_code }}</span>
-                                            @endif
-                                        </td>
+                                        <th scope="col">{{ __('Order') }}</th>
+                                        <th scope="col">{{ __('When') }}</th>
+                                        <th scope="col">{{ __('Paid by') }}</th>
+                                        <th scope="col">{{ __('Payment') }}</th>
+                                        <th scope="col">{{ __('Where it has got to') }}</th>
+                                        <th scope="col">{{ __('Total') }}</th>
                                     </tr>
-                                @endforeach
-                            </tbody>
-                        </table>
-                    @elseif ($slice === \App\Support\SupportAccess\SupportAccessConsole::SLICE_CATALOGUE)
-                        <table class="table ss-table ss-table--stack mb-0">
-                            <caption class="ss-visually-hidden">
-                                {{ __('This store\'s products, newest first, with their prices and what stock they have. Prices are in the store\'s own currency.') }}
-                            </caption>
-                            <thead>
-                                <tr>
-                                    <th scope="col">{{ __('Product') }}</th>
-                                    <th scope="col">{{ __('Price') }}</th>
-                                    <th scope="col">{{ __('Sale price') }}</th>
-                                    <th scope="col">{{ __('In stock') }}</th>
-                                    <th scope="col">{{ __('Stock state') }}</th>
-                                    <th scope="col">{{ __('Published') }}</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @foreach ($rows as $row)
+                                </thead>
+                                <tbody>
+                                    @foreach ($rows as $row)
+                                        <tr>
+                                            <th scope="row" dir="ltr">{{ $row->product_order_id ?: $row->id }}</th>
+                                            <td>{{ $when($row->order_date ?? $row->created_at) }}</td>
+                                            <td>{{ $row->payment_type ?: __('Not recorded') }}</td>
+                                            <td>{{ $row->payment_status ?: __('Not recorded') }}</td>
+                                            <td>{{ $row->delivered_status ?: __('Not recorded') }}</td>
+                                            <td dir="ltr">
+                                                {{ trim(($row->currency_symbol ?: '') . ' ' . number_format((float) $row->final_price, 2)) }}
+                                                @if ($row->currency_code)
+                                                    <span class="ss-muted">{{ $row->currency_code }}</span>
+                                                @endif
+                                            </td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
+                        @elseif ($slice === \App\Support\SupportAccess\SupportAccessConsole::SLICE_CATALOGUE)
+                            <table class="table ss-table ss-table--stack mb-0">
+                                <caption class="ss-visually-hidden">
+                                    {{ __('This store\'s products, newest first, with their prices and what stock they have. Prices are in the store\'s own currency.') }}
+                                </caption>
+                                <thead>
                                     <tr>
-                                        <th scope="row">{{ $row->name }}</th>
-                                        <td dir="ltr">{{ number_format((float) $row->price, 2) }}</td>
-                                        <td dir="ltr">
-                                            {{ $row->sale_price === null || $row->sale_price === ''
-                                                ? __('None')
-                                                : number_format((float) $row->sale_price, 2) }}
-                                        </td>
-                                        <td dir="ltr">{{ (int) $row->product_stock }}</td>
-                                        <td>{{ $row->stock_status ?: __('Not recorded') }}</td>
-                                        <td>{{ (int) $row->status === 1 ? __('Yes') : __('No') }}</td>
+                                        <th scope="col">{{ __('Product') }}</th>
+                                        <th scope="col">{{ __('Price') }}</th>
+                                        <th scope="col">{{ __('Sale price') }}</th>
+                                        <th scope="col">{{ __('In stock') }}</th>
+                                        <th scope="col">{{ __('Stock state') }}</th>
+                                        <th scope="col">{{ __('Published') }}</th>
                                     </tr>
-                                @endforeach
-                            </tbody>
-                        </table>
-                    @else
-                        <table class="table ss-table ss-table--stack mb-0">
-                            <caption class="ss-visually-hidden">
-                                {{ __('The shoppers registered with this store, newest first, with how to reach them.') }}
-                            </caption>
-                            <thead>
-                                <tr>
-                                    <th scope="col">{{ __('Name') }}</th>
-                                    <th scope="col">{{ __('Email') }}</th>
-                                    <th scope="col">{{ __('Mobile') }}</th>
-                                    <th scope="col">{{ __('Active') }}</th>
-                                    <th scope="col">{{ __('Registered') }}</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @foreach ($rows as $row)
+                                </thead>
+                                <tbody>
+                                    @foreach ($rows as $row)
+                                        <tr>
+                                            <th scope="row">{{ $row->name }}</th>
+                                            <td dir="ltr">{{ number_format((float) $row->price, 2) }}</td>
+                                            <td dir="ltr">
+                                                {{ $row->sale_price === null || $row->sale_price === ''
+                                                    ? __('None')
+                                                    : number_format((float) $row->sale_price, 2) }}
+                                            </td>
+                                            <td dir="ltr">{{ (int) $row->product_stock }}</td>
+                                            <td>{{ $row->stock_status ?: __('Not recorded') }}</td>
+                                            <td>{{ (int) $row->status === 1 ? __('Yes') : __('No') }}</td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
+                        @else
+                            <table class="table ss-table ss-table--stack mb-0">
+                                <caption class="ss-visually-hidden">
+                                    {{ __('The shoppers registered with this store, newest first, with how to reach them.') }}
+                                </caption>
+                                <thead>
                                     <tr>
-                                        <th scope="row">
-                                            {{ trim(($row->first_name ?? '') . ' ' . ($row->last_name ?? '')) ?: __('No name recorded') }}
-                                        </th>
-                                        <td dir="ltr">{{ $row->email ?: __('Not recorded') }}</td>
-                                        <td dir="ltr">{{ $row->mobile ?: __('Not recorded') }}</td>
-                                        <td>{{ (int) $row->status === 1 ? __('Yes') : __('No') }}</td>
-                                        <td>{{ $when($row->created_at) }}</td>
+                                        <th scope="col">{{ __('Name') }}</th>
+                                        <th scope="col">{{ __('Email') }}</th>
+                                        <th scope="col">{{ __('Mobile') }}</th>
+                                        <th scope="col">{{ __('Active') }}</th>
+                                        <th scope="col">{{ __('Registered') }}</th>
                                     </tr>
-                                @endforeach
-                            </tbody>
-                        </table>
-                    @endif
-                </div>
-            @endif
+                                </thead>
+                                <tbody>
+                                    @foreach ($rows as $row)
+                                        <tr>
+                                            <th scope="row">
+                                                {{ trim(($row->first_name ?? '') . ' ' . ($row->last_name ?? '')) ?: __('No name recorded') }}
+                                            </th>
+                                            <td dir="ltr">{{ $row->email ?: __('Not recorded') }}</td>
+                                            <td dir="ltr">{{ $row->mobile ?: __('Not recorded') }}</td>
+                                            <td>{{ (int) $row->status === 1 ? __('Yes') : __('No') }}</td>
+                                            <td>{{ $when($row->created_at) }}</td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
+                        @endif
+                    </div>
+                @endif
+            </div>
         </div>
     </div>
 </div>

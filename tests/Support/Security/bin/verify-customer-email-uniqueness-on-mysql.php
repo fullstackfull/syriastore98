@@ -548,4 +548,5 @@ echo "  * NO SCHEMA CHANGE IS AUTHORISED. No migration is added by this script o
 echo "    that carries it. This is the evidence the owner asked for before deciding.\n";
 echo str_repeat('=', 96), "\n";
 
+printf("\n%d checks, %d failure(s)\n", $pass_count + $fail_count, $fail_count);
 exit($fail_count === 0 ? 0 : 1);

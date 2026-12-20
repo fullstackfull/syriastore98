@@ -75,6 +75,17 @@ final class PlanIntentAttachmentCensusTest extends TestCase
             . 'arm, so it must attach the plan order or report every success as unreconciled. The '
             . 'rail itself stays disabled (PLAN_ACTIVATION_TOYYIBPAY=false); the attachment is part '
             . 'of the hardening that is a precondition of ever enabling it, not an activation.',
+        'app/Http/Controllers/CashfreeController.php' =>
+            'cashfreePaymentSuccess() — GAP-841 (2026-12-19). It consumed an intent via '
+            . 'consumeForPlanBinding() and never attached; it now calls attachOrder(\'Cashfree\', '
+            . '$cashfreeReference, $order->id) on the successful-assignPlan branch, so the purchase '
+            . 'is reconciled rather than reported as unreconciled. Idempotent (whereNull) in the '
+            . 'service; tenant-authz review of the change was CLEAN.',
+        'app/Http/Controllers/MolliePaymentController.php' =>
+            'the return handler — GAP-841 (2026-12-19), the twin of Cashfree above. It now calls '
+            . 'attachOrder(\'Mollie\', $mollieReference, $planorder->id) after the session key is '
+            . 'cleared on the successful-assignPlan branch, so a Mollie plan purchase is linked to '
+            . 'its order rather than drowning unreconciled() in its own successes.',
     ];
 
     /** The file that DECLARES the method. Not a rail, and not a call site. */
@@ -89,8 +100,10 @@ final class PlanIntentAttachmentCensusTest extends TestCase
      * the direction a one-way ratchet would miss.
      */
     private const CONSUMES_WITHOUT_ATTACHING = [
-        'app/Http/Controllers/CashfreeController.php',
-        'app/Http/Controllers/MolliePaymentController.php',
+        // GAP-841 CLOSED 2026-12-19: Cashfree and Mollie were the last two rails here and both now
+        // attach (moved into CALLERS above), so this set is empty and no first-party plan rail
+        // consumes an intent without attaching its order. A rail that regresses to consume-without-
+        // attach is added back here with its consequence, which is the direction the ratchet keeps.
     ];
 
     private function codeOf(string $relative): string
@@ -175,8 +188,20 @@ final class PlanIntentAttachmentCensusTest extends TestCase
         );
     }
 
-    public function test_the_two_rails_that_consume_without_attaching_still_do(): void
+    public function test_no_rail_consumes_a_plan_intent_without_attaching_its_order(): void
     {
+        /* GAP-841 CLOSED 2026-12-19: the set is empty now that Cashfree and Mollie attach. This is
+           a positive assertion so the test is not vacuous; the loop below still guards any rail that
+           is ever added back to the set (a regression), asserting it really is consume-without-attach
+           as declared rather than a stale entry. */
+        $this->assertSame(
+            [],
+            self::CONSUMES_WITHOUT_ATTACHING,
+            'A rail is declared as consuming a plan intent without attaching its order. If it has '
+            . 'since gained attachOrder(), delete its entry (GAP-841 did this for Cashfree and '
+            . 'Mollie); if it is a new regression, it belongs here with its consequence.'
+        );
+
         foreach (self::CONSUMES_WITHOUT_ATTACHING as $relative) {
             $code = $this->codeOf($relative);
 

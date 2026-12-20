@@ -4,7 +4,8 @@ Build the sanitized first-party architecture graph for syriastore98.
 
 LOCAL ONLY. This script opens no socket, imports nothing outside the standard library, and reads
 nothing but the repository's own first-party source. It is the generator for
-docs/architecture/graphify-out/graph.json.
+docs/architecture/graphify-out/graph.json, and for the measured sections of its
+GRAPH_REPORT.md (see write_report: the hand-written analysis around them is preserved).
 
 WHY IT IS A PURPOSE-BUILT SCRIPT AND NOT A THIRD-PARTY EXTRACTOR
 ----------------------------------------------------------------
@@ -353,11 +354,16 @@ def main():
         'middleware_aliases': alias_map,
     }
 
+    report_text = check_report()
+
     os.makedirs(OUT, exist_ok=True)
     with open(os.path.join(OUT, 'graph.json'), 'w', encoding='utf-8') as fh:
         json.dump({'meta': meta, 'nodes': list(nodes.values()), 'edges': edges},
                   fh, indent=1, sort_keys=False)
         fh.write('\n')
+
+    write_report({'meta': meta, 'nodes': list(nodes.values()), 'edges': edges},
+                 report_text)
 
     print('nodes=%d edges=%d commit=%s' % (len(nodes), len(edges), meta['source_commit'][:9]))
     print('categories: %s' % meta['counts']['by_category'])
@@ -452,6 +458,181 @@ def layout(nodes, edges):
             n['x'] = round(x_cursor + (j % cols) * col_w, 1)
             n['y'] = round((j // cols) * row_h, 1)
         x_cursor += cols * col_w + band_gap
+
+
+# --- the report's measured sections ---------------------------------------------------------
+# GAP-1437.  build-graph.py and generate-viewer.py rewrite graph.json and graph.html and used to
+# leave GRAPH_REPORT.md alone; this file's README told the operator to go and update the report's
+# source commit by hand.  A faithful re-run therefore left the report claiming a commit, a date
+# and a full set of counts belonging to the PREVIOUS tree -- with no error, and with nothing in
+# the suite asserting any of the figures.  Only the parts a re-run invalidates are generated.
+# The report is mostly hand-written analysis and generating the whole file, as the Flutter side's
+# generator does, would destroy it: five regions are spliced between HTML-comment markers and
+# every other line is left exactly as written.
+#
+# Prose that merely SURROUNDS a figure stays hand-written and outside the markers.  Prose that
+# CARRIES a figure moves in here, so it travels with the data instead of being re-typed beside
+# it: the per-edge-type `meaning` column and the two counts the hand-written table embedded in
+# it ("incl. 38 external base classes", "16 aliases").
+
+REPORT_REGIONS = ('provenance', 'counts', 'tenancy', 'cached', 'degree')
+
+EDGE_MEANING = {
+    'uses': 'a first-party `use` import resolving to another first-party node',
+    'routes_to': 'route \u2192 controller class',
+    'extends': 'class inheritance (incl. %(external_base)d external base classes)',
+    'has_middleware': "route \u2192 middleware class, resolved through `bootstrap/app.php`'s alias "
+                      'map (%(aliases)d aliases)',
+    'relationship': 'Eloquent `hasMany` / `belongsTo` / `morphTo` / \u2026',
+    'implements': 'interface implementation',
+    'policy_for': 'policy class \u2192 the model it governs',
+}
+
+CATEGORY_NOTE = {
+    'external_base': 'a vendor/framework class a first-party class extends',
+    'masterplan_doc': 'a Master Plan document node',
+    'other': 'a first-party class outside every other category',
+}
+
+DEGREE_ROWS = 10
+
+
+def render_provenance(g):
+    m = g['meta']
+    rows = [
+        ('**Source commit**', '`%s`' % m.get('source_commit', '')),
+        ('**Branch**', '`%s`' % m.get('source_branch', '')),
+        ('**Generated (UTC)**', str(m.get('generated', ''))),
+        ('**Tool / version**', str(m.get('tool', ''))),
+        ('**Graph direction**', 'directed' if m.get('directed') else 'undirected'),
+        ('**Paths**', '%s only (no machine prefix anywhere in the artifacts)'
+                      % m.get('paths', 'repo-relative')),
+    ]
+    return '\n'.join('| %s | %s |' % r for r in rows)
+
+
+def render_counts(g):
+    m = g['meta']
+    c = m['counts']
+    subs = {'external_base': c['by_category'].get('external_base', 0),
+            'aliases': len(m.get('middleware_aliases', {}))}
+    out = ['**Nodes: %d \u00b7 Edges: %d \u00b7 %d nodes on a money path**'
+           % (c['nodes'], c['edges'], c['financial_nodes']),
+           '', '### Nodes by category', '', '| category | n | |', '|---|---:|---|']
+    for name, n in sorted(c['by_category'].items(), key=lambda kv: (-kv[1], kv[0])):
+        out.append('| `%s` | %d | %s |' % (name, n, CATEGORY_NOTE.get(name, '')))
+    out += ['', 'By kind: %s.' % ', '.join(
+        '`%s` %d' % (k, v) for k, v in sorted(c['by_kind'].items(), key=lambda kv: (-kv[1], kv[0]))),
+        '', '### Edges by type', '', '| type | n | meaning |', '|---|---:|---|']
+    for name, n in sorted(c['by_edge_type'].items(), key=lambda kv: (-kv[1], kv[0])):
+        out.append('| `%s` | %d | %s |' % (name, n, EDGE_MEANING.get(name, '') % subs))
+    r = m['route_stats']
+    out += ['', '### Routes', '',
+            '%d route declarations parsed: **%d** bind a controller, **%d** carry a name, '
+            '**%d** attach a' % (r['total'], r['with_controller'], r['with_name'], r['with_mw']),
+            'resolvable middleware alias, **%d** are closures.' % r['closures']]
+    return '\n'.join(out)
+
+
+def render_tenancy(g):
+    t = g['meta']['tenancy']
+    models = sorted(t.get('scoped_models', []))
+    return '\n'.join([
+        '- `null_tenant` = **`%s`**%s' % (
+            t.get('null_tenant', ''),
+            ' \u2014 when no tenant resolves the global scope adds **no predicate**.'
+            if t.get('null_tenant') == 'open' else '.'),
+        '- `enforcement_enabled` = **%s**' % ('true' if t.get('enforcement_enabled') else 'false'),
+        '- `scoped_models` (**%d**): %s.' % (len(models), ', '.join('`%s`' % x for x in models)),
+    ])
+
+
+def render_cached(g):
+    """The Cachable share of the nodes declared under app/Models/.
+
+    CLAUDE.md asserts the same figure independently and says plainly not to restate it; the
+    hand-written sentence this replaces gave the number TWICE in one sentence, once as the count
+    and once as "CLAUDE.md's ... figure of 78".  The second copy is dropped -- the cross-check is
+    named, the digit is not repeated -- so the two cannot drift into contradicting each other
+    inside a single sentence.
+    """
+    in_models = [n for n in g['nodes'] if str(n.get('file', '')).startswith('app/Models/')]
+    cached = [n for n in in_models if n.get('cached')]
+    return ('**%d of the %d nodes in `app/Models/` are `Cachable`** (`meta` per-node flag '
+            '`cached`), cross-checked against the figure CLAUDE.md asserts independently.'
+            % (len(cached), len(in_models)))
+
+
+def render_degree(g):
+    """Top nodes by degree, with every node tied at the cut-off included.
+
+    A tie is listed as its own row rather than merged into one cell: the hand-written table
+    collapsed `Order` and `Plan` into `Order / Plan | 90 / 90`, and a merged cell states less
+    than two rows do -- the same reduction CLAUDE.md records for a bare-method inventory key.
+    """
+    nodes = {n['id']: n for n in g['nodes']}
+    deg = Counter()
+    for e in g['edges']:
+        deg[e['source']] += 1
+        deg[e['target']] += 1
+    ranked = sorted(deg.items(), key=lambda kv: (-kv[1], kv[0]))
+    if len(ranked) > DEGREE_ROWS:
+        cut = ranked[DEGREE_ROWS - 1][1]
+        ranked = [kv for kv in ranked if kv[1] >= cut]
+    out = ['| node | category | degree |', '|---|---|---:|']
+    for nid, d in ranked:
+        out.append('| `%s` | %s | %d |' % (nid, nodes.get(nid, {}).get('category', '\u2014'), d))
+    return '\n'.join(out)
+
+
+REPORT_RENDERERS = {'provenance': render_provenance, 'counts': render_counts,
+                    'tenancy': render_tenancy, 'cached': render_cached,
+                    'degree': render_degree}
+
+
+def check_report():
+    """Validate GRAPH_REPORT.md's markers BEFORE anything is written.
+
+    Called from main() ahead of the graph.json dump, so a report somebody has reorganised makes
+    the run refuse with the tree untouched, rather than leaving graph.json updated beside a
+    report that still describes the previous one -- which is precisely the GAP-1437 state this
+    change exists to end.  Returns the report text, or None when there is no report to splice.
+    """
+    path = os.path.join(OUT, 'GRAPH_REPORT.md')
+    if not os.path.exists(path):
+        print('GRAPH_REPORT.md absent -- figures will not be spliced')
+        return None
+    with open(path, encoding='utf-8') as fh:
+        text = fh.read()
+    for name in REPORT_REGIONS:
+        lo = '<!-- GENERATED:%s -->' % name
+        hi = '<!-- /GENERATED:%s -->' % name
+        if text.count(lo) != 1 or text.count(hi) != 1:
+            raise SystemExit('GRAPH_REPORT.md: expected exactly one %s and one %s (found %d / %d)'
+                             % (lo, hi, text.count(lo), text.count(hi)))
+        if text.index(hi) < text.index(lo):
+            raise SystemExit('GRAPH_REPORT.md: %s appears before %s' % (hi, lo))
+    return text
+
+
+def write_report(graph, text):
+    """Splice the measured regions into GRAPH_REPORT.md in place."""
+    if text is None:
+        return
+    path = os.path.join(OUT, 'GRAPH_REPORT.md')
+    for name in REPORT_REGIONS:
+        lo = '<!-- GENERATED:%s -->' % name
+        hi = '<!-- /GENERATED:%s -->' % name
+        i, j = text.index(lo) + len(lo), text.index(hi)
+        text = text[:i] + '\n' + REPORT_RENDERERS[name](graph) + '\n' + text[j:]
+    # No "unchanged" short-circuit: `meta.generated` is a fresh UTC stamp on every run (the
+    # generator has always written one into graph.json, line ~337), so the provenance region
+    # always differs and such a branch could never fire -- a dead arm of exactly the kind this
+    # repository censuses.  An unchanged tree therefore yields a 2-byte diff in graph.json and a
+    # one-line diff here; that is pre-existing behaviour, not something the splice introduced.
+    with open(path, 'w', encoding='utf-8') as fh:
+        fh.write(text)
+    print('GRAPH_REPORT.md: %d measured regions spliced' % len(REPORT_REGIONS))
 
 
 if __name__ == '__main__':

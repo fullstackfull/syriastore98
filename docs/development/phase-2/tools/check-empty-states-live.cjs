@@ -35,7 +35,7 @@ const fs = require('fs');
 const path = require('path');
 
 const BASE = process.argv[2] || 'http://127.0.0.1:8899';
-const REPO = '/home/user/syriastore98';
+const REPO = require('path').resolve(__dirname, '../../../..');
 const SHOTS = path.join(REPO, 'docs/development/phase-2/evidence/p2-06-11');
 const ENV = Object.assign({}, process.env, {
     DB_CONNECTION: 'sqlite', DB_DATABASE: REPO + '/database/p2dev.sqlite',

@@ -5502,6 +5502,17 @@ html[data-ss-theme="dark"] body .page-item:not(.active) > .page-link {
     color: var(--ss-brand-ontext-dark, var(--theme-color)) !important;
 }
 
+/* THE ACTIVE PILL'S BOUNDARY, NOT ITS LABEL. Mirror of the custom.css rule, repeated here because
+   this sheet REPLACES custom.css in RTL (the inactive rule above is duplicated for the same
+   reason). The active label is 6.418:1 on the brand fill, so the active STATE is perceivable; but
+   a dark store colour collapses the pill's fill-against-page boundary below 3:1 (brand blue
+   #335da8 on the dark page #292a33 = 2.221:1). The fill may be a gradient and cannot be lightened,
+   so the boundary comes from a hueless neutral ring -- #888c93 clears 3:1 on both dark page
+   grounds (4.221:1 / 4.673:1). A box-shadow ring adds no layout shift. Light mode is untouched. */
+html[data-ss-theme="dark"] body .page-item.active .page-link {
+    box-shadow: 0 0 0 1px var(--ss-grey-400);
+}
+
 /* THE PLAIN-ANCHOR ARM IS SCOPED THREE TIMES OVER, and every exclusion is a regression the
    measurement caught rather than a precaution. A bare `a` rule repaints (a) every FILLED
    `.btn-primary`, whose white label is already 6.42:1 and is handled by `--ss-onbrand`, (b) the

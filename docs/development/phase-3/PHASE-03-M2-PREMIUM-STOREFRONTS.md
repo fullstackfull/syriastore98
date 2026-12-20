@@ -428,3 +428,88 @@ that store a catalogue is the next fixture task.
   `auto` re-themes on a live device change without a reload; no capture exists of mid-transition
   paint.
 - **Coral-as-text on the near-white hero remains open**, pre-existing, as M2-B recorded.
+
+---
+
+## 6. M2-F — THE SECOND FINDING: none of the three themes had an Arabic typeface
+
+**Branch:** `lane/premium-storefront` · **Measured:** 2026-12-16 · Full evidence and figures:
+`evidence/p03-arabic-typeface-2026-12-16/README.md`
+
+M2-B's finding was that a tokenised stylesheet is not enough, because a runtime Tailwind utility
+beats it on source order. This one is the same shape one layer further down, and it survived
+everything above — including §4.1's 232-load axe matrix, §4.4's Core Web Vitals and §4.6's
+regression cover.
+
+**Every instrument in this document reads computed style**, and `getComputedStyle(el).fontFamily`
+returns the **declared stack**, not the family that rasterised. It reads identically whether the
+first family covers the text or every glyph falls through to the device's generic `sans-serif`. So
+the measurement nobody had taken is the renderer's own: CDP `CSS.getPlatformFontsForNode`, which
+names the family that actually painted each glyph run.
+
+Taken over the same 4-storefront × 2-locale matrix as §4.1, at 4 routes each, `APP_DEBUG=false`,
+32 loads, 0 failed, 0 premise failures:
+
+| | in a declared family | UNDECLARED |
+|---|---|---|
+| **Arabic glyphs** | 168 | **3,048** |
+| **Latin glyphs** | 15,730 | **17,703** |
+
+Three facts, each true of the storefront this document certifies:
+
+1. **No theme declared an Arabic typeface at all.** `Roboto`, `Inter` and `Poppins` cover no Arabic,
+   so every Arabic glyph on every storefront fell through to the device's generic `sans-serif`
+   (`DejaVu Sans` in this container, Tahoma on Windows, Geeza Pro on macOS). For the Arabic half of
+   a bilingual product that is the same state `docs/design-system/TYPOGRAPHY-DECISION.md` §1
+   measured for the merchant admin **before the owner decided this on 2026-11-04** — and that
+   decision's own §4 delivery table carries the row `front_end/layouts/app | Google Fonts (Poppins)
+   | 03 (storefront). Out of this phase.`, so this was a known outstanding arm of an existing
+   decision rather than a new finding.
+2. **stylique's Latin was undeclared too.** It names `Roboto` in its Tailwind config, nothing on any
+   page loads Roboto, and **9,477** Latin glyphs came out as `Liberation Sans` — a face the product
+   never chose. The empty-`theme_id` fallback store serves stylique's assets, so it had the same.
+3. **Three of the four layouts fetched a family none of their own rules names.** All four carried
+   the same Google Fonts Poppins link; a comment-stripped census of `themes/` and
+   `resources/views/front_end/` finds **exactly one** declaration of `Poppins` in the whole
+   storefront, and it is greentic's.
+
+### The elegant mechanism was refuted by its own probe
+
+A `unicode-range` graft — an Arabic-only `@font-face` under the family name each theme already uses
+— needs no stack edits and no cascade work. Probed in Chromium against a negative control: Latin in
+family `Inter` read `Inter` (the system copy) without the graft and **`Liberation Sans`** with it. A
+family that has any `@font-face` rule no longer admits the local font of that name, so the graft
+supplies Arabic and **takes Latin away**, on exactly the devices that have the face. Rejected. The
+stack-append was chosen instead, after a census established that **exactly one** computed font stack
+carries Arabic text on every page of every theme, which is why appending to that one is sufficient.
+
+> The graft also fails in the *safe* direction first: with a broken `src` the system font is not
+> suppressed, so it would look correct in any environment where the font 404s.
+
+### After
+
+Same 32 loads: **0 undeclared glyphs of either script**. The falsifiable half held exactly — the
+Latin family set is **unchanged on all 16 techzonix and greentic rows**, and 12 of the 48 pixel
+captures (techzonix EN and greentic EN) differ by **0.00 %**, while stylique and the fallback move in
+both locales, which is the repair of fact 2. `tests/Unit/Ui/StorefrontArabicTypefaceTest` (8 cases,
+468 assertions) and a 13-mutation battery, all caught over a clean-source baseline.
+
+**THE BATTERY REPORTED A PERFECT SCORE OVER A TEST THAT COULD NOT PASS, AND THAT IS THE REUSABLE
+FINDING.** The editor case failed three times, each differently: two mutations survived a substring
+assertion that could not tell two roles of one string apart; the repair wrote a `{...}`-delimited
+pattern holding a **bare `}` in a character class**, which PHP's bracket delimiters end there, so
+`preg_match()` returned **false**, the case was **red on correct source**, and every mutation read
+as CAUGHT; and with a working pattern a third reading showed a mutation of the **400-weight**
+`@font-face` surviving a presence check, because the 700-weight one still named the family — the
+shopper's Arabic body text falling back while headings rendered. **The shared `mutate.py` runner
+takes no clean-source baseline**, so "all caught" from it is consistent with a permanently-failing
+test, and every battery in this repository inherits that. This change's own battery now takes one
+first; the shared runner is reported and not patched, for the reason given in
+`evidence/p03-arabic-typeface-2026-12-16/README.md` §8.1.
+
+### What M2-F does not close
+
+Native-speaker typographic review of the Arabic (`P03-D-03`, owner's). **greentic still loads one
+Google Fonts family, deliberately** — it is the only theme that genuinely renders in Poppins, and
+self-hosting it or changing that theme's Latin identity is a product decision, not an engineering
+one.

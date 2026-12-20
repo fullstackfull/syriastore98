@@ -58,6 +58,28 @@ final class DeviceByChannelCrossTabTest extends SecurityTestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        /*
+         * FREEZE THE CLOCK TO THE FIXTURE'S OWN `now()`. The figure helper injects `$this->now()`,
+         * but `/analytics` resolves its window from `CarbonImmutable::now()`, so the visit seeded
+         * two days before a FIXED 2026-11-20 drifts out of "last 30 days" as the real wall clock
+         * advances -- the ANA-005 date-rot hazard CLAUDE.md §3 records, which reads as a missing
+         * cross-tab row on a correct product. Pinning the global clock makes both paths share one
+         * "now".
+         */
+        $this->travelTo($this->now());
+    }
+
+    protected function tearDown(): void
+    {
+        $this->travelBack();
+
+        parent::tearDown();
+    }
+
     private function now(): CarbonImmutable
     {
         return CarbonImmutable::parse('2026-11-20 09:00:00');

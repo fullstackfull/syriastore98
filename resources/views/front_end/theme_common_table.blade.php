@@ -77,6 +77,25 @@
                         <span class="lbl">{{ __('Post Your Question') }}</span>
                     </a>
                 </div>
+                {{-- CUST-005 — THE NO-SCRIPT QUESTION FORM. The "Post Your Question" control above is
+                     `javascript:void(0)` with a `data-url` fetched into a modal, so with scripting
+                     off a shopper could read the Q&A and never add to it. This is a real form posting
+                     to `product_question`, the same session-based writer the modal's form posts to —
+                     which now refuses a bad store slug and a product that is not this store's, rather
+                     than writing a cross-tenant row or answering HTTP 500 (`ProductQuestionController`).
+                     A guest may ask, so no sign-in gate; `customer_id` is merged from the session by
+                     the writer and never from the body. --}}
+                <form method="POST" action="{{ route('product_question', $slug) }}" class="space-y-4 mb-6"
+                      data-ss-section="ask-question">
+                    @csrf
+                    <input type="hidden" name="product_id" value="{{ $product->id }}">
+                    <label class="block mb-2 font-medium text-sm" for="ss-ask-question-{{ $product->id }}">{{ __('Your question') }}</label>
+                    <textarea class="form-input" id="ss-ask-question-{{ $product->id }}" name="question" rows="3"
+                              placeholder="{{ __('Write your question here...') }}" required></textarea>
+                    <button type="submit" class="btn-primary" data-ss-ask-submit="{{ $product->id }}">
+                        {{ __('Submit question') }}
+                    </button>
+                </form>
                 <div class="qna">
                     <ul>
                         @foreach ($question->take(4) as $que)

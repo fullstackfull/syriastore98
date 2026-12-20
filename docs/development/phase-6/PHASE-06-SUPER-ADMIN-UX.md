@@ -964,3 +964,247 @@ labels read back at the repaired tones: "توليد" (Generate) and "تحديث"
 sheet, and the grid tools "حذف المجموعة", "إعادة تعيين", "إعادة التحميل", "اختيار الأعمدة" and
 "كثافة الصفوف" — every one of which was a finding in Arabic before, and none of which is now. The
 12 after-captures all differ by hash, in both directions.
+
+---
+
+# Slice 4 — composition, not contrast: three operator registers recomposed
+
+**2026-12-16, branch `lane/premium-superadmin`.** Addendum C's first clause is *premium
+role-appropriate design*. Slices 1–3 all read it as **contrast**, and closed contrast: on
+2026-12-16 the unmodified harness measured `/platform/host-claims`, `/platform/security-log` and
+`/platform/operations` across four combinations and reported **0 contrast findings in 0 groups**,
+`APP_DEBUG=false`. Every one of those screens was, at the same moment, a vertical stack of
+equal-weight full-width boxes. **A screen can be perfectly legible and still tell an operator
+nothing at a glance**, and nothing in this document had ever measured the second thing.
+
+## 20. The population, measured rather than asserted
+
+**The instruments were reused, not rebuilt** — `tests/Support/bin/measure-superadmin-premium-live.cjs`,
+`tests/Support/bin/grant-dev-operator-role.php`, `docs/development/phase-2/tools/set-admin-preview-state.php`.
+
+**The declared operator surface is 47** — `TIER_A` 29 + `TIER_B` 14 + `TIER_C` 4 (modal fragments),
+parsed out of the harness rather than retyped. **46 map to a first-party view file**; the 47th,
+`/super-admin/lynomia-integration`, is a package view. `tests/Feature/Ui/OperatorContrastSurfaceCensusTest`
+(**5 passed / 21 assertions, exit 0**) confirms that set is still every operator-gated page GET in
+the booted route table, so the population below is the whole surface and not a sample.
+
+Across those **46 views**, counted on comment-stripped source:
+
+| signal | count |
+|---|---|
+| `@section('page-title')` | **42** |
+| `@section('breadcrumb')` | **41** |
+| `@section('action-button')` — an action in the page header | **10** |
+| `<x-ss.card>` (the padded component) | 16 |
+| `<x-ss.stat>` / `<x-ss.stats>` | 16 |
+| raw Bootstrap `.card` | 23 |
+| **`@section('page-subtitle')`** | **1** |
+| **an `<x-ss.stats>` summary band** | **4** |
+
+Scored 0–4 on composition — summary band, action in the page header, a composed `<x-ss.empty>`
+state, and more than one distinct column width — **not one of the 46 scored 4/4**. One scored 3/4
+(`/users`); **33 of 46 scored 1 or 0**. Tier A alone: 0 at 4/4, 7 at 2/4, 16 at 1/4, 5 at 0/4.
+
+**THE FIRST SIGNAL I USED WAS THE WRONG ONE AND IT READ AS A CATASTROPHE.** I began by counting
+`<x-ss.page-header>` and got **0 of 46**, which would have said no operator screen has a page
+header at all. The page header on this product is supplied by the LAYOUT — `layouts/app.blade.php`
+fills it from `@section('page-title')`, `@section('page-subtitle')`, `@yield('breadcrumb')` and
+`@yield('action-button')` — so the component is the wrong instrument and 42 of 46 do have one. The
+real finding was the **subtitle**: one screen in 46.
+
+## 21. A defect the census found, measured in Chromium rather than read off the source
+
+**`.ss-card` CARRIES NO PADDING OF ITS OWN.** `store-syria-ds.css` puts it on `.ss-card__body`,
+which `<x-ss.card>` emits and a hand-written `<div class="ss-card">` does not.
+
+**88 hand-written `.ss-card` elements across 34 first-party views.** Probed live as
+`operator@example.test` on `/platform/host-claims` and `/platform/security-log`: every one computes
+`padding: 0px 0px 0px 0px`, its first child's box inset **1px** — the border — and
+`firstMarginTop: 0px`. Each section heading on those pages was printed **across the rule above it**.
+Worst files: `superadmin/host_claims.blade.php` (6), `analytics/index.blade.php` (5),
+`superadmin/platform_incidents/show.blade.php` (5), then eleven files with 4.
+
+**This slice owns the operator's.** The other 30 files belong to other lanes and are recorded here
+rather than ratcheted, because a guard over them would go red on somebody else's merge.
+
+## 22. What was done — depth, not breadth
+
+Three screens, chosen because all three are **registers** — things an operator reads down during an
+incident, not dashboards they glance at — so one composition answers all three and the vernacular
+is the ruled ledger rather than the tray of cards:
+
+| surface | view |
+|---|---|
+| `/platform/host-claims` | `resources/views/superadmin/host_claims.blade.php` |
+| `/platform/security-log` | `resources/views/superadmin/security_log.blade.php` |
+| `/platform/incidents` | `resources/views/superadmin/platform_incidents/index.blade.php` |
+
+Each now reads: **a four-measure band** ruled across the top, every tile carrying an explicit
+`period`; then a **split** — the thing a person opens the screen to DO in the main column, beside a
+**margin rail** holding the copy that explains the register; then the long tables at **full width**,
+captions ruled OUTSIDE the surfaces they introduce.
+
+**NOT ONE SENTENCE WAS DELETED.** The teaching copy was DEMOTED to the rail: on all three screens
+it had been the first and widest block on the page, so the first thing an operator saw during an
+incident was three paragraphs about what an incident log is.
+`OperatorRegisterCompositionTest::test_each_register_screen_puts_its_teaching_copy_in_a_margin_rail`
+asserts the sentence is still there, keyed per screen because each heads it in its own words.
+
+**THE TABLES ARE OUTSIDE THE SPLIT, AND THAT IS A MEASUREMENT.** The host-claims trail (6 columns),
+the security events table (4) and the incidents tables (6) each clipped at the main column's edge at
+1440px with the rail beside them. The first draft had them inside.
+
+**THE SECURITY LOG'S FILTER LOST ITS CARD.** `<x-ss.card>` around `.ss-filterbar` drew a frame
+inside a frame — `.ss-filterbar` already carries a border, a radius, a background and padding. That
+is why the security log is the one screen of the three that delivers **zero** `.ss-card`, and why
+the rendered guard counts cards across the set rather than per screen: a per-screen premise could
+only be satisfied by putting the double frame back.
+
+**A DIRECTION BUG THE ARABIC CAPTURE FOUND, AND IT IS WORTH THE PARAGRAPH.** The security log's
+rail prints the log channel, which is machine text, and the first draft wrote `dir="ltr"` on the
+`<dd>`. `dir` on a BLOCK changes the paragraph direction **and therefore the alignment**: measured
+on the rendered Arabic page, the term sat at x=299 (the right edge, correct for RTL) and its value
+at x=269–299 only after the fix — before it, the value was flung to the LEFT edge, the width of the
+rail away from the label it belongs to. The repair is `<bdi dir="ltr">` **inside** the block: it
+orders the characters without touching the block's alignment. The attribute hides that distinction
+and a source review cannot see it.
+
+## 23. The layer
+
+**`public/css/store-syria-premium-operator.css`** (new), loaded by
+`resources/views/layouts/includes/store-syria-premium-operator.blade.php` **after** the design
+system — at equal specificity source order decides. A separate file on purpose: three lanes run in
+parallel and `store-syria-ds.css` is where they would collide, and deleting this one touches no
+merchant screen.
+
+Three disciplines, each asserted:
+
+- **every selector confined by an `ss-` class** — this sheet loads on a page it shares with the
+  vendored WorkDo theme and 70 modules;
+- **no literal colour** — every value is an `--ss-*` token, which is re-declared under
+  `data-ss-theme="dark"`, so both themes are correct by construction rather than by a measurement
+  somebody has to repeat;
+- **logical properties only** — `inline-start` / `inline-end` / `block-start` / `block-end`, so the
+  Arabic page mirrors by construction. The admin's RTL build is a vendored sheet nobody here may
+  edit.
+
+## 24. Evidence
+
+**The harness, unmodified, three surfaces × four combinations, `APP_DEBUG=false` and
+`DEBUGBAR_ENABLED=false` (a `.env` written for this worktree; the debug bar is excluded by ancestor
+as well, never by subtracting a constant):**
+
+```
+measured (surface x combo) 12 of 12
+premise failures        0
+unreachable             0
+contrast findings       0 in 0 groups
+PASS   (exit 0)
+```
+
+All **12 captures differ by SHA-256**, which is what distinguishes four real combinations from one
+screenshot taken four times. Full-page PNGs at `deviceScaleFactor: 2`:
+`docs/development/phase-6/evidence/p06-06/`.
+
+**THE CONTRAST RESULT IS THE POINT, NOT A DISAPPOINTMENT.** It read PASS *before* this slice too.
+That is the evidence that **composition is a different measurement from contrast**, and that the
+first three slices' clean sheets were never evidence about it.
+
+**Tests added:**
+
+- `tests/Unit/Ui/OperatorRegisterCompositionTest` — **9 cases**. Source and stylesheet. Opens with a
+  premise case that re-measures `.ss-card`'s lack of padding **in both directions** off the design
+  system, because the whole file rests on it: if `.ss-card` ever gains padding the `__body`
+  requirement becomes a preference rather than a defect guard, and the test should say so instead of
+  passing.
+- `tests/Feature/Ui/OperatorRegisterCompositionRendersTest` — **4 cases**. The delivered HTML, as the
+  operator, DOM-parsed. Three of its assertions cannot be made against source: every `.ss-card` the
+  request produced carries a `.ss-card__body`; the Arabic band labels are **reached** (a key typed
+  into `ar.json` and never rendered passes `ArabicUiCoverageTest`); and the **landed path** is
+  asserted rather than the status, because a gate in this product refuses with
+  `redirect()->route('dashboard')`, which is HTTP 200 on a different screen. It follows redirects by
+  hand with a cap and fails on a loop, never `followingRedirects()`, which is unbounded.
+
+**THE REMOVAL CHECK WAS RUN TWICE, NOT ASSUMED** — once on the two-screen draft and again on the
+finished three. Both times: the views reverted with `git checkout --`, the new stylesheet and
+include deleted, `php artisan view:clear` run (compiled Blades are a third cache and reverse
+mutation results — a restore without it renders the PREVIOUS version and the check reads as CAUGHT
+when the test never saw the change), then both files re-run.
+
+**Final state, three screens: 11 failed, 2 passed of 13.** The two that passed are both PREMISES
+and both correctly unaffected — `premise_a_hand_written_ss_card_really_is_unpadded` is a fact about
+`store-syria-ds.css`, which the revert does not touch, and
+`every_recomposed_screen_declares_the_sentence_it_must_keep` compares two constants inside the test
+file. Every case that makes a claim about the redesign went red. (The two-screen draft read 7 of 8
+and 4 of 4 the same way.)
+
+The first Feature failure printed the defect itself off the live page:
+`/platform/host-claims: card #0 has no '.ss-card__body' … Markup: <div class="ss-card"><h2 class="h5 mb-1">What this screen is for</h2>`.
+Everything was restored and both files re-run: **13 passed, 227 assertions**.
+
+### 24.1 A defect in this slice's own instrument, found by counting what it saw
+
+`OperatorRegisterCompositionTest`'s stylesheet case asserts three disciplines — every selector
+confined by an `ss-` class, no literal colour, logical properties only. The first version anchored
+its selector census on `(^|\})`: *a selector follows the END of the previous rule*. True at the top
+level; **false for the first rule inside a media query**, which follows an OPENING brace.
+
+Measured on the sheet: **24 opening braces, 2 at-rules, 22 rule blocks — and the census read 20.**
+The two it could not see are `.ss-op__split` and `.ss-op__rail` inside
+`@media (min-width: 64rem)` — i.e. the whole responsive half of the design, exempt from the check
+that case exists for, while the case reported green.
+
+Fixed by anchoring on `[{}]`, and — the part worth copying — by adding a **premise that the census
+saw every rule block**, so it cannot silently miss one again. Re-measured after the fix: 22 of 22
+captured, 0 unconfined, 0 literal colours, 0 physical properties. This is the safe-set lesson one
+step in: the colour and direction checks already ran over the whole file and were never affected;
+only the check that had to RECOGNISE something was blind, and recognition is where a census fails.
+
+### 24.2 Four existing ratchets fired on this slice, and all four were real
+
+None was relaxed; each was extended with a dated note and a re-measurement.
+
+| ratchet | what moved |
+|---|---|
+| `EvidenceRecordsAcrossPhasesTest` | the new evidence directory had captures and no machine-readable record. `measurements.json` is now written in the same run as the captures, and its 12 recorded SHA-256 prefixes were verified against the 12 committed PNGs |
+| `StaffCardAccessibleNamesTest` / `HeaderDropdownTriggerNamesTest` | 37 keys went into `ar.json` without `en.json`. `TranslationFileIntegrityTest` pins the orphan count at **0** (the 31 those two messages name is stale); all 37 added to `en.json`, orphans back to 0 |
+| `StatHintIsVisibleTest` | the `x-ss.stat` hint count 36 → **48** across 14 → **17** files, re-measured rather than summed (36 + 12 = 48, 14 + 3 = 17 agree). Twelve new tiles, four per screen, every one a COUNT with a definition rather than a caveat |
+| `UnescapedOutputCensusTest` | `bladeFiles` 1,464 → **1,465**, the one new include. `scannableFiles` HELD at 509, `sites` at 2,385, `unsafe` at 397 — read, not inferred. The same figure updated in `docs/security/J43-OUTPUT-ESCAPING-CENSUS.md`, which the test asserts in both places |
+
+And a fifth, `CitedTestMethodsExistTest`, caught a consequence rather than a count: renaming
+`StatHintIsVisibleTest::..._across_ten_files` (it had carried a stale figure in its own name since
+before the file count was eleven) broke a Phase-5 evidence README that cited it. Repointed, with a
+note in `cited-test-method-corpus-triage-2026-12-02.md` — whose own entry had recorded that method
+as having *"deliberately stopped carrying the count"* while the replacement name still carried one.
+
+### 24.3 Suites
+
+Run in this worktree only, one `php artisan test` process at a time, nothing merging in:
+
+| suite | result |
+|---|---|
+| `tests/Unit/Ui` | **2,699 passed** / 32,615 assertions, exit 0 |
+| `tests/Unit/Governance` | **204 passed** / 2,373 assertions, exit 0 |
+| `tests/Unit/Security` | **471 passed, 1 skipped** / 48,372 assertions, exit 0 |
+| `tests/Unit/Localisation` | **183 passed** / 1,364 assertions, exit 0 |
+| `tests/Unit/Merchant` | **46 passed** / 1,268 assertions, exit 0 |
+| `tests/Feature/Ui` | **68 passed** / 756 assertions, exit 0 |
+| `tests/Feature/Operations` | **126 passed** / 12,330 assertions, exit 0 |
+| `tests/Feature/Saas` | **551 passed** / 14,795 assertions, exit 0 |
+| `tests/Feature/Security` | **9,267 passed** / 99,931 assertions, exit 0 |
+
+## 25. Bilingual — 37 new strings, and a census that was not watching
+
+**`ArabicUiCoverageTest::SURFACES` did not cover `resources/views/superadmin/`.** Measured before
+widening it: that directory holds **463 distinct `__()` keys and 0 were missing** from `ar.json`,
+`platform_incidents/` another **59 / 0**, `iam/` **36 / 0**. So the Arabic was in good order — and
+**nothing was asserting it**, which is the same shape as every unguarded figure this project has
+been bitten by. Two globs were added (`glob()` does not recurse, hence the second), and the slice
+immediately owed the new census **27** strings, then **10** more for the incidents register:
+**37 added to `resources/lang/ar.json`, purely additive** (8,372 → 8,409 keys; the only deleted line
+is the former last entry gaining a comma).
+
+Arabic was then verified on the **rendered** page in all four combinations: the band, the rail and
+the section captions read in Arabic, the rail mirrors to the left with its hairline rule on the
+right, and machine text (hosts, channels, timestamps, counts) stays left-to-right inside an
+isolating run.

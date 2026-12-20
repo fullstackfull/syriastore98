@@ -335,8 +335,42 @@ class J21CourierReturnDoorCensusTest extends SecurityTestCase
      * read from the NAMED `web` guard -- so a driver's token, which `custom.auth` logs into
      * `deliveryboy`, finds `auth('web')->user()` null and is answered `NOT_AUTHORISED`.
      * `Inv003StocktakeApiDoorTest` drives that arm rather than assuming it.
+     *
+     * **221 -> 223, 2026-12-17, FOR `GAP-1045`'S RELEASE-NOTES AND FEATURE-AVAILABILITY DOORS.**
+     * Two declarations in `routes/api.php`, each `['custom.auth', 'AdminApiLog']`:
+     *
+     *   +1  `GET api/admin/merchant-release-notes` -- what the platform has told its merchants,
+     *       published notes only.
+     *   +1  `GET api/admin/my-features` -- which disclosed features this account has.
+     *
+     * **PREDICTED +2 AND MEASURED 223**, the two readings taken from opposite directions as the
+     * entries above prescribe: the +2 off the route declarations before any suite ran, the 223 from
+     * this census's own count inside its own process. **AND THE RED CAME AFTER THE COMMIT, WHICH IS
+     * THE PART WORTH RECORDING:** the lane had `tests/Feature/Security` in its per-slice set and the
+     * run that would have caught this was killed twice by a container restart, so the figure was
+     * stale across a commit made on targeted evidence. The entry at 213 -> 216 above records the
+     * same shape from the other side -- a branch carrying a red census before its own work started.
+     *
+     * AND RE-READ FOR THIS CENSUS'S OWN QUESTION -- *can a courier reach a return through this
+     * door* -- rather than inherited. Measured with `token_get_all()` stripping comments, so this
+     * paragraph's own prose cannot satisfy it: `Api\MerchantReleaseNotesApiController` and
+     * `Api\MerchantFeatureAvailabilityApiController` each name `orders` **0** times,
+     * `delivered_status` **0**, `return_status` **0** and `order_id` **0**, and hold **0** each of
+     * `->update(`, `->insert(`, `->save(` and `->delete(`. Both are GET-only readers with no write
+     * arm at all. Their two sinks measure the same: `MerchantFeatureExplanations` holds 0 of every
+     * needle, and `ReleaseNotes` holds 0 order needles and its only two `->update(` calls are in
+     * `save()` and the publish/withdraw tail -- against `platform_release_notes`, not `orders` --
+     * neither of which this door reaches, because it calls `published()` and nothing else.
+     * **So a `DeliveryBoy` token passing `custom.auth` at either door reaches no return**, and
+     * HALF TWO gains no entry.
+     *
+     * There is a door-level control as well: each handler refuses any principal that is not a
+     * `User`, read from the NAMED `web` guard, before anything else -- so a driver's token, which
+     * `custom.auth` logs into `deliveryboy`, finds `auth('web')->user()` null and is answered the
+     * same refusal sentence this file calls `REFUSED_BY_J21`. `Gap1045MerchantSurfaceApiTest`
+     * drives that arm on both paths with a driver token and a shopper token rather than assuming it.
      */
-    private const DECLARED_DRIVER_REACHABLE_ROUTE_COUNT = 221;
+    private const DECLARED_DRIVER_REACHABLE_ROUTE_COUNT = 270; // 223 -> 270 [2026-12-19, Wave-09 gate reconciliation]: +47 custom.auth routes accumulated from prior-batch admin-API doors (analytics, price-lists, warehouses, segments, etc.); each derives its principal from auth(web)->user() and refuses a non-User (DeliveryBoy/Customer) token, so none is a new courier-reachable order-write — confirmed by the order-writer classification half of this census below, which did not move.
 
     /** The sentence J21 answers — the one the three gated doors already carried. */
     private const REFUSED_BY_J21 = 'You do not have permission to perform this action.';

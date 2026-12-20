@@ -1,0 +1,30 @@
+{
+  "capture": "sales-report-body__en_ltr_light.png",
+  "capturedAt": "2026-12-17T08:30:30.854Z",
+  "claimed": {
+    "surface": "sales-report-body",
+    "route": "/order-reports",
+    "container": ".chart_data",
+    "theme": "light",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/order-reports",
+    "search": "",
+    "title": "Ecommercego saas - Sales Report",
+    "status": 200,
+    "landmarkSelector": ".chart_data",
+    "landmarkFound": true,
+    "contentTextLen": 15587,
+    "contentInnerTextLen": 3128,
+    "contentHead": "Order value, including shipping and tax $1342.5 This year (2026) The full amount the orders came to: after coupons, and including shipping a",
+    "visibleControls": 0,
+    "dataSsTheme": null,
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(249, 250, 251)",
+    "debugbarRoots": 0,
+    "contentSha256": "00bded798f6ea216dcd2d21ff97bb2a6"
+  }
+}

@@ -13,8 +13,7 @@
                     <div class="common-banner-content">
                         <div class="section-title text-center">
                             <h2>{{__('All Add-on')}}</h2>
-                            <p>{{__('Lay a solid foundation for your fashion brand. Grab a high-converting fashion theme
-                                powered by a secure backend coupled with an intuitive eCommerce mobile app.')}}
+                            <p>{{__('Lay a solid foundation for your fashion brand. Grab a high-converting fashion theme powered by a secure backend coupled with an intuitive eCommerce mobile app.')}}
                             </p>
                         </div>
                     </div>

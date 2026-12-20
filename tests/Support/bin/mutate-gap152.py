@@ -112,11 +112,21 @@ MUTATIONS = [
         UNIT,
         'test_a_surface_cannot_state_a_caveat_the_figure_does_not_carry',
     ),
+    # RE-POINTED 2026-12-16, and it is the arm this roster most needed back: it is the one that
+    # asks whether the ledger tile still reads its caveats OFF THE RESULT rather than composing a
+    # hint by hand -- the whole point of GAP-152. `D-N35` moved the currency rule into
+    # `MoneyTile::from()`, so `tile()`'s tail became `return MoneyTile::from(...)` and the
+    # `CaveatedFigure::from(...)` line this quoted stopped existing. Anchor occurs 0 times from
+    # that slice onwards; a full run would have printed SURVIVED, i.e. "the finance screen does not
+    # notice if its figure carries no caveats at all", which is the opposite of the truth. The
+    # claim is unchanged -- build the figure with an EMPTY caveat list -- only the call it is built
+    # from has moved. `CaveatedFigure`, `MoneyText` and `MoneyTile` share this namespace, so the
+    # replacement needs no import.
     Mutation(
         '8. the ledger tile builds its figure without the result\'s caveats',
         LEDGER,
-        'return CaveatedFigure::from($result, MoneyText::amount($amount, $currency), $period, $notes, $statedAs);',
-        'return CaveatedFigure::of(MoneyText::amount($amount, $currency), $period, [], $notes);',
+        'return MoneyTile::from($result, $storeCurrency, $period, $notes, $statedAs);',
+        'return CaveatedFigure::of(MoneyText::amount($result->total(), $storeCurrency), $period, [], $notes, $statedAs);',
         SURFACES,
         'test_every_caveat_is_stated_on_the_finance_screen',
     ),

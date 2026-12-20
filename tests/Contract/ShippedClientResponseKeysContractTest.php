@@ -148,11 +148,42 @@ class ShippedClientResponseKeysContractTest extends SecurityTestCase
     /** @return array<string, mixed> */
     private function getJsonAs(User $merchant, string $uri): array
     {
-        $response = $this->withHeader('Authorization', 'Bearer ' . $this->token($merchant))
-            ->getJson($uri);
+        return $this->jsonAs($merchant, 'GET', $uri);
+    }
+
+    /**
+     * THE SAME, FOR A ROUTE DECLARED `Route::post`.
+     *
+     * `dashboard` is the first published endpoint this file drives that is not a GET, and driving
+     * it with `getJson()` answers **405 with the session intact** -- which the 200 assertion below
+     * would report as "the endpoint did not answer 200" rather than "you used the wrong verb", so
+     * the verb is read from `routes/api.php` per surface and not guessed.
+     *
+     * @return array<string, mixed>
+     */
+    private function postJsonAs(User $merchant, string $uri): array
+    {
+        return $this->jsonAs($merchant, 'POST', $uri);
+    }
+
+    /**
+     * ONE 200 ASSERTION, NOT ONE PER VERB.
+     *
+     * A second copy of the status check would be the duplicated-figure hazard in miniature: the
+     * two would drift, and the POST copy is the one no existing driver exercises, so it is the
+     * copy that would rot unnoticed. Both helpers above delegate here.
+     *
+     * @return array<string, mixed>
+     */
+    private function jsonAs(User $merchant, string $method, string $uri): array
+    {
+        $request = $this->withHeader('Authorization', 'Bearer ' . $this->token($merchant));
+
+        $response = $method === 'POST' ? $request->postJson($uri) : $request->getJson($uri);
 
         $this->assertSame(200, $response->getStatusCode(), sprintf(
-            "%s did not answer 200, so its payload cannot be compared. Body: %s",
+            "%s %s did not answer 200, so its payload cannot be compared. Body: %s",
+            $method,
             $uri,
             substr((string) $response->getContent(), 0, 300)
         ));
@@ -434,6 +465,13 @@ class ShippedClientResponseKeysContractTest extends SecurityTestCase
      * authority is in the other repository — so the regeneration and these six drivers land
      * together.
      *
+     * **THE ELEVENTH, `dashboard`, ARRIVED THE OTHER WAY ROUND AND IS THE SHAPE TO COPY.** The
+     * Flutter side published `figure_notes` and regenerated the artifact in the same change, so
+     * this gate went RED on the next run with a named endpoint and a named fix, before anything
+     * had shipped unprotected. That is the whole value of the coverage case: six endpoints went
+     * three weeks unprotected because nobody regenerated; the eleventh was unprotected for one
+     * test run.
+     *
      * @return array<string, callable(User, mixed): array<string, mixed>>
      */
     private function drivers(): array
@@ -561,6 +599,32 @@ class ShippedClientResponseKeysContractTest extends SecurityTestCase
                     '/api/admin/indexAllPlan?store_id=' . $store->id
                 ), 'data');
             },
+            'dashboard' => function (User $merchant, $store): array {
+                /* A POST, AND NO `store_id` PARAMETER -- both read from `routes/api.php` and the
+                   handler rather than carried over from the ten GETs above. `dashboard` resolves
+                   its store from `$user->current_store`, exactly as `notification` does, so a
+                   caller cannot name someone else's; `makeTenant()` sets it, and a `current_store`
+                   pointing at no row is a 404 this handler answers deliberately.
+
+                   WHAT THE ORDER IS FOR, because without it this driver would be vacuous in a way
+                   no assertion here could see: `figure_notes` is assigned UNCONDITIONALLY at the
+                   end of the handler, so its mere presence is satisfied by a principal permitted
+                   nothing at all -- `forServedFigures()` would describe no figure, the value would
+                   be `[]`, and the key would still be on the wire. The row below, with the loop's
+                   `Manage Order` grant, makes `sales` and `order` served figures, so the slice
+                   carries notes that describe something.
+
+                   THE CONTENT of those notes -- the four fields, and the untouched scalar shape of
+                   the figures beside them, which is the half that would CRASH an installed build
+                   rather than blank a tile -- is
+                   {@see \Tests\Contract\DashboardFigureNotesContractTest}. This file's job on
+                   this surface is the same as on the other ten: that the key is still sent. */
+                $this->orderIn($store);
+
+                return $this->sliceOf('dashboard', $this->postJsonAs(
+                    $merchant, '/api/admin/dashboard'
+                ), 'data');
+            },
         ];
     }
 
@@ -574,10 +638,15 @@ class ShippedClientResponseKeysContractTest extends SecurityTestCase
      * EVERY PUBLISHED ENDPOINT IS ONE THIS FILE DRIVES — the direction that would otherwise rot in
      * silence.
      *
-     * If the Flutter side publishes a FIFTH endpoint, the loop below would simply not visit it and
-     * this file would report success over a block it had partly ignored. That is the same failure
-     * as a census keyed on spelling: it passes by not looking. So the two sets are compared, and a
-     * new endpoint fails here with the instruction to add a driver for it.
+     * If the Flutter side publishes ONE MORE endpoint, the loop below would simply not visit it
+     * and this file would report success over a block it had partly ignored. That is the same
+     * failure as a census keyed on spelling: it passes by not looking. So the two sets are
+     * compared, and a new endpoint fails here with the instruction to add a driver for it.
+     *
+     * **NO COUNT IS WRITTEN IN THIS PARAGRAPH, and it used to say "a FIFTH endpoint" against a
+     * published block of ten.** A number here is a second copy of something `published()` already
+     * answers, with nothing checking it -- the hazard this whole file is shaped around, arriving
+     * in the docblock of the case that guards against it.
      */
 
     /**
@@ -670,9 +739,11 @@ class ShippedClientResponseKeysContractTest extends SecurityTestCase
     /**
      * AND EVERY PUBLISHED KEY IS REALLY IN THE RESPONSE THE ROUTE ANSWERS.
      *
-     * One case over all four endpoints rather than four cases, because each needs the same tenant
-     * and the per-endpoint failure message carries the endpoint's name anyway — and because a
-     * data-provider cannot build fixtures (it runs before the application boots).
+     * One case over EVERY published endpoint rather than one case each, because each needs the
+     * same tenant and the per-endpoint failure message carries the endpoint's name anyway — and
+     * because a data-provider cannot build fixtures (it runs before the application boots). The
+     * count is deliberately not stated: this sentence read "all four endpoints" against a
+     * published block of ten.
      */
     #[Test]
     public function test_every_response_key_the_shipped_client_reads_is_still_sent(): void
@@ -693,6 +764,11 @@ class ShippedClientResponseKeysContractTest extends SecurityTestCase
              * TYPE on its own name and the fixture's row is an order type, so `Manage Order` covers
              * it. `viewproduct` and `indexAllPlan` gate on store ownership alone — `Manage Products`
              * is asked there only for `cost_price`, which this app publishes no dependency on.
+             * `dashboard` gates each FIGURE on its own name -- `products` on `Manage Products`,
+             * `sales` and `order` on `Manage Order`/`Show Order` -- and OMITS rather than zeroes
+             * what the caller may not read, so `Manage Order` is what makes its notes describe
+             * anything. `Manage Products` is deliberately NOT granted: it would add `cost_price`
+             * to `viewproduct` and make the sentence above untrue of this fixture.
              *
              * Without them every request is a **403 with the session intact**, and the CONTROL
              * assertion below would be measuring a refusal rather than a missing field. Measured:

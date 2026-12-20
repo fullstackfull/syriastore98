@@ -23,6 +23,9 @@ use App\Support\Reports\CalendarPeriod;
 use App\Support\Tenancy\OperatorStoreSelection;
 use App\Support\Metrics\MetricWindow;
 use App\Support\Reports\DimensionPeriodRevenue;
+use App\Support\Reports\OrderChartMoneySeries;
+use App\Support\Reports\OrderItemCountIntegrity;
+use App\Support\Reports\OrderProductLines;
 use App\Support\Reports\ReportCurrencyNarrowing;
 use App\Support\Reports\ReportFigureNote;
 use App\Support\Reports\TopSellersByOrderCount;
@@ -340,20 +343,21 @@ class ReportController extends Controller
             }
             $monthList = $month = $this->yearMonth();
         } else {
-            if (str_contains($request->Date, ' to ')) {
-                $date_range = explode(' to ', $request->Date);
-                if (count($date_range) === 2) {
-                    $form_date = date('Y-m-d', strtotime($date_range[0]));
-                    $to_date = date('Y-m-d', strtotime($date_range[1]));
-                } else {
-                    $start_date = date('Y-m-d', strtotime($date_range[0]));
-                    $end_date = date('Y-m-d', strtotime($date_range[0]));
-                }
-            } else {
-
-                $form_date = date('Y-m-d', strtotime($request->Date));
-                $to_date = date('Y-m-d', strtotime($request->Date));
-            }
+            /*
+             * GAP-1431. ONE CALL FOR THE BOUNDS AND THE LABEL. This arm used to be a bare
+             * `date('Y-m-d', strtotime($request->Date))` pair, which carried three defects:
+             * `strtotime(array)` is a PHP 8 TypeError (HTTP 500 on all five routes that read
+             * `Date`), a range of more than two parts assigned variable names the query below
+             * does not read (HTTP 500 on three of the five -- the 3-versus-2 split is what
+             * proved the cause), and an absent or unparseable value gave `date('Y-m-d', false)`,
+             * a window on 1 January 1970, under a card labelled "Today". All three measured
+             * 2026-12-17 against the live routes. `CalendarPeriod::pickedDays()` carries the
+             * full account and is the same expression `chartPeriodLabels()` names the window
+             * with, so the two cannot disagree again.
+             */
+            $pickedWindow = CalendarPeriod::pickedDays($request->input('Date'));
+            $form_date = $pickedWindow['from'];
+            $to_date = $pickedWindow['to'];
             $guest = Order::whereDate('order_date', '>=', $form_date)->whereDate('order_date', '<=', $to_date)->where('is_guest', '=', 1)->where('store_id', OperatorStoreSelection::reportStoreId())->count();
             $customer = Order::whereDate('order_date', '>=', $form_date)->whereDate('order_date', '<=', $to_date)->where('is_guest', '=', 0)->where('store_id', OperatorStoreSelection::reportStoreId())->count();
 
@@ -596,22 +600,21 @@ class ReportController extends Controller
          * and it is behaviour-preserving for every caller that sends a string, which is every
          * legitimate one. Shared by six handlers, so all six stop answering 500 to this.
          */
-        $rawInput = $request->input('Date');
-        $raw = is_string($rawInput) ? $rawInput : '';
-
-        if ($raw === '') {
-            return [__('Today') . ' (' . date('d M Y') . ')', __('Day')];
-        }
-
-        if (str_contains($raw, ' to ')) {
-            $parts = explode(' to ', $raw);
-            $from = date('d M Y', strtotime($parts[0]));
-            $to = date('d M Y', strtotime($parts[count($parts) > 1 ? 1 : 0]));
-
-            return [$from === $to ? $from : $from . ' – ' . $to, __('Day')];
-        }
-
-        return [date('d M Y', strtotime($raw)), __('Day')];
+        /*
+         * GAP-1431, THE OTHER HALF. Guarding this helper alone was not enough and the comment
+         * above says why it looked like it was: the five handlers' own data arms still parsed
+         * `Date` themselves, so the ROUTE kept answering 500 while this function was correct.
+         * Worse, fixing only the arms would have INVERTED the disagreement -- `strtotime('rubbish')`
+         * is also `false`, so a label computed separately would have read "01 Jan 1970" over
+         * today's figures. Both now come from one call.
+         */
+        return [
+            CalendarPeriod::pickedDaysLabel(
+                CalendarPeriod::pickedDays($request->input('Date')),
+                __('Today')
+            ),
+            __('Day'),
+        ];
     }
 
     /**
@@ -630,13 +633,23 @@ class ReportController extends Controller
      *
      * TWO DEGENERATE INPUTS, both of which must not become an exception:
      *
-     *   * an unparseable `Date` -- `strtotime('')` is `false` and `date('Y-m-d', false)` is
-     *     `1970-01-01`, so the handler queries a single day in 1970 while its label says "Today".
-     *     That is a real inconsistency, and it is NOT reachable through the shipped UI: the period
-     *     bar defaults to `selected => 'year'` and its date field defaults to `date('Y-m-d')`
-     *     (`components/ss/report-filter.blade.php`), so a preset always wins and the field is never
-     *     empty. Mirrored rather than corrected, because the ledger figure then REFUSES the 1970
-     *     window with its reason -- which surfaces the inconsistency instead of printing a zero.
+     *   * an unparseable or absent `Date`. THIS BULLET RECORDED THE DEFECT AND CHOSE TO MIRROR IT,
+     *     AND GAP-1431 CORRECTED IT AT SOURCE, SO THE MIRROR FOLLOWED. It read: `strtotime('')` is
+     *     `false` and `date('Y-m-d', false)` is `1970-01-01`, so the handler queries a single day
+     *     in 1970 while its label says "Today" -- *"a real inconsistency"*, mirrored rather than
+     *     corrected so that the ledger figure would REFUSE the 1970 window with its reason instead
+     *     of printing a zero. That was the right call while the handler kept the defect, and it is
+     *     the wrong one now: the handlers resolve through `CalendarPeriod::pickedDays()`, which
+     *     answers the day the label names, so there is no 1970 window left to surface and refusing
+     *     one would withhold a tile beside a chart that is showing the figures happily.
+     *
+     *     **THE RULE AT THE TOP OF THIS DOCBLOCK IS WHAT DECIDED IT** -- *"this mirrors the
+     *     handler's SQL"* -- so when the SQL was corrected the mirror had to move with it or
+     *     become the disagreement it exists to avoid. The mitigation this bullet relied on still
+     *     holds and is still worth knowing: the shipped period bar defaults to
+     *     `selected => 'year'` with a date field defaulting to `date('Y-m-d')`
+     *     (`components/ss/report-filter.blade.php`), so a preset always wins and the field is
+     *     never empty -- which is why the defect was route-reachable rather than user-reachable.
      *   * a range the picker sends backwards. `MetricWindow` throws when `from` is after `to`, so
      *     this returns null and the caller omits the tile. Swapping the bounds would invent a window
      *     the six tiles beside it are not answering.
@@ -676,16 +689,22 @@ class ReportController extends Controller
                 );
         }
 
-        $raw = (string) $request->Date;
+        /*
+         * GAP-1431. `(string) $request->Date` WAS THE SPELLING THAT ESCAPED THE CENSUS: the sweep
+         * that rewired the five data arms searched for `strtotime($request->Date)` and this site
+         * casts first, so it matched nothing and kept both defects -- "Array to string conversion"
+         * on `?Date[]=x` (measured: HTTP 500 on the two routes that reach this helper) and
+         * `count($parts) > 1` reading `$parts[1]` out of a three-part range, i.e. honouring a
+         * window the caller never asked for. One derivation now, for the bounds, the label and
+         * this mirror alike.
+         */
+        $picked = CalendarPeriod::pickedDays($request->input('Date'), $now);
+        $from = $picked['from'];
+        $to = $picked['to'];
 
-        if (str_contains($raw, ' to ')) {
-            $parts = explode(' to ', $raw);
-            $from = date('Y-m-d', strtotime($parts[0]));
-            $to = date('Y-m-d', strtotime($parts[count($parts) > 1 ? 1 : 0]));
-        } else {
-            $from = $to = date('Y-m-d', strtotime($raw));
-        }
-
+        /* UNCHANGED: a backwards range still yields no tile rather than a swapped window -- see
+           the second degenerate input above. `pickedDays()` preserves the order it was given
+           precisely so this decision stays here, where its reason is written down. */
         if ($from > $to) {
             return null;
         }
@@ -1077,15 +1096,18 @@ class ReportController extends Controller
          * that was already right is the one that makes it visible. The custom-range X axis
          * (`$monthLists` -> `$data`/`$monthList_data`) was ALREADY narrowed by `newSales()` while
          * `$orders` was not. So a day whose only order was a reissue got no label, its money was
-         * accumulated into `$grossSaleTotalArray[$day]` and then never read by the label loop --
+         * accumulated into the day's money bucket (`$grossSaleTotalArray[$day]` when this was
+         * written; `OrderChartMoneySeries` holds it now) and then never read by the label loop --
          * while the "Total" tile beside the chart counted it. Money in the tile that no bar
          * accounted for, in a screen a merchant reconciles against. The two sets now agree by
          * construction rather than by one of them happening to be correct.
          *
          * WHY THE RATCHET COULD NOT SEE IT, which is the part worth carrying to the next census.
          * It scans QUERY lines for a money column. In those four branches the money is not summed
-         * in SQL -- `$TotalgrossSale += (float) $order->final_price` runs in PHP over the hydrated
-         * rows -- so no `Order::` line names a money column and its money axis matched nothing.
+         * in SQL -- it is added up in PHP over the hydrated rows, by `$TotalgrossSale += (float)
+         * $order->final_price` when this was written and by `OrderChartMoneySeries::accumulate()`
+         * since `P05-02`(1) -- so no `Order::` line names a money column and its money axis matched
+         * nothing.
          * Its count axis, added the same day for `Customer::Ordercount()`, does not reach a
          * `count()` on a builder it does not hold either. A census keyed on how a figure is
          * SPELLED cannot see a figure computed somewhere else; the fix is to drive the handler.
@@ -1098,8 +1120,10 @@ class ReportController extends Controller
          * `P05-05`. THE CURRENCY DECISION FOR EVERY MONEY FIGURE BELOW, MADE ONCE.
          *
          * `$currency` above is the store's single configured SYMBOL, and `reports/_sales_stats`
-         * glues it onto four figures this method accumulates by `+= (float)` over every order in
-         * the window with no reference to what currency each order was taken in. A store that had
+         * glues it onto four figures accumulated over every order in the window -- by twelve
+         * `+= (float)` statements per arm in this method when `P05-05` was written, and by
+         * `OrderChartMoneySeries` since `P05-02`(1) -- with no reference, before this, to what
+         * currency each order was taken in. A store that had
          * taken 100 USD and 5,000 EUR was shown 5100 behind its dollar sign -- not an amount of
          * anything. `ReportCurrencyNarrowing` carries the rule `P5-R7-C`, `ANA-TOP` and `P5-R7-A`
          * each settled on the same arithmetic, and its own docblock carries the measurement.
@@ -1121,6 +1145,12 @@ class ReportController extends Controller
          * redemption rows are then loaded once per hydrated collection rather than per order.
          */
         $appliedCoupon = AppliedCouponDiscountPerOrder::make();
+        /* GAP-1438 residual (ii). THE ITEM-COUNT DISCLOSURE, tallied once for the whole request
+           like `$reportMoney` above, because only one period arm runs. It counts the orders whose
+           product list could not be read -- the set GAP-1438 made answer `[]` instead of a 500 --
+           so the "Items ordered" tile can say how many of its orders it had to read as zero, the
+           way the money tiles say how much money they left out. It changes no count. */
+        $itemIntegrity = OrderItemCountIntegrity::make();
         if ($request->chart_data == 'last-month') {
             $data = 'last-month';
             // GAP-223(a): one derivation. `$lastMonth = Carbon::now()->subMonth()` stood here and was
@@ -1147,42 +1177,31 @@ class ReportController extends Controller
             $TotalOrder = $orders->count();
 
             $totalDuePurchaseorder = 0;
-            $grossSaleTotalArray = [];
-            $netSaleTotalArray = [];
-            $CouponTotalArray = [];
-            $ShippingTotalArray = [];
             $OrderTotalArray = [];
             $totalduepurchaseorderArray = [];
             $averageGrossSales = [];
             $PurchasedItemArray = [];
             $totalProductQuantity = 0;
             $PurchasedProductItemTotal = 0;
-            $TotalgrossSale = 0;
-            $TotalNetSale = 0;
-            $TotalShippingCharge = 0;
-            $TotalCouponAmount = 0;
+            /* `P05-02`(1). THE FOUR MONEY FIGURES AND THEIR PER-BUCKET SERIES, accumulated by
+               `OrderChartMoneySeries` rather than by twelve statements in the loop below. The
+               basis is unchanged to the cent -- see that class's docblock, and
+               `tests/Feature/Reports/OrderChartMoneyCharacterisationTest` for the pins. */
+            $money = OrderChartMoneySeries::summingOrders($reportMoney, $appliedCoupon);
             foreach ($orders as $order) {
                 $day = (int) date('j', strtotime((string) $order->order_date)); // Extract day of the month
 
-                /*
-                 * `P05-05`. THE FOUR MONEY LINES ARE GUARDED AND THE ORDER COUNT IS NOT.
-                 *
-                 * A count has no denomination, so narrowing it would under-report how much the
-                 * store sold -- a different and worse defect than adding two currencies together.
-                 * `ReportCurrencyNarrowing::accepts()` is called ONCE per order and its answer
-                 * read from a local, because it tallies what it refuses.
-                 */
-                $inStoreCurrency = $reportMoney->accepts($order);
-
-                if ($inStoreCurrency) {
-                    $netSaleTotalArray[$day][] = (float) ($order->final_price - $order->delivery_price - $order->tax_price);
-                    $grossSaleTotalArray[$day][] = (float) $order->final_price;
-                    $CouponTotalArray[$day][] = $appliedCoupon->of((int) $order->id);
-                    $ShippingTotalArray[$day][] = (float) $order->delivery_price;
-                }
+                /* `P05-05`. THE MONEY IS NARROWED TO THE STORE'S CURRENCY AND THE ORDER COUNT
+                   BELOW IS NOT: a count has no denomination, so narrowing it would under-report
+                   how much the store sold -- a different and worse defect than adding two
+                   currencies together. `OrderChartMoneySeries::accumulate()` makes that decision
+                   exactly once per order, because `accepts()` tallies what it refuses. */
+                $money->accumulate($order, $day);
+                /* GAP-1438 residual (ii): one count per order, beside the money tally above. */
+                $itemIntegrity->observe($order);
 
                 $OrderTotalArray[$day][] = 1;
-                $products = json_decode($order['product_json'], true);
+                $products = OrderProductLines::of($order);
                 foreach ($products as $product) {
                     if (!isset($product['qty']) && isset($product['quantity'])) {
                         $product['qty'] = $product['quantity'];
@@ -1191,29 +1210,27 @@ class ReportController extends Controller
                     $PurchasedItemArray[$day][] = $totalProductQuantity;
                     $PurchasedProductItemTotal += $totalProductQuantity;
                 }
-                if ($inStoreCurrency) {
-                    $TotalgrossSale += (float) $order->final_price;
-                    $TotalNetSale += (float) ($order->final_price - $order->delivery_price - $order->tax_price);
-                    $TotalCouponAmount += $appliedCoupon->of((int) $order->id);
-                    $TotalShippingCharge += (float) $order->delivery_price;
-                }
             }
+
+            /* `P05-02`(1). THE FOUR SUMMARY FIGURES THE CARD PRINTS, read from the accumulator
+               instead of being added up by four statements inside the loop above. */
+            $TotalgrossSale = $money->totalGross();
+            $TotalNetSale = $money->totalNet();
+            $TotalCouponAmount = $money->totalCoupon();
+            $TotalShippingCharge = $money->totalShipping();
 
 
             for ($i = 1; $i <= $lastday; $i++) {
-                $GrossSaleTotal[] = array_key_exists($i, $grossSaleTotalArray) ? array_sum($grossSaleTotalArray[$i]) : 0;
-                $NetSaleTotal[] = array_key_exists($i, $netSaleTotalArray) ? array_sum($netSaleTotalArray[$i]) : 0;
-                $ShippingTotal[] = array_key_exists($i, $ShippingTotalArray) ? array_sum($ShippingTotalArray[$i]) : 0;
-                $CouponTotal[] = array_key_exists($i, $CouponTotalArray) ? array_sum($CouponTotalArray[$i]) : 0;
+                $GrossSaleTotal[] = $money->gross($i);
+                $NetSaleTotal[] = $money->net($i);
+                $ShippingTotal[] = $money->shipping($i);
+                $CouponTotal[] = $money->coupon($i);
                 $TotalOrderCount[] = array_key_exists($i, $OrderTotalArray) ? count($OrderTotalArray[$i]) : 0;
 
                 $PurchasedItemTotal[] = array_key_exists($i, $PurchasedItemArray) ? array_sum($PurchasedItemArray[$i]) : 0;
 
-                $dailySales = array_key_exists($i, $grossSaleTotalArray) ? $grossSaleTotalArray[$i] : [];
-                $averageGrossSales[] = count($dailySales) > 0 ? (array_sum($dailySales) / count($dailySales)) : 0;
-
-                $dailyNetSales = array_key_exists($i, $netSaleTotalArray) ? $netSaleTotalArray[$i] : [];
-                $averageNetSales[] = count($dailyNetSales) > 0 ? (array_sum($dailyNetSales) / count($dailyNetSales)) : 0;
+                $averageGrossSales[] = $money->averageGross($i);
+                $averageNetSales[] = $money->averageNet($i);
             }
 
             $monthList = $month = $this->getLastMonthDatesFormatted();
@@ -1229,44 +1246,33 @@ class ReportController extends Controller
             $TotalOrder = $orders->count();
 
             $totalDuePurchaseorder = 0;
-            $grossSaleTotalArray = [];
-            $netSaleTotalArray = [];
-            $CouponTotalArray = [];
-            $ShippingTotalArray = [];
             $OrderTotalArray = [];
             $totalduepurchaseorderArray = [];
             $averageGrossSales = [];
             $PurchasedItemArray = [];
             $totalProductQuantity = 0;
             $PurchasedProductItemTotal = 0;
-            $TotalgrossSale = 0;
-            $TotalNetSale = 0;
-            $TotalShippingCharge = 0;
-            $TotalCouponAmount = 0;
+            /* `P05-02`(1). THE FOUR MONEY FIGURES AND THEIR PER-BUCKET SERIES, accumulated by
+               `OrderChartMoneySeries` rather than by twelve statements in the loop below. The
+               basis is unchanged to the cent -- see that class's docblock, and
+               `tests/Feature/Reports/OrderChartMoneyCharacterisationTest` for the pins. */
+            $money = OrderChartMoneySeries::summingOrders($reportMoney, $appliedCoupon);
 
             foreach ($orders as $order) {
                 $day = (int) date('j', strtotime((string) $order->order_date));
                 $userTotalArray[$day][] = $order->order_date;
 
-                /*
-                 * `P05-05`. THE FOUR MONEY LINES ARE GUARDED AND THE ORDER COUNT IS NOT.
-                 *
-                 * A count has no denomination, so narrowing it would under-report how much the
-                 * store sold -- a different and worse defect than adding two currencies together.
-                 * `ReportCurrencyNarrowing::accepts()` is called ONCE per order and its answer
-                 * read from a local, because it tallies what it refuses.
-                 */
-                $inStoreCurrency = $reportMoney->accepts($order);
-
-                if ($inStoreCurrency) {
-                    $netSaleTotalArray[$day][] = (float) ($order->final_price - $order->delivery_price - $order->tax_price);
-                    $grossSaleTotalArray[$day][] = (float) $order->final_price;
-                    $CouponTotalArray[$day][] = $appliedCoupon->of((int) $order->id);
-                    $ShippingTotalArray[$day][] = (float) $order->delivery_price;
-                }
+                /* `P05-05`. THE MONEY IS NARROWED TO THE STORE'S CURRENCY AND THE ORDER COUNT
+                   BELOW IS NOT: a count has no denomination, so narrowing it would under-report
+                   how much the store sold -- a different and worse defect than adding two
+                   currencies together. `OrderChartMoneySeries::accumulate()` makes that decision
+                   exactly once per order, because `accepts()` tallies what it refuses. */
+                $money->accumulate($order, $day);
+                /* GAP-1438 residual (ii): one count per order, beside the money tally above. */
+                $itemIntegrity->observe($order);
 
                 $OrderTotalArray[$day][] = 1;
-                $products = json_decode($order['product_json'], true);
+                $products = OrderProductLines::of($order);
                 foreach ($products as $product) {
                     if (!isset($product['qty']) && isset($product['quantity'])) {
                         $product['qty'] = $product['quantity'];
@@ -1275,30 +1281,28 @@ class ReportController extends Controller
                     $PurchasedItemArray[$day][] = $totalProductQuantity;
                     $PurchasedProductItemTotal += $totalProductQuantity;
                 }
-                if ($inStoreCurrency) {
-                    $TotalgrossSale += (float) $order->final_price;
-                    $TotalNetSale += (float) ($order->final_price - $order->delivery_price - $order->tax_price);
-                    $TotalCouponAmount += $appliedCoupon->of((int) $order->id);
-                    $TotalShippingCharge += (float) $order->delivery_price;
-                }
             }
+
+            /* `P05-02`(1). THE FOUR SUMMARY FIGURES THE CARD PRINTS, read from the accumulator
+               instead of being added up by four statements inside the loop above. */
+            $TotalgrossSale = $money->totalGross();
+            $TotalNetSale = $money->totalNet();
+            $TotalCouponAmount = $money->totalCoupon();
+            $TotalShippingCharge = $money->totalShipping();
             $lastDayofMonth = Carbon::now()->endOfMonth()->toDateString();
             $lastday = date('j', strtotime($lastDayofMonth));
 
             for ($i = 1; $i <= $lastday; $i++) {
-                $GrossSaleTotal[] = array_key_exists($i, $grossSaleTotalArray) ? array_sum($grossSaleTotalArray[$i]) : 0;
-                $NetSaleTotal[] = array_key_exists($i, $netSaleTotalArray) ? array_sum($netSaleTotalArray[$i]) : 0;
-                $ShippingTotal[] = array_key_exists($i, $ShippingTotalArray) ? array_sum($ShippingTotalArray[$i]) : 0;
-                $CouponTotal[] = array_key_exists($i, $CouponTotalArray) ? array_sum($CouponTotalArray[$i]) : 0;
+                $GrossSaleTotal[] = $money->gross($i);
+                $NetSaleTotal[] = $money->net($i);
+                $ShippingTotal[] = $money->shipping($i);
+                $CouponTotal[] = $money->coupon($i);
                 $TotalOrderCount[] = array_key_exists($i, $OrderTotalArray) ? count($OrderTotalArray[$i]) : 0;
 
                 $PurchasedItemTotal[] = array_key_exists($i, $PurchasedItemArray) ? array_sum($PurchasedItemArray[$i]) : 0;
 
-                $dailySales = array_key_exists($i, $grossSaleTotalArray) ? $grossSaleTotalArray[$i] : [];
-                $averageGrossSales[] = count($dailySales) > 0 ? (array_sum($dailySales) / count($dailySales)) : 0;
-
-                $dailyNetSales = array_key_exists($i, $netSaleTotalArray) ? $netSaleTotalArray[$i] : [];
-                $averageNetSales[] = count($dailyNetSales) > 0 ? (array_sum($dailyNetSales) / count($dailyNetSales)) : 0;
+                $averageGrossSales[] = $money->averageGross($i);
+                $averageNetSales[] = $money->averageNet($i);
             }
             $monthList = $month = $this->getCurrentMonthDates();
         } elseif ($request->chart_data == 'seven-day') {
@@ -1306,20 +1310,21 @@ class ReportController extends Controller
 
             $TotalOrder = 0;
             $totalDuePurchaseorder = 0;
-            $grossSaleTotalArray = [];
-            $netSaleTotalArray = [];
-            $CouponTotalArray = [];
-            $ShippingTotalArray = [];
             $OrderTotalArray = [];
             $totalduepurchaseorderArray = [];
             $averageGrossSales = [];
             $PurchasedItemArray = [];
             $totalProductQuantity = 0;
             $PurchasedProductItemTotal = 0;
-            $TotalgrossSale = 0;
-            $TotalNetSale = 0;
-            $TotalShippingCharge = 0;
-            $TotalCouponAmount = 0;
+            /*
+             * `P05-02`(1). THIS ARM'S FOUR MONEY FIGURES, AND ITS TOTALS, LIVE IN THE ACCUMULATOR.
+             *
+             * `summingBuckets()` is the association this arm ALREADY used -- each date totalled,
+             * then the seven dates added up -- and not a style choice: `OrderChartMoneySeries`'
+             * docblock carries the measurement showing that is a different float from summing
+             * order by order. The basis is unchanged to the cent.
+             */
+            $money = OrderChartMoneySeries::summingBuckets($reportMoney, $appliedCoupon);
             $monthList = [];
             $previous_week = strtotime("-1 week +1 day");
 
@@ -1336,53 +1341,54 @@ class ReportController extends Controller
                 $totalPurchasedItemsForDate = 0;
 
                 /*
-                 * `P05-05`. THE FOUR MONEY FIGURES FOR THIS DATE ARE ACCUMULATED OVER THE ROWS
-                 * THIS LOOP ALREADY HOLDS, instead of by eight further `->get()->sum()` queries.
+                 * `P05-05`. THIS DATE'S FOUR MONEY FIGURES COME FROM THE ROWS THIS LOOP ALREADY
+                 * HOLDS, instead of from eight further `->get()->sum()` queries.
                  *
                  * THE CORRECTNESS REASON COMES FIRST: the currency decision is per ORDER, and a
                  * `->sum('final_price')` over a freshly built query cannot make it without
                  * re-reading the same rows a ninth time. `ReportCurrencyNarrowing::accepts()` must
                  * also be called exactly once per order, because it tallies what it refuses so the
-                 * screen can name the money it left out.
+                 * screen can name the money it left out -- which is why `accumulate()` calls it
+                 * rather than this loop.
                  *
                  * THE SECOND REASON IS THAT THE EIGHT QUERIES PER DATE WERE 56 PER REQUEST, every
                  * one re-selecting rows already in memory under the SAME predicates as
                  * `$ordersForDate`.
                  *
-                 * THE FIGURES DO NOT MOVE FOR A SINGLE-CURRENCY STORE -- which every one of the
-                 * existing (handler, arm) pins is -- because `accepts()` is true for every order of
-                 * one and the arithmetic is the same additions over the same rows.
+                 * `P05-02`(1) then moved the five per-date scalars that stood here onto
+                 * `OrderChartMoneySeries`, which keys them by `$date`. The additions are the same
+                 * additions over the same rows in the same order, and the ten (handler, arm)
+                 * figures are pinned to the cent by `OrderChartMoneyCharacterisationTest`.
                  */
-                $grossForDate = 0.0;
-                $netForDate = 0.0;
-                $couponForDate = 0.0;
-                $shippingForDate = 0.0;
-                $denominatedOrdersForDate = 0;
-
                 foreach ($ordersForDate as $order) {
-                    $products = json_decode($order->product_json, true);
+                    $products = OrderProductLines::of($order);
 
                     $totalProductQuantity = array_reduce($products, function ($carry, $product) {
                         if (!isset($product['qty']) && isset($product['quantity'])) {
                             $product['qty'] = $product['quantity'];
                         }
-                        return $carry + intval($product['qty']);
+
+                        /* `?? 1` AND NOT A BARE READ: an order line carrying neither key is an
+                           undefined array key, which `HandleExceptions::handleError()` throws as an
+                           `ErrorException` -- i.e. HTTP 500 on the whole report page, not a zero.
+                           `1` rather than `0` because the four sibling arms of THIS handler
+                           (`last-month`, `this-month`, `year` and the default) all write
+                           `intval($product['qty'] ?? 1)`, so this keeps one handler internally
+                           consistent. The disagreement with `order_reports_chart_data()`, which
+                           writes `?? 0` at all five of its arms, is older than this change, is a
+                           published figure either way, and is deliberately NOT touched here. */
+                        return $carry + intval($product['qty'] ?? 1);
                     }, 0);
                     $totalPurchasedItemsForDate += $totalProductQuantity;
                     $PurchasedProductItemTotal += $totalProductQuantity;
 
-                    /* A COUNT IS NOT DENOMINATED, so the item tallies above stay outside this
-                       guard and only the money is inside it. Narrowing a count would under-report
-                       how much the store sold -- a worse defect than the one being fixed. */
-                    if (! $reportMoney->accepts($order)) {
-                        continue;
-                    }
-
-                    $denominatedOrdersForDate++;
-                    $grossForDate += (float) $order->final_price;
-                    $netForDate += (float) ($order->final_price - $order->delivery_price - $order->tax_price);
-                    $couponForDate += $appliedCoupon->of((int) $order->id);
-                    $shippingForDate += (float) $order->delivery_price;
+                    /* A COUNT IS NOT DENOMINATED, so the item tallies above stay outside the
+                       accumulator and only the money goes into it. Narrowing a count would
+                       under-report how much the store sold -- a worse defect than the one
+                       `ReportCurrencyNarrowing` fixes. */
+                    $money->accumulate($order, $date);
+                    /* GAP-1438 residual (ii): one count per order, beside the money tally above. */
+                    $itemIntegrity->observe($order);
                 }
                 $PurchasedItemTotal[] = $totalPurchasedItemsForDate;
 
@@ -1390,10 +1396,10 @@ class ReportController extends Controller
                    predicates over rows already in memory. */
                 $totalOrdersForDate = $ordersForDate->count();
 
-                $GrossSaleTotal[] = $grossForDate;
-                $NetSaleTotal[] = $netForDate;
-                $CouponTotal[] = $couponForDate;
-                $ShippingTotal[] = $shippingForDate;
+                $GrossSaleTotal[] = $money->gross($date);
+                $NetSaleTotal[] = $money->net($date);
+                $CouponTotal[] = $money->coupon($date);
+                $ShippingTotal[] = $money->shipping($date);
                 $TotalOrderCount[] = $totalOrdersForDate;
 
                 /*
@@ -1402,13 +1408,9 @@ class ReportController extends Controller
                  * figure for neither currency. For a single-currency store the two counts are
                  * equal, so this arm's existing pins do not move.
                  */
-                $averageGrossSales[] = $denominatedOrdersForDate > 0 ? ($grossForDate / $denominatedOrdersForDate) : 0;
-                $averageNetSales[] = $denominatedOrdersForDate > 0 ? ($netForDate / $denominatedOrdersForDate) : 0;
+                $averageGrossSales[] = $money->averageGross($date);
+                $averageNetSales[] = $money->averageNet($date);
 
-                $TotalgrossSale += $grossForDate;
-                $TotalNetSale += $netForDate;
-                $TotalCouponAmount += $couponForDate;
-                $TotalShippingCharge += $shippingForDate;
                 /* The second `$TotalOrderCount[] = $totalOrdersForDate;` STOOD HERE and is removed.
                    It was appended once among the sibling series above and again here, in the same
                    iteration, so this seven-iteration loop produced FOURTEEN order counts against a
@@ -1419,6 +1421,13 @@ class ReportController extends Controller
                    tests/Feature/Reports/SevenDaySeriesLengthTest, which counts every series in the
                    limb rather than just this one. */
             }
+
+            /* `P05-02`(1). THE FOUR SUMMARY FIGURES, summed BUCKET BY BUCKET -- the association
+               the four `$Total* += $*ForDate` statements that stood inside this loop used. */
+            $TotalgrossSale = $money->totalGross();
+            $TotalNetSale = $money->totalNet();
+            $TotalCouponAmount = $money->totalCoupon();
+            $TotalShippingCharge = $money->totalShipping();
         } elseif ($request->chart_data == 'year') {
 
             $TotalOrder = Order::newSales()->where('store_id', OperatorStoreSelection::reportStoreId())->whereYear('order_date', date('Y'))->get()->count();
@@ -1434,40 +1443,29 @@ class ReportController extends Controller
                 ->get()->count();
 
             $totalDuePurchaseorder = 0;
-            $grossSaleTotalArray = [];
-            $netSaleTotalArray = [];
-            $CouponTotalArray = [];
-            $ShippingTotalArray = [];
             $OrderTotalArray = [];
             $totalduepurchaseorderArray = [];
             $averageGrossSales = [];
             $PurchasedItemArray = [];
             $totalProductQuantity = 0;
             $PurchasedProductItemTotal = 0;
-            $TotalgrossSale = 0;
-            $TotalNetSale = 0;
-            $TotalShippingCharge = 0;
-            $TotalCouponAmount = 0;
+            /* `P05-02`(1). THE FOUR MONEY FIGURES AND THEIR PER-BUCKET SERIES, accumulated by
+               `OrderChartMoneySeries` rather than by twelve statements in the loop below. The
+               basis is unchanged to the cent -- see that class's docblock, and
+               `tests/Feature/Reports/OrderChartMoneyCharacterisationTest` for the pins. */
+            $money = OrderChartMoneySeries::summingOrders($reportMoney, $appliedCoupon);
             foreach ($orders as $order) {
-                /*
-                 * `P05-05`. THE FOUR MONEY LINES ARE GUARDED AND THE ORDER COUNT IS NOT.
-                 *
-                 * A count has no denomination, so narrowing it would under-report how much the
-                 * store sold -- a different and worse defect than adding two currencies together.
-                 * `ReportCurrencyNarrowing::accepts()` is called ONCE per order and its answer
-                 * read from a local, because it tallies what it refuses.
-                 */
-                $inStoreCurrency = $reportMoney->accepts($order);
-
-                if ($inStoreCurrency) {
-                    $netSaleTotalArray[self::monthOf($order->order_date)][] = (float) ($order->final_price - $order->delivery_price - $order->tax_price);
-                    $grossSaleTotalArray[self::monthOf($order->order_date)][] = (float) $order->final_price;
-                    $CouponTotalArray[self::monthOf($order->order_date)][] = $appliedCoupon->of((int) $order->id);
-                    $ShippingTotalArray[self::monthOf($order->order_date)][] = (float) $order->delivery_price;
-                }
+                /* `P05-05`. THE MONEY IS NARROWED TO THE STORE'S CURRENCY AND THE ORDER COUNT
+                   BELOW IS NOT: a count has no denomination, so narrowing it would under-report
+                   how much the store sold -- a different and worse defect than adding two
+                   currencies together. `OrderChartMoneySeries::accumulate()` makes that decision
+                   exactly once per order, because `accepts()` tallies what it refuses. */
+                $money->accumulate($order, self::monthOf($order->order_date));
+                /* GAP-1438 residual (ii): one count per order, beside the money tally above. */
+                $itemIntegrity->observe($order);
 
                 $OrderTotalArray[self::monthOf($order->order_date)][] = 1;
-                $products = json_decode($order['product_json'], true);
+                $products = OrderProductLines::of($order);
                 foreach ($products as $product) {
                     if (!isset($product['qty']) && isset($product['quantity'])) {
                         $product['qty'] = $product['quantity'];
@@ -1476,47 +1474,44 @@ class ReportController extends Controller
                     $PurchasedItemArray[self::monthOf($order->order_date)][] = $totalProductQuantity;
                     $PurchasedProductItemTotal += $totalProductQuantity;
                 }
-                if ($inStoreCurrency) {
-                    $TotalgrossSale += (float) $order->final_price;
-                    $TotalNetSale += (float) ($order->final_price - $order->delivery_price - $order->tax_price);
-                    $TotalCouponAmount += $appliedCoupon->of((int) $order->id);
-                    $TotalShippingCharge += (float) $order->delivery_price;
-                }
             }
+
+            /* `P05-02`(1). THE FOUR SUMMARY FIGURES THE CARD PRINTS, read from the accumulator
+               instead of being added up by four statements inside the loop above. */
+            $TotalgrossSale = $money->totalGross();
+            $TotalNetSale = $money->totalNet();
+            $TotalCouponAmount = $money->totalCoupon();
+            $TotalShippingCharge = $money->totalShipping();
             for ($i = 1; $i <= 12; $i++) {
 
-                $GrossSaleTotal[] = array_key_exists($i, $grossSaleTotalArray) ? array_sum($grossSaleTotalArray[$i]) : 0;
-                $NetSaleTotal[] = array_key_exists($i, $netSaleTotalArray) ? array_sum($netSaleTotalArray[$i]) : 0;
-                $ShippingTotal[] = array_key_exists($i, $ShippingTotalArray) ? array_sum($ShippingTotalArray[$i]) : 0;
-                $CouponTotal[] = array_key_exists($i, $CouponTotalArray) ? array_sum($CouponTotalArray[$i]) : 0;
+                $GrossSaleTotal[] = $money->gross($i);
+                $NetSaleTotal[] = $money->net($i);
+                $ShippingTotal[] = $money->shipping($i);
+                $CouponTotal[] = $money->coupon($i);
                 $TotalOrderCount[] = array_key_exists($i, $OrderTotalArray) ? count($OrderTotalArray[$i]) : 0;
 
                 $PurchasedItemTotal[] = array_key_exists($i, $PurchasedItemArray) ? array_sum($PurchasedItemArray[$i]) : 0;
 
-                $monthlySales = array_key_exists($i, $grossSaleTotalArray) ? $grossSaleTotalArray[$i] : [];
-                $average = count($monthlySales) > 0 ? (array_sum($monthlySales) / count($monthlySales)) : 0;
-                $averageGrossSales[] = $average;
-
-                $monthlySales = array_key_exists($i, $netSaleTotalArray) ? $netSaleTotalArray[$i] : [];
-                $netsaleaverage = count($monthlySales) > 0 ? (array_sum($monthlySales) / count($monthlySales)) : 0;
-                $averageNetSales[] = $netsaleaverage;
+                $averageGrossSales[] = $money->averageGross($i);
+                $averageNetSales[] = $money->averageNet($i);
             }
             $monthList = $month = $this->yearMonth();
         } else {
-            if (str_contains($request->Date, ' to ')) {
-                $date_range = explode(' to ', $request->Date);
-                if (count($date_range) === 2) {
-                    $form_date = date('Y-m-d', strtotime($date_range[0]));
-                    $to_date = date('Y-m-d', strtotime($date_range[1]));
-                } else {
-                    $start_date = date('Y-m-d', strtotime($date_range[0]));
-                    $end_date = date('Y-m-d', strtotime($date_range[0]));
-                }
-            } else {
-
-                $form_date = date('Y-m-d', strtotime($request->Date));
-                $to_date = date('Y-m-d', strtotime($request->Date));
-            }
+            /*
+             * GAP-1431. ONE CALL FOR THE BOUNDS AND THE LABEL. This arm used to be a bare
+             * `date('Y-m-d', strtotime($request->Date))` pair, which carried three defects:
+             * `strtotime(array)` is a PHP 8 TypeError (HTTP 500 on all five routes that read
+             * `Date`), a range of more than two parts assigned variable names the query below
+             * does not read (HTTP 500 on three of the five -- the 3-versus-2 split is what
+             * proved the cause), and an absent or unparseable value gave `date('Y-m-d', false)`,
+             * a window on 1 January 1970, under a card labelled "Today". All three measured
+             * 2026-12-17 against the live routes. `CalendarPeriod::pickedDays()` carries the
+             * full account and is the same expression `chartPeriodLabels()` names the window
+             * with, so the two cannot disagree again.
+             */
+            $pickedWindow = CalendarPeriod::pickedDays($request->input('Date'));
+            $form_date = $pickedWindow['from'];
+            $to_date = $pickedWindow['to'];
             $orders = Order::newSales();
             $orders->whereDate('order_date', '>=', $form_date)->whereDate('order_date', '<=', $to_date)->where('store_id', OperatorStoreSelection::reportStoreId());
             $orders = $orders->get();
@@ -1524,20 +1519,17 @@ class ReportController extends Controller
             $TotalOrder = $orders->count();
 
             $totalDuePurchaseorder = 0;
-            $grossSaleTotalArray = [];
-            $netSaleTotalArray = [];
-            $CouponTotalArray = [];
-            $ShippingTotalArray = [];
             $OrderTotalArray = [];
             $totalduepurchaseorderArray = [];
             $averageGrossSales = [];
             $PurchasedItemArray = [];
             $totalProductQuantity = 0;
             $PurchasedProductItemTotal = 0;
-            $TotalgrossSale = 0;
-            $TotalNetSale = 0;
-            $TotalShippingCharge = 0;
-            $TotalCouponAmount = 0;
+            /* `P05-02`(1). THE FOUR MONEY FIGURES AND THEIR PER-BUCKET SERIES, accumulated by
+               `OrderChartMoneySeries` rather than by twelve statements in the loop below. The
+               basis is unchanged to the cent -- see that class's docblock, and
+               `tests/Feature/Reports/OrderChartMoneyCharacterisationTest` for the pins. */
+            $money = OrderChartMoneySeries::summingOrders($reportMoney, $appliedCoupon);
 
             $monthLists = Order::newSales()->whereDate('order_date', '>=', $form_date)
                 ->whereDate('order_date', '<=', $to_date)->where('store_id', OperatorStoreSelection::reportStoreId());
@@ -1564,25 +1556,17 @@ class ReportController extends Controller
                 $day = date('y-n-j', strtotime((string) $order->order_date));
                 $userTotalArray[$day][] = date('y-n-j', strtotime($order->order_date));
 
-                /*
-                 * `P05-05`. THE FOUR MONEY LINES ARE GUARDED AND THE ORDER COUNT IS NOT.
-                 *
-                 * A count has no denomination, so narrowing it would under-report how much the
-                 * store sold -- a different and worse defect than adding two currencies together.
-                 * `ReportCurrencyNarrowing::accepts()` is called ONCE per order and its answer
-                 * read from a local, because it tallies what it refuses.
-                 */
-                $inStoreCurrency = $reportMoney->accepts($order);
-
-                if ($inStoreCurrency) {
-                    $netSaleTotalArray[$day][] = (float) ($order->final_price - $order->delivery_price - $order->tax_price);
-                    $grossSaleTotalArray[$day][] = (float) $order->final_price;
-                    $CouponTotalArray[$day][] = $appliedCoupon->of((int) $order->id);
-                    $ShippingTotalArray[$day][] = (float) $order->delivery_price;
-                }
+                /* `P05-05`. THE MONEY IS NARROWED TO THE STORE'S CURRENCY AND THE ORDER COUNT
+                   BELOW IS NOT: a count has no denomination, so narrowing it would under-report
+                   how much the store sold -- a different and worse defect than adding two
+                   currencies together. `OrderChartMoneySeries::accumulate()` makes that decision
+                   exactly once per order, because `accepts()` tallies what it refuses. */
+                $money->accumulate($order, $day);
+                /* GAP-1438 residual (ii): one count per order, beside the money tally above. */
+                $itemIntegrity->observe($order);
 
                 $OrderTotalArray[$day][] = 1;
-                $products = json_decode($order['product_json'], true);
+                $products = OrderProductLines::of($order);
                 foreach ($products as $product) {
                     if (!isset($product['qty']) && isset($product['quantity'])) {
                         $product['qty'] = $product['quantity'];
@@ -1591,45 +1575,40 @@ class ReportController extends Controller
                     $PurchasedItemArray[$day][] = $totalProductQuantity;
                     $PurchasedProductItemTotal += $totalProductQuantity;
                 }
-                if ($inStoreCurrency) {
-                    $TotalgrossSale += (float) $order->final_price;
-                    $TotalNetSale += (float) ($order->final_price - $order->delivery_price - $order->tax_price);
-                    $TotalCouponAmount += $appliedCoupon->of((int) $order->id);
-                    $TotalShippingCharge += (float) $order->delivery_price;
-                }
             }
+
+            /* `P05-02`(1). THE FOUR SUMMARY FIGURES THE CARD PRINTS, read from the accumulator
+               instead of being added up by four statements inside the loop above. */
+            $TotalgrossSale = $money->totalGross();
+            $TotalNetSale = $money->totalNet();
+            $TotalCouponAmount = $money->totalCoupon();
+            $TotalShippingCharge = $money->totalShipping();
 
             if (!empty($data) && is_array($data)) {
                 foreach ($monthList_data as $month) {
-                    $GrossSaleTotal[] = array_key_exists($month, $grossSaleTotalArray) ? array_sum($grossSaleTotalArray[$month]) : 0;
-                    $NetSaleTotal[] = array_key_exists($month, $netSaleTotalArray) ? array_sum($netSaleTotalArray[$month]) : 0;
-                    $ShippingTotal[] = array_key_exists($month, $ShippingTotalArray) ? array_sum($ShippingTotalArray[$month]) : 0;
-                    $CouponTotal[] = array_key_exists($month, $CouponTotalArray) ? array_sum($CouponTotalArray[$month]) : 0;
+                    $GrossSaleTotal[] = $money->gross($month);
+                    $NetSaleTotal[] = $money->net($month);
+                    $ShippingTotal[] = $money->shipping($month);
+                    $CouponTotal[] = $money->coupon($month);
                     $TotalOrderCount[] = array_key_exists($month, $OrderTotalArray) ? count($OrderTotalArray[$month]) : 0;
 
                     $PurchasedItemTotal[] = array_key_exists($month, $PurchasedItemArray) ? array_sum($PurchasedItemArray[$month]) : 0;
 
-                    $dailySales = array_key_exists($month, $grossSaleTotalArray) ? $grossSaleTotalArray[$month] : [];
-                    $averageGrossSales[] = count($dailySales) > 0 ? (array_sum($dailySales) / count($dailySales)) : 0;
-
-                    $dailyNetSales = array_key_exists($month, $netSaleTotalArray) ? $netSaleTotalArray[$month] : [];
-                    $averageNetSales[] = count($dailyNetSales) > 0 ? (array_sum($dailyNetSales) / count($dailyNetSales)) : 0;
+                    $averageGrossSales[] = $money->averageGross($month);
+                    $averageNetSales[] = $money->averageNet($month);
                 }
             } else {
                 $month = date('y-n-j');
-                $GrossSaleTotal[] = array_key_exists($month, $grossSaleTotalArray) ? array_sum($grossSaleTotalArray[$month]) : 0;
-                $NetSaleTotal[] = array_key_exists($month, $netSaleTotalArray) ? array_sum($netSaleTotalArray[$month]) : 0;
-                $ShippingTotal[] = array_key_exists($month, $ShippingTotalArray) ? array_sum($ShippingTotalArray[$month]) : 0;
-                $CouponTotal[] = array_key_exists($month, $CouponTotalArray) ? array_sum($CouponTotalArray[$month]) : 0;
+                $GrossSaleTotal[] = $money->gross($month);
+                $NetSaleTotal[] = $money->net($month);
+                $ShippingTotal[] = $money->shipping($month);
+                $CouponTotal[] = $money->coupon($month);
                 $TotalOrderCount[] = array_key_exists($month, $OrderTotalArray) ? count($OrderTotalArray[$month]) : 0;
 
                 $PurchasedItemTotal[] = array_key_exists($month, $PurchasedItemArray) ? array_sum($PurchasedItemArray[$month]) : 0;
 
-                $dailySales = array_key_exists($month, $grossSaleTotalArray) ? $grossSaleTotalArray[$month] : [];
-                $averageGrossSales[] = count($dailySales) > 0 ? (array_sum($dailySales) / count($dailySales)) : 0;
-
-                $dailyNetSales = array_key_exists($month, $netSaleTotalArray) ? $netSaleTotalArray[$month] : [];
-                $averageNetSales[] = count($dailyNetSales) > 0 ? (array_sum($dailyNetSales) / count($dailyNetSales)) : 0;
+                $averageGrossSales[] = $money->averageGross($month);
+                $averageNetSales[] = $money->averageNet($month);
             }
         }
 
@@ -1667,6 +1646,8 @@ class ReportController extends Controller
              * '' when there is nothing to disclose.
              */
             'moneyNote' => $reportMoney->note(),
+            /* GAP-1438 residual (ii): the item-count disclosure beside the money one, '' when clean. */
+            'itemCountNote' => $itemIntegrity->note(),
             'labels' => $monthList ?? [],
             'grossSeries' => $GrossSaleTotal ?? [],
             'netSeries' => $NetSaleTotal ?? [],
@@ -1690,6 +1671,8 @@ class ReportController extends Controller
            that rule there is. `order_report_export()` and `order_bar_report_export()` append it to
            the disclosure cell they already build from `ReportFigureNote`. */
         $return['currencyNote'] = $reportMoney->note();
+        /* GAP-1438 residual (ii): the export replays this, so the item-count caveat travels with it. */
+        $return['itemCountNote'] = $itemIntegrity->note();
         /* The export replays this, so the ledger figure has to be IN it. Null stays null:
            `salesCollectionTile()` answers null for "the question cannot be asked" -- no
            store chosen, or a window the report cannot express -- and that is not zero.
@@ -1869,15 +1852,18 @@ class ReportController extends Controller
          * that was already right is the one that makes it visible. The custom-range X axis
          * (`$monthLists` -> `$data`/`$monthList_data`) was ALREADY narrowed by `newSales()` while
          * `$orders` was not. So a day whose only order was a reissue got no label, its money was
-         * accumulated into `$grossSaleTotalArray[$day]` and then never read by the label loop --
+         * accumulated into the day's money bucket (`$grossSaleTotalArray[$day]` when this was
+         * written; `OrderChartMoneySeries` holds it now) and then never read by the label loop --
          * while the "Total" tile beside the chart counted it. Money in the tile that no bar
          * accounted for, in a screen a merchant reconciles against. The two sets now agree by
          * construction rather than by one of them happening to be correct.
          *
          * WHY THE RATCHET COULD NOT SEE IT, which is the part worth carrying to the next census.
          * It scans QUERY lines for a money column. In those four branches the money is not summed
-         * in SQL -- `$TotalgrossSale += (float) $order->final_price` runs in PHP over the hydrated
-         * rows -- so no `Order::` line names a money column and its money axis matched nothing.
+         * in SQL -- it is added up in PHP over the hydrated rows, by `$TotalgrossSale += (float)
+         * $order->final_price` when this was written and by `OrderChartMoneySeries::accumulate()`
+         * since `P05-02`(1) -- so no `Order::` line names a money column and its money axis matched
+         * nothing.
          * Its count axis, added the same day for `Customer::Ordercount()`, does not reach a
          * `count()` on a builder it does not hold either. A census keyed on how a figure is
          * SPELLED cannot see a figure computed somewhere else; the fix is to drive the handler.
@@ -1890,8 +1876,10 @@ class ReportController extends Controller
          * `P05-05`. THE CURRENCY DECISION FOR EVERY MONEY FIGURE BELOW, MADE ONCE.
          *
          * `$currency` above is the store's single configured SYMBOL, and `reports/_sales_stats`
-         * glues it onto four figures this method accumulates by `+= (float)` over every order in
-         * the window with no reference to what currency each order was taken in. A store that had
+         * glues it onto four figures accumulated over every order in the window -- by twelve
+         * `+= (float)` statements per arm in this method when `P05-05` was written, and by
+         * `OrderChartMoneySeries` since `P05-02`(1) -- with no reference, before this, to what
+         * currency each order was taken in. A store that had
          * taken 100 USD and 5,000 EUR was shown 5100 behind its dollar sign -- not an amount of
          * anything. `ReportCurrencyNarrowing` carries the rule `P5-R7-C`, `ANA-TOP` and `P5-R7-A`
          * each settled on the same arithmetic, and its own docblock carries the measurement.
@@ -1913,6 +1901,10 @@ class ReportController extends Controller
          * redemption rows are then loaded once per hydrated collection rather than per order.
          */
         $appliedCoupon = AppliedCouponDiscountPerOrder::make();
+        /* GAP-1438 residual (ii). THE ITEM-COUNT DISCLOSURE for this handler's JSON/export body --
+           see the twin note in `order_reports_chart()`. Tallied once for the whole request; it
+           records how many orders the item loop could not read and changes no count. */
+        $itemIntegrity = OrderItemCountIntegrity::make();
         if ($request->chart_data == 'last-month') {
             $data = 'last-month';
             /*
@@ -1958,10 +1950,6 @@ class ReportController extends Controller
             $TotalOrderCount = $TotalOrder;
 
             $totalDuePurchaseorder = 0;
-            $grossSaleTotalArray = [];
-            $netSaleTotalArray = [];
-            $CouponTotalArray = [];
-            $ShippingTotalArray = [];
             $OrderTotalArray = [];
             $totalduepurchaseorderArray = [];
             $averageGrossSales = [];
@@ -1969,57 +1957,48 @@ class ReportController extends Controller
             $totalProductQuantity = 0;
             $PurchasedItemTotal = 0;
             $PurchasedProductItemTotal = 0;
-            $TotalgrossSale = 0;
-            $TotalNetSale = 0;
-            $TotalShippingCharge = 0;
-            $TotalCouponAmount = 0;
+            /* `P05-02`(1). THE FOUR MONEY FIGURES AND THEIR PER-BUCKET SERIES, accumulated by
+               `OrderChartMoneySeries` rather than by twelve statements in the loop below. The
+               basis is unchanged to the cent -- see that class's docblock, and
+               `tests/Feature/Reports/OrderChartMoneyCharacterisationTest` for the pins. */
+            $money = OrderChartMoneySeries::summingOrders($reportMoney, $appliedCoupon);
             foreach ($orders as $order) {
                 $day = (int) date('j', strtotime((string) $order->order_date)); // Extract day of the month
 
-                /*
-                 * `P05-05`. THE FOUR MONEY LINES ARE GUARDED AND THE ORDER COUNT IS NOT.
-                 *
-                 * A count has no denomination, so narrowing it would under-report how much the
-                 * store sold -- a different and worse defect than adding two currencies together.
-                 * `ReportCurrencyNarrowing::accepts()` is called ONCE per order and its answer
-                 * read from a local, because it tallies what it refuses.
-                 */
-                $inStoreCurrency = $reportMoney->accepts($order);
-
-                if ($inStoreCurrency) {
-                    $netSaleTotalArray[$day][] = (float) ($order->final_price - $order->delivery_price - $order->tax_price);
-                    $grossSaleTotalArray[$day][] = (float) $order->final_price;
-                    $CouponTotalArray[$day][] = $appliedCoupon->of((int) $order->id);
-                    $ShippingTotalArray[$day][] = (float) $order->delivery_price;
-                }
+                /* `P05-05`. THE MONEY IS NARROWED TO THE STORE'S CURRENCY AND THE ORDER COUNT
+                   BELOW IS NOT: a count has no denomination, so narrowing it would under-report
+                   how much the store sold -- a different and worse defect than adding two
+                   currencies together. `OrderChartMoneySeries::accumulate()` makes that decision
+                   exactly once per order, because `accepts()` tallies what it refuses. */
+                $money->accumulate($order, $day);
+                /* GAP-1438 residual (ii): one count per order, beside the money tally above. */
+                $itemIntegrity->observe($order);
 
                 $OrderTotalArray[$day][] = 1;
-                $products = json_decode($order['product_json'], true);
+                $products = OrderProductLines::of($order);
                 foreach ($products as $product) {
                     $totalProductQuantity = intval($product['qty'] ?? 0);
                     $PurchasedItemArray[$day][] = $totalProductQuantity;
                     $PurchasedItemTotal += $totalProductQuantity;
                     $PurchasedProductItemTotal += $totalProductQuantity;
                 }
-                if ($inStoreCurrency) {
-                    $TotalgrossSale += (float) $order->final_price;
-                    $TotalNetSale += (float) ($order->final_price - $order->delivery_price - $order->tax_price);
-                    $TotalCouponAmount += $appliedCoupon->of((int) $order->id);
-                    $TotalShippingCharge += (float) $order->delivery_price;
-                }
             }
 
+            /* `P05-02`(1). THE FOUR SUMMARY FIGURES THE CARD PRINTS, read from the accumulator
+               instead of being added up by four statements inside the loop above. */
+            $TotalgrossSale = $money->totalGross();
+            $TotalNetSale = $money->totalNet();
+            $TotalCouponAmount = $money->totalCoupon();
+            $TotalShippingCharge = $money->totalShipping();
+
             for ($i = 1; $i <= $lastday; $i++) {
-                $GrossSaleTotal[] = array_key_exists($i, $grossSaleTotalArray) ? array_sum($grossSaleTotalArray[$i]) : 0;
-                $NetSaleTotal[] = array_key_exists($i, $netSaleTotalArray) ? array_sum($netSaleTotalArray[$i]) : 0;
-                $ShippingTotal[] = array_key_exists($i, $ShippingTotalArray) ? array_sum($ShippingTotalArray[$i]) : 0;
-                $CouponTotal[] = array_key_exists($i, $CouponTotalArray) ? array_sum($CouponTotalArray[$i]) : 0;
+                $GrossSaleTotal[] = $money->gross($i);
+                $NetSaleTotal[] = $money->net($i);
+                $ShippingTotal[] = $money->shipping($i);
+                $CouponTotal[] = $money->coupon($i);
 
-                $dailySales = array_key_exists($i, $grossSaleTotalArray) ? $grossSaleTotalArray[$i] : [];
-                $averageGrossSales[] = count($dailySales) > 0 ? (array_sum($dailySales) / count($dailySales)) : 0;
-
-                $dailyNetSales = array_key_exists($i, $netSaleTotalArray) ? $netSaleTotalArray[$i] : [];
-                $averageNetSales[] = count($dailyNetSales) > 0 ? (array_sum($dailyNetSales) / count($dailyNetSales)) : 0;
+                $averageGrossSales[] = $money->averageGross($i);
+                $averageNetSales[] = $money->averageNet($i);
             }
 
             $monthList = $month = $this->getLastMonthDatesFormatted();
@@ -2056,10 +2035,6 @@ class ReportController extends Controller
             $TotalOrderCount = $TotalOrder;
 
             $totalDuePurchaseorder = 0;
-            $grossSaleTotalArray = [];
-            $netSaleTotalArray = [];
-            $CouponTotalArray = [];
-            $ShippingTotalArray = [];
             $OrderTotalArray = [];
             $totalduepurchaseorderArray = [];
             $averageGrossSales = [];
@@ -2067,59 +2042,50 @@ class ReportController extends Controller
             $totalProductQuantity = 0;
             $PurchasedItemTotal = 0;
             $PurchasedProductItemTotal = 0;
-            $TotalgrossSale = 0;
-            $TotalNetSale = 0;
-            $TotalShippingCharge = 0;
-            $TotalCouponAmount = 0;
+            /* `P05-02`(1). THE FOUR MONEY FIGURES AND THEIR PER-BUCKET SERIES, accumulated by
+               `OrderChartMoneySeries` rather than by twelve statements in the loop below. The
+               basis is unchanged to the cent -- see that class's docblock, and
+               `tests/Feature/Reports/OrderChartMoneyCharacterisationTest` for the pins. */
+            $money = OrderChartMoneySeries::summingOrders($reportMoney, $appliedCoupon);
 
             foreach ($orders as $order) {
                 $day = (int) date('j', strtotime((string) $order->order_date));
-                /*
-                 * `P05-05`. THE FOUR MONEY LINES ARE GUARDED AND THE ORDER COUNT IS NOT.
-                 *
-                 * A count has no denomination, so narrowing it would under-report how much the
-                 * store sold -- a different and worse defect than adding two currencies together.
-                 * `ReportCurrencyNarrowing::accepts()` is called ONCE per order and its answer
-                 * read from a local, because it tallies what it refuses.
-                 */
-                $inStoreCurrency = $reportMoney->accepts($order);
-
-                if ($inStoreCurrency) {
-                    $netSaleTotalArray[$day][] = (float) ($order->final_price - $order->delivery_price - $order->tax_price);
-                    $grossSaleTotalArray[$day][] = (float) $order->final_price;
-                    $CouponTotalArray[$day][] = $appliedCoupon->of((int) $order->id);
-                    $ShippingTotalArray[$day][] = (float) $order->delivery_price;
-                }
+                /* `P05-05`. THE MONEY IS NARROWED TO THE STORE'S CURRENCY AND THE ORDER COUNT
+                   BELOW IS NOT: a count has no denomination, so narrowing it would under-report
+                   how much the store sold -- a different and worse defect than adding two
+                   currencies together. `OrderChartMoneySeries::accumulate()` makes that decision
+                   exactly once per order, because `accepts()` tallies what it refuses. */
+                $money->accumulate($order, $day);
+                /* GAP-1438 residual (ii): one count per order, beside the money tally above. */
+                $itemIntegrity->observe($order);
 
                 $OrderTotalArray[$day][] = 1;
-                $products = json_decode($order['product_json'], true);
+                $products = OrderProductLines::of($order);
                 foreach ($products as $product) {
                     $totalProductQuantity = intval($product['qty'] ?? 0);
                     $PurchasedItemArray[$day][] = $totalProductQuantity;
                     $PurchasedItemTotal += $totalProductQuantity;
                     $PurchasedProductItemTotal += $totalProductQuantity;
                 }
-                if ($inStoreCurrency) {
-                    $TotalgrossSale += (float) $order->final_price;
-                    $TotalNetSale += (float) ($order->final_price - $order->delivery_price - $order->tax_price);
-                    $TotalCouponAmount += $appliedCoupon->of((int) $order->id);
-                    $TotalShippingCharge += (float) $order->delivery_price;
-                }
             }
+
+            /* `P05-02`(1). THE FOUR SUMMARY FIGURES THE CARD PRINTS, read from the accumulator
+               instead of being added up by four statements inside the loop above. */
+            $TotalgrossSale = $money->totalGross();
+            $TotalNetSale = $money->totalNet();
+            $TotalCouponAmount = $money->totalCoupon();
+            $TotalShippingCharge = $money->totalShipping();
             $lastDayofMonth = Carbon::now()->endOfMonth()->toDateString();
             $lastday = date('j', strtotime($lastDayofMonth));
 
             for ($i = 1; $i <= $lastday; $i++) {
-                $GrossSaleTotal[] = array_key_exists($i, $grossSaleTotalArray) ? array_sum($grossSaleTotalArray[$i]) : 0;
-                $NetSaleTotal[] = array_key_exists($i, $netSaleTotalArray) ? array_sum($netSaleTotalArray[$i]) : 0;
-                $ShippingTotal[] = array_key_exists($i, $ShippingTotalArray) ? array_sum($ShippingTotalArray[$i]) : 0;
-                $CouponTotal[] = array_key_exists($i, $CouponTotalArray) ? array_sum($CouponTotalArray[$i]) : 0;
+                $GrossSaleTotal[] = $money->gross($i);
+                $NetSaleTotal[] = $money->net($i);
+                $ShippingTotal[] = $money->shipping($i);
+                $CouponTotal[] = $money->coupon($i);
 
-                $dailySales = array_key_exists($i, $grossSaleTotalArray) ? $grossSaleTotalArray[$i] : [];
-                $averageGrossSales[] = count($dailySales) > 0 ? (array_sum($dailySales) / count($dailySales)) : 0;
-
-                $dailyNetSales = array_key_exists($i, $netSaleTotalArray) ? $netSaleTotalArray[$i] : [];
-                $averageNetSales[] = count($dailyNetSales) > 0 ? (array_sum($dailyNetSales) / count($dailyNetSales)) : 0;
+                $averageGrossSales[] = $money->averageGross($i);
+                $averageNetSales[] = $money->averageNet($i);
             }
             $monthList = $month = $this->getCurrentMonthDates();
         } elseif ($request->chart_data == 'seven-day') {
@@ -2138,10 +2104,6 @@ class ReportController extends Controller
              */
             $TotalOrder = 0;
             $totalDuePurchaseorder = 0;
-            $grossSaleTotalArray = [];
-            $netSaleTotalArray = [];
-            $CouponTotalArray = [];
-            $ShippingTotalArray = [];
             $OrderTotalArray = [];
             $totalduepurchaseorderArray = [];
             $averageGrossSales = [];
@@ -2149,10 +2111,15 @@ class ReportController extends Controller
             $totalProductQuantity = 0;
             $PurchasedItemTotal = 0;
             $PurchasedProductItemTotal = 0;
-            $TotalgrossSale = 0;
-            $TotalNetSale = 0;
-            $TotalShippingCharge = 0;
-            $TotalCouponAmount = 0;
+            /*
+             * `P05-02`(1). THIS ARM'S FOUR MONEY FIGURES, AND ITS TOTALS, LIVE IN THE ACCUMULATOR.
+             *
+             * `summingBuckets()` is the association this arm ALREADY used -- each date totalled,
+             * then the seven dates added up -- and not a style choice: `OrderChartMoneySeries`'
+             * docblock carries the measurement showing that is a different float from summing
+             * order by order. The basis is unchanged to the cent.
+             */
+            $money = OrderChartMoneySeries::summingBuckets($reportMoney, $appliedCoupon);
 
             $monthList = [];
             $previous_week = strtotime("-1 week +1 day");
@@ -2171,31 +2138,27 @@ class ReportController extends Controller
                 $totalPurchasedItemsForDate = 0;
 
                 /*
-                 * `P05-05`. THE FOUR MONEY FIGURES FOR THIS DATE ARE ACCUMULATED OVER THE ROWS
-                 * THIS LOOP ALREADY HOLDS, instead of by eight further `->get()->sum()` queries.
+                 * `P05-05`. THIS DATE'S FOUR MONEY FIGURES COME FROM THE ROWS THIS LOOP ALREADY
+                 * HOLDS, instead of from eight further `->get()->sum()` queries.
                  *
                  * THE CORRECTNESS REASON COMES FIRST: the currency decision is per ORDER, and a
                  * `->sum('final_price')` over a freshly built query cannot make it without
                  * re-reading the same rows a ninth time. `ReportCurrencyNarrowing::accepts()` must
                  * also be called exactly once per order, because it tallies what it refuses so the
-                 * screen can name the money it left out.
+                 * screen can name the money it left out -- which is why `accumulate()` calls it
+                 * rather than this loop.
                  *
                  * THE SECOND REASON IS THAT THE EIGHT QUERIES PER DATE WERE 56 PER REQUEST, every
                  * one re-selecting rows already in memory under the SAME predicates as
                  * `$ordersForDate`.
                  *
-                 * THE FIGURES DO NOT MOVE FOR A SINGLE-CURRENCY STORE -- which every one of the
-                 * existing (handler, arm) pins is -- because `accepts()` is true for every order of
-                 * one and the arithmetic is the same additions over the same rows.
+                 * `P05-02`(1) then moved the five per-date scalars that stood here onto
+                 * `OrderChartMoneySeries`, which keys them by `$date`. The additions are the same
+                 * additions over the same rows in the same order, and the ten (handler, arm)
+                 * figures are pinned to the cent by `OrderChartMoneyCharacterisationTest`.
                  */
-                $grossForDate = 0.0;
-                $netForDate = 0.0;
-                $couponForDate = 0.0;
-                $shippingForDate = 0.0;
-                $denominatedOrdersForDate = 0;
-
                 foreach ($ordersForDate as $order) {
-                    $products = json_decode($order->product_json, true);
+                    $products = OrderProductLines::of($order);
 
                     $totalProductQuantity = array_reduce($products, function ($carry, $product) {
                         return $carry + intval($product['qty'] ?? 0);
@@ -2203,28 +2166,23 @@ class ReportController extends Controller
                     $PurchasedItemTotal += $totalProductQuantity;
                     $PurchasedProductItemTotal += $totalProductQuantity;
 
-                    /* A COUNT IS NOT DENOMINATED, so the item tallies above stay outside this
-                       guard and only the money is inside it. Narrowing a count would under-report
-                       how much the store sold -- a worse defect than the one being fixed. */
-                    if (! $reportMoney->accepts($order)) {
-                        continue;
-                    }
-
-                    $denominatedOrdersForDate++;
-                    $grossForDate += (float) $order->final_price;
-                    $netForDate += (float) ($order->final_price - $order->delivery_price - $order->tax_price);
-                    $couponForDate += $appliedCoupon->of((int) $order->id);
-                    $shippingForDate += (float) $order->delivery_price;
+                    /* A COUNT IS NOT DENOMINATED, so the item tallies above stay outside the
+                       accumulator and only the money goes into it. Narrowing a count would
+                       under-report how much the store sold -- a worse defect than the one
+                       `ReportCurrencyNarrowing` fixes. */
+                    $money->accumulate($order, $date);
+                    /* GAP-1438 residual (ii): one count per order, beside the money tally above. */
+                    $itemIntegrity->observe($order);
                 }
 
                 /* `$ordersForDate`'s OWN COUNT. The query this replaced carried the identical
                    predicates over rows already in memory. */
                 $totalOrdersForDate = $ordersForDate->count();
 
-                $GrossSaleTotal[] = $grossForDate;
-                $NetSaleTotal[] = $netForDate;
-                $CouponTotal[] = $couponForDate;
-                $ShippingTotal[] = $shippingForDate;
+                $GrossSaleTotal[] = $money->gross($date);
+                $NetSaleTotal[] = $money->net($date);
+                $CouponTotal[] = $money->coupon($date);
+                $ShippingTotal[] = $money->shipping($date);
 
                 /*
                  * THE AVERAGE DIVIDES BY THE ORDERS THE TOTAL IS DENOMINATED IN, not by every order
@@ -2232,14 +2190,17 @@ class ReportController extends Controller
                  * figure for neither currency. For a single-currency store the two counts are
                  * equal, so this arm's existing pins do not move.
                  */
-                $averageGrossSales[] = $denominatedOrdersForDate > 0 ? ($grossForDate / $denominatedOrdersForDate) : 0;
-                $averageNetSales[] = $denominatedOrdersForDate > 0 ? ($netForDate / $denominatedOrdersForDate) : 0;
+                $averageGrossSales[] = $money->averageGross($date);
+                $averageNetSales[] = $money->averageNet($date);
 
-                $TotalgrossSale += $grossForDate;
-                $TotalNetSale += $netForDate;
-                $TotalCouponAmount += $couponForDate;
-                $TotalShippingCharge += $shippingForDate;
             }
+
+            /* `P05-02`(1). THE FOUR SUMMARY FIGURES, summed BUCKET BY BUCKET -- the association
+               the four `$Total* += $*ForDate` statements that stood inside this loop used. */
+            $TotalgrossSale = $money->totalGross();
+            $TotalNetSale = $money->totalNet();
+            $TotalCouponAmount = $money->totalCoupon();
+            $TotalShippingCharge = $money->totalShipping();
 
             /* The seven bars, counted once -- see the note where this used to be queried. */
             $TotalOrderCount = $TotalOrder;
@@ -2263,85 +2224,71 @@ class ReportController extends Controller
 
             $totalgrossSale = 0;
             $totalDuePurchaseorder = 0;
-            $grossSaleTotalArray = [];
-            $netSaleTotalArray = [];
-            $CouponTotalArray = [];
-            $ShippingTotalArray = [];
             $OrderTotalArray = [];
             $totalduepurchaseorderArray = [];
             $averageGrossSales = [];
             $PurchasedItemArray = [];
             $PurchasedItemTotal = 0;
             $PurchasedProductItemTotal = 0;
-            $TotalgrossSale = 0;
-            $TotalNetSale = 0;
-            $TotalShippingCharge = 0;
-            $TotalCouponAmount = 0;
+            /* `P05-02`(1). THE FOUR MONEY FIGURES AND THEIR PER-BUCKET SERIES, accumulated by
+               `OrderChartMoneySeries` rather than by twelve statements in the loop below. The
+               basis is unchanged to the cent -- see that class's docblock, and
+               `tests/Feature/Reports/OrderChartMoneyCharacterisationTest` for the pins. */
+            $money = OrderChartMoneySeries::summingOrders($reportMoney, $appliedCoupon);
 
             foreach ($orders as $order) {
-                /*
-                 * `P05-05`. THE FOUR MONEY LINES ARE GUARDED AND THE ORDER COUNT IS NOT.
-                 *
-                 * A count has no denomination, so narrowing it would under-report how much the
-                 * store sold -- a different and worse defect than adding two currencies together.
-                 * `ReportCurrencyNarrowing::accepts()` is called ONCE per order and its answer
-                 * read from a local, because it tallies what it refuses.
-                 */
-                $inStoreCurrency = $reportMoney->accepts($order);
-
-                if ($inStoreCurrency) {
-                    $netSaleTotalArray[self::monthOf($order->order_date)][] = (float) ($order->final_price - $order->delivery_price - $order->tax_price);
-                    $grossSaleTotalArray[self::monthOf($order->order_date)][] = (float) $order->final_price;
-                    $CouponTotalArray[self::monthOf($order->order_date)][] = $appliedCoupon->of((int) $order->id);
-                    $ShippingTotalArray[self::monthOf($order->order_date)][] = (float) $order->delivery_price;
-                }
+                /* `P05-05`. THE MONEY IS NARROWED TO THE STORE'S CURRENCY AND THE ORDER COUNT
+                   BELOW IS NOT: a count has no denomination, so narrowing it would under-report
+                   how much the store sold -- a different and worse defect than adding two
+                   currencies together. `OrderChartMoneySeries::accumulate()` makes that decision
+                   exactly once per order, because `accepts()` tallies what it refuses. */
+                $money->accumulate($order, self::monthOf($order->order_date));
+                /* GAP-1438 residual (ii): one count per order, beside the money tally above. */
+                $itemIntegrity->observe($order);
 
                 $OrderTotalArray[self::monthOf($order->order_date)][] = 1;
-                $products = json_decode($order['product_json'], true);
+                $products = OrderProductLines::of($order);
                 foreach ($products as $product) {
                     $totalProductQuantity = intval($product['qty'] ?? 0);
                     $PurchasedItemArray[self::monthOf($order->order_date)][] = $totalProductQuantity;
                     $PurchasedItemTotal += $totalProductQuantity;
                     $PurchasedProductItemTotal += $totalProductQuantity;
                 }
-                if ($inStoreCurrency) {
-                    $TotalgrossSale += (float) $order->final_price;
-                    $TotalNetSale += (float) ($order->final_price - $order->delivery_price - $order->tax_price);
-                    $TotalCouponAmount += $appliedCoupon->of((int) $order->id);
-                    $TotalShippingCharge += (float) $order->delivery_price;
-                }
             }
+
+            /* `P05-02`(1). THE FOUR SUMMARY FIGURES THE CARD PRINTS, read from the accumulator
+               instead of being added up by four statements inside the loop above. */
+            $TotalgrossSale = $money->totalGross();
+            $TotalNetSale = $money->totalNet();
+            $TotalCouponAmount = $money->totalCoupon();
+            $TotalShippingCharge = $money->totalShipping();
             for ($i = 1; $i <= 12; $i++) {
 
-                $GrossSaleTotal[] = array_key_exists($i, $grossSaleTotalArray) ? array_sum($grossSaleTotalArray[$i]) : 0;
-                $NetSaleTotal[] = array_key_exists($i, $netSaleTotalArray) ? array_sum($netSaleTotalArray[$i]) : 0;
-                $ShippingTotal[] = array_key_exists($i, $ShippingTotalArray) ? array_sum($ShippingTotalArray[$i]) : 0;
-                $CouponTotal[] = array_key_exists($i, $CouponTotalArray) ? array_sum($CouponTotalArray[$i]) : 0;
+                $GrossSaleTotal[] = $money->gross($i);
+                $NetSaleTotal[] = $money->net($i);
+                $ShippingTotal[] = $money->shipping($i);
+                $CouponTotal[] = $money->coupon($i);
 
-                $monthlySales = array_key_exists($i, $grossSaleTotalArray) ? $grossSaleTotalArray[$i] : [];
-                $average = count($monthlySales) > 0 ? (array_sum($monthlySales) / count($monthlySales)) : 0;
-                $averageGrossSales[] = $average;
-
-                $monthlySales = array_key_exists($i, $netSaleTotalArray) ? $netSaleTotalArray[$i] : [];
-                $netsaleaverage = count($monthlySales) > 0 ? (array_sum($monthlySales) / count($monthlySales)) : 0;
-                $averageNetSales[] = $netsaleaverage;
+                $averageGrossSales[] = $money->averageGross($i);
+                $averageNetSales[] = $money->averageNet($i);
             }
             $monthList = $month = $this->yearMonth();
         } else {
-            if (str_contains($request->Date, ' to ')) {
-                $date_range = explode(' to ', $request->Date);
-                if (count($date_range) === 2) {
-                    $form_date = date('Y-m-d', strtotime($date_range[0]));
-                    $to_date = date('Y-m-d', strtotime($date_range[1]));
-                } else {
-                    $start_date = date('Y-m-d', strtotime($date_range[0]));
-                    $end_date = date('Y-m-d', strtotime($date_range[0]));
-                }
-            } else {
-
-                $form_date = date('Y-m-d', strtotime($request->Date));
-                $to_date = date('Y-m-d', strtotime($request->Date));
-            }
+            /*
+             * GAP-1431. ONE CALL FOR THE BOUNDS AND THE LABEL. This arm used to be a bare
+             * `date('Y-m-d', strtotime($request->Date))` pair, which carried three defects:
+             * `strtotime(array)` is a PHP 8 TypeError (HTTP 500 on all five routes that read
+             * `Date`), a range of more than two parts assigned variable names the query below
+             * does not read (HTTP 500 on three of the five -- the 3-versus-2 split is what
+             * proved the cause), and an absent or unparseable value gave `date('Y-m-d', false)`,
+             * a window on 1 January 1970, under a card labelled "Today". All three measured
+             * 2026-12-17 against the live routes. `CalendarPeriod::pickedDays()` carries the
+             * full account and is the same expression `chartPeriodLabels()` names the window
+             * with, so the two cannot disagree again.
+             */
+            $pickedWindow = CalendarPeriod::pickedDays($request->input('Date'));
+            $form_date = $pickedWindow['from'];
+            $to_date = $pickedWindow['to'];
 
             $orders = Order::newSales();
             $orders->whereDate('order_date', '>=', $form_date)->whereDate('order_date', '<=', $to_date)->where('store_id', OperatorStoreSelection::reportStoreId());
@@ -2375,10 +2322,6 @@ class ReportController extends Controller
             $TotalOrderCount = $TotalOrder;
 
             $totalDuePurchaseorder = 0;
-            $grossSaleTotalArray = [];
-            $netSaleTotalArray = [];
-            $CouponTotalArray = [];
-            $ShippingTotalArray = [];
             $OrderTotalArray = [];
             $totalduepurchaseorderArray = [];
             $averageGrossSales = [];
@@ -2386,10 +2329,11 @@ class ReportController extends Controller
             $totalProductQuantity = 0;
             $PurchasedItemTotal = 0;
             $PurchasedProductItemTotal = 0;
-            $TotalgrossSale = 0;
-            $TotalNetSale = 0;
-            $TotalShippingCharge = 0;
-            $TotalCouponAmount = 0;
+            /* `P05-02`(1). THE FOUR MONEY FIGURES AND THEIR PER-BUCKET SERIES, accumulated by
+               `OrderChartMoneySeries` rather than by twelve statements in the loop below. The
+               basis is unchanged to the cent -- see that class's docblock, and
+               `tests/Feature/Reports/OrderChartMoneyCharacterisationTest` for the pins. */
+            $money = OrderChartMoneySeries::summingOrders($reportMoney, $appliedCoupon);
 
             $monthLists = Order::newSales()->whereDate('order_date', '>=', $form_date)
                 ->whereDate('order_date', '<=', $to_date)->where('store_id', OperatorStoreSelection::reportStoreId());
@@ -2416,63 +2360,50 @@ class ReportController extends Controller
                 $day = date('y-n-j', strtotime((string) $order->order_date));
                 $userTotalArray[$day][] = date('y-n-j', strtotime($order->order_date));
 
-                /*
-                 * `P05-05`. THE FOUR MONEY LINES ARE GUARDED AND THE ORDER COUNT IS NOT.
-                 *
-                 * A count has no denomination, so narrowing it would under-report how much the
-                 * store sold -- a different and worse defect than adding two currencies together.
-                 * `ReportCurrencyNarrowing::accepts()` is called ONCE per order and its answer
-                 * read from a local, because it tallies what it refuses.
-                 */
-                $inStoreCurrency = $reportMoney->accepts($order);
-
-                if ($inStoreCurrency) {
-                    $netSaleTotalArray[$day][] = (float) ($order->final_price - $order->delivery_price - $order->tax_price);
-                    $grossSaleTotalArray[$day][] = (float) $order->final_price;
-                    $CouponTotalArray[$day][] = $appliedCoupon->of((int) $order->id);
-                    $ShippingTotalArray[$day][] = (float) $order->delivery_price;
-                }
+                /* `P05-05`. THE MONEY IS NARROWED TO THE STORE'S CURRENCY AND THE ORDER COUNT
+                   BELOW IS NOT: a count has no denomination, so narrowing it would under-report
+                   how much the store sold -- a different and worse defect than adding two
+                   currencies together. `OrderChartMoneySeries::accumulate()` makes that decision
+                   exactly once per order, because `accepts()` tallies what it refuses. */
+                $money->accumulate($order, $day);
+                /* GAP-1438 residual (ii): one count per order, beside the money tally above. */
+                $itemIntegrity->observe($order);
 
                 $OrderTotalArray[$day][] = 1;
-                $products = json_decode($order['product_json'], true);
+                $products = OrderProductLines::of($order);
                 foreach ($products as $product) {
                     $totalProductQuantity = intval($product['qty'] ?? 0);
                     $PurchasedItemTotal += $totalProductQuantity;
                     $PurchasedProductItemTotal += $totalProductQuantity;
                 }
-                if ($inStoreCurrency) {
-                    $TotalgrossSale += (float) $order->final_price;
-                    $TotalNetSale += (float) ($order->final_price - $order->delivery_price - $order->tax_price);
-                    $TotalCouponAmount += $appliedCoupon->of((int) $order->id);
-                    $TotalShippingCharge += (float) $order->delivery_price;
-                }
             }
+
+            /* `P05-02`(1). THE FOUR SUMMARY FIGURES THE CARD PRINTS, read from the accumulator
+               instead of being added up by four statements inside the loop above. */
+            $TotalgrossSale = $money->totalGross();
+            $TotalNetSale = $money->totalNet();
+            $TotalCouponAmount = $money->totalCoupon();
+            $TotalShippingCharge = $money->totalShipping();
 
             if (!empty($data) && is_array($data)) {
                 foreach ($monthList_data as $month) {
-                    $GrossSaleTotal[] = array_key_exists($month, $grossSaleTotalArray) ? array_sum($grossSaleTotalArray[$month]) : 0;
-                    $NetSaleTotal[] = array_key_exists($month, $netSaleTotalArray) ? array_sum($netSaleTotalArray[$month]) : 0;
-                    $ShippingTotal[] = array_key_exists($month, $ShippingTotalArray) ? array_sum($ShippingTotalArray[$month]) : 0;
-                    $CouponTotal[] = array_key_exists($month, $CouponTotalArray) ? array_sum($CouponTotalArray[$month]) : 0;
+                    $GrossSaleTotal[] = $money->gross($month);
+                    $NetSaleTotal[] = $money->net($month);
+                    $ShippingTotal[] = $money->shipping($month);
+                    $CouponTotal[] = $money->coupon($month);
 
-                    $dailySales = array_key_exists($month, $grossSaleTotalArray) ? $grossSaleTotalArray[$month] : [];
-                    $averageGrossSales[] = count($dailySales) > 0 ? (array_sum($dailySales) / count($dailySales)) : 0;
-
-                    $dailyNetSales = array_key_exists($month, $netSaleTotalArray) ? $netSaleTotalArray[$month] : [];
-                    $averageNetSales[] = count($dailyNetSales) > 0 ? (array_sum($dailyNetSales) / count($dailyNetSales)) : 0;
+                    $averageGrossSales[] = $money->averageGross($month);
+                    $averageNetSales[] = $money->averageNet($month);
                 }
             } else {
                 $month = date('y-n-j');
-                $GrossSaleTotal[] = array_key_exists($month, $grossSaleTotalArray) ? array_sum($grossSaleTotalArray[$month]) : 0;
-                $NetSaleTotal[] = array_key_exists($month, $netSaleTotalArray) ? array_sum($netSaleTotalArray[$month]) : 0;
-                $ShippingTotal[] = array_key_exists($month, $ShippingTotalArray) ? array_sum($ShippingTotalArray[$month]) : 0;
-                $CouponTotal[] = array_key_exists($month, $CouponTotalArray) ? array_sum($CouponTotalArray[$month]) : 0;
+                $GrossSaleTotal[] = $money->gross($month);
+                $NetSaleTotal[] = $money->net($month);
+                $ShippingTotal[] = $money->shipping($month);
+                $CouponTotal[] = $money->coupon($month);
 
-                $dailySales = array_key_exists($month, $grossSaleTotalArray) ? $grossSaleTotalArray[$month] : [];
-                $averageGrossSales[] = count($dailySales) > 0 ? (array_sum($dailySales) / count($dailySales)) : 0;
-
-                $dailyNetSales = array_key_exists($month, $netSaleTotalArray) ? $netSaleTotalArray[$month] : [];
-                $averageNetSales[] = count($dailyNetSales) > 0 ? (array_sum($dailyNetSales) / count($dailyNetSales)) : 0;
+                $averageGrossSales[] = $money->averageGross($month);
+                $averageNetSales[] = $money->averageNet($month);
             }
         }
 
@@ -2508,6 +2439,8 @@ class ReportController extends Controller
              * '' when there is nothing to disclose.
              */
             'moneyNote' => $reportMoney->note(),
+            /* GAP-1438 residual (ii): the item-count disclosure beside the money one, '' when clean. */
+            'itemCountNote' => $itemIntegrity->note(),
             'labels' => $monthList ?? [],
             'grossSeries' => $GrossSaleTotal ?? [],
             'netSeries' => $NetSaleTotal ?? [],
@@ -2532,6 +2465,8 @@ class ReportController extends Controller
            that rule there is. `order_report_export()` and `order_bar_report_export()` append it to
            the disclosure cell they already build from `ReportFigureNote`. */
         $return['currencyNote'] = $reportMoney->note();
+        /* GAP-1438 residual (ii): the export replays this, so the item-count caveat travels with it. */
+        $return['itemCountNote'] = $itemIntegrity->note();
         /* The export replays this, so the ledger figure has to be IN it. Null stays null:
            `salesCollectionTile()` answers null for "the question cannot be asked" -- no
            store chosen, or a window the report cannot express -- and that is not zero.
@@ -2750,26 +2685,31 @@ class ReportController extends Controller
             $monthList = $month = $this->yearMonth();
         } else {
             /*
-             * F2 (independent review). THE CAST LOOKED LIKE A GUARD AND WAS NOT ONE.
+             * GAP-1431. F2's NOTE IS KEPT BELOW BECAUSE ITS FIX IS WHAT HID THIS ARM FROM THE
+             * SWEEP THAT REPAIRED THE OTHER FIVE.
              *
-             * `Date[]=x` makes `$request->Date` an ARRAY. `(string) $array` is a PHP 8 warning,
-             * which Laravel's `HandleExceptions` promotes to an `ErrorException` -- so the route
-             * answered 500, authenticated, by a different exception class than the siblings'
-             * `TypeError` but with the same outcome. Reading through `input()` and accepting only
-             * a string is the guard the cast was mistaken for. Deliberately scoped to this arm:
-             * the category and brand arms have the same shape and are not this slice's to change.
+             * F2 (independent review) correctly replaced `(string) $request->Date` here with
+             * `input()` plus an `is_string()` test, which closes the array-shaped 500. What it
+             * could not close -- because it was not the defect under review -- is the empty
+             * string that guard produces: `strtotime('')` is `false`, `date('Y-m-d', false)` is
+             * **1 January 1970**, and `chartPeriodLabels()` meanwhile labels the same card
+             * "Today (<d M Y>)". So this arm answered 200 with a card named for today over a
+             * window in 1970.
+             *
+             * AND IT SURVIVED GAP-1431's FIRST PASS FOR THE SAME REASON THE CAST SURVIVED THE
+             * CENSUS BEFORE IT: that pass searched for `strtotime($request->Date)` and rewired
+             * the five arms that spelled it that way. This one had already been rewritten to
+             * `$request->input('Date')`, so it matched nothing and kept the half of the defect
+             * F2 had not been asked about -- a five-route list being a dangerous-spellings list
+             * wearing a safe-set costume, one layer deeper than the citation it replaced.
+             * Measured 2026-12-17 on the live route: `monthList` was `["1-jan"]` with no query
+             * and `["17-dec"]` with today spelled out, while the TABLE COUNT was 1 in both -- so
+             * the instrument that caught the other five is blind here, and the census below
+             * (`CalendarPeriodIsTheOnlyDateReaderTest`) is keyed on the SAFE set for that reason.
              */
-            $rawDate = $request->input('Date');
-            $rawDate = is_string($rawDate) ? $rawDate : '';
-
-            if (str_contains($rawDate, ' to ')) {
-                $date_range = explode(' to ', $rawDate);
-                $from_date = date('Y-m-d', strtotime($date_range[0]));
-                $to_date = date('Y-m-d', strtotime($date_range[count($date_range) === 2 ? 1 : 0]));
-            } else {
-                $from_date = date('Y-m-d', strtotime($rawDate));
-                $to_date = $from_date;
-            }
+            $pickedWindow = CalendarPeriod::pickedDays($request->input('Date'));
+            $from_date = $pickedWindow['from'];
+            $to_date = $pickedWindow['to'];
 
             $monthList = [];
             $dayKeys = [];
@@ -3259,19 +3199,21 @@ class ReportController extends Controller
             $figureCurrency = $revenue->primaryCurrency();
             $figureCurrencyIsConfigured = $revenue->primaryCurrencyIsConfigured();
         } else {
-            if (str_contains($request->Date, ' to ')) {
-                $date_range = explode(' to ', $request->Date);
-                if (count($date_range) === 2) {
-                    $from_date = date('Y-m-d', strtotime($date_range[0]));
-                    $to_date = date('Y-m-d', strtotime($date_range[1]));
-                } else {
-                    $from_date = date('Y-m-d', strtotime($date_range[0]));
-                    $to_date = date('Y-m-d', strtotime($date_range[0]));
-                }
-            } else {
-                $from_date = date('Y-m-d', strtotime($request->Date));
-                $to_date = date('Y-m-d', strtotime($request->Date));
-            }
+            /*
+             * GAP-1431. ONE CALL FOR THE BOUNDS AND THE LABEL. This arm used to be a bare
+             * `date('Y-m-d', strtotime($request->Date))` pair, which carried three defects:
+             * `strtotime(array)` is a PHP 8 TypeError (HTTP 500 on all five routes that read
+             * `Date`), a range of more than two parts assigned variable names the query below
+             * does not read (HTTP 500 on three of the five -- the 3-versus-2 split is what
+             * proved the cause), and an absent or unparseable value gave `date('Y-m-d', false)`,
+             * a window on 1 January 1970, under a card labelled "Today". All three measured
+             * 2026-12-17 against the live routes. `CalendarPeriod::pickedDays()` carries the
+             * full account and is the same expression `chartPeriodLabels()` names the window
+             * with, so the two cannot disagree again.
+             */
+            $pickedWindow = CalendarPeriod::pickedDays($request->input('Date'));
+            $from_date = $pickedWindow['from'];
+            $to_date = $pickedWindow['to'];
 
             $selectedCategory = $this->reportSelectionWithinCurrentStore(Category::class, $request->selectedCategory);
             $year = date('Y');
@@ -3911,19 +3853,21 @@ class ReportController extends Controller
             $figureCurrencyIsConfigured = $revenue->primaryCurrencyIsConfigured();
             $monthList = $dayList; // Use dayList to represent the last 7 days
         } else {
-            if (str_contains($request->Date, ' to ')) {
-                $date_range = explode(' to ', $request->Date);
-                if (count($date_range) === 2) {
-                    $from_date = date('Y-m-d', strtotime($date_range[0]));
-                    $to_date = date('Y-m-d', strtotime($date_range[1]));
-                } else {
-                    $from_date = date('Y-m-d', strtotime($date_range[0]));
-                    $to_date = date('Y-m-d', strtotime($date_range[0]));
-                }
-            } else {
-                $from_date = date('Y-m-d', strtotime($request->Date));
-                $to_date = date('Y-m-d', strtotime($request->Date));
-            }
+            /*
+             * GAP-1431. ONE CALL FOR THE BOUNDS AND THE LABEL. This arm used to be a bare
+             * `date('Y-m-d', strtotime($request->Date))` pair, which carried three defects:
+             * `strtotime(array)` is a PHP 8 TypeError (HTTP 500 on all five routes that read
+             * `Date`), a range of more than two parts assigned variable names the query below
+             * does not read (HTTP 500 on three of the five -- the 3-versus-2 split is what
+             * proved the cause), and an absent or unparseable value gave `date('Y-m-d', false)`,
+             * a window on 1 January 1970, under a card labelled "Today". All three measured
+             * 2026-12-17 against the live routes. `CalendarPeriod::pickedDays()` carries the
+             * full account and is the same expression `chartPeriodLabels()` names the window
+             * with, so the two cannot disagree again.
+             */
+            $pickedWindow = CalendarPeriod::pickedDays($request->input('Date'));
+            $from_date = $pickedWindow['from'];
+            $to_date = $pickedWindow['to'];
 
             $selectedBrand = $this->reportSelectionWithinCurrentStore(ProductBrand::class, $request->selectedBrand);
             $NetSaleTotal = [];
@@ -4383,13 +4327,18 @@ class ReportController extends Controller
             \App\Http\Controllers\HomeController::ORDER_STATUS_PRE_ORDER      => __('Pre Order'),
         ];
 
-        $byStatus = Order::where('store_id', OperatorStoreSelection::reportStoreId())
-            // The window JOINS the store predicate, it does not replace it. `Order` is not in
-            // `config/tenancy.php`'s `scoped_models`, so nothing else would confine this.
-            ->when($period !== null, fn ($query) => $query->whereBetween('order_date', [$period->from(), $period->to()]))
-            ->selectRaw('delivered_status, COUNT(*) as aggregate')
-            ->groupBy('delivered_status')
-            ->pluck('aggregate', 'delivered_status');
+        /*
+         * THE AGGREGATION LIVES IN ONE PLACE (`ANA-002`). This screen and the admin-API door
+         * ({@see \App\Http\Controllers\Api\OrderStatusAnalyticsApiController}) both read
+         * `OrderStatusAnalytics::countsFor()`, so the panel and the admin app cannot disagree
+         * about how many orders a store has in each status. The store predicate and the optional
+         * window are the reader's; `Order` is in no `config/tenancy.php` `scoped_models` list, so
+         * that predicate is the whole tenancy control.
+         */
+        $aggregate = \App\Support\Analytics\OrderStatusAnalytics::countsFor(
+            (int) OperatorStoreSelection::reportStoreId(), $period
+        );
+        $byStatus = $aggregate['counts'];
 
         $orderStatusCounts = [];
         foreach ($labels as $value => $label) {
@@ -4399,7 +4348,7 @@ class ReportController extends Controller
         /* Anything outside 0-8. Shown only when it is non-zero, so a healthy store does not
            carry an empty bucket, but never silently dropped. */
         $accounted = array_sum($orderStatusCounts);
-        $total = (int) $byStatus->sum();
+        $total = $aggregate['total'];
         if ($total > $accounted) {
             $orderStatusCounts[__('Other')] = $total - $accounted;
         }

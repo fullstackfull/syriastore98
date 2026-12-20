@@ -35,7 +35,7 @@ const fs = require('fs');
 const path = require('path');
 
 const BASE = process.env.BASE || 'http://127.0.0.1:8899';
-const REPO = '/home/user/syriastore98';
+const REPO = require('path').resolve(__dirname, '../../../..');
 const STATE = path.join(REPO, 'docs/development/phase-2/tools/set-admin-preview-state.php');
 const SHOTS = process.env.SHOTS || path.join(REPO, 'docs/development/phase-2.5/evidence/r06-customer-filter/after');
 const ASSERT = (process.env.EXPECT || 'after') !== 'before';

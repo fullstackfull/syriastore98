@@ -22,7 +22,28 @@ shared component's repair is NOT verification -- the whole point of the Wave 1 t
 it reaches ~100 screens, and exactly three of them have actually been looked at.
 
 usage:  python3 docs/development/phase-2.5/tools/build-coverage-matrix.py [--check]
-        --check  exit 1 if the matrix on disk is stale, for CI. Writes nothing.
+        --check  exit 1 if the GENERATED part of the matrix on disk is stale. Writes nothing.
+
+A HAND-MAINTAINED TAIL LIVES BELOW A MARKER, AND BEFORE 2026-12-17 THE GATE COULD NOT BE SATISFIED
+WITHOUT DELETING IT. On 2026-12-13 a 29-line section -- *"Inherited from Phase 02 -- the un-deferred
+partials, carried forward BY NAME (`P02-XC-07`, `P02-B4`)"* -- was appended to the matrix by hand.
+`build()` knew nothing about it, so `--check` exited 1 (`disk != text`) while the only way to make
+it exit 0 was to regenerate, which DELETED the section. Both moves were wrong: regenerating destroys
+a control whose stated purpose is to stop a false closure claim, and leaving the gate red leaves a
+control nobody can satisfy, which is the same as no control. Measured by the integrator and by lane
+`gap-doors`: `build()`'s text was a byte-exact PREFIX of the file on disk, so the difference was
+entirely that tail and not a drifted row.
+
+SO THE FILE IS NOW TWO DOCUMENTS WITH A MARKER BETWEEN THEM. `build()` emits `SENTINEL` as the last
+thing it produces; a write re-emits the generated part and carries everything after the marker over
+byte-for-byte; and `--check` compares only up to and including the marker. A human may write below
+it and the gate stays green; a generated row that drifts still turns it red. The arrangement is
+EXPLICIT rather than accidental, which is the part that matters -- the previous tail survived only
+because nobody had run the generator since it was added.
+
+READ THE REFUSAL IN `recompose()` BEFORE CHANGING ANY OF THIS: the one case this tool must never
+get wrong is destroying a hand-written section, so where it cannot locate the tail with certainty
+it refuses to write rather than guessing.
 """
 import re, sys, json, collections, os, hashlib
 
@@ -30,6 +51,27 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..',
 INV = os.path.join(ROOT, 'docs/development/phase-2.5/PHASE-2.5-SURFACE-INVENTORY.md')
 OUT = os.path.join(ROOT, 'docs/development/phase-2.5/PHASE-2.5-COVERAGE-MATRIX.md')
 EXPECTED_TOTAL = 295
+
+# THE BOUNDARY BETWEEN THE GENERATED DOCUMENT AND THE HAND-MAINTAINED ONE. Emitted as the last
+# thing `build()` produces, matched verbatim, and deliberately ugly so a search finds it and nobody
+# mistakes it for prose. Changing this string orphans every existing tail -- see `recompose()`.
+SENTINEL = '<!-- SS-MATRIX: GENERATED ABOVE / HAND-MAINTAINED BELOW -->'
+
+# THE WHOLE MARKER BLOCK: the note that says which side of the marker to write on, then the marker.
+# It is a constant rather than lines appended in `build()` because `recompose()`'s MIGRATION limb
+# has to split the generated text at the START of this block -- a file written before the block
+# existed ends where the block begins, not where the marker does. Building it in two places would
+# be the duplicated-instrument hazard, and the copy would be the one that was wrong and passing.
+MARKER_BLOCK = '\n'.join([
+    '<!--',
+    'Everything ABOVE the marker on the next line is generated from',
+    'PHASE-2.5-SURFACE-INVENTORY.md by docs/development/phase-2.5/tools/build-coverage-matrix.py.',
+    'Do not edit it by hand: a regeneration overwrites it, and `--check` compares only this far.',
+    'Everything BELOW the marker is hand-maintained, and a regeneration carries it over',
+    'byte-for-byte. Add such a section below the marker, never above it.',
+    '-->',
+    SENTINEL,
+])
 
 # ---------------------------------------------------------------------------------------------
 # VERIFIED SURFACES. One entry per surface actually driven and captured, naming the evidence.
@@ -1581,6 +1623,31 @@ VERIFIED = {
     # the D-42.3 aggregate-is-the-sum property.
     'Brand sales body (AJAX fragment)':
         ('REDESIGNED AND VERIFIED', 'web-fragments-2026-11-10', 'brand-sales-body__', 'P2.5-WEB-FRAGMENTS'),
+    # ---- P2.5-REPORT-BODIES (2026-12-17): the last four PENDING surfaces ---------------------
+    #
+    # Three fragments and one page. The three fragments are CLIPPED to `.chart_data` by
+    # shoot-fragments.cjs, which is the standard the sibling fragment rows above already meet --
+    # a whole-page screenshot is evidence for the host, not for the fragment. Measured before the
+    # targets were written and again by the harness, agreeing from two instruments: the clipped
+    # body carries 1160 / 2631 / 2587 characters of rendered text and 2 / 2 / 1 captioned tables.
+    # Each capture ships an `.assert.json` sidecar recording claimed-versus-observed route,
+    # theme, direction, language, HTTP status, landmark, text length and a content hash, with
+    # `debugbarRoots: 0` -- APP_DEBUG was off, as a contrast-sensitive capture requires.
+    #
+    # The 2026-11-10 captures of the three HOST pages are already claimed by their own page rows
+    # and are NOT reused here: those show the page with an empty body, because the fetch behind
+    # it was answering 500. These are different pixels of a surface that now renders.
+    #
+    # `Top Sales Report` is a page, not a fragment -- it has no `.chart_data` at all (measured:
+    # count=0) -- so it is claimed on the four-combination page capture instead.
+    'Customer report body (AJAX fragment)':
+        ('REDESIGNED AND VERIFIED', 'web-report-bodies-2026-12-17', 'customer-report-body__', 'P2.5-REPORT-BODIES'),
+    'Sales report body (AJAX fragment)':
+        ('REDESIGNED AND VERIFIED', 'web-report-bodies-2026-12-17', 'sales-report-body__', 'P2.5-REPORT-BODIES'),
+    'Sales report bar body (AJAX fragment)':
+        ('REDESIGNED AND VERIFIED', 'web-report-bodies-2026-12-17', 'sales-report-bar-body__', 'P2.5-REPORT-BODIES'),
+    'Top Sales Report':
+        ('REDESIGNED AND VERIFIED', 'p25-report-fragments-2026-12-17', '_top_all_reports__', 'P2.5-REPORT-BODIES'),
 
     # The three stock row payloads are three DataTables inside one 3-tab shell. Each tab fetches
     # its own route, so each is its own fragment and each has its own four captures.
@@ -1596,12 +1663,20 @@ VERIFIED = {
     # That one inventory row names TWO fragments -- `GET category-order-reports` and
     # `GET product-order-reports`. The category half IS captured
     # (evidence/web-fragments-2026-11-10/after/category-sales-body__*.png, four combinations, and
-    # the "All Categories" label is Arabic in them). The product half answers HTTP 500 on this
-    # fixture because `order_product_reports` builds raw SQL with MONTH(), so it is blocked on a
-    # MySQL dev fixture along with the other report routes.
+    # the "All Categories" label is Arabic in them). The product half answered HTTP 500 on this
+    # fixture because `order_product_reports` built raw SQL with MONTH().
     #
-    # Claiming the row off the half that works would say "verified" about a surface nobody has
-    # seen. It stays PENDING until both halves can be driven, which is one MySQL fixture away.
+    # THAT CAUSE IS GONE TOO, measured the same way as the four rows that used to sit under
+    # BLOCKED_SURFACES: `ReportController::order_product_reports` holds ZERO of MONTH(, YEAR(,
+    # SUBSTRING_INDEX and selectRaw( once comments are stripped. **The row does not move, and
+    # that it does not move is the point:** it was already PENDING, so the stale blocker never
+    # showed in the tally -- which is why the open-items list counted FOUR stale claims when
+    # there are FIVE. A wrong reason on a row that happens to be in the right state is invisible
+    # to every count.
+    #
+    # Claiming the row off the half that works would still say "verified" about a surface nobody
+    # has seen. It stays PENDING until both halves are DRIVEN AND CAPTURED -- which is now a
+    # capture pass rather than a fixture, and is work that is owed rather than blocked.
 
     # ---- P2.5-WEB-SWEEP (2026-11-10): the reports family, driven and photographed ------------
     # `render-matrix.cjs` drove 32 PENDING routes x 4 combinations against the dev fixture signed
@@ -1765,7 +1840,10 @@ OUT_OF_SCOPE = {
         "`return view('product.sku_combinations')`, and `View::exists('product.sku_combinations')` "
         'is FALSE -- `find . -name "sku_combination*"` finds only `sku_combinations_edit.blade.php`. '
         'So the route would answer HTTP 500, not a fragment, if anything did call it. '
-        'THE RECORD AT routes/web.php:1016-1029 IS CORRECTED BY THIS: it kept the route on the '
+        'THE RECORD IN `routes/web.php`\'s `P1-INV-10 (b)` comment -- the block opening '
+        '"`PUT products/sku_combination/edit` IS GONE", cited by its opening words '
+        'rather than by a line number, which has already outrun this comment twice -- '
+        'IS CORRECTED BY THIS: it kept the route on the '
         'stated grounds that "its method exists, so it does not 500". The method does exist; its '
         'VIEW does not, so it 500s for the other reason. That note was written while removing the '
         'PUT sibling, whose method was missing and whose view is the one that survives -- a crossed '
@@ -2143,41 +2221,49 @@ BLOCKED_SURFACES = {
         'financial configuration, which Priority 2 reserves. No design work is owed meanwhile -- '
         'there is nothing on screen to review.',
 
-    # ---- BLOCKED ON THE DEV FIXTURE'S DATABASE ENGINE, not on design ------------------------
-    # These four answered HTTP 500 in ALL FOUR combinations in the 2026-11-10 sweep, and the
-    # cause is the same every time: the controller builds raw SQL out of MySQL-only functions,
-    # and the Phase 2.5 dev fixture is SQLite (database/p2dev.sqlite).
+    # ---- THE ENGINE BLOCKER IS GONE, AND THE FOUR ROWS IT HELD ARE NOW PENDING --------------
     #
-    #   no such function: MONTH            ReportController::reports_chart (:202-216),
-    #                                      order_reports_chart (:720),
-    #                                      order_reports_chart_data (:985-1205)
-    #   no such function: SUBSTRING_INDEX  ReportController::top_product (:2814, :2826) --
-    #                                      the file's OWN comment at :2883 already says SQLite
-    #                                      cannot run that join.
+    # Four rows sat here as BLOCKED on "a MySQL dev fixture", because the 2026-11-10 sweep got
+    # HTTP 500 from all four in all four combinations: the controller built raw SQL out of
+    # MySQL-only functions and the Phase 2.5 dev fixture is SQLite (database/p2dev.sqlite).
+    # `ReportController` was rewritten to portable builder calls on 2026-12-01, so THE CAUSE NO
+    # LONGER EXISTS; the entries are removed rather than re-worded, and the four rows fall
+    # through to PENDING with a reason recorded in PENDING_REASONS below.
     #
-    # THIS IS NOT A PRODUCT DEFECT AND MUST NOT BE REPORTED AS ONE: production is MySQL, where
-    # these functions exist. It is also not a design verdict -- nobody has seen these screens.
-    # REMEDIATION: a MySQL dev fixture. tests/Support/Security/bin/verify-sec13-migration-on-
-    # mysql.php is the established pattern for standing one up (it creates and drops its own
-    # throwaway database); the sweep harness would then drive these four unchanged.
-    'Customer report body (AJAX fragment)':
-        'HTTP 500 on the SQLite dev fixture in all four combinations: ReportController::'
-        'reports_chart builds raw SQL with MONTH(), which SQLite does not implement. Production '
-        'is MySQL and the screen is expected to work there. REMEDIATION: a MySQL dev fixture; '
-        'no design work is owed until it can be rendered.',
-    'Sales report body (AJAX fragment)':
-        'HTTP 500 on the SQLite dev fixture in all four combinations: ReportController::'
-        'order_reports_chart (:720) uses MONTH(). Production is MySQL. REMEDIATION: a MySQL dev '
-        'fixture.',
-    'Sales report bar body (AJAX fragment)':
-        'HTTP 500 on the SQLite dev fixture in all four combinations: ReportController::'
-        'order_reports_chart_data (:985-1205) uses MONTH() and YEAR(). Production is MySQL. '
-        'REMEDIATION: a MySQL dev fixture.',
-    'Top Sales Report':
-        'HTTP 500 on the SQLite dev fixture in all four combinations: ReportController::'
-        'top_product joins on SUBSTRING_INDEX (:2814, :2826), which SQLite does not implement -- '
-        "the controller's own comment at :2883 records this. Production is MySQL. REMEDIATION: "
-        'a MySQL dev fixture.',
+    # MEASURED on 2026-12-17 over `app/Http/Controllers/ReportController.php`, comments stripped
+    # with `token_get_all()` -- load-bearing here for the reason this project records in eight
+    # other places, because EVERY raw grep hit in that file is now PROSE ABOUT the constructs it
+    # used to contain, the paragraph above among them:
+    #
+    #     needle            raw grep   comment-stripped
+    #     MONTH(                   8                  0
+    #     YEAR(                    3                  0
+    #     DATE_FORMAT(             1                  0
+    #     DAYNAME(                 1                  0
+    #     SUBSTRING_INDEX          7                  0
+    #
+    # A census that reads comments would have reported this blocker alive on every one of the
+    # five needles, which is why the figure is given in both columns rather than one.
+    #
+    # AND THE ROUTES ARE DRIVEN GREEN ON SQLITE BY TESTS THAT ASSERT `assertOk`, so the claim is
+    # not "the constructs left" but "the screens answer":
+    #
+    #     tests/Feature/Analytics/ChartReportsSuiteReachabilityTest     /reports-chart,
+    #                                                                   /order-reports-chart,
+    #                                                                   /order-reports-chart-data
+    #     tests/Feature/Analytics/TopSalesReportSuiteReachabilityTest   /top-all-reports
+    #
+    # THE SIX LINE CITATIONS THAT USED TO BE IN THIS COMMENT WERE ALL STALE AND ARE DELETED
+    # RATHER THAN RE-POINTED, which is this repository's standing convention: `:202-216`, `:720`,
+    # `:985-1205`, `:2814`, `:2826` and `:2883` named a file whose four handlers now declare at
+    # 115, 1048, 1773 and 3960. The entries did not rot; the KEYS rotted. Cite the method.
+    #
+    # WHAT THIS DOES NOT SAY: it does not say these four screens are designed, or seen. Nobody
+    # has rendered them. The old text's "no design work is owed until it can be rendered" was
+    # true while the engine refused them and is FALSE NOW -- it can be rendered, so the work IS
+    # owed, and PENDING is how this matrix says that. Moving them takes PENDING above zero,
+    # which by the header's own rule means Phase 2.5 cannot be presented for acceptance. That is
+    # the honest reading and it is strictly less flattering than the BLOCKED one it replaces.
 
     # ---- BLOCKED ON A THIRD-PARTY ACCOUNT ----------------------------------------------------
     # Both controllers gate on a live integration before they render anything:
@@ -2270,6 +2356,42 @@ BLOCKED_SURFACES = {
 #
 # SO THE INVENTORY HOLDS 295 ROWS DESCRIBING 293 DISTINCT SURFACES. Both numbers are reported.
 # ---------------------------------------------------------------------------------------------
+# A PENDING ROW CAN CARRY ITS OWN REASON, AND FOUR OF THEM NOW DO.
+#
+# classify()'s fallback says `audited <audit>; not yet redesigned or verified`, which is true of
+# every PENDING row and therefore says nothing about any particular one. That is fine for a row
+# that has simply not been reached. It is NOT fine for a row that used to be BLOCKED on a cause
+# that has since gone: a reader who remembers the blocker needs to be told it is gone, in the
+# document, not in a generator comment they will never open.
+#
+# A key here overrides the generic fallback ONLY for a row that reaches it -- it cannot promote,
+# demote, or rescue a row from DUPLICATE, OUT OF SCOPE, BLOCKED or VERIFIED, all of which are
+# resolved first. So the worst a wrong key can do is print a reason on a pending row, and a key
+# that matches no inventory row is caught by the same audit that catches a stale VERIFIED key.
+PENDING_REASONS = {
+    # EMPTY AS OF 2026-12-17, AND THAT IS THE WHOLE POINT OF THE FIFTH STATE.
+    #
+    # It held exactly four keys, for five weeks, all four of them report surfaces: the customer
+    # report body, the sales report body, the sales report bar body and the Top Sales Report.
+    # Their history is the clearest illustration in this file of why PENDING exists as a state
+    # separate from BLOCKED and separate from VERIFIED:
+    #
+    #   BLOCKED   the 2026-11-10 sweep got HTTP 500 from all four, because ReportController built
+    #             its buckets out of MONTH(, YEAR(, DATE_FORMAT(, DAYNAME( and SUBSTRING_INDEX
+    #             against the SQLite dev fixture. Nothing could be rendered, so nothing could be
+    #             claimed, and the blocker was real.
+    #   PENDING   the controller was rewritten to portable builder calls on 2026-12-01. The
+    #             blocker was gone and the capture was OWED -- which is a different statement
+    #             from "blocked" and a different statement from "done", and collapsing it into
+    #             either would have been a false claim in one direction or the other.
+    #   VERIFIED  driven and captured 2026-12-17, in all four combinations, see VERIFIED above.
+    #
+    # AN EMPTY MAP IS NOT A LICENCE TO PARK THE NEXT ROW HERE. A key printed on a pending row is
+    # a statement that the work is owed and that somebody has measured why; it is not a way to
+    # make a row look considered. If a surface cannot be rendered, it is BLOCKED with its cause.
+}
+
+
 DUPLICATE_OF = {
     # ---- P2.5-WEB-DOCS (2026-11-10): the same two routes, written down twice ------------------
     #
@@ -2423,6 +2545,8 @@ def classify(row):
             return state, f'{pkg}; four captures under evidence/{wave}/'
     if row['audit'] == 'unknown':
         return 'BLOCKED', 'audit could not determine its state; it needs to be rendered and classified'
+    if row['screen'] in PENDING_REASONS:
+        return 'PENDING', PENDING_REASONS[row['screen']]
     return 'PENDING', f'audited {row["audit"]}; not yet redesigned or verified'
 
 
@@ -2437,8 +2561,15 @@ def build():
     # P2.5-WAVE-33 added 17 entries and checked this by hand -- which is exactly the check that
     # should not be by hand. A screen RENAMED in the inventory would otherwise quietly un-verify
     # itself, which is the failure mode this file's own header says it exists to prevent.
+    #
+    # TWO MORE DICTS JOINED THIS CHECK ON 2026-12-17, and the reason is the one the paragraph
+    # above gives: BLOCKED_SURFACES and PENDING_REASONS were NOT audited, so a key in either one
+    # could name a screen the inventory no longer carries and print nothing, exactly like a stale
+    # VERIFIED key. BLOCKED is the worse of the two to leave unaudited, because a blocker that
+    # claims nothing reads as a surface with no blocker at all.
     names = {r['screen'] for r in rows}
     orphans = sorted(k for k in list(VERIFIED) + list(OUT_OF_SCOPE) + list(DUPLICATE_OF)
+                     + list(BLOCKED_SURFACES) + list(PENDING_REASONS)
                      if k not in names)
     # A duplicate that points at a row which does not exist is the same silent no-op.
     lost = sorted(o for o, _ in DUPLICATE_OF.values() if o not in names)
@@ -2446,8 +2577,9 @@ def build():
         sys.exit('REFUSING: these DUPLICATE_OF owners match no inventory row:\n  '
                  + '\n  '.join(repr(o) for o in lost))
     if orphans:
-        sys.exit('REFUSING: these VERIFIED/OUT_OF_SCOPE keys match no inventory row, so they claim '
-                 'nothing and move no count:\n  ' + '\n  '.join(repr(o) for o in orphans))
+        sys.exit('REFUSING: these VERIFIED/OUT_OF_SCOPE/BLOCKED_SURFACES/PENDING_REASONS keys '
+                 'match no inventory row, so they claim nothing and move no count:\n  '
+                 + '\n  '.join(repr(o) for o in orphans))
 
     for r in rows:
         r['state'], r['why'] = classify(r)
@@ -2508,7 +2640,96 @@ def build():
             rt = r['route'].replace('|', '\\|')[:62]
             L.append(f'| {scr} | `{rt}` | {r["audit"]} | **{r["state"]}** | {r["why"]} |')
         L.append('')
+
+    # THE MARKER, AND THE NOTE THAT TELLS A HUMAN WHICH SIDE OF IT TO WRITE ON. Both are part of
+    # the generated text, so `--check` protects the instruction as well as the rows.
+    L.append(MARKER_BLOCK)
+    L.append('')
+
     return '\n'.join(L) + '\n', tally, len(rows)
+
+
+def generated_section(text):
+    """The part of `text` up to and INCLUDING the marker, or None when there is no marker.
+
+    None is a distinct answer rather than `text`, because "this file predates the marker" and "this
+    file's generated part differs" need different messages: the first is fixed by one regeneration
+    and the second by reading what drifted.
+    """
+    head, sep, _ = text.partition(SENTINEL)
+
+    return head + SENTINEL if sep else None
+
+
+def recompose(generated, disk):
+    """The full new contents of the matrix: the generated part, plus the hand-maintained tail.
+
+    THREE CASES, AND THE THIRD IS A REFUSAL BECAUSE THE COST OF GUESSING IS SOMEBODY'S WORK.
+
+      * The file carries the marker -- the ordinary case. Everything after it is carried over
+        byte-for-byte, whatever it says. A regeneration cannot touch it.
+      * The file predates the marker (the 2026-12-13 tail) -- the MIGRATION limb, and without it
+        the very first write after this change would delete those 29 lines, which is the defect
+        this whole arrangement exists to prevent. The generated body is a prefix of such a file by
+        construction, so the remainder is the tail; it is carried over and the marker is installed
+        above it. THE SPLIT IS AT `MARKER_BLOCK`, NOT AT `SENTINEL`, and the difference is the whole
+        limb: a file written before the block existed ends where the block BEGINS. Splitting at the
+        marker leaves the explanatory note in the prefix, `startswith` is then false for every
+        pre-marker file, and the refusal below fires on exactly the case the limb is for -- measured
+        on the real document before this sentence was written.
+      * Neither -- the generated body is NOT a prefix and there is no marker, so where the
+        hand-written part begins cannot be established. REFUSE. A tool that destroys a section it
+        could not parse is worse than one that stops, and the fix is a one-line paste of the marker
+        by whoever knows which lines are theirs.
+
+    `disk` is None when the file does not exist yet.
+    """
+    head = generated_section(generated)
+
+    if head is None:
+        sys.exit('REFUSING: build() emitted no marker, so the generated/hand-maintained boundary '
+                 'is undefined and a write would delete any hand-maintained section. Restore the '
+                 'SENTINEL line in build() rather than removing this guard.')
+
+    if disk is None:
+        return generated
+
+    if SENTINEL in disk:
+        tail = disk.partition(SENTINEL)[2]
+    else:
+        prefix = generated.split(MARKER_BLOCK)[0]
+        if not disk.startswith(prefix):
+            sys.exit(
+                'REFUSING TO WRITE: PHASE-2.5-COVERAGE-MATRIX.md carries no marker AND its opening '
+                'is not the text this generator produces, so the hand-maintained part cannot be '
+                'located and a write would delete it.\n\n'
+                'Paste this line into the file immediately above the first hand-written heading, '
+                'then re-run:\n\n  ' + SENTINEL + '\n\n'
+                'Everything below it is then preserved by every future regeneration.'
+            )
+        tail = disk[len(prefix):]
+
+    tail = tail.lstrip('\n')
+
+    return head + '\n' if tail == '' else head + '\n\n' + tail
+
+
+def write_matrix(generated, disk):
+    """Compose the new contents, THEN open the file. The order is the whole point of this function.
+
+    Written the obvious way -- `open(OUT, 'w').write(recompose(...))` -- Python evaluates
+    `open(OUT, 'w')` FIRST, which TRUNCATES the matrix, and only then calls `recompose()`, whose
+    entire job is to refuse rather than destroy a hand-maintained section. MEASURED 2026-12-17 on
+    the real document while this change was being written: the refusal printed, exit 1, and the file
+    was already 0 bytes. A guard that destroys the thing it guards while announcing that it will not
+    is worse than no guard, and the only reason it was caught is that the next command read the
+    file. It is a function rather than two lines in `__main__` so a test can drive it against a
+    fixture and assert the refusal leaves the bytes alone.
+    """
+    contents = recompose(generated, disk)
+    open(OUT, 'w', encoding='utf-8').write(contents)
+
+    return contents
 
 
 def assert_no_shared_capture_sets():
@@ -2552,12 +2773,19 @@ def assert_no_shared_capture_sets():
 if __name__ == '__main__':
     assert_no_shared_capture_sets()
     text, tally, total = build()
+    disk = open(OUT, encoding='utf-8').read() if os.path.exists(OUT) else None
     if '--check' in sys.argv:
-        cur = open(OUT, encoding='utf-8').read() if os.path.exists(OUT) else ''
-        if cur != text:
-            sys.exit('STALE: PHASE-2.5-COVERAGE-MATRIX.md does not match the inventory. Re-run without --check.')
+        on_disk = generated_section(disk) if disk is not None else None
+        if on_disk is None:
+            sys.exit('STALE: PHASE-2.5-COVERAGE-MATRIX.md carries no generated/hand-maintained '
+                     'marker (or does not exist). Re-run without --check once to install it; a '
+                     'hand-maintained tail is carried over.')
+        if on_disk != generated_section(text):
+            sys.exit('STALE: PHASE-2.5-COVERAGE-MATRIX.md does not match the inventory. Re-run '
+                     'without --check. Only the GENERATED part is compared, so this is a drifted '
+                     'row and not an edit below the marker.')
         print(f'coverage matrix is current: {total} surfaces, {dict(tally)}')
     else:
-        open(OUT, 'w', encoding='utf-8').write(text)
+        write_matrix(text, disk)
         print(f'wrote {OUT}')
         print(f'  {total} surfaces  ' + '  '.join(f'{k}={v}' for k, v in sorted(tally.items())))

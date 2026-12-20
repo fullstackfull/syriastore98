@@ -1,23 +1,15 @@
+@php
+    /* P2.5-WAVE-4 (shell hygiene): this footer, on the SUPER-ADMIN layout (main.blade.php), shipped
+       the vendored WorkDo demo copyright line (a frozen year and a demo author) and four inert
+       navigation links that led nowhere. It now renders the one brand, mirroring
+       footerlink.blade.php and guest.blade.php: the operator's own footer_text setting when set,
+       else platform.brand_name. D-40 settled that there is one brand across web and Flutter. */
+    $ssFooterText = getSuperAdminAllSetting()['footer_text'] ?? null;
+@endphp
 <footer class="dash-footer">
     <div class="footer-wrapper">
       <div class="py-1">
-        <span class="text-muted">© 2021, made with by Joseph for a better web.</span>
-      </div>
-      <div class="py-1">
-        <ul class="list-inline m-0">
-          <li class="list-inline-item">
-            <a class="link-secondary" href="javascript:">Joseph William</a>
-          </li>
-          <li class="list-inline-item">
-            <a class="link-secondary" href="javascript:">About Us</a>
-          </li>
-          <li class="list-inline-item">
-            <a class="link-secondary" href="javascript:">Blog</a>
-          </li>
-          <li class="list-inline-item">
-            <a class="link-secondary" href="javascript:">Library</a>
-          </li>
-        </ul>
+        <span class="text-muted">@if (empty($ssFooterText) || (strpos($ssFooterText, '©') === false && strpos($ssFooterText, '&copy;') === false))&copy; @endif{{ date('Y') }} {{ $ssFooterText ?? config('platform.brand_name') }}</span>
       </div>
     </div>
   </footer>

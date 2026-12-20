@@ -93,8 +93,8 @@ MUTATIONS = [
     Mutation(
         name='M3 the panel is removed from the screen',
         path=VIEW,
-        old="        <h2 class=\"h5 mb-1\">{{ __('Loyalty points') }}</h2>",
-        new="        <h2 class=\"h5 mb-1\">{{ __('Devices') }}</h2>",
+        old="                <h3 class=\"h5 mb-1\">{{ __('Loyalty points') }}</h3>",
+        new="                <h3 class=\"h5 mb-1\">{{ __('Devices') }}</h3>",
         test_file=TEST,
         filter='test_the_operator_screen_renders_the_loyalty_panel',
     ),

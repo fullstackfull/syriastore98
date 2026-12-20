@@ -470,7 +470,8 @@ try {
     }
 }
 
-printf("\n  %d passed, %d failed, %d inconclusive\n", $pass, $fail, $inconclusive);
+printf("\n  %d checks: %d passed, %d failed, %d inconclusive\n",
+    $pass + $fail + $inconclusive, $pass, $fail, $inconclusive);
 
 if ($inconclusive > 0) {
     echo "  An INCONCLUSIVE check proved nothing. It is not a pass.\n";

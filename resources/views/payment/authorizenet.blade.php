@@ -16,11 +16,11 @@
     <meta name="keywords" content="authorizenet">
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@100;200;300;400;500;600;700;800;900&display=swap"
         rel="stylesheet">
-    <link rel="icon" href="{{ asset('public/authorizenet/assets/images/favicon.png') }}">
-    <link rel="stylesheet" href="{{ asset('public/authorizenet/assets/css/style.css') }}">
-    <link rel="stylesheet" href="{{ asset('public/authorizenet/assets/css/main-style.css') }}">
-    <link rel="stylesheet" href="{{ asset('public/authorizenet/assets/css/responsive.css') }}">
-    <link rel="stylesheet" href="{{ asset('public/authorizenet/assets/css/daterangepicker.css') }}">
+    <link rel="icon" href="{{ asset('authorizenet/assets/images/favicon.png') }}">
+    <link rel="stylesheet" href="{{ asset('authorizenet/assets/css/style.css') }}">
+    <link rel="stylesheet" href="{{ asset('authorizenet/assets/css/main-style.css') }}">
+    <link rel="stylesheet" href="{{ asset('authorizenet/assets/css/responsive.css') }}">
+    <link rel="stylesheet" href="{{ asset('authorizenet/assets/css/daterangepicker.css') }}">
     <style>
         /* GAP-664 (b). SC 1.4.11, NON-TEXT CONTRAST -- AND THE ONLY STYLESHEET ON THIS PAGE
            THAT ACTUALLY LOADS IS THIS ONE.
@@ -118,8 +118,8 @@
     </section>
 
 
-    <script src="{{ asset('public/authorizenet/assets/js/jquery.min.js') }}"></script>
-    <script src="{{ asset('public/authorizenet/assets/js/custom.js') }}"></script>
+    <script src="{{ asset('authorizenet/assets/js/jquery.min.js') }}"></script>
+    <script src="{{ asset('authorizenet/assets/js/custom.js') }}"></script>
     <script
         src="https://cdnjs.cloudflare.com/ajax/libs/jquery-datetimepicker/2.5.4/build/jquery.datetimepicker.full.min.js"></script>
         <script>

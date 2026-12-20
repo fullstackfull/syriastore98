@@ -17,7 +17,7 @@ const BASE = arg('base', 'http://127.0.0.1:8899');
 const OUT = arg('out', '/tmp/wave15');
 const ENC = arg('enc', '');
 const EMAIL = 'merchant@example.test', PASSWORD = 'password', STORE = '1';
-const REPO = '/home/user/syriastore98';
+const REPO = require('path').resolve(__dirname, '../../../..');
 const STATE_TOOL = path.join(REPO, 'docs/development/phase-2/tools/set-admin-preview-state.php');
 const COMBOS = [
   { lang: 'en', dir: 'ltr', theme: 'light' }, { lang: 'en', dir: 'ltr', theme: 'dark' },

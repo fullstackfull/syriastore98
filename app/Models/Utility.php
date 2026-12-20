@@ -2371,8 +2371,30 @@ class Utility extends Model
         return $Setting_array;
     }
 
+    /**
+     * The webhook configured for one store and one module, or `false`.
+     *
+     * S39-6 / #62 — THIS ANSWERS `false` WHILE THE CURRENT REQUEST IS UNDER SUPPRESSION, AND THAT
+     * IS A TENANCY CONTROL RATHER THAN A CONFIGURATION ANSWER.
+     *
+     * A vendored handler asks this function *"is a webhook configured"* before it builds a payload
+     * at all, and `false` makes it skip its own block — which is the only host-side lever on a sink
+     * that lives in `packages/workdo/` and must not be edited. `ModuleOrderMutationGuard::
+     * withholdForeignHostOrderWebhook()` arms the flag when the payload the handler is about to
+     * build would describe an order outside the caller's store; `App\Support\Webhooks\
+     * ForeignOrderWebhookSuppression` holds the reasoning and the measurement.
+     *
+     * The check is FIRST, before the row is read, so no `webhooks` row is consulted for a request
+     * whose egress is already withheld. It is scoped to the request that armed it and is `false`
+     * everywhere else — in a queue job, in a console command, and in the other eight call sites of
+     * this function — so a merchant's New Order, New User and New Product webhooks are untouched.
+     */
     public static function webhook($module, $store_id)
     {
+        if (\App\Support\Webhooks\ForeignOrderWebhookSuppression::isArmed()) {
+            return false;
+        }
+
         $webhook = Webhook::where('module', $module)->where('store_id', '=', $store_id)->first();
         if (!empty($webhook)) {
             $url = $webhook->url;

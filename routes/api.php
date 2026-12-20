@@ -416,6 +416,10 @@ Route::post(
     Route::post('addtax', [DashboardController::class, 'AddTax'])->middleware(['custom.auth','AdminApiLog']);
     Route::post('updatetax', [DashboardController::class, 'UpdateTax'])->middleware(['custom.auth','AdminApiLog']);
     Route::delete('deletetax', [DashboardController::class, 'DeleteTax'])->middleware(['custom.auth','AdminApiLog']);
+    // TAX-RATES(b) — the tax-METHOD (rate) writers, the WRITE twin of the web TaxMethodController.
+    Route::post('addtaxmethod', [DashboardController::class, 'AddTaxMethod'])->middleware(['custom.auth','AdminApiLog']);
+    Route::post('updatetaxmethod', [DashboardController::class, 'UpdateTaxMethod'])->middleware(['custom.auth','AdminApiLog']);
+    Route::delete('deletetaxmethod', [DashboardController::class, 'DeleteTaxMethod'])->middleware(['custom.auth','AdminApiLog']);
     
     Route::post('addvariant', [DashboardController::class, 'AddVariant'])->middleware(['custom.auth','AdminApiLog']);
     Route::post('updatevariant', [DashboardController::class, 'UpdateVariant'])->middleware(['custom.auth','AdminApiLog']);
@@ -440,6 +444,17 @@ Route::post('assignOrders', [DashboardController::class, 'assignOrder'])->middle
     Route::delete(
         '/orders/notes/delete',
         [DashboardController::class, 'DeleteOrderNote']
+    )->middleware(['custom.auth','AdminApiLog']);
+
+    /*
+     * ORD-005 — correct a note's WORDING (text only). The edit twin of the two
+     * doors above; the write-vs-read split is the same family, so it carries
+     * their middleware. Author-only, both Create+Delete Order Note; see
+     * DashboardController::UpdateOrderNote.
+     */
+    Route::post(
+        '/orders/notes/update',
+        [DashboardController::class, 'UpdateOrderNote']
     )->middleware(['custom.auth','AdminApiLog']);
 
 Route::post('update-customer', [DashboardController::class, 'updateCustomerInfo'])->middleware(['custom.auth', 'AdminApiLog']);
@@ -670,6 +685,61 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
     ->middleware(['custom.auth','AdminApiLog']);
 
     /*
+     * `GAP-1045` -- THE TWO MERCHANT SURFACES THAT STAYED WEB-ONLY, AND THE THIRD THAT DID NOT.
+     *
+     * The gap row names THREE surfaces with no Flutter parity. One of the three -- the
+     * audience-targeted maintenance announcements of `J45` -- is ALREADY CLOSED by the two routes
+     * declared immediately above: `GET api/admin/announcements` serves
+     * `MerchantAnnouncements::feed()`, which matches the audience through
+     * `AnnouncementAudience::reaches()` for the reader's own store. Measured and left alone rather
+     * than built twice; the row is corrected in `MASTER-PLAN-GAP-REGISTER.md` in this change. These
+     * two are the other two, and they are declared HERE, beside the door whose comment block records
+     * the identical gap for announcements, because they are the same shape of omission with the same
+     * answer.
+     *
+     *     merchant-release-notes   J46's merchant-readable release-notes surface
+     *     my-features              J47's accurate feature explanation
+     *
+     * THE PATHS ARE THE WEB ROUTES' OWN SPELLINGS, WHICH IS A DECISION AND NOT A COPY-PASTE.
+     * `routes/web.php` records why each is long: `merchant-release-notes` NOT `release-notes`
+     * (the operator's `platform/release-notes` is the other surface of `J46`, and two
+     * similarly-named declarations are a hazard whether or not today's prefixes separate them), and
+     * `my-features` NOT `features` (the vendored `LandingPage` module declares
+     * `Route::resource('features', ...)`, so a bare `features` relies on that module's prefix never
+     * changing). Keeping the web spelling also means ONE grep finds both halves of each surface
+     * across both repositories. It diverges from `merchant-announcements` -> `announcements` above,
+     * deliberately: the shorter name was available there and is not here.
+     *
+     * NEITHER URI IS DECLARED ANYWHERE ELSE IN THIS FILE OR IN `routes/web.php`'s `api` space --
+     * checked, because a later declaration of the same method+URI REPLACES the earlier one and
+     * silently drops its middleware with it. `ReleaseNotesSurfaceTest` already asserts the web
+     * `GET /merchant-release-notes` is declared exactly once, and these are `api/admin/`-prefixed so
+     * they cannot collide with it.
+     *
+     * `['custom.auth','AdminApiLog']`, the pair every sibling in this group carries. **`custom.auth`
+     * IS NOT THE GATE**: it logs a token's owner into the guard matching the TOKENABLE CLASS, so a
+     * shopper's and a driver's token both pass it here. Each handler therefore derives its principal
+     * (`auth('web')` + `instanceof User`) and gates on EXACTLY what its web twin gates on -- an
+     * authenticated `User`, with no permission name, because a merchant mints their own roles
+     * through the product and `isAbleTo()` alone refuses the platform operator. `my-features`
+     * additionally resolves its store by CALLING the web twin's own
+     * `availabilityStoreIdFor()` rather than restating its three limbs.
+     *
+     * **NEVER A 401 ON EITHER PATH**: every refusal is `ApiResponser::error()`'s HTTP 200 with
+     * `status: 0`, because the shipped app force-clears its session on a 401 and a driver's token
+     * touching a release-notes endpoint would otherwise log a merchant out of everything.
+     *
+     * GET, because both read. Nothing is dismissed, acknowledged, opted into or out of: what the
+     * platform told its merchants is the record somebody asks for afterwards, and availability is
+     * the operator's decision. Neither is given a route name, matching every sibling in this group.
+     */
+    Route::get('merchant-release-notes', [\App\Http\Controllers\Api\MerchantReleaseNotesApiController::class, 'index'])
+        ->middleware(['custom.auth','AdminApiLog']);
+
+    Route::get('my-features', [\App\Http\Controllers\Api\MerchantFeatureAvailabilityApiController::class, 'index'])
+        ->middleware(['custom.auth','AdminApiLog']);
+
+    /*
      * `INV-002` -- THE FLUTTER HALF OF HELD STOCK: ONE READ DOOR FOR THE NINE FIGURES.
      *
      * WHY IT HAD TO BE DECLARED HERE, MEASURED: `held`, `available` and `over_committed` occur
@@ -864,6 +934,59 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
         ->middleware(['custom.auth', 'AdminApiLog']);
 
     /*
+     * `MKT-004` -- THE SEGMENT LIFECYCLE'S CREATE AND DELETE, FOR THE SHIPPED ADMIN APP.
+     *
+     * The list, the tier read and the tier WRITE above let a merchant SEE their segments and publish a
+     * tier from the phone; they could not CREATE a segment or REMOVE one -- those two web screens
+     * (`CustomerSegmentController::store()`/`destroy()`) had no `api/admin` door, so the segment
+     * lifecycle was whole on a laptop and a two-thirds screen on the device. These close it.
+     *
+     * POST `customer-segments` shares the GET's URI, DIFFERENT VERB, so it shadows nothing: Laravel
+     * keys a route on method+URI. It is the web UPSERT -- create, or re-save a name -- and POST is what
+     * the web form already posts. DELETE `customer-segments/{id}` is a new URI AND a new verb; every one
+     * of the 82 routes this file registers before `Route::prefix('admin')` is a `Route::post`, so no
+     * earlier declaration can match a DELETE at all, and `{id}` is read as a METHOD ARGUMENT in the
+     * handler, never from request input.
+     *
+     * `['custom.auth','AdminApiLog']`, the family pair. **`custom.auth` IS NOT THE GATE** (it passes a
+     * shopper's and a driver's token): the handler asks the EXISTING seeded `Manage Customer`
+     * operator-first and resolves every segment through `CustomerSegment::forStore()`, the whole of the
+     * isolation for a table in no `scoped_models` list. Every refusal is HTTP 200 `status: 0` with the
+     * web screen's own sentence; never a 401, because the shipped app force-clears its session on one.
+     */
+    Route::post('customer-segments', [\App\Http\Controllers\Api\CustomerSegmentTierApiController::class, 'store'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    Route::delete('customer-segments/{id}', [\App\Http\Controllers\Api\CustomerSegmentTierApiController::class, 'destroy'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
+     * `MKT-004` -- STATIC-SEGMENT MEMBER MANAGEMENT, FOR THE SHIPPED ADMIN APP.
+     *
+     * Create + delete let a merchant make and remove a segment from the phone; these let them CURATE a
+     * static one's membership -- the whole point of a static segment, which was otherwise create-only
+     * on the device (a merchant could make an empty list and had to open the web to put anyone in it).
+     * The web twins are `CustomerSegmentController::show()` (the members list), `::addMember()` and
+     * `::removeMember()`.
+     *
+     * THREE URIs, each a different method+URI so none shadows another: `GET` and `POST` share
+     * `customer-segments/{id}/members` (list vs add), and `DELETE` takes the longer
+     * `customer-segments/{id}/members/{customer}` (the customer id a PATH segment, never request
+     * input). All carry the family `['custom.auth','AdminApiLog']`; the handler gates on the same
+     * `Manage Customer` (operator-first), resolves the segment through `CustomerSegment::forStore()`
+     * and the customer through an explicit `store_id` predicate, and refuses a dynamic segment's
+     * hand-editing. Every refusal is HTTP 200 `status:0`; never a 401. NO money travels.
+     */
+    Route::get('customer-segments/{id}/members', [\App\Http\Controllers\Api\CustomerSegmentTierApiController::class, 'members'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    Route::post('customer-segments/{id}/members', [\App\Http\Controllers\Api\CustomerSegmentTierApiController::class, 'addMember'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    Route::delete('customer-segments/{id}/members/{customer}', [\App\Http\Controllers\Api\CustomerSegmentTierApiController::class, 'removeMember'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
      * `ORD-008` -- THE WAREHOUSE WAVE ON A PHONE, AND THE ONLY ORDER DOCUMENT THAT IS NOT PER ORDER.
      *
      * WHY IT HAD TO BE DECLARED HERE, MEASURED: four sibling order documents ship on the web -- the
@@ -958,6 +1081,40 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
         ->middleware(['custom.auth', 'AdminApiLog']);
 
     /*
+     * `INV-001` (PLACE CRUD) — CREATE, RENAME AND REMOVE A WAREHOUSE, ADDED 2026-12-18, THE PHONE'S
+     * TWIN OF `routes/web.php`'s `warehouses` resource.
+     *
+     * **THE PLACE WRITES, NOT THE STOCK WRITES.** The two POSTs above move UNITS between places and
+     * preserve the sellable total; these three manage the places themselves. The web panel has shipped
+     * them since `INV-001` (`store`/`update`/`destroy`), and the app had read doors and stock-move
+     * doors but no way to add a second warehouse or rename one — which is the remaining write parity
+     * the owner's priority 2 names.
+     *
+     * **THE METHODS ARE THE ADMIN GROUP'S OWN CONVENTION, NOT THE WEB TWIN'S.** The web resource uses
+     * `PUT warehouses/{id}`; here RENAME is a `POST`, like `allocate`/`transfer`/`stocktake` above, so
+     * the whole admin surface writes with one verb and a client needs no method override. REMOVE is a
+     * real `DELETE`, which the group already uses elsewhere. The route id is the sole authority on
+     * WHICH warehouse — a posted `warehouse`/`id` body key is read by nothing, and there is no
+     * route-model binding (`Warehouse` is in no `scoped_models` list, so a bound model would be the
+     * S19 shape); the handler resolves the id through the service's own write-side ownership check.
+     *
+     * **`warehouses` NOW CARRIES BOTH A GET AND A POST**, which do not collide (different method), and
+     * `warehouses/{warehouse}` is declared AFTER `warehouses/stock` and `warehouses/transfer/{product}`
+     * so neither of those literal-first URIs can be read as `{warehouse}` — the same ordering note the
+     * block above carries, repeated because later declarations REPLACE earlier ones for the same
+     * method+URI in this codebase and silently drop the earlier middleware. The gate is the web twin's
+     * own `WarehouseController::permits()`, called inside {@see \App\Http\Controllers\Api\WarehouseApiController}.
+     */
+    Route::post('warehouses', [\App\Http\Controllers\Api\WarehouseApiController::class, 'storePlace'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    Route::post('warehouses/{warehouse}', [\App\Http\Controllers\Api\WarehouseApiController::class, 'updatePlace'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    Route::delete('warehouses/{warehouse}', [\App\Http\Controllers\Api\WarehouseApiController::class, 'destroyPlace'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
      * `INV-003` — THE STOCKTAKE AND THE ADJUSTMENT, ADDED 2026-12-15 ON THE OWNER'S OWN APPROVAL,
      * AND THE WAREHOUSE BLOCK ABOVE RECORDS WHY THEY WERE NOT HERE BEFORE.
      *
@@ -991,6 +1148,477 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
         ->middleware(['custom.auth', 'AdminApiLog']);
 
     Route::post('stocktake/adjust', [\App\Http\Controllers\Api\StocktakeApiController::class, 'adjust'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
+     * `RET-003` / `RET-004` — EXCHANGES AGAINST A DELIVERED ORDER, FROM THE ADMIN APP.
+     *
+     * **THE WEB TWIN'S OPERATION, NOT ITS URI.** `routes/web.php` spells this `POST order-exchange`
+     * keyed on a body `id`; the READ has no web route because the web panel lists exchanges inside
+     * the order-detail Blade rather than over JSON. The app needs both, so a `GET` is added here for
+     * the list and the `POST` mirrors the write. The order id is a request value, not a route
+     * placeholder — there is no route-model binding anywhere in this repository, and binding a typed
+     * `Order` would be the S19 shape (`Order` is in no `scoped_models` list).
+     *
+     * **NOTHING COLLIDES.** `GET order-exchanges` and `POST order-exchange` differ in both method and
+     * URI, and no other admin route shares either. The gate is the order policy, re-checked by the
+     * engine — see {@see \App\Http\Controllers\Api\OrderExchangeApiController}.
+     */
+    Route::get('order-exchanges', [\App\Http\Controllers\Api\OrderExchangeApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    Route::post('order-exchange', [\App\Http\Controllers\Api\OrderExchangeApiController::class, 'store'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
+     * `RET-002` — THE RETURN-INSPECTION WORKLIST, FROM THE ADMIN APP.
+     *
+     * **THE WEB TWIN'S OPERATION, NOT ITS URI.** `routes/web.php` spells this
+     * `GET order-return-queue` and renders a Blade worklist; this returns the SAME
+     * `ReturnInspectionQueue::forStore()` array as JSON so the app lays it out natively. The store
+     * is resolved from the PRINCIPAL ({@see \App\Support\Api\AdminApiStore}), never from the request,
+     * and the builder store-scopes its own read — the whole tenancy control, because `Order` is in
+     * no `scoped_models` list. READ ONLY; recording a verdict stays on `order.return.inspection`.
+     *
+     * **NOTHING COLLIDES.** `GET order-returns` shares neither method nor URI with any other admin
+     * route. See {@see \App\Http\Controllers\Api\OrderReturnQueueApiController}.
+     */
+    Route::get('order-returns', [\App\Http\Controllers\Api\OrderReturnQueueApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
+     * `RET-002` — RECORD ONE LINE'S INSPECTION VERDICT, FROM THE ADMIN APP.
+     *
+     * The web twin is `POST order-return-inspection` (`OrderController::order_return_inspection`),
+     * gated by `OrderPolicy::updateStatus` and recording through `ReturnInspection::record()`. This
+     * mirrors it: the order id is a request value (no route placeholder — no route-model binding
+     * exists here, and `Order` is in no `scoped_models` list), the policy is re-applied as a boolean
+     * so a refusal is the never-401 envelope rather than a thrown 403, and the verdict vocabulary and
+     * the upsert are the engine's (the line-membership check is the controller's own guard, mirroring
+     * the web twin's private method). It writes a verdict and nothing else — no stock or refund
+     * semantics are invented. See {@see \App\Http\Controllers\Api\OrderReturnQueueApiController::recordInspection()}.
+     */
+    Route::post('order-return-inspection', [\App\Http\Controllers\Api\OrderReturnQueueApiController::class, 'recordInspection'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
+     * `ANA-002` — ORDER COUNT BY STATUS, FROM THE ADMIN APP.
+     *
+     * The web twin is `ReportController::showOrderStatusReport`, gated by `ReportPermission`'s
+     * `Manage Order Reports`. This mirrors it and reuses the SAME aggregation reader
+     * ({@see \App\Support\Analytics\OrderStatusAnalytics::countsFor()}), so the panel and the phone
+     * cannot disagree about the count. Operator-first, then `Manage Order Reports`, then the store
+     * from the principal (`Order` is in no `scoped_models` list, so the reader's `store_id` predicate
+     * is the whole tenancy control). READ ONLY; the period is opt-in; no money travels on it — a
+     * status is an operational fact, not a figure. See
+     * {@see \App\Http\Controllers\Api\OrderStatusAnalyticsApiController::index()}.
+     */
+    Route::get('order-status-report', [\App\Http\Controllers\Api\OrderStatusAnalyticsApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
+     * `ANA-SUMMARY` — the merchant analytics headline, the admin-API READ twin of the web
+     * `/analytics` screen ({@see \App\Http\Controllers\MerchantAnalyticsController::index()}). It
+     * reuses the screen's own reader {@see \App\Support\Metrics\MerchantAnalyticsFigures::forStore()}
+     * and surfaces ONLY the five operational KPIs (orders, visits, conversion, customers, retention),
+     * each with its caveat keys — NO money (payments/profit stay on the web dashboard, pending the
+     * owner's deferred financial review). Gate is `ReportAccess::permits(.., 'Manage Reports')`, the
+     * web `index` action's own predicate, store-unaware in faithful parity; the store comes from the
+     * principal via `AdminApiStore`. READ ONLY.
+     * {@see \App\Http\Controllers\Api\MerchantAnalyticsSummaryApiController::index()}.
+     */
+    Route::get('merchant-analytics', [\App\Http\Controllers\Api\MerchantAnalyticsSummaryApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
+     * `ANA-003` — CUSTOM REPORT DEFINITIONS, the admin-API twin of the web `analytics/reports`
+     * journey ({@see \App\Http\Controllers\MerchantAnalyticsController::customReports()},
+     * `storeCustomReport()`, `destroyCustomReport()}). A merchant lists their saved report
+     * definitions, builds a new one (one grouping, one-to-five measures, an optional order-state
+     * filter) and deletes one — METADATA ONLY: a definition is choices and a name, so NO figure is
+     * computed here and NO money or PII travels (running a definition into figures is a later,
+     * separate slice). It reuses the web screen's own value object and store
+     * ({@see \App\Support\Reports\CustomReportDefinition}, {@see \App\Services\Reports\CustomReportDefinitions}),
+     * so the panel and the phone cannot disagree about what a definition is. Gate is
+     * `ReportAccess::permits(.., 'Manage Reports')` — the web routes' own predicate, operator-first
+     * then tenant-owner then the named permission, store-unaware in faithful parity; the store comes
+     * from the principal via `AdminApiStore` and never the body. The deletable/replaceable name
+     * travels in the BODY, never a path segment (merchant-typed text). READ door + two WRITE doors;
+     * every refusal is HTTP 200 + `status: 0` keyed on `data.outcome`, never a 401.
+     * {@see \App\Http\Controllers\Api\CustomReportDefinitionApiController}.
+     */
+    Route::get('analytics-custom-reports', [\App\Http\Controllers\Api\CustomReportDefinitionApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    Route::post('analytics-custom-reports', [\App\Http\Controllers\Api\CustomReportDefinitionApiController::class, 'store'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    Route::delete('analytics-custom-reports', [\App\Http\Controllers\Api\CustomReportDefinitionApiController::class, 'destroy'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
+     * `ANA-003` (run) — RUN a saved definition and return its result table. The ONE door of this
+     * family that carries money, by the same argument `product-price-explanation` makes: a report
+     * result with its figures removed explains nothing. Money travels as a SERVER-COMPOSED STRING
+     * ({@see \App\Support\Metrics\MoneyText::amount}), never a float; counts as integers. Reuses the
+     * web screen's own `CustomReportRun::compute` (the SAME computation the web and the export run,
+     * so the three surfaces cannot disagree), with the definition resolved from THIS store's document
+     * by the `report` name in the query, the opt-in `ss_period`, and the labels/caveats/notes rendered
+     * in the request's `lang`. Same `ReportAccess::permits(.., 'Manage Reports')` gate and principal
+     * store resolution as the list/write doors; READ ONLY; every refusal HTTP 200 + `status: 0`.
+     * {@see \App\Http\Controllers\Api\CustomReportDefinitionApiController::run()}.
+     */
+    Route::get('analytics-custom-report-run', [\App\Http\Controllers\Api\CustomReportDefinitionApiController::class, 'run'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
+     * `STAFF-001` — the merchant's own TEAM, the admin-API READ twin of the web `users` roster
+     * ({@see \App\Http\Controllers\UserController::index()}). Lists this store's colleagues with
+     * their role names and status; READ ONLY (inviting/editing/enabling a login stay on the web).
+     * NO contact PII travels — name, roles, type and two status flags, never email or phone. The
+     * gate mirrors the web (`Manage User`) with a type-`admin` tenant-owner pass that EXCLUDES the
+     * platform operator (`creatorId() === id` is true for `super admin` too, so `type` is checked),
+     * and the roster is scoped by TWO named predicates (`created_by = creatorId()` and
+     * `current_store`), because `User` is in no `scoped_models` list. Store from the principal via
+     * `AdminApiStore`; every refusal HTTP 200 + `status: 0`, never a 401.
+     * {@see \App\Http\Controllers\Api\StoreStaffApiController::index()}.
+     */
+    Route::get('store-staff', [\App\Http\Controllers\Api\StoreStaffApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
+     * `ROLE-001` — the tenant's ROLES and the permission names each grants, the admin-API READ twin
+     * of the web `roles` roster ({@see \App\Http\Controllers\RoleController::index()}) and the
+     * companion to `store-staff` (who is on the team vs what each role may do). READ ONLY: creating
+     * and editing a role stay on the web. NO PII — role and permission names only. Gate is
+     * `Manage Role` with the operator-excluded tenant-owner pass (the `super admin` holds every
+     * permission by seeding, so the operator is refused up front via `UserPolicy::isOperator`, and
+     * the `super admin` ROLE is excluded from the result by name); scoped by `created_by =
+     * creatorId()`, because `Role` is in no `scoped_models` list. Store from the principal; every
+     * refusal HTTP 200 + `status: 0`, never a 401.
+     * {@see \App\Http\Controllers\Api\StoreRoleApiController::index()}.
+     */
+    Route::get('store-roles', [\App\Http\Controllers\Api\StoreRoleApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
+     * `PRICE-006` — "explain how this price was calculated", the admin-API twin of
+     * `GET product-price-explanation/{id}` in `routes/web.php`. READ ONLY: it reads an already
+     * computed, charge-reconciled breakdown from the shipped pricing engine and writes nothing.
+     *
+     * A GET with the product id in the QUERY STRING (`?id=` or `?product_id=`) rather than a path
+     * parameter, so the path is `product-price-explanation` with no `{id}` to collide with any
+     * other product route. The id is coerced strictly (`filter_var`, not `is_numeric`), the store
+     * comes from the authenticated principal and never the body, and every refusal is HTTP 200 +
+     * `status: 0` keyed on `data.outcome` — never a 401, which force-logs-out the shipped app.
+     * `['custom.auth','AdminApiLog']`, the same pair every sibling here carries; `custom.auth` is
+     * NOT the gate (it admits a shopper's and a driver's token), the controller's operator-first →
+     * `Manage Products` → store-predicate chain is.
+     */
+    Route::get('product-price-explanation', [\App\Http\Controllers\Api\ProductPriceExplanationApiController::class, 'show'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
+     * `INV-006` — THE STORE'S BACKORDER POLICY, FROM THE ADMIN APP. A `Manage Products` READ AND
+     * TWO `Edit Products` WRITES.
+     *
+     * The read's web twin is `BackorderPolicyController::index` (`routes/web.php` `GET backorder-policy`),
+     * gated by `Manage Products`. It mirrors that onto the SAME readers
+     * ({@see \App\Services\Commerce\BackorderPromises::defaultChoiceFor()} and `::promises()`): the
+     * store's default backorder choice, the choice set, and the products that already permit a
+     * backorder with the date each is promised for. The READ itself WRITES NOTHING and cannot change
+     * any product's permission; the store default and promised date are set by the two POST doors
+     * below. The store comes from the PRINCIPAL
+     * ({@see \App\Support\Api\AdminApiStore}), never the request; `Product` and `Setting` are in no
+     * `scoped_models` list, so the explicit `store_id` on the products query and inside the readers is
+     * the whole tenancy control. Every refusal is HTTP 200 + `status: 0` keyed on `data.outcome` —
+     * never a 401, which force-logs-out the shipped app. `['custom.auth','AdminApiLog']`, the same
+     * pair every sibling carries; `custom.auth` is NOT the gate (it admits a shopper's and a driver's
+     * token), the controller's operator-first → `Manage Products` → store-predicate chain is.
+     * `GET backorder-policy` shares neither method nor URI with any other admin route.
+     *
+     * The two POST doors beside it set the store default and promise/clear a product's date — the
+     * write twins of `BackorderPolicyController::storeDefault`/`::promise`, gated by `Edit Products`,
+     * reusing `BackorderPromises::rememberDefault`/`::rememberPromise`. Neither changes a product's
+     * oversell permission: the default applies to future products only, and a promise is a date, not a
+     * permission. The product id is a ROUTE parameter (`whereNumber`), never a body key — the writer
+     * re-checks its store. Store from the principal; never a 401.
+     */
+    Route::get('backorder-policy', [\App\Http\Controllers\Api\BackorderPolicyApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    Route::post('backorder-policy/default', [\App\Http\Controllers\Api\BackorderPolicyApiController::class, 'storeDefault'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    Route::post('backorder-policy/products/{product}/promise', [\App\Http\Controllers\Api\BackorderPolicyApiController::class, 'promise'])
+        ->whereNumber('product')
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
+     * `PRICE-002` — THE STORE'S CONFIGURED PRICE LISTS, FROM THE ADMIN APP. READ ONLY.
+     *
+     * The web twin is `PriceListController::index` (`routes/web.php` `GET price-lists`), gated by
+     * operator -> tenant owner -> `Manage Product`. This mirrors it onto the SAME reader
+     * ({@see \App\Support\Commerce\PriceListDirectory::forStore()}): the store's per-product base
+     * prices with their segment, market, priority and active flag, each name resolved through the
+     * store's own catalogue. The store comes from the PRINCIPAL ({@see \App\Support\Api\AdminApiStore}),
+     * never the request, and `price_lists` is in no `scoped_models` list, so the reader's own
+     * `where('store_id', ...)` is the whole tenancy control. It writes nothing and re-prices nothing;
+     * the pricing engine's `PriceListReader` does not read this door. A `unit_price` travels (a
+     * merchant must see their price) but cannot be moved here. NEVER a 401: every refusal is HTTP 200
+     * + `status: 0` keyed on `data.outcome`. `GET price-lists` shares neither method nor URI with any
+     * other admin route.
+     */
+    Route::get('price-lists', [\App\Http\Controllers\Api\PriceListApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
+     * `PRICE-002` WRITE — CREATE / RE-PRICE / REMOVE A PRICE LIST ROW FROM THE ADMIN APP.
+     *
+     * The write twins of `PriceListController::store`/`update`/`destroy` (`routes/web.php`
+     * `POST price-lists`, `PUT price-lists/{price_list}`, `DELETE price-lists/{price_list}`), onto the
+     * SAME store-scoped writer ({@see \App\Support\Commerce\PriceListDirectory::create()}/`update()`/
+     * `delete()`) and the web twin's own three ownership checks (product, segment, market all of the
+     * caller's store). RENAME/RE-PRICE is `POST price-lists/{priceList}`, NOT `PUT`, per the admin-API
+     * convention every sibling write follows (tax methods, warehouses); the id is the route segment,
+     * never the body. `price_lists` is in no `scoped_models` list, so the writer's `where('store_id')`
+     * is the whole tenancy control — a foreign or missing id writes nothing and comes back "not
+     * found", never success. `custom.auth` is NOT the gate (it admits a shopper's and a driver's
+     * token); the controller's operator → tenant-owner → `Manage Product` chain is. NEVER a 401:
+     * every refusal is HTTP 200 + `status: 0` keyed on `data.outcome`. The `unit_price` is rounded to
+     * 2 dp before storing and `market_id` is read with `has()` (present-but-empty clears the market;
+     * absent leaves it) — both the web twin's documented money rules, carried verbatim.
+     *
+     * The create POST shares the `price-lists` PATH with the read GET (distinct METHOD), exactly as
+     * the warehouse create door shares `warehouses` with its list; `price-lists/{priceList}` is a new
+     * path carrying POST (rename) and DELETE (remove) under one declaration apiece.
+     */
+    Route::post('price-lists', [\App\Http\Controllers\Api\PriceListApiController::class, 'store'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    Route::post('price-lists/{priceList}', [\App\Http\Controllers\Api\PriceListApiController::class, 'update'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    Route::delete('price-lists/{priceList}', [\App\Http\Controllers\Api\PriceListApiController::class, 'destroy'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
+     * `PRICE-002(c)` — THE STORE'S MARKETS (PRICE-002'S FOURTH AXIS), FROM THE ADMIN APP. READ ONLY.
+     *
+     * The web twin is `StoreMarketController::index` (`routes/web.php` `GET store-markets`), gated by
+     * operator -> tenant owner -> `Manage Product`. This mirrors it onto the SAME reader
+     * ({@see \App\Support\Commerce\MarketDirectory::forStore()}): the store's markets (name, handle,
+     * default and active flags) with the per-market count of price rows that target each. The store
+     * comes from the PRINCIPAL ({@see \App\Support\Api\AdminApiStore}), never the request, and the
+     * caller names no `market_id`; `store_markets` is in no `scoped_models` list, so the reader's own
+     * `where('store_id', ...)` is the whole tenancy control. It writes nothing — it cannot create,
+     * rename, (de)activate, re-default or delete a market. NEVER a 401: every refusal is HTTP 200 +
+     * `status: 0` keyed on `data.outcome`. `GET store-markets` shares neither method nor URI with any
+     * other admin route.
+     */
+    Route::get('store-markets', [\App\Http\Controllers\Api\StoreMarketApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
+     * `INV-002` / `INV-009` — THE STOCK-LEVELS CATALOGUE, FROM THE ADMIN APP. READ ONLY.
+     *
+     * The web twin is `InventoryController::index` (`routes/web.php` `GET inventory`), gated by
+     * operator -> tenant owner -> `Manage Products`. This mirrors it onto the SAME engine
+     * ({@see \App\Support\Commerce\InventoryFigures::forLine()} over
+     * {@see \App\Support\Commerce\InventoryQuantities::forProduct()}): the store's whole catalogue,
+     * paged, each product and variant carrying the three quantities (recorded / available / held /
+     * over-committed / reserved / on-hand) in the SAME `StockHoldPayload::line()` shape the
+     * `stock-holds` door emits, plus each product's backorder promise date. The store comes from the
+     * PRINCIPAL ({@see \App\Support\Api\AdminApiStore}), never the request; `Product` is in no
+     * `scoped_models` list, so the reader's `where('store_id', ...)` is the whole tenancy control.
+     * It writes nothing — the stocktake and hold write surfaces stay with their own `Edit Products`
+     * doors. NEVER a 401: every refusal is HTTP 200 + `status: 0` keyed on `data.outcome`. Distinct
+     * from `stock-holds` (the held ledger / one named product), which it does not replace, and shares
+     * neither method nor URI with any other admin route.
+     */
+    Route::get('inventory', [\App\Http\Controllers\Api\InventoryApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
+     * `INV-003` -- ONE PRODUCT'S STOCK-MOVEMENT HISTORY ON A PHONE, READ-ONLY.
+     *
+     * The admin-app twin of {@see \App\Http\Controllers\InventoryController::history()}: the
+     * time-ordered answer to *"why is this 7 and not 9"* -- what orders TOOK and GAVE BACK
+     * interleaved with what a person or an import SET, through the one reader
+     * {@see \App\Support\Commerce\StockHistory::forProduct()}. It computes NO balance and NO total
+     * (D-15), reports absence as absence (`records_available`), keeps movements and corrections
+     * distinguishable, and passes the variant ids so a variant product's history is not empty. NO
+     * MONEY travels; it writes nothing. The store comes from the PRINCIPAL
+     * ({@see \App\Support\Api\AdminApiStore}); the product is read WITHOUT a store filter and its
+     * `store_id` compared, so *"no such product"* and *"another store's product"* are different
+     * sentences -- the `?product=` shape {@see \App\Http\Controllers\Api\StockHoldApiController}
+     * already uses. NEVER a 401: every refusal is HTTP 200 + `status: 0` keyed on `data.outcome`.
+     * A FLAT first segment (not `inventory/{product}/history`), so there is no placeholder to read as
+     * an id and the parameterised-route census is unmoved.
+     */
+    Route::get('inventory-history', [\App\Http\Controllers\Api\InventoryApiController::class, 'history'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
+     * `SHIP-ZONES(a)` — THE STORE'S SHIPPING ZONES, FROM THE ADMIN APP. READ ONLY.
+     *
+     * The web twin is `ShippingZoneController::index` (`routes/web.php` `shipping-zone.index`), gated
+     * by operator -> tenant owner -> `Manage Shipping Zone`. This mirrors it: the store's zones,
+     * paged, each with its region (country/state names) and the NAMES of the methods attached. The
+     * store comes from the PRINCIPAL ({@see \App\Support\Api\AdminApiStore}), never the request;
+     * `ShippingZone` is in no `scoped_models` list, so the reader's `where('store_id', ...)` is the
+     * whole tenancy control, and method names are confined through the store's own zone ids.
+     * **NO MONEY travels on this door** — `shipping_methods.cost` is never read; a zone is a name, a
+     * region and a list of method names, and the only figure is the method COUNT. It writes nothing
+     * (create/rename/delete and the per-method charges stay with their own web handlers). NEVER a
+     * 401: every refusal is HTTP 200 + `status: 0` keyed on `data.outcome`. Shares neither method nor
+     * URI with any other admin route.
+     */
+    Route::get('shipping-zones', [\App\Http\Controllers\Api\ShippingZoneApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
+     * `MKT-007` — THE RECOVERY QUEUE, FROM THE ADMIN APP. READ ONLY.
+     *
+     * The web twin is `RecoveryQueueController::index` (`routes/web.php` `GET recovery-queue`),
+     * gated by `Abandon Cart`. This mirrors it onto the SAME single tenant-scoped reader
+     * ({@see \App\Models\MarketingRecoveryCandidate::forStore()}): the held abandoned baskets and
+     * unfinished payments, each with the reason it was held, plus the two send-gate facts so the app
+     * can state in words that nothing is chased. The store comes from the PRINCIPAL
+     * ({@see \App\Support\Api\AdminApiStore}), never the request, and the model is in no
+     * `scoped_models` list so the reader's `store_id` predicate is the whole tenancy control.
+     *
+     * NO SEND CONTROL. There is no POST here: the recovery ACTION stays the web panel's per-cart
+     * click, exactly as the web screen surfaces none. `GET recovery-queue` shares neither method nor
+     * URI with any other admin route. See {@see \App\Http\Controllers\Api\RecoveryQueueApiController}.
+     */
+    Route::get('recovery-queue', [\App\Http\Controllers\Api\RecoveryQueueApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
+     * `MKT-005(a)` — THE LOYALTY PROGRAMME, FROM THE ADMIN APP. READ ONLY.
+     *
+     * The web twin is `LoyaltyProgrammeController::index` (`routes/web.php` `GET marketing/loyalty`),
+     * gated through `MarketingScreenAccess` on `Manage Loyalty`. This mirrors it onto the SAME single
+     * authority ({@see \App\Support\Loyalty\LoyaltyProgramme::forStore()} for the rules and
+     * {@see \App\Support\Loyalty\LoyaltyProgramme::summaryFor()} for the totals), computing nothing of
+     * its own so the app, the web screen and a shopper's panel cannot disagree. The store comes from
+     * the PRINCIPAL ({@see \App\Support\Api\AdminApiStore}), never the request, and this door takes no
+     * id of any kind. **The authz has NO tenant-owner pass** — that absence is an owner decision the
+     * web `MarketingScreenAccess` records and `SavedViewPolicy` pins, so this door mirrors it exactly
+     * (operator-first then `Manage Loyalty`) rather than adding the `creatorId()` limb the
+     * inventory/pricing/shipping doors carry. No point transaction and no per-shopper balance travels;
+     * the only money figures are the merchant's own point value and the outstanding balance's value,
+     * as the web screen shows them, quoted to the minor unit. It writes nothing (switch/rules/redeem
+     * stay with their own web handlers). NEVER a 401: every refusal is HTTP 200 + `status: 0` keyed on
+     * `data.outcome`. `GET loyalty-programme` shares neither method nor URI with any other admin route.
+     * See {@see \App\Http\Controllers\Api\LoyaltyProgrammeApiController}.
+     */
+    Route::get('loyalty-programme', [\App\Http\Controllers\Api\LoyaltyProgrammeApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
+     * `MKT-005(a)` -- THE MERCHANT'S REFERRAL PROGRAMME, READ-ONLY, FOR THE SHIPPED ADMIN APP.
+     *
+     * The sibling of the loyalty door above, built the same way. The web twin is
+     * `ReferralProgrammeController::index` (`routes/web.php` `GET marketing/referrals`), gated through
+     * `MarketingScreenAccess` on `Manage Referrals`. This mirrors it onto the SAME single authority
+     * ({@see \App\Support\Referrals\ReferralProgramme::summaryFor()}), computing nothing of its own.
+     * The store comes from the PRINCIPAL ({@see \App\Support\Api\AdminApiStore}), never the request,
+     * and this door takes no id of any kind. **The authz has NO tenant-owner pass** -- the same owner
+     * decision the loyalty door records, so this mirrors it (operator-first then `Manage Referrals`).
+     * READ ONLY: the rule lives in the vendored `affiliate_settings` and even the web screen only
+     * reports it, so there is no writer. SUMMARY ONLY: unlike the web twin this door does NOT list the
+     * reward ledger rows (money + customer-adjacent), the same scoping decision the loyalty door took;
+     * the two money figures that DO travel (the payout threshold and the total granted) are quoted to
+     * the minor unit as STRINGS. NEVER a 401: every refusal is HTTP 200 + `status: 0` keyed on
+     * `data.outcome`. `GET referral-programme` shares neither method nor URI with any other admin
+     * route. See {@see \App\Http\Controllers\Api\ReferralProgrammeApiController}.
+     */
+    Route::get('referral-programme', [\App\Http\Controllers\Api\ReferralProgrammeApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
+     * `MKT-camp(a)` -- THE MERCHANT'S MARKETING CAMPAIGNS, READ-ONLY, FOR THE SHIPPED ADMIN APP.
+     *
+     * The third of the marketing read doors, built like the loyalty and referral ones. The web twin
+     * is `MarketingCampaignController::index` (`routes/web.php` `GET marketing/campaigns`), gated
+     * through `MarketingScreenAccess` on `Manage Campaigns`. This mirrors it onto the SAME authority
+     * ({@see \App\Support\Marketing\Campaigns::page()}) with the SAME status vocabulary
+     * ({@see \App\Support\Marketing\CampaignStatus}). The store comes from the PRINCIPAL, never the
+     * request, and this door takes no id. **The authz has NO tenant-owner pass** (the marketing owner
+     * decision). **READ ONLY and load-bearing**: the app LISTS campaigns and their send counts; it
+     * cannot compose, preview, schedule, SEND or cancel -- sending is consent-gated (`D8`) and stays
+     * on the web composer. NO message body travels. NEVER a 401: every refusal is HTTP 200 +
+     * `status: 0` keyed on `data.outcome`. See {@see \App\Http\Controllers\Api\MarketingCampaignApiController}.
+     */
+    Route::get('marketing-campaigns', [\App\Http\Controllers\Api\MarketingCampaignApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
+     * SAAS-001 — the merchant's own subscription invoices, read-only, mirroring the web billing
+     * screen (`routes/web.php` `GET subscription` list and `GET subscription/invoice/{number}`).
+     * Two GET doors, identifier in the QUERY STRING (`subscription-invoice?number=`) like the rest
+     * of the admin API, so no `{number}` path segment can collide with a store `{slug}/` pattern or
+     * need slash-encoding. A GET writes nothing (`issueMissing: false`); the figures are read
+     * verbatim from `SubscriptionInvoices` with its owner predicate intact. Neither URI is shared
+     * with any other admin route. See {@see \App\Http\Controllers\Api\SubscriptionInvoiceApiController}.
+     */
+    Route::get('subscription-invoices', [\App\Http\Controllers\Api\SubscriptionInvoiceApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    Route::get('subscription-invoice', [\App\Http\Controllers\Api\SubscriptionInvoiceApiController::class, 'show'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
+     * ORD-009 — the "needs follow-up" centre, read-only, mirroring the web follow-up screen
+     * (`routes/web.php` `GET order-follow-up`, `OrderFollowUpController::index`). One GET: every order
+     * waiting on the merchant with the REASON each one does, grouped by why, oldest first. The reason
+     * authority is `App\Support\Orders\OrderFollowUp` — the same one the web screen renders — so no
+     * age threshold and no `payment_status` normalisation is invented on this surface. Store from the
+     * authenticated principal (`AdminApiStore::forPrincipal`), never request input; `Order` is in no
+     * `scoped_models` list, so the handler's `where('store_id', …)` is the whole tenancy control. No
+     * money travels: a reason is a fact about `delivered_status`/`return_status`. `GET order-follow-up`
+     * shares neither method nor URI with any other admin route.
+     * See {@see \App\Http\Controllers\Api\OrderFollowUpApiController}.
+     */
+    Route::get('order-follow-up', [\App\Http\Controllers\Api\OrderFollowUpApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
+     * `RET-02` — the return window. The web panel
+     * (`routes/web.php` `POST return-policy.update`, `ReturnPolicySettingController::update`) WRITES
+     * the figure; the GET door reads it and the POST door sets it, so the shipped Flutter app can both
+     * show a merchant their configured window (and the reasons it can never bound) and change it. Store
+     * from the principal, never the request body; no money travels: a window is a number of days and a
+     * policy. Store-UNAWARE authorization on both verbs, mirroring the web twin's own
+     * `StoreSettingsAccess::permits()` gate exactly, and the POST carries the web twin's own
+     * `integer|min:0|max:365` validator. `GET`/`POST return-policy` share neither verb nor handler with
+     * any other admin route.
+     * See {@see \App\Http\Controllers\Api\ReturnPolicyApiController}.
+     */
+    Route::get('return-policy', [\App\Http\Controllers\Api\ReturnPolicyApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    Route::post('return-policy', [\App\Http\Controllers\Api\ReturnPolicyApiController::class, 'update'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
+     * `CHAN-001` — the sales-channel list, READ ONLY. The web panel
+     * (`routes/web.php` `GET merchant/channels`, `MerchantChannelController::index`) renders the
+     * channels, their sync state and the import ledger; every write stays there behind
+     * `OperatorCatalogueWrite` (F206). This door reads the SAME `ChannelCatalogue`/`ChannelSyncLedger`/
+     * `ExternalOrderImport` services and reuses `MerchantChannelAccess` whole for authz. No money:
+     * a channel is a code, two switches, an authority and a sync tally. Store from the principal, no
+     * `store_id`.
+     */
+    Route::get('sales-channels', [\App\Http\Controllers\Api\SalesChannelApiController::class, 'index'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
+     * `TAX-RATES` — the store's tax classes and their RATES, READ ONLY. The web panel exposes these
+     * over two screens (`routes/web.php` `GET taxes` -> `TaxController::index` lists the classes,
+     * `GET taxes/{tax}` -> `TaxController::show` lists one class's methods via `TaxMethodDataTable`);
+     * the admin API exposed only the bare class names (`taxlist`) and never the rates. This door
+     * reads both in one request, with the SAME store-scoped method query the web datatable uses. NO
+     * money: a tax rate is a percentage, a policy parameter, not a currency amount. `Tax`/`TaxMethod`
+     * are in no `scoped_models` list, so an explicit `store_id` from the principal is the whole
+     * tenancy control; every write stays on the web panel. Store from the principal, no `store_id`.
+     */
+    Route::get('tax-rates', [\App\Http\Controllers\Api\TaxRateApiController::class, 'index'])
         ->middleware(['custom.auth', 'AdminApiLog']);
 
 });

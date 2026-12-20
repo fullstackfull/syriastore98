@@ -332,7 +332,7 @@
                     <x-ss.empty :title="__('No external orders yet')"
                                 :body="__('When a connected channel sends an order, it is listed here with the reference the channel used.')" />
                 @else
-                    <div class="table-responsive">
+                    <div class="table-responsive ss-table-wrap">
                         <table class="table ss-table">
                             <caption class="ss-muted">
                                 {{ __('External orders this store has claimed, oldest first.') }}

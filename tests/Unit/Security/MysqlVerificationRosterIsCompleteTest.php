@@ -42,9 +42,15 @@ use Tests\TestCase;
  * -------------------------------------------------------------------------------------------------
  *
  * `P05-23` recorded *"82 harnesses on disk, 80 invoked, 2 exempt by name, 0 unaccounted"* on
- * 2026-11-30. Re-measured at this head: **87 on disk, 85 invoked, 2 exempt, 0 unaccounted** — every
+ * 2026-11-30. Re-measured **2026-12-03**: 87 on disk, 85 invoked, 2 exempt, 0 unaccounted — every
  * one of the five new harnesses was registered by the lane that added it, so the roster is still
- * complete and the drift is benign. But the row diagnosed this exact disease one sentence earlier,
+ * complete and the drift is benign. **Re-measured again 2026-12-17: 133 on disk, 131 invoked, 2
+ * exempt, 0 unaccounted.** That reading is the paragraph's own thesis arriving on the paragraph:
+ * the 2026-12-03 figure said *"at this head"* and was read as current for two weeks while the
+ * population grew by 46 harnesses, because nothing asserts it and nothing had to. The wording is
+ * now date-anchored rather than corrected, which is the only form in which an unasserted figure
+ * is safe to keep — the invariant below is what a reader should believe, and `0 unaccounted` is
+ * the same in all three readings. But the row diagnosed this exact disease one sentence earlier,
  * calling the superseded *"fifteen unregistered"* figure *"a duplicated figure that nothing
  * asserted"* — and then put a new unasserted figure in its place, which moved by five inside a day.
  *

@@ -135,6 +135,31 @@ class ReportExportRowsTest extends TestCase
             . 'cell in a spreadsheet is unreadable as either.');
     }
 
+    /**
+     * THE FILE MUST NOT NAME A TAB THAT IS NOT ON THE PAGE -- AND THIS ASSERTION WAS KEYED ON THE
+     * MARKUP, SO `P2.5-F-02`'s REDESIGN BROKE IT WHILE PRESERVING THE PROPERTY.
+     *
+     * Until 2026-12-16 this case required the literal
+     * `<h5 class="state-set mb-0">{{ __('Low in Stock Products') }}</h5>` in the view. The premium
+     * redesign moved the three headings into one `@foreach` table and renders each as
+     * `<h2 class="ss-card__title h6 mb-1">{{ $ssTab['heading'] }}</h2>`, so the literal was gone
+     * and the case went red against a screen that still heads all three cards correctly. It went
+     * red at INTEGRATION, not in the lane: `tests/Unit/Reports` was outside that lane's per-slice
+     * set, which is the hazard CLAUDE.md §3 records for `tests/Feature/Tenancy`.
+     *
+     * The repair is NOT to re-point the assertion at the new element, which would rot the next time
+     * the card chrome changes. The redesign made a STRONGER coupling available, so this case now
+     * asserts that one instead:
+     *
+     *   1. the view's tab table pairs the CSV's own tab IDENTIFIER with the CSV's own heading, as
+     *      adjacent keys of one entry -- which the old assertion never checked at all. It matched
+     *      the heading text anywhere in the file, so a heading on the wrong tab passed; and
+     *   2. the loop renders that heading as a card title, exactly once, so the pairing reaches the
+     *      page rather than only the table.
+     *
+     * The same `$ssTab['heading']` also names the tab's own export control, so a renamed card now
+     * renames the file, the accessible name and this assertion together.
+     */
     public function test_the_file_names_the_tab_with_the_screens_own_card_heading(): void
     {
         $headings = [
@@ -148,10 +173,27 @@ class ReportExportRowsTest extends TestCase
         foreach ($headings as $tab => $heading) {
             $this->assertSame(['Report', $heading], StockReportCsv::rows($tab, [])[0]);
 
-            $this->assertStringContainsString("<h5 class=\"state-set mb-0\">{{ __('" . $heading . "') }}</h5>", $view,
-                sprintf('The screen no longer heads a card "%s", so the file names a tab that is '
-                    . 'not on the page. A renamed card must rename the file.', $heading));
+            /* The pairing, not merely the presence: the export identifier the CSV knows this tab
+               by, immediately followed by the heading the CSV writes into row 0. */
+            $pair = sprintf("'export' => '%s',\n%s'heading' => __('%s'),", $tab, str_repeat(' ', 20), $heading);
+
+            $this->assertStringContainsString($pair, $view, sprintf(
+                'The screen no longer pairs the export tab "%s" with the card heading "%s", so the '
+                . 'file names a tab that is not on the page -- or names it against the wrong card. '
+                . 'A renamed card must rename the file.',
+                $tab,
+                $heading
+            ));
         }
+
+        /* And the pairing reaches the page. One rendering, so a second card cannot quietly print a
+           heading the table does not hold. */
+        $this->assertSame(
+            1,
+            substr_count($view, '<h2 class="ss-card__title h6 mb-1">{{ $ssTab[\'heading\'] }}</h2>'),
+            'The three headings are no longer rendered once each from the tab table, so the pairing '
+            . 'asserted above may not reach the screen at all.'
+        );
     }
 
     /*

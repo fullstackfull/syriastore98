@@ -1,0 +1,30 @@
+{
+  "capture": "customer-report-body__en_ltr_dark.png",
+  "capturedAt": "2026-12-17T08:30:34.102Z",
+  "claimed": {
+    "surface": "customer-report-body",
+    "route": "/reports",
+    "container": ".chart_data",
+    "theme": "dark",
+    "dir": "ltr",
+    "lang": "en"
+  },
+  "observed": {
+    "route": "/reports",
+    "search": "",
+    "title": "Ecommercego saas - Customer Reports",
+    "status": 200,
+    "landmarkSelector": ".chart_data",
+    "landmarkFound": true,
+    "contentTextLen": 15434,
+    "contentInnerTextLen": 1367,
+    "contentHead": "Orders 62 This year (2026) Orders placed in this period, whatever their payment status. It is not a money figure and does not exclude orders",
+    "visibleControls": 0,
+    "dataSsTheme": "dark",
+    "htmlDir": "ltr",
+    "htmlLang": "en",
+    "bodyBg": "rgb(34, 36, 44)",
+    "debugbarRoots": 0,
+    "contentSha256": "01dc04be314c2f68d9cf87eb8f5c53c8"
+  }
+}

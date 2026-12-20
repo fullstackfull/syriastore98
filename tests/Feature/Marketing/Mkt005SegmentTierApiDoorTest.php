@@ -331,6 +331,402 @@ class Mkt005SegmentTierApiDoorTest extends SecurityTestCase
         }
     }
 
+    /*
+     * ============================================================================================
+     * `MKT-004` — THE CREATE AND DELETE DOORS. `POST api/admin/customer-segments` (`store`, the web
+     * UPSERT) and `DELETE api/admin/customer-segments/{id}` (`destroy`).
+     *
+     * The list, the tier read and the tier WRITE shipped; a merchant could not CREATE a segment or
+     * REMOVE one from the phone. Both handlers share this class's gate (`permits`), store resolver
+     * (`AdminApiStore::forPrincipal`) and refusal set, so these cases carry the create/delete
+     * BEHAVIOUR plus the full cross-tenant / token-kind / never-401 coverage for the new verbs, and
+     * the one invariant the tier door cannot reach: re-saving a segment's RULE must not silently take
+     * its published tier down.
+     * ============================================================================================
+     */
+
+    public function test_the_write_routes_are_declared_once_with_the_family_middleware(): void
+    {
+        $post = $this->routeFor('POST', 'api/admin/customer-segments');
+        $delete = $this->routeFor('DELETE', 'api/admin/customer-segments/{id}');
+
+        $this->assertSame(CustomerSegmentTierApiController::class . '@store', $post['action']);
+        $this->assertSame(CustomerSegmentTierApiController::class . '@destroy', $delete['action']);
+
+        foreach (['POST create' => $post, 'DELETE' => $delete] as $label => $route) {
+            foreach (['custom.auth', 'AdminApiLog'] as $expected) {
+                $this->assertContains($expected, $route['middleware'], "the {$label} door lost {$expected}");
+            }
+        }
+    }
+
+    public function test_the_owner_creates_a_static_segment_in_their_own_store(): void
+    {
+        $f = $this->tenant();
+
+        /* A FOREIGN store_id in the body must not place the segment there: the store comes from the
+           principal, and `?store_id` can only SELECT among the caller's own stores. */
+        $other = $this->tenant();
+
+        $response = $this->bearer($f['merchant'])->postJson('api/admin/customer-segments', [
+            'name' => 'Loyal locals',
+            'kind' => CustomerSegment::KIND_STATIC,
+            'store_id' => $other['store']->id,
+        ]);
+
+        $response->assertStatus(200);
+        $this->assertSame(1, $response->json('status'));
+        $this->assertTrue($response->json('data.created'));
+        $this->assertSame('Loyal locals', $response->json('data.segment.name'));
+        $this->assertSame('Segment created.', $response->json('data.message'));
+
+        $stored = CustomerSegment::withoutGlobalScopes()->findOrFail($response->json('data.segment.id'));
+        $this->assertSame((int) $f['store']->id, (int) $stored->store_id, 'a body store_id placed the segment in another tenant');
+        $this->assertSame((int) $f['merchant']->id, (int) $stored->created_by);
+    }
+
+    public function test_re_posting_a_name_updates_the_rule_but_leaves_the_published_tier_alone(): void
+    {
+        $f = $this->tenant();
+
+        $seg = $this->segment($f['store'], [
+            'name' => 'Regulars',
+            'tier_published' => true,
+            'tier_public_name' => 'Gold members',
+            'tier_benefit' => 'Free delivery.',
+            'tier_rank' => 7,
+        ]);
+
+        /* RE-POST THE NAME, turning it dynamic with a rule AND sending tier fields that WOULD
+           unpublish — the exact shape the web `store()` guards against. The rule/kind must update
+           and the tier must be untouched. */
+        $response = $this->bearer($f['merchant'])->postJson('api/admin/customer-segments', [
+            'name' => 'Regulars',
+            'kind' => CustomerSegment::KIND_DYNAMIC,
+            'rules' => ['min_orders' => 2],
+            'tier_published' => false,
+            'tier_public_name' => '',
+        ]);
+
+        $response->assertStatus(200);
+        $this->assertSame(1, $response->json('status'));
+        $this->assertFalse($response->json('data.created'), 'the upsert created a second row instead of updating');
+        $this->assertSame('Segment updated.', $response->json('data.message'));
+
+        $stored = CustomerSegment::withoutGlobalScopes()->findOrFail($seg->id);
+        $this->assertSame(CustomerSegment::KIND_DYNAMIC, $stored->kind, 'the kind/rule update did not land');
+        $this->assertSame(1, (int) $stored->tier_published, 're-saving a rule silently unpublished the tier');
+        $this->assertSame('Gold members', (string) $stored->tier_public_name);
+        $this->assertSame('Free delivery.', (string) $stored->tier_benefit);
+        $this->assertSame(7, (int) $stored->tier_rank);
+    }
+
+    public function test_a_dynamic_segment_with_no_rule_is_refused_by_reason(): void
+    {
+        $f = $this->tenant();
+
+        $response = $this->bearer($f['merchant'])->postJson('api/admin/customer-segments', [
+            'name' => 'Empty rule',
+            'kind' => CustomerSegment::KIND_DYNAMIC,
+        ]);
+
+        $response->assertStatus(200);
+        $this->assertSame(0, $response->json('status'));
+        $this->assertSame(CustomerSegmentTierApiController::REFUSED_DYNAMIC_NEEDS_RULE, $response->json('message'));
+        $this->assertSame(0, CustomerSegment::withoutGlobalScopes()->where('name', 'Empty rule')->count());
+    }
+
+    public function test_creating_a_published_tier_with_no_public_name_is_refused_by_reason(): void
+    {
+        $f = $this->tenant();
+
+        $response = $this->bearer($f['merchant'])->postJson('api/admin/customer-segments', [
+            'name' => 'No label',
+            'kind' => CustomerSegment::KIND_STATIC,
+            'tier_published' => true,
+        ]);
+
+        $response->assertStatus(200);
+        $this->assertSame(0, $response->json('status'));
+        $this->assertSame(CustomerSegmentTierApiController::REFUSED_PUBLISHED_WITHOUT_NAME, $response->json('message'));
+        $this->assertSame(0, CustomerSegment::withoutGlobalScopes()->where('name', 'No label')->count());
+    }
+
+    public function test_the_owner_deletes_their_segment_and_its_memberships(): void
+    {
+        $f = $this->tenant();
+        $seg = $this->segment($f['store']);
+        $this->member($seg, $this->customerIn($f['store']));
+
+        $response = $this->bearer($f['merchant'])->deleteJson('api/admin/customer-segments/' . $seg->id);
+
+        $response->assertStatus(200);
+        $this->assertSame(1, $response->json('status'));
+        $this->assertSame((int) $seg->id, $response->json('data.deleted'));
+
+        $this->assertSame(0, CustomerSegment::withoutGlobalScopes()->where('id', $seg->id)->count());
+        $this->assertSame(
+            0,
+            CustomerSegmentMember::where('segment_id', $seg->id)->count(),
+            'the memberships were orphaned rather than deleted with the segment'
+        );
+    }
+
+    public function test_another_tenants_segment_cannot_be_deleted_and_is_not_found(): void
+    {
+        $victim = $this->tenant();
+        $foreign = $this->segment($victim['store']);
+        $this->member($foreign, $this->customerIn($victim['store']));
+
+        $attacker = $this->tenant();
+
+        $response = $this->bearer($attacker['merchant'])
+            ->deleteJson('api/admin/customer-segments/' . $foreign->id);
+
+        $response->assertStatus(200);
+        $this->assertSame(0, $response->json('status'));
+        $this->assertSame(CustomerSegmentTierApiController::REFUSED_NOT_FOUND, $response->json('message'));
+
+        $this->assertSame(
+            1,
+            CustomerSegment::withoutGlobalScopes()->where('id', $foreign->id)->count(),
+            'another tenant deleted this segment'
+        );
+        $this->assertSame(1, CustomerSegmentMember::where('segment_id', $foreign->id)->count());
+    }
+
+    public function test_a_customer_token_and_a_driver_token_cannot_create_or_delete(): void
+    {
+        $f = $this->tenant();
+        $seg = $this->segment($f['store']);
+
+        foreach ([$this->customerIn($f['store']), $this->driverIn($f['store'])] as $principal) {
+            $create = $this->bearer($principal)->postJson('api/admin/customer-segments', [
+                'name' => 'Should not exist',
+                'kind' => CustomerSegment::KIND_STATIC,
+            ]);
+            $create->assertStatus(200);
+            $this->assertSame(0, $create->json('status'));
+            $this->assertSame(CustomerSegmentTierApiController::REFUSED_NOT_AUTHORISED, $create->json('message'));
+
+            $delete = $this->bearer($principal)->deleteJson('api/admin/customer-segments/' . $seg->id);
+            $delete->assertStatus(200);
+            $this->assertSame(0, $delete->json('status'));
+            $this->assertSame(CustomerSegmentTierApiController::REFUSED_NOT_AUTHORISED, $delete->json('message'));
+        }
+
+        $this->assertSame(0, CustomerSegment::withoutGlobalScopes()->where('name', 'Should not exist')->count());
+        $this->assertSame(1, CustomerSegment::withoutGlobalScopes()->where('id', $seg->id)->count());
+    }
+
+    public function test_staff_without_the_permission_cannot_create_or_delete_and_is_refused_by_reason(): void
+    {
+        $f = $this->tenant(permitted: false);
+        $seg = $this->segment($f['store']);
+        $staff = $this->staffOf($f['merchant'], $f['store'], permitted: false);
+        Cache::forget('admin_details');
+
+        $create = $this->bearer($staff)->postJson('api/admin/customer-segments', [
+            'name' => 'Should not exist',
+            'kind' => CustomerSegment::KIND_STATIC,
+        ]);
+        $create->assertStatus(200);
+        $this->assertSame(0, $create->json('status'));
+        $this->assertSame(CustomerSegmentTierApiController::REFUSED_NOT_AUTHORISED, $create->json('message'));
+
+        $delete = $this->bearer($staff)->deleteJson('api/admin/customer-segments/' . $seg->id);
+        $delete->assertStatus(200);
+        $this->assertSame(0, $delete->json('status'));
+        $this->assertSame(CustomerSegmentTierApiController::REFUSED_NOT_AUTHORISED, $delete->json('message'));
+
+        $this->assertSame(1, CustomerSegment::withoutGlobalScopes()->where('id', $seg->id)->count(), 'refused staff still deleted');
+    }
+
+    public function test_the_create_and_delete_handlers_never_answer_401(): void
+    {
+        $f = $this->tenant(permitted: false);
+        $seg = $this->segment($f['store']);
+        $staff = $this->staffOf($f['merchant'], $f['store'], permitted: false);
+        Cache::forget('admin_details');
+
+        $this->bearer($staff)->postJson('api/admin/customer-segments', ['name' => 'x', 'kind' => CustomerSegment::KIND_STATIC])->assertStatus(200);
+        $this->bearer($staff)->deleteJson('api/admin/customer-segments/' . $seg->id)->assertStatus(200);
+        $this->bearer($f['merchant'])->deleteJson('api/admin/customer-segments/999999')->assertStatus(200);
+    }
+
+    /*
+     * ============================================================================================
+     * `MKT-004` — STATIC-SEGMENT MEMBER MANAGEMENT. `GET`/`POST customer-segments/{id}/members` and
+     * `DELETE customer-segments/{id}/members/{customer}` (`members`/`addMember`/`removeMember`).
+     *
+     * The whole point of a static segment is a curated membership; these cases are its authorization
+     * and its isolation — a customer resolved inside the store, a dynamic segment refused, a foreign
+     * tenant's segment not found — plus the add/list/remove behaviour.
+     * ============================================================================================
+     */
+
+    public function test_the_member_routes_are_declared_with_the_family_middleware(): void
+    {
+        $list = $this->routeFor('GET', 'api/admin/customer-segments/{id}/members');
+        $add = $this->routeFor('POST', 'api/admin/customer-segments/{id}/members');
+        $remove = $this->routeFor('DELETE', 'api/admin/customer-segments/{id}/members/{customer}');
+
+        $this->assertSame(CustomerSegmentTierApiController::class . '@members', $list['action']);
+        $this->assertSame(CustomerSegmentTierApiController::class . '@addMember', $add['action']);
+        $this->assertSame(CustomerSegmentTierApiController::class . '@removeMember', $remove['action']);
+
+        foreach (['GET members' => $list, 'POST members' => $add, 'DELETE member' => $remove] as $label => $route) {
+            foreach (['custom.auth', 'AdminApiLog'] as $expected) {
+                $this->assertContains($expected, $route['middleware'], "the {$label} door lost {$expected}");
+            }
+        }
+    }
+
+    public function test_the_owner_adds_lists_and_removes_a_member(): void
+    {
+        $f = $this->tenant();
+        $seg = $this->segment($f['store']);
+        $customer = $this->customerIn($f['store']);
+
+        // ADD
+        $add = $this->bearer($f['merchant'])->postJson(
+            'api/admin/customer-segments/' . $seg->id . '/members',
+            ['customer_id' => $customer->id]
+        );
+        $add->assertStatus(200);
+        $this->assertSame(1, $add->json('status'));
+        $this->assertFalse($add->json('data.already_member'));
+        $this->assertSame(
+            1,
+            CustomerSegmentMember::where('segment_id', $seg->id)->where('customer_id', $customer->id)->count()
+        );
+
+        // LIST shows them, by name, and no e-mail travels.
+        $list = $this->bearer($f['merchant'])->getJson('api/admin/customer-segments/' . $seg->id . '/members');
+        $list->assertStatus(200);
+        $this->assertSame(1, $list->json('status'));
+        $this->assertSame((int) $customer->id, $list->json('data.members.0.id'));
+        $this->assertIsString($list->json('data.members.0.name'));
+        $this->assertArrayNotHasKey('email', (array) $list->json('data.members.0'), 'the members list must not carry e-mail');
+
+        // REMOVE
+        $remove = $this->bearer($f['merchant'])->deleteJson(
+            'api/admin/customer-segments/' . $seg->id . '/members/' . $customer->id
+        );
+        $remove->assertStatus(200);
+        $this->assertSame(1, $remove->json('status'));
+        $this->assertSame(
+            0,
+            CustomerSegmentMember::where('segment_id', $seg->id)->where('customer_id', $customer->id)->count()
+        );
+    }
+
+    public function test_adding_the_same_customer_twice_is_idempotent(): void
+    {
+        $f = $this->tenant();
+        $seg = $this->segment($f['store']);
+        $customer = $this->customerIn($f['store']);
+
+        $this->bearer($f['merchant'])->postJson('api/admin/customer-segments/' . $seg->id . '/members', ['customer_id' => $customer->id])->assertStatus(200);
+        $second = $this->bearer($f['merchant'])->postJson('api/admin/customer-segments/' . $seg->id . '/members', ['customer_id' => $customer->id]);
+
+        $second->assertStatus(200);
+        $this->assertSame(1, $second->json('status'));
+        $this->assertTrue($second->json('data.already_member'), 'the second add must report the row already existed');
+        $this->assertSame(1, CustomerSegmentMember::where('segment_id', $seg->id)->where('customer_id', $customer->id)->count(), 'a duplicate row was created');
+    }
+
+    public function test_a_dynamic_segment_refuses_hand_added_members(): void
+    {
+        $f = $this->tenant();
+        $seg = $this->segment($f['store'], ['kind' => CustomerSegment::KIND_DYNAMIC, 'definition' => '{"min_orders":1}']);
+        $customer = $this->customerIn($f['store']);
+
+        $response = $this->bearer($f['merchant'])->postJson(
+            'api/admin/customer-segments/' . $seg->id . '/members',
+            ['customer_id' => $customer->id]
+        );
+
+        $response->assertStatus(200);
+        $this->assertSame(0, $response->json('status'));
+        $this->assertSame(CustomerSegmentTierApiController::REFUSED_DYNAMIC_MEMBERS, $response->json('message'));
+        $this->assertSame(0, CustomerSegmentMember::where('segment_id', $seg->id)->count());
+    }
+
+    public function test_a_customer_of_another_store_cannot_be_added(): void
+    {
+        $f = $this->tenant();
+        $seg = $this->segment($f['store']);
+
+        // A customer belonging to a DIFFERENT tenant.
+        $other = $this->tenant();
+        $foreignCustomer = $this->customerIn($other['store']);
+
+        $response = $this->bearer($f['merchant'])->postJson(
+            'api/admin/customer-segments/' . $seg->id . '/members',
+            ['customer_id' => $foreignCustomer->id]
+        );
+
+        $response->assertStatus(200);
+        $this->assertSame(0, $response->json('status'));
+        $this->assertSame(CustomerSegmentTierApiController::REFUSED_CUSTOMER_NOT_FOUND, $response->json('message'));
+        $this->assertSame(0, CustomerSegmentMember::where('segment_id', $seg->id)->count(), 'a foreign customer was added');
+    }
+
+    public function test_another_tenants_segment_members_are_not_found_for_list_add_or_remove(): void
+    {
+        $victim = $this->tenant();
+        $foreign = $this->segment($victim['store']);
+        $victimCustomer = $this->customerIn($victim['store']);
+        $this->member($foreign, $victimCustomer);
+
+        $attacker = $this->tenant();
+
+        foreach ([
+            fn () => $this->bearer($attacker['merchant'])->getJson('api/admin/customer-segments/' . $foreign->id . '/members'),
+            fn () => $this->bearer($attacker['merchant'])->postJson('api/admin/customer-segments/' . $foreign->id . '/members', ['customer_id' => $victimCustomer->id]),
+            fn () => $this->bearer($attacker['merchant'])->deleteJson('api/admin/customer-segments/' . $foreign->id . '/members/' . $victimCustomer->id),
+        ] as $call) {
+            $response = $call();
+            $response->assertStatus(200);
+            $this->assertSame(0, $response->json('status'));
+            $this->assertSame(CustomerSegmentTierApiController::REFUSED_NOT_FOUND, $response->json('message'));
+        }
+
+        // The victim's membership survived every attempt.
+        $this->assertSame(1, CustomerSegmentMember::where('segment_id', $foreign->id)->count());
+    }
+
+    public function test_a_customer_token_and_a_driver_token_cannot_manage_members(): void
+    {
+        $f = $this->tenant();
+        $seg = $this->segment($f['store']);
+        $target = $this->customerIn($f['store']);
+
+        foreach ([$this->customerIn($f['store']), $this->driverIn($f['store'])] as $principal) {
+            $add = $this->bearer($principal)->postJson('api/admin/customer-segments/' . $seg->id . '/members', ['customer_id' => $target->id]);
+            $add->assertStatus(200);
+            $this->assertSame(0, $add->json('status'));
+            $this->assertSame(CustomerSegmentTierApiController::REFUSED_NOT_AUTHORISED, $add->json('message'));
+        }
+
+        $this->assertSame(0, CustomerSegmentMember::where('segment_id', $seg->id)->count());
+    }
+
+    /**
+     * @return array{action: string, middleware: array<int, string>}
+     */
+    private function routeFor(string $method, string $uri): array
+    {
+        foreach (Route::getRoutes() as $route) {
+            if ($route->uri() === $uri && in_array($method, $route->methods(), true)) {
+                return ['action' => $route->getActionName(), 'middleware' => $route->gatherMiddleware()];
+            }
+        }
+
+        $this->fail("no {$method} route is declared on {$uri}");
+    }
+
     private function path(int $segmentId, string $query = ''): string
     {
         return 'api/admin/customer-segments/' . $segmentId . '/tier' . $query;
@@ -1106,19 +1502,34 @@ class Mkt005SegmentTierApiDoorTest extends SecurityTestCase
             }
         }
 
-        $this->assertSame(['GET'], array_keys($seen), 'the segment list door is not a single GET');
+        /*
+         * THIS READ `['GET']` UNTIL `MKT-004`'s CREATE DOOR WAS BUILT, and the change is deliberate
+         * rather than a relaxation -- the same shape the tier route's own test took when its write
+         * arrived. The URI now answers a GET (`index`) and a POST (`store`, the upsert); asserting the
+         * SET exactly still fails on a third method, a missing one, or a duplicate declaration
+         * replacing either action. The DELETE lives on `customer-segments/{id}`, a different URI, and
+         * is asserted by {@see self::test_the_write_routes_are_declared_once_with_the_family_middleware()}.
+         */
+        $this->assertSame(['GET', 'POST'], array_keys($seen), 'the segment list URI is not exactly a GET and a POST');
 
         $this->assertSame(
             CustomerSegmentTierApiController::class . '@index',
             $seen['GET']['action']
         );
 
-        foreach (['custom.auth', 'AdminApiLog'] as $expected) {
-            $this->assertContains(
-                $expected,
-                $seen['GET']['middleware'],
-                'the segment list door lost the middleware pair every sibling in this group carries'
-            );
+        $this->assertSame(
+            CustomerSegmentTierApiController::class . '@store',
+            $seen['POST']['action']
+        );
+
+        foreach (['GET', 'POST'] as $method) {
+            foreach (['custom.auth', 'AdminApiLog'] as $expected) {
+                $this->assertContains(
+                    $expected,
+                    $seen[$method]['middleware'],
+                    "the segment list door's {$method} lost the middleware pair every sibling in this group carries"
+                );
+            }
         }
     }
 

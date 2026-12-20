@@ -1,0 +1,4 @@
+d -> Liberation Sans:68
+c -> Liberation Sans:34
+b -> DejaVu Sans:26, Inter:5
+a -> Inter:33
