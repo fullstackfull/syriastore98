@@ -162,6 +162,27 @@ substantial product work is the wave-scale features (Wave 05 storefront/visual-e
 docs-centre, Wave 06 marketing/analytics, Wave 07 SaaS/super-admin), each a large multi-file journey
 best begun in a fresh focused session rather than at the tail of this one.
 
+**WAVE 05 STOREFRONT — RE-VERIFIED 2026-12-20 AT THE OWNER'S REQUEST ("start storefront wave"), AND
+THE ENGINEERING IS COMPLETE AND GREEN; THE 15 OPEN ROWS ARE WHOLLY OWNER-GATED OR INTEGRATOR-MERGE.**
+Verify-first over every concrete storefront engineering candidate, all found already built, fixed or
+pinned on the integration head: cross-tenant read scoping (`GAP-233/234/238/280/286`) fixed+tested;
+the latent storefront/report 500s (`GAP-1399/1430/1431/1438`) all CLOSED 2026-12-17; the greentic
+theme token/contrast double-declaration fixed and pinned (`StorefrontDarkModeLayerTest` +
+`StorefrontAccessibleNamesTest`, 46 passed); the product/checkout a11y+keyboard work (`P03-A-03`/`P03-A-04`)
+landed — 232 axe loads / 0 nodes, keyboard set reduced to the `J15`-ruled two-tone ring, pinned; the
+dead-cart-writer (`GAP-299`) pinned. `PHASE-03-BLOCKED-DISPOSITIONS.md` classifies the 15 open rows:
+**A (4)** engineering done/landing — integrator merges & reconciles the matrix (a document may not
+self-promote another row); **B (4)** owner content/judgement (`P03-C-03` contact+legal, `P03-D-03`
+native-Arabic review, `P03-D-07` human a11y review, `P03-A-02` visual acceptance); **C (5)** owner
+product decisions (front door `P03-C-02`→already a switch, CMS path, SEO receiving phase, reorder-UI
+fate, review rule); **D (1)** `CUST-003` — the `GAP-356` defect is CLOSED and dynamic facets built;
+the remainder is owner decisions `J36` (the 26 other unfiltered `products` reads, held by a `<=24`
+bound) and `J38` (the curated Arabic synonym dictionary «مرادفات» + the Persian/Urdu letter ruling —
+a content/product decision, not autonomous); **E (1)** `P03-M0-01` owner ratification of the three M0
+decisions. Also open but already ruled/sized: `J160` (INP, a field metric — engineering recommendation
+to defer, owner's to accept). **No independently-executable storefront ENGINEERING slice remains; the
+wave is blocked on owner input, not on build work.**
+
 **WAVE 09 — INTEGRATED GATES, PARTIAL RUN (2026-12-19).** Ran the Unit gate on the integration head
 `ed5d78f7c`: **10 census/governance failures surfaced — the integration head was NOT green** (the
 accumulated out-of-slice drift CLAUDE.md §3 predicts: `tests/Unit/Governance`, `tests/Unit/Payments`
