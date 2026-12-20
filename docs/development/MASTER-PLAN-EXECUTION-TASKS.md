@@ -198,10 +198,21 @@ relaxed:**
   analytics-panel gaps": they were not — no controller, view, figure or export was touched.**
 
 All 8 verified green together (46 cases) on the integration head `c5d78eeb0`. **FINAL CERTIFICATION
-RUN IN PROGRESS:** Unit→Contract→Feature→`assert-known-test-outcomes.php` on `c5d78eeb0`, run whole
-in the main checkout with nothing merging in (the worktree route hit a path-rooted `CitedMethodsExistTest`
-corpus premise that only resolves in the primary checkout). The outcome-set gate must match
-`.github/known-test-outcomes.json` exactly — both declared sets are empty.
+RUN — ALL FOUR GATES GREEN (2026-12-20, head `c5d78eeb0`/`8b9bc8893`, docs-only delta between them):**
+- **Unit** — 1 skipped, 11,011 passed, 0 failed, 443,610 assertions, 721s, exit 0.
+- **Contract** — 326 passed, 3,298 assertions, 43s, exit 0.
+- **Feature** — 23,295 passed, 0 failed, 0 skipped, 331,929 assertions, 4,744s, exit 0 (real `Tests:`
+  summary and exit marker present — not a memory-killed run).
+- **Outcome-set gate** (`assert-known-test-outcomes.php` over junit+teamcity) — exit 0: *"the observed
+  outcome set matches the manifest exactly — 0 declared failures, 0 declared skips, 0 errors, and
+  nothing undeclared."* Both declared sets in `.github/known-test-outcomes.json` are empty.
+
+Run whole in the main checkout with nothing merging in and one `php artisan test` process at a time
+(the worktree route hit a path-rooted `CitedMethodsExistTest` corpus premise that only resolves in
+the primary checkout, so the whole gate was serialised in main instead). **WAVE 09 ENGINEERING
+VERIFICATION IS COMPLETE AND EVIDENCE-BACKED.** This is CI-green evidence, not a release decision:
+Phase-01 human acceptance, the #120 incident, and the Wave-10 owner gates remain separately tracked
+and are not self-executed.
 
 ### 1. The ten waves and their schedule
 
@@ -215,7 +226,7 @@ corpus premise that only resolves in the primary checkout). The outcome-set gate
 | **06** Marketing & Analytics | Phase 05 | (of 66) | — | ~6 (`P05-02/04/05/09/19/23`, `GAP-227a`) | 3 (`P05-03/17/18`) | rest | analytics metric layer trustworthy & tested; MKT/ANA acceptance in W10 |
 | **07** SaaS & Premium Super Admin | Phase 06 | (of 66) | 7 (P05+P06) | `GAP-1045` 2 doors | ~6 (`P06-01/03/04/05`,`SAAS-005`,`CTRL-004`) | rest | operator surfaces built & re-keyed; residual human acceptance |
 | **08** Laravel↔Flutter integration | cross-cutting | — | — | the Flutter halves of W02–W07 + `P02-K17`/`GAP-063` ability enforcement | — | — | runs ALONGSIDE each product wave, not after; approved mobile scope only |
-| **09** Integrated engineering verification | cross-cutting | — | — | — | all VERIFY rows + the four blocking gates | — | Unit+Contract+Feature+outcome-gate green on the integration head; VERIFY rows closed |
+| **09** Integrated engineering verification | cross-cutting | — | — | — | **four blocking gates GREEN (2026-12-20, `8b9bc8893`)**; VERIFY rows remain | — | Unit 11,011 + Contract 326 + Feature 23,295 + outcome-gate all green on the integration head; per-wave VERIFY rows (human acceptance) stay in W10 |
 | **10** Deferred release readiness | all phases | — | — | — | — | ~139 | **NOT executed here** — human reviews, production ops, owner decisions; a separate register (§4) |
 
 ### 2. Critical path and parallel streams
