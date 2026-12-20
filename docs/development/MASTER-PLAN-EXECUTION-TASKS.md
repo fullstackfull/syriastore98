@@ -1241,3 +1241,20 @@ multi-tenant tables holding merchant Firebase config + export links = exactly th
 **Then:** AB-04 (dashboard), AB-05 (worker/exports), AB-06 (super admin), in Track A; AB-08/AB-09 Track B
 (re-measure the 167-call customer API matrix vs current main, build adapters behind existing interfaces).
 Branch `claude/phase07-app-builder` (Laravel) off main 1a4bddd1a; app-unlock clone de-shallowed at 88d7123d.
+
+**AB-03 slice 1 — DONE + tenant-authz reviewed (2026-12-21).** `app_studio_projects` + `app_studio_drafts`
+migration (additive, hasTable-guarded), `AppStudioProject` (BelongsToStore, on `scoped_models`, store_key
+`st_`+ULID minted once) + `AppStudioDraft` (reached only via its project), `AppStudioProjectService`
+(explicit 403 ownership via `withoutGlobalScopes()`+compare, no request-input ids, optimistic-lock 409),
+`AppStudioProjectTenancyTest` (5 passed). CLAUDE.md model-census updated (124→126 / 46→48 exceptions /
+scoped table +AppStudioProject / ELEVEN→TWELVE); `tests/Unit/Tenancy` 41 passed; config gates green.
+tenant-authz-reviewer: **CLEAN** for cross-tenant/ caller-input/ isolation. Carried residuals:
+(a) `findForStore` returns 404 for absent vs 403 for foreign — a low-severity id existence oracle (public
+identity is the opaque `store_key`, not the sequential id; design §4.6 specifies the explicit 403); the
+controller slice may collapse both to 404 if it prefers. (b) **CONTROLLER FORWARD-DEPENDENCY (AB-04,
+must get its own tenant-authz review):** the whole isolation guarantee rests on the controller passing the
+**authenticated principal's own** store id as `$callerStoreId`/`$storeId` — NEVER `$request->store_id` or
+a query value (the guard-class trap, CLAUDE.md §1); derive it via the resolved session/owned-store check,
+carry the full guard stack, and a tenancy denial must be **403 not 401** (401 force-logs-out the Flutter
+app). (c) `base_revision_id` kept out of `AppStudioDraft::$fillable`; the revision slice sets it by
+property after validating same-project/store ownership.
