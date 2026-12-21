@@ -1,5 +1,22 @@
 # Store Syria — canonical project state
 
+> ## MASTER-PLAN CONTINUATION — VERIFY-FIRST SWEEP, 2026-12-21 (READ FIRST; no code changed)
+> A session asked to "continue the Master Plan" after Phase 07 B-FINAL ran a verify-first sweep of the
+> roadmap's remaining executable rows on the integration head **`e6c1ae744`** (`claude/focused-shannon-23zfkl`
+> = `claude/admiring-goldberg-74e7u4`). **Finding: the remaining open requirements are overwhelmingly gated on
+> Wave-10 human acceptance / owner decisions, NOT unbuilt engineering.** Measured this session, nothing merging
+> into the worktree, one `php artisan test` at a time:
+> - `tests/Feature/Storefront` + `tests/Feature/Tenancy` = **1,478 passed / 13,876 assertions / 0 failed** (exit 0). Storefront tenancy family (GAP-233/234/235/238/280) green.
+> - `tests/Feature/Reports` + `tests/Feature/Analytics` = **772 passed / 5,770 assertions / 0 failed** (exit 0). Latent report-500s (GAP-1399/1438) + metric layer green.
+> - `tests/Feature/Security` corroborated green (640 class groups, 9,785 checks, 0 reds in a run the 30-min background limit cut during Saas; not a fail — no red in 11,222 lines).
+> - **INV-006 clause (ii)** (shopper-facing promised-date display) is **already built** — roadmap row + gap register were STALE: `resources/views/front_end/partials/cart-line-availability.blade.php` (cart/checkout/basket) + `product-detail.blade.php`, information-only, DS-token colours. Residual = human acceptance (W10).
+> - **P05-09** campaign management: all engineering + every security limb (P1-SEC-69/76/95/96/97/98/101) done; sole residual = **D-N37** (owner: which surface is the supported campaign-management surface).
+> - **P05-05**: predicate-repoint landed; 53 surfaces gated on owner **D1/D2**; the only remnant is a behavior-preserving money→metric-layer refactor (no requirement-status effect) — deferred per CLAUDE.md §2 (not a speculative money refactor).
+> **No code was changed this session; this block is an attestation.** Further Master-Plan progress now depends on
+> Wave-10 owner decisions (D-N37, D1/D2, FLOAT_PRECISION/J24, CI-MySQL) and human acceptance/financial/security
+> reviews — all separately identified in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` and the handoff below. The
+> top NEXT EXECUTABLE ACTION (the #144→main merge) remains the human/owner gate it always was.
+>
 > ## ACCOUNT-TRANSFER HANDOFF — 2026-12-12 (READ FIRST)
 > Full handoff: **`docs/development/handover/CONTINUATION-POINT-2026-12-12.md`**.
 > - Laravel `main` `4e878b8df` (UNCHANGED). **PR #144** (`claude/affectionate-mendel-298yrd` @ `12f65c659`) carries the full **Laravel-12 consolidation** — waves 1–5 + PRICE-002 + PRD-002 + all consolidation fixes; #145–#152 and the L12 PR #146 are closed as merged into it.
