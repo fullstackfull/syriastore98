@@ -1200,10 +1200,25 @@ process invocation only; D-044 Health Tools stay retired; app-unlock template st
 Store Syria read-only from C's side. Gated/separate: H2, new security reviews, #120, APP_KEY rotation,
 production migrations, human visual/linguistic acceptance, live-provider verification, commercial rights.
 
-**Continuation point (Phase 07):** AB-01, AB-02, AB-03 complete; AB-04 slice 1 (admin-API doors) done.
-Critical path AB-03→AB-05→AB-07 (Track A service) and AB-08→AB-09 (Track B) parallelisable. Next
-executable: AB-05 (isolated generation worker + jobs + verified private exports) consuming the 2c-ii
-export machine, and the AB-04 remainder (Flutter client + premium bilingual dashboard) in parallel.
+**Continuation point (Phase 07, updated 2026-12-21).** TRACK-A GENERATION BACKEND COMPLETE and pushed on
+`claude/phase07-app-builder` (head `b323df691`): AB-01, AB-02, **AB-03** (persistence, 5 slices), **AB-05**
+(service: ExportVerifier + runner + drain + prune), **AB-06 ops** (operator overview), **AB-07** (two-merchant
+isolation E2E), and **AB-04 slice 1** (merchant admin-API doors). Every slice tenant-authz-reviewed CLEAN
+(one real production config-key defect caught + fixed). 161 App Studio + census/config tests green.
+
+NEXT EXECUTABLE (independent, not gated), mostly in OTHER repos/families:
+- **AB-08** (Track B): re-measure the customer-app ↔ Store Syria customer-API compatibility matrix
+  (app-unlock customer template vs current `syriastore98` main), produce a versioned contract-tested matrix.
+- **AB-04 remainder**: the premium bilingual (AR/EN RTL/LTR) merchant App Builder workspace UI consuming
+  the AB-04 doors — the non-redistribution config surface (identity/branding/capabilities/Firebase upload,
+  draft, freeze, check status). The merchant EXPORT/DOWNLOAD UI is owner-gated (below).
+- **AB-09** (after AB-08), **AB-10** (integrated 3-repo verification), **AB-11** (handoff).
+
+OWNER-GATED, NOT self-executed (isolated, Wave 10): the merchant export **request/download** doors and the
+**commercial-activation gate** — handing generated source to a merchant is source redistribution, disabled
+until the owner establishes rights. AB-05's service generates and privately holds source; exposing it to
+merchants is the owner's commercial decision. Also gated: H1/H2 reviews, real-Dart invocation wiring +
+§5.5 byte-parity shared fixture (GAP-160), production migrations, no merge to main.
 
 ## PHASE 07 — AB-03 continuation brief (next executable, 2026-12-21)
 
