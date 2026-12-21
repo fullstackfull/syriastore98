@@ -102,6 +102,38 @@ Route::prefix('v1/{slug}')->group(function () {
     // Authenticated shopper session probe.
     Route::get('session', [\App\Http\Controllers\Api\V1\BootstrapController::class, 'session'])
         ->middleware(['custom.auth', 'v1.store', 'v1.customer', 'APILog']);
+
+    // --- A2: customer identity ---------------------------------------------
+    // register + login are store-scoped (the account is resolved only within the
+    // route store); logout ends only the presented shopper's own v1 tokens.
+    Route::post('auth/register', [\App\Http\Controllers\Api\V1\CustomerAuthController::class, 'register'])
+        ->middleware(['v1.store', 'APILog', 'throttle:auth']);
+    Route::post('auth/login', [\App\Http\Controllers\Api\V1\CustomerAuthController::class, 'login'])
+        ->middleware(['v1.store', 'APILog', 'throttle:auth']);
+    Route::post('auth/logout', [\App\Http\Controllers\Api\V1\CustomerAuthController::class, 'logout'])
+        ->middleware(['custom.auth', 'v1.store', 'v1.customer', 'APILog']);
+
+    // Password recovery reuses the existing, already store-scoped + throttled
+    // Api\AuthController handlers (single OTP implementation). The route {slug}
+    // maps to their $slug parameter.
+    Route::post('auth/forgot-password/send-otp', [AuthController::class, 'forgot_password_send_otp'])
+        ->middleware(['v1.store', 'APILog', 'throttle:auth']);
+    Route::post('auth/forgot-password/verify-otp', [AuthController::class, 'forgot_password_verify_otp'])
+        ->middleware(['v1.store', 'APILog', 'throttle:auth']);
+    Route::post('auth/forgot-password/reset', [AuthController::class, 'forgot_password_save'])
+        ->middleware(['v1.store', 'APILog', 'throttle:auth']);
+
+    // --- A3: profile + delivery addresses (all keyed to the authenticated shopper) ---
+    // throttle:120,1 is the abuse limit for authenticated shopper endpoints (the
+    // directive asks for rate limiting); it bounds address-creation spam etc.
+    Route::middleware(['custom.auth', 'v1.store', 'v1.customer', 'APILog', 'throttle:120,1'])->group(function () {
+        Route::get('profile', [\App\Http\Controllers\Api\V1\ProfileController::class, 'show']);
+        Route::put('profile', [\App\Http\Controllers\Api\V1\ProfileController::class, 'update']);
+        Route::get('addresses', [\App\Http\Controllers\Api\V1\ProfileController::class, 'addresses']);
+        Route::post('addresses', [\App\Http\Controllers\Api\V1\ProfileController::class, 'storeAddress']);
+        Route::put('addresses/{addressId}', [\App\Http\Controllers\Api\V1\ProfileController::class, 'updateAddress']);
+        Route::delete('addresses/{addressId}', [\App\Http\Controllers\Api\V1\ProfileController::class, 'deleteAddress']);
+    });
 });
 
 
