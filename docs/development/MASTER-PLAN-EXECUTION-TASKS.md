@@ -1181,7 +1181,7 @@ Each row: `WAVE | status | objective | deps | repo | acceptance`.
 ```
 AB-01 | DONE (this session) | register amendment + roadmap; reconcile baseline; verify D-044; feature branches | none | A | amendment+roadmap committed, baseline untouched, D-044 retired-key verified in app-unlock source
 AB-02 | DONE (2026-12-21) | verify generator contract end-to-end; two-merchant generator-level isolation + 0 legacy-identity findings | AB-01 | C | EVIDENCE: app-unlock HEAD 88d7123d — test/generator + test/native all pass (1,462 + the git-history provenance census passes once the clone is de-shallowed; the single failure on a --depth 1 clone is an environment artifact, not a generator defect); scan_legacy_identity 0 hard / 322 soft over 1,610 files; generator's own two-synthetic-merchant isolation+determinism+non-mutation tests green; android/ios/asset transforms wired in allTransforms
-AB-03 | TODO | Laravel App Builder persistence + tenant authorization + private storage | AB-01 | A | additive dev migrations; tenant-scoped models (manifest draft, revision, asset, job, export, template-revision, audit); ownership enforced; private disk; tests
+AB-03 | DONE (2026-12-21) | Laravel App Builder persistence + tenant authorization + private storage | AB-01 | A | slices 1/2a/2b/2c-i/2c-ii: projects+drafts, immutable revisions (I-1), content-addressed assets + private disk (§4.3/§4.4 Firebase-secret refusal, D-019), template-version registry (I-6) + checks, export request/result machine (I-3 dedupe, I-4 once-only). Ownership enforced by explicit 403 (scope never sole check); 6 new tenancy test files all green; each slice tenant-authz-reviewed CLEAN. Residuals recorded (D-019 TOCTOU, double-finish/export concurrency — real-MySQL concerns; HTTP-door abort translation)
 AB-04 | TODO | premium bilingual merchant App Builder workspace (identity/branding/capabilities/Firebase/export) | AB-03 | A | AR/EN RTL/LTR on design system; validation preview labelled simulated; capability options derived from template schema; no Health Tools
 AB-05 | TODO | isolated generation worker + jobs + verified private exports | AB-03 | A | async queue job; argument-array invocation (no shell); check-mode→generate→verify→digest→private store→short-lived link; no success before artifact verification; retries/timeouts/cleanup
 AB-06 | TODO | Super Admin App Builder ops + SaaS activation gate | AB-03,AB-05 | A | operator visibility within existing RBAC/tenant boundary; commercial activation gate defaults OFF; new commercial permissions blocked pending decision
@@ -1200,9 +1200,10 @@ process invocation only; D-044 Health Tools stay retired; app-unlock template st
 Store Syria read-only from C's side. Gated/separate: H2, new security reviews, #120, APP_KEY rotation,
 production migrations, human visual/linguistic acceptance, live-provider verification, commercial rights.
 
-**Continuation point (Phase 07):** AB-01 complete; AB-02 generator verification in progress; critical
-path AB-03→AB-05→AB-07 (Track A service) and AB-08→AB-09 (Track B) parallelisable. Next executable:
-finish AB-02 evidence, then AB-03 Laravel persistence.
+**Continuation point (Phase 07):** AB-01, AB-02, AB-03 complete; AB-04 slice 1 (admin-API doors) done.
+Critical path AB-03→AB-05→AB-07 (Track A service) and AB-08→AB-09 (Track B) parallelisable. Next
+executable: AB-05 (isolated generation worker + jobs + verified private exports) consuming the 2c-ii
+export machine, and the AB-04 remainder (Flutter client + premium bilingual dashboard) in parallel.
 
 ## PHASE 07 — AB-03 continuation brief (next executable, 2026-12-21)
 
@@ -1354,3 +1355,38 @@ no FK (service always constrains by authorised project, so no isolation impact).
 (`app_studio_exports` + `app_studio_export_events` — the generation request/result machine with I-3 dedupe
 idempotency and I-4 once-only result writes), which completes AB-03 persistence and unblocks AB-05 (the
 isolated worker).
+
+**AB-03 slice 2c-ii — export request/result machine (2026-12-21, COMPLETES AB-03 persistence).**
+`app_studio_exports` + `app_studio_export_events` migration (additive, hasTable-guarded, no money/GATE-F
+names; `dedupe_key` nullable unique, pending-scan index `(state,deliver_after,id)` + `(project_id,id)`;
+export_events a plain append table). `AppStudioExport` model (NOT Cachable; `booted` guard makes identity
+`project_id`/`revision_id`/`template_version`/`generator_version` immutable (I-3) and the four result
+hashes write-once (I-4); `$guarded=['*']`; `dedupeKey()` helper). `AppStudioBuildService` export methods:
+`requestExport` (authorises BOTH the project AND the revision via `revisionForStore` — an export can never
+be minted against another tenant's revision; idempotent — a live export with the same
+`(revision,template,generator)` dedupe_key is returned, a failed/expired one carries NULL dedupe_key and
+never blocks a retry), `exportForStore`/`exportsForStore` (project-scoped, cross-project export id → 404),
+and the worker transitions `claimExport`/`startExport`/`succeedExport`/`failExport`/`expireExport`
+(platform-queue ops by export id — the worker is trusted infra, NOT reachable from a merchant door; each
+enforces the allowed state machine and appends an event (I-8); fail/expire clear dedupe_key (I-3); succeed
+writes result hashes once (I-4)). No secret is ever stored — hashes/sizes/private path/state only.
+Tests: `AppStudioExportTenancyTest` 7 passed (idempotent-while-live, failed-releases-dedupe-key→fresh
+retry, result-hash write-once, identity immutable, invalid-transition refused, cross-tenant 403
+request/read/list + cross-project revision 404, cross-project export-id 404). CLAUDE.md model-census
+130→131 / 52→53 exceptions / +`AppStudioExport`; census + config ratchets green, CLAUDE.md 308 lines.
+tenant-authz-reviewer: **CLEAN** — the two novel surfaces verified safe: the GLOBAL `dedupe_key` lookup
+cannot cross tenants because the key is computed only AFTER `revisionForStore` authorises the revision to
+the caller and `revision_id` (single-tenant, globally unique) dominates the key, so a store can only ever
+compute/match its OWN export's key; and the untenanted worker transitions are unreachable from any
+merchant method and gated by the state machine. Two LOW hardening notes recorded as AB-05 forward
+requirements (neither a defect now, neither SQLite-exercisable): (i) bind/validate
+`template_version`/`generator_version` (or resolve via `usableTemplateVersion()`) at the worker/HTTP door
+to avoid MySQL 16-char truncation, mirroring `finishCheck`'s state check; (ii) the dedupe read-then-insert
+has no row lock — catch the duplicate-key violation and re-read when concurrent requests become reachable.
+**AND A STANDING REQUIREMENT FOR AB-05: the worker transitions have no ownership predicate by design, so
+when a worker route lands it must sit behind worker/platform auth and take the export id from the trusted
+queue claim, NEVER from a merchant request body** — a merchant reaching `claimExport`/`succeedExport`/
+`failExport` with an attacker-chosen id would be a cross-tenant state-machine write. **AB-03 (Laravel App Builder persistence + tenant authorization
++ private storage) is now COMPLETE across slices 1, 2a, 2b, 2c-i, 2c-ii.** Next on the critical path:
+AB-05 (isolated generation worker + jobs + verified private exports) which consumes this machine, and the
+AB-04 remainder (Flutter client + premium bilingual dashboard UI) in parallel.

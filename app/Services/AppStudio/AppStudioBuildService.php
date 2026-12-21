@@ -3,7 +3,10 @@
 namespace App\Services\AppStudio;
 
 use App\Models\AppStudioCheck;
+use App\Models\AppStudioExport;
 use App\Models\AppStudioTemplateVersion;
+use Illuminate\Support\Facades\DB;
+use RuntimeException;
 
 /**
  * Phase 07 App Builder (Amendment 04, AB-03 slice 2c-i) — the build-pipeline persistence: a project's
@@ -98,6 +101,175 @@ class AppStudioBuildService
             ->orderByDesc('released_at')
             ->orderByDesc('id')
             ->first();
+    }
+
+    /**
+     * Request a generation of a caller-owned project's revision against a template version (design
+     * §4.1/§4.2 I-3). Both the project AND the revision are authorised (the revision must belong to the
+     * caller's project — `revisionForStore` 403s otherwise), so an export can never be minted against
+     * another tenant's revision. Idempotent: a live export (`queued`/`claimed`/`running`/`succeeded`)
+     * with the same `(revision, template version, generator version)` is returned rather than duplicated;
+     * a prior failed/expired one carries a NULL `dedupe_key` and so never blocks a fresh request.
+     */
+    public function requestExport(int $projectId, int $callerStoreId, int $revisionId, string $templateVersion, string $generatorVersion, ?int $userId = null): AppStudioExport
+    {
+        $project = $this->projects->findForStore($projectId, $callerStoreId);
+        // Authorise the revision THROUGH the owned project — a foreign/cross-project revision id is refused.
+        $revision = $this->projects->revisionForStore((int) $project->id, $callerStoreId, $revisionId);
+
+        $key = AppStudioExport::dedupeKey((int) $revision->id, $templateVersion, $generatorVersion);
+
+        return DB::transaction(function () use ($project, $revision, $templateVersion, $generatorVersion, $userId, $key) {
+            $existing = AppStudioExport::where('dedupe_key', $key)->first();
+            if ($existing !== null && in_array($existing->state, AppStudioExport::LIVE_STATES, true)) {
+                return $existing;
+            }
+
+            $export = new AppStudioExport();
+            $export->project_id = (int) $project->id;
+            $export->revision_id = (int) $revision->id;
+            $export->template_version = $templateVersion;
+            $export->generator_version = $generatorVersion;
+            $export->state = AppStudioExport::STATE_QUEUED;
+            $export->dedupe_key = $key;
+            $export->attempts = 0;
+            $export->deliver_after = now();
+            $export->requested_by = $userId;
+            $export->save();
+
+            $this->recordEvent((int) $export->id, null, AppStudioExport::STATE_QUEUED, 'merchant', $userId, 'requested');
+
+            return $export;
+        });
+    }
+
+    /** One export of a caller-owned project (scoped lookup → a cross-project export id is a 404). */
+    public function exportForStore(int $projectId, int $callerStoreId, int $exportId): AppStudioExport
+    {
+        $project = $this->projects->findForStore($projectId, $callerStoreId);
+
+        $export = AppStudioExport::where('project_id', $project->id)->find($exportId);
+        abort_if($export === null, 404);
+
+        return $export;
+    }
+
+    /** Every export of a caller-owned project, newest first. */
+    public function exportsForStore(int $projectId, int $callerStoreId)
+    {
+        $project = $this->projects->findForStore($projectId, $callerStoreId);
+
+        return AppStudioExport::where('project_id', $project->id)->orderByDesc('id')->get();
+    }
+
+    /*
+     * ---------------------------------------------------------------------------------------------
+     * Worker transitions (AB-05). These operate on the platform queue by export id — the worker is
+     * trusted infrastructure, not a tenant principal — and are NOT reachable from a merchant door.
+     * Each records an append-only event (I-8) and enforces the allowed state machine. On terminal
+     * failure/expiry `dedupe_key` is cleared to NULL so a fresh request is not blocked (I-3); on
+     * success the result hashes are written once (I-4, the model guard enforces once-only).
+     * ---------------------------------------------------------------------------------------------
+     */
+
+    private const TRANSITIONS = [
+        AppStudioExport::STATE_QUEUED => [AppStudioExport::STATE_CLAIMED, AppStudioExport::STATE_FAILED],
+        AppStudioExport::STATE_CLAIMED => [AppStudioExport::STATE_RUNNING, AppStudioExport::STATE_FAILED, AppStudioExport::STATE_QUEUED],
+        AppStudioExport::STATE_RUNNING => [AppStudioExport::STATE_SUCCEEDED, AppStudioExport::STATE_FAILED],
+        AppStudioExport::STATE_SUCCEEDED => [AppStudioExport::STATE_EXPIRED],
+    ];
+
+    public function claimExport(int $exportId, int $workerId, int $leaseSeconds = 600): AppStudioExport
+    {
+        return $this->transition($exportId, AppStudioExport::STATE_CLAIMED, 'worker', $workerId, 'claimed', function (AppStudioExport $e) use ($workerId, $leaseSeconds) {
+            $e->claimed_by = $workerId;
+            $e->lease_expires_at = now()->addSeconds($leaseSeconds);
+            $e->attempts = (int) $e->attempts + 1;
+        });
+    }
+
+    public function startExport(int $exportId): AppStudioExport
+    {
+        return $this->transition($exportId, AppStudioExport::STATE_RUNNING, 'worker', null, 'running', function (AppStudioExport $e) {
+            $e->started_at = now();
+        });
+    }
+
+    /**
+     * @param  array<string,mixed>  $result  manifest_sha256, template_tree_sha256, source_tree_sha256,
+     *                                        archive_sha256, archive_size, archive_path, file_count, expires_at
+     */
+    public function succeedExport(int $exportId, array $result): AppStudioExport
+    {
+        return $this->transition($exportId, AppStudioExport::STATE_SUCCEEDED, 'worker', null, 'succeeded', function (AppStudioExport $e) use ($result) {
+            $e->manifest_sha256 = $result['manifest_sha256'] ?? null;
+            $e->template_tree_sha256 = $result['template_tree_sha256'] ?? null;
+            $e->source_tree_sha256 = $result['source_tree_sha256'] ?? null;
+            $e->archive_sha256 = $result['archive_sha256'] ?? null;
+            $e->archive_size = $result['archive_size'] ?? null;
+            $e->archive_path = $result['archive_path'] ?? null;
+            $e->file_count = $result['file_count'] ?? null;
+            $e->finished_at = now();
+            $e->expires_at = $result['expires_at'] ?? now()->addDays(30);
+            // dedupe_key is KEPT while succeeded (a repeat request returns this export).
+        });
+    }
+
+    public function failExport(int $exportId, string $failureClass, ?string $lastError = null): AppStudioExport
+    {
+        return $this->transition($exportId, AppStudioExport::STATE_FAILED, 'worker', null, $failureClass, function (AppStudioExport $e) use ($failureClass, $lastError) {
+            $e->failure_class = mb_substr($failureClass, 0, 48);
+            $e->last_error = $lastError === null ? null : mb_substr($lastError, 0, 191);
+            $e->finished_at = now();
+            // I-3: a failed export releases its dedupe_key so a retry is not blocked.
+            $e->dedupe_key = null;
+        });
+    }
+
+    public function expireExport(int $exportId): AppStudioExport
+    {
+        return $this->transition($exportId, AppStudioExport::STATE_EXPIRED, 'system', null, 'expired', function (AppStudioExport $e) {
+            $e->dedupe_key = null;
+        });
+    }
+
+    /**
+     * Apply a state transition if the state machine allows it (else throw — a worker bug, not a tenant
+     * action), mutate the row through the given closure, and record the append-only event.
+     */
+    private function transition(int $exportId, string $to, string $actorType, ?int $actorId, string $detail, callable $mutate): AppStudioExport
+    {
+        return DB::transaction(function () use ($exportId, $to, $actorType, $actorId, $detail, $mutate) {
+            $export = AppStudioExport::findOrFail($exportId);
+            $from = (string) $export->state;
+
+            $allowed = self::TRANSITIONS[$from] ?? [];
+            if (! in_array($to, $allowed, true)) {
+                throw new RuntimeException("app_studio_exports cannot move {$from} -> {$to}.");
+            }
+
+            $mutate($export);
+            $export->state = $to;
+            $export->save();
+
+            $this->recordEvent($exportId, $from, $to, $actorType, $actorId, $detail);
+
+            return $export;
+        });
+    }
+
+    /** Append one transition to the export's event log (I-8; detail is a short code, never content). */
+    private function recordEvent(int $exportId, ?string $from, string $to, string $actorType, ?int $actorId, ?string $detail): void
+    {
+        DB::table('app_studio_export_events')->insert([
+            'export_id' => $exportId,
+            'from_state' => $from,
+            'to_state' => $to,
+            'actor_type' => $actorType,
+            'actor_id' => $actorId,
+            'detail' => $detail === null ? null : mb_substr($detail, 0, 191),
+            'created_at' => now(),
+        ]);
     }
 
     /**
