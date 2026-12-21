@@ -134,6 +134,14 @@ Route::prefix('v1/{slug}')->group(function () {
         Route::put('addresses/{addressId}', [\App\Http\Controllers\Api\V1\ProfileController::class, 'updateAddress']);
         Route::delete('addresses/{addressId}', [\App\Http\Controllers\Api\V1\ProfileController::class, 'deleteAddress']);
     });
+
+    // --- A4: catalogue reads (public; every query is explicitly store-scoped) ---
+    Route::middleware(['v1.store', 'APILog', 'throttle:120,1'])->group(function () {
+        Route::get('categories', [\App\Http\Controllers\Api\V1\CatalogueController::class, 'categories']);
+        Route::get('products', [\App\Http\Controllers\Api\V1\CatalogueController::class, 'products']);
+        Route::get('search', [\App\Http\Controllers\Api\V1\CatalogueController::class, 'search']);
+        Route::get('products/{productId}', [\App\Http\Controllers\Api\V1\CatalogueController::class, 'show']);
+    });
 });
 
 
