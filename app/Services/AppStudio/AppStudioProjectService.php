@@ -204,6 +204,56 @@ class AppStudioProjectService
             ->get();
     }
 
+    /**
+     * A platform-wide, read-only overview of App Studio for the OPERATOR (design AB-06 ops visibility).
+     *
+     * This is DELIBERATELY cross-tenant: it reads every store's projects through `withoutGlobalScopes()`
+     * because the caller is the platform operator, whose role already spans tenants. It is the ONLY
+     * cross-tenant read in this service and the controller MUST gate it on `UserPolicy::isOperator()`
+     * (operator-first — `isAbleTo()` alone refuses the operator) and refuse every merchant/customer/driver
+     * principal. It is secret-free: ids, the opaque `store_key`, states, failure classes and counts only —
+     * never manifest content, a Firebase value, or an archive path.
+     *
+     * @return array{totals:array{projects:int,exports_by_state:array<string,int>},recent_projects:array<int,array<string,mixed>>}
+     */
+    public function operatorOverview(int $limit = 50): array
+    {
+        $limit = max(1, min(200, $limit));
+
+        $projects = AppStudioProject::withoutGlobalScopes()->orderByDesc('id')->limit($limit)->get();
+
+        $rows = [];
+        foreach ($projects as $project) {
+            $latest = \App\Models\AppStudioExport::where('project_id', $project->id)->orderByDesc('id')->first();
+            $rows[] = [
+                'project_id' => (int) $project->id,
+                'store_id' => (int) $project->store_id,
+                'store_key' => (string) $project->store_key,
+                'state' => (string) $project->state,
+                'latest_export' => $latest === null ? null : [
+                    'state' => (string) $latest->state,
+                    'failure_class' => $latest->failure_class,
+                    'created_at' => optional($latest->created_at)->toIso8601String(),
+                ],
+            ];
+        }
+
+        $exportsByState = \App\Models\AppStudioExport::query()
+            ->selectRaw('state, count(*) as c')
+            ->groupBy('state')
+            ->pluck('c', 'state')
+            ->map(fn ($c) => (int) $c)
+            ->all();
+
+        return [
+            'totals' => [
+                'projects' => (int) AppStudioProject::withoutGlobalScopes()->count(),
+                'exports_by_state' => $exportsByState,
+            ],
+            'recent_projects' => $rows,
+        ];
+    }
+
     /** Decode a draft's stored `form_json` into an array, tolerating null/invalid as an empty manifest. */
     private function decodeForm(?string $formJson): array
     {

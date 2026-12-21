@@ -107,6 +107,22 @@ class AppStudioApiController extends Controller
     }
 
     /**
+     * GET api/admin/app-studio/operator/overview — OPERATOR-ONLY platform-wide ops visibility (AB-06).
+     * A merchant/customer/driver principal is refused `not_authorised` (200 `status:0`, never 401). The
+     * payload is secret-free (ids, store_key, states, counts). No new commercial permission is invented:
+     * the gate is the existing operator role (`UserPolicy::isOperator`, operator-first).
+     */
+    public function operatorOverview(Request $request): JsonResponse
+    {
+        $principal = auth('web')->user();
+        if (! $principal instanceof User || ! UserPolicy::isOperator($principal)) {
+            return $this->refuse(self::OUTCOME_NOT_AUTHORISED, self::REFUSED_NOT_AUTHORISED);
+        }
+
+        return $this->success($this->projects->operatorOverview(), 'app_studio_operator_overview');
+    }
+
+    /**
      * The door guard, reused by every action. Returns [refusal|null, principal|null, storeId|null].
      * The store comes from the authenticated principal, never from request input.
      *

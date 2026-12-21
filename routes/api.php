@@ -1362,6 +1362,9 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
         ->middleware(['custom.auth', 'AdminApiLog']);
     Route::post('app-studio/draft', [\App\Http\Controllers\Api\AppStudioApiController::class, 'saveDraft'])
         ->middleware(['custom.auth', 'AdminApiLog']);
+    // AB-06 — operator-only platform-wide App Studio ops overview (refuses every merchant principal).
+    Route::get('app-studio/operator/overview', [\App\Http\Controllers\Api\AppStudioApiController::class, 'operatorOverview'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
 
     /*
      * `PRICE-002` — THE STORE'S CONFIGURED PRICE LISTS, FROM THE ADMIN APP. READ ONLY.
