@@ -152,6 +152,26 @@ Route::prefix('v1/{slug}')->group(function () {
         Route::delete('wishlist/{productId}', [\App\Http\Controllers\Api\V1\WishlistReviewController::class, 'remove']);
         Route::post('products/{productId}/reviews', [\App\Http\Controllers\Api\V1\WishlistReviewController::class, 'addReview']);
     });
+
+    // --- A6: cart (money path — DELEGATES to the existing, hardened cart engine) ---
+    // The storefront handlers already enforce: product-in-store, ProductVariant
+    // tenancy, qty>=1 (no negative-line charge bypass), server-set price and stock.
+    // Reused rather than reimplemented so there is no competing cart engine and no
+    // duplicated financial logic (Amendment 04 §5). {slug} maps to their $slug.
+    Route::middleware(['custom.auth', 'v1.store', 'v1.customer', 'APILog', 'throttle:120,1'])->group(function () {
+        Route::get('cart', [ApiController::class, 'cart_list']);
+        Route::post('cart', [ApiController::class, 'addtocart']);
+        Route::post('cart/qty', [ApiController::class, 'cart_qty']);
+        Route::post('cart/check', [ApiController::class, 'cart_check']);
+
+        // --- A7: coupons / discounts (existing coupon engine; server-authoritative) ---
+        Route::post('cart/apply-coupon', [ApiController::class, 'apply_coupon']);
+
+        // --- A8: shipping methods + payment methods (existing engines) ---
+        Route::get('shipping-methods', [ApiController::class, 'delivery_list']);
+        Route::post('shipping-charge', [ApiController::class, 'delivery_charge']);
+        Route::get('payment-methods', [ApiController::class, 'payment_list']);
+    });
 });
 
 
