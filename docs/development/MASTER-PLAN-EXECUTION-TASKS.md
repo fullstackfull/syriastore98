@@ -1273,3 +1273,25 @@ non-blocking hardening items were applied: dead `refuse()` params trimmed, and t
 foreign-`store_id` limb-1 case added. The Flutter client half (the mobile App Builder screen consuming
 these doors) is the AB-04 remainder, with the full premium bilingual dashboard UI; the
 revisions/assets/exports tables are AB-03 slice 2.
+
+**AB-03 slice 2a — immutable revisions (freeze layer, 2026-12-21).** `app_studio_revisions` migration
+(additive, hasTable-guarded, NO `updated_at` per I-1, no money/GATE-F names), `AppStudioRevision` model
+(NOT Cachable; `booted` guard throws on update/delete — §4.2 I-1 append-only; `$timestamps=false`;
+`$guarded=['*']` — immutable, no caller-fillable field), `App\Support\AppStudio\CanonicalManifest` (the
+canonical manifest text + SHA-256 the revision identity is taken over — I-7; byte-equality with the Dart
+generator is GAP-160, deferred to the export-integrity slice), and three service methods on
+`AppStudioProjectService`: `freezeRevisionForStore` (authorise project → decode draft → canonicalise →
+allocate per-project `revision_no` with the previous as `parent_revision_id` → set draft
+`base_revision_id` by property on the owned draft, the slice-1 residual (c); refuses an empty draft 422),
+`revisionForStore` (403 for a foreign/cross-project revision id), `revisionsForStore`. Tests:
+`AppStudioRevisionTenancyTest` 5 passed (freeze+chain, empty-draft 422, cross-tenant 403 freeze/read/list,
+cross-project revision-id 404, I-1 mutation+deletion refused), `CanonicalManifestTest` 4 passed (sorted
+keys / 2-space / trailing-newline / order-independent digest). CLAUDE.md model-census 126→127 / 48→49
+exceptions / +`AppStudioRevision`; `tests/Unit/Tenancy` 41 passed, `ClaudeConfiguration` 78 passed,
+CLAUDE.md 308 lines. tenant-authz-reviewer: **CLEAN** (cross-tenant isolation, revision confinement,
+`base_revision_id` property-write, I-1 immutability, no request-input, CanonicalManifest all verified);
+one LOW id-existence-oracle note applied — `revisionForStore` now scopes the lookup to the authorised
+project so a cross-project revision id is a single 404 (no platform-wide existence oracle), test updated.
+Next: AB-03 slice 2b (content-addressed
+`app_studio_assets` + `app_studio_revision_assets` binding + private disk), then slice 2c
+(`app_studio_exports` + `app_studio_export_events` + `app_studio_template_versions` + `app_studio_checks`).

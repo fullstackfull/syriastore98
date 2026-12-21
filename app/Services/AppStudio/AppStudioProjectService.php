@@ -4,6 +4,8 @@ namespace App\Services\AppStudio;
 
 use App\Models\AppStudioDraft;
 use App\Models\AppStudioProject;
+use App\Models\AppStudioRevision;
+use App\Support\AppStudio\CanonicalManifest;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -112,5 +114,105 @@ class AppStudioProjectService
         $project = $this->findForStore($projectId, $callerStoreId);
 
         return AppStudioDraft::where('project_id', $project->id)->first();
+    }
+
+    /**
+     * Freeze the caller-owned project's current draft into a NEW immutable revision (design §4.1/§4.2).
+     *
+     * The project is authorised first (403 on cross-tenant); the draft is reached through the
+     * relationship, never by id from request input. The draft's `form_json` is decoded and re-serialised
+     * into the platform canonical text ({@see CanonicalManifest}, I-7) whose SHA-256 becomes the
+     * revision's content identity. `revision_no` is allocated per project inside the transaction;
+     * `parent_revision_id` points at the project's previous latest revision (I-1: a correction is a new
+     * revision, never a mutation). The draft's `base_revision_id` is then advanced to the new revision —
+     * set by explicit property assignment on the SAME owned project's draft, which is the ownership-safe
+     * way the slice-1 tenant-authz review required (it is never mass assigned from input).
+     *
+     * A revision cannot be frozen from an empty draft: there is nothing to build, and an empty manifest
+     * would mint a meaningless identity.
+     */
+    public function freezeRevisionForStore(int $projectId, int $callerStoreId, ?int $userId = null, ?string $note = null): AppStudioRevision
+    {
+        $project = $this->findForStore($projectId, $callerStoreId);
+
+        return DB::transaction(function () use ($project, $userId, $note) {
+            $draft = AppStudioDraft::where('project_id', $project->id)->first();
+
+            $manifest = $this->decodeForm($draft?->form_json);
+            abort_if($manifest === [], 422, 'Configure the app before freezing a revision.');
+
+            $canonical = CanonicalManifest::encode($manifest);
+            $manifestSha = hash('sha256', $canonical);
+
+            // Allocate the next per-project revision number and find the current latest as the parent.
+            $latest = AppStudioRevision::where('project_id', $project->id)
+                ->orderByDesc('revision_no')
+                ->first();
+            $revisionNo = $latest === null ? 1 : ((int) $latest->revision_no + 1);
+
+            $revision = new AppStudioRevision();
+            $revision->project_id = (int) $project->id;
+            $revision->revision_no = $revisionNo;
+            $revision->parent_revision_id = $latest?->id;
+            $revision->manifest_schema_version = (int) ($draft->form_schema_version ?? 1);
+            $revision->manifest_json = $canonical;
+            $revision->manifest_sha256 = $manifestSha;
+            // The empty asset-set digest until the asset slice binds blobs to this revision (§4.2 I-2).
+            $revision->asset_set_sha256 = hash('sha256', '');
+            $revision->created_by = $userId;
+            $revision->note = $note === null ? null : mb_substr($note, 0, 191);
+            $revision->created_at = now();
+            $revision->save();
+
+            if ($draft !== null) {
+                $draft->base_revision_id = (int) $revision->id;
+                $draft->save();
+            }
+
+            return $revision;
+        });
+    }
+
+    /**
+     * Resolve one revision of a caller-owned project, refusing (403) a revision of another tenant's
+     * project and (404) one that does not belong to this project at all. Reached through the authorised
+     * project — a revision id from request input is never bound directly (§4.6).
+     */
+    public function revisionForStore(int $projectId, int $callerStoreId, int $revisionId): AppStudioRevision
+    {
+        $project = $this->findForStore($projectId, $callerStoreId);
+
+        // Scope the lookup to the authorised project so a revision of ANOTHER project — whether it
+        // exists or not — is a single 404. Splitting it into 404-absent / 403-foreign would leak
+        // whether a sequential revision id exists platform-wide to any authenticated project owner
+        // (the id-existence oracle the tenant-authz review flagged LOW); no content is ever exposed
+        // either way, but one outcome removes the oracle entirely.
+        $revision = AppStudioRevision::where('project_id', $project->id)->find($revisionId);
+
+        abort_if($revision === null, 404);
+
+        return $revision;
+    }
+
+    /** Every revision of a caller-owned project, newest first — authorised through the project. */
+    public function revisionsForStore(int $projectId, int $callerStoreId)
+    {
+        $project = $this->findForStore($projectId, $callerStoreId);
+
+        return AppStudioRevision::where('project_id', $project->id)
+            ->orderByDesc('revision_no')
+            ->get();
+    }
+
+    /** Decode a draft's stored `form_json` into an array, tolerating null/invalid as an empty manifest. */
+    private function decodeForm(?string $formJson): array
+    {
+        if ($formJson === null || $formJson === '') {
+            return [];
+        }
+
+        $decoded = json_decode($formJson, true);
+
+        return is_array($decoded) ? $decoded : [];
     }
 }
