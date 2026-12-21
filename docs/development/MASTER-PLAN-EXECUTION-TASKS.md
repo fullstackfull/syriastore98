@@ -1295,3 +1295,33 @@ project so a cross-project revision id is a single 404 (no platform-wide existen
 Next: AB-03 slice 2b (content-addressed
 `app_studio_assets` + `app_studio_revision_assets` binding + private disk), then slice 2c
 (`app_studio_exports` + `app_studio_export_events` + `app_studio_template_versions` + `app_studio_checks`).
+
+**AB-03 slice 2b — content-addressed assets + private disk (2026-12-21).** `app_studio_assets` +
+`app_studio_revision_assets` migration (additive, hasTable-guarded, no money/GATE-F names; assets unique
+per project on `(project_id, sha256, kind)`, §4.3 per-project addressing; revision_assets binding table
+`unique(revision_id, slot)` — schema only, populated when the draft→slot contract lands with the
+template-contract/UI slice, NOT invented here), `AppStudioAsset` model (NOT Cachable; `booted` guard
+throws on update/delete — §4.2 I-5 immutable; `$timestamps=false`; `$guarded=['*']`), a private
+`app_studio` disk in `config/filesystems.php` (local driver, `visibility=private`, DELIBERATELY no `url`
+key — the `kyc` pattern), and `AppStudioAssetService`: `recordImageAsset` (PNG/WebP sniffed from BYTES
+not extension, 2 MiB cap, content-addressed upsert — same bytes return the same asset, one blob),
+`recordFirebaseAsset` (§4.4: refuses server-credential material BEFORE storing anything —
+`firebase_admin_credentials_present`, bytes discarded; `meta` keeps only the non-secret summary, NEVER
+the client API key; D-019 cross-store `client_app_id` collision refused 409
+`firebase_app_already_registered` without naming the other store), `assetsForStore`. Storage path is
+`app-studio/{project_id}/assets/{sha[0:2]}/{sha}` — built from project id + digest only; `original_name`
+is sanitised display text and never part of a path. Every method authorises the project first (slice-1
+403); no id from request input. Tests: `AppStudioAssetTenancyTest` 7 passed (content-address + dedupe,
+non-image byte-sniff refusal, Firebase summary without API key, server-credential refusal with nothing
+stored, D-019 cross-store 409, cross-tenant 403 record/list, I-5 mutation+deletion refused). CLAUDE.md
+model-census 127→128 / 49→50 exceptions / +`AppStudioAsset`; census + config ratchets green, CLAUDE.md
+308 lines. tenant-authz-reviewer: **CLEAN** (isolation, Firebase secret-refusal-before-persist,
+no-API-key-in-meta allowlist, path safety, I-5 immutability, private disk all verified). Two LOW
+hardening notes recorded as residuals, NEITHER a tenant/secret defect: (i) **D-019 is a TOCTOU check,
+not a constraint** — `client_app_id` has a plain index, not a global unique, so two stores could race
+past `->exists()` and both register the same Firebase app; unexercisable on SQLite; any enforcement
+wants a real-MySQL harness and a locking read on the indexed side (CLAUDE.md §1 warns a lock before a
+plain count can be *worse* than none under InnoDB REPEATABLE READ), deferred to the worker/export slice
+or an owner decision. (ii) a malformed Firebase file parses `client_app_id = null`, so D-019 does not
+engage for it (nothing to collide) — acceptable, noted. Next: AB-03 slice 2c (exports + export_events +
+template_versions + checks).
