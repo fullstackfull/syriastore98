@@ -114,15 +114,17 @@ final class KycExpirySweepCadenceTest extends TestCase
         $this->assertNotSame([], $commands, 'premise: no scheduled command was found, so the next case reads nothing');
 
         $this->assertCount(
-            14,
+            16,
             $commands,
             "the number of scheduled commands moved. That is not this file's subject, but it is this "
             . "file's premise, and the figure is the BOOTED schedule's, not `routes/console.php`'s: "
             . "six `lynomia:*` commands come from the first-party LynomiaChat module's provider, "
             . "`inspire` from the framework, and the rest (`zid:process-events`, two `analytics:*`, "
-            . "three `marketing:*` and `kyc:expire`) from the application's own schedule. The two "
-            . "`marketing:*` recovery commands arrived with the marketing lane at the 2026-12-06/07 "
-            . "integration. Read the new one, then update this figure.\n  found: " . implode(', ', $commands)
+            . "three `marketing:*`, `kyc:expire` and two `app-studio:*`) from the application's own "
+            . "schedule. The two `marketing:*` recovery commands arrived with the marketing lane at the "
+            . "2026-12-06/07 integration; the two `app-studio:*` commands (`run-exports` every minute, "
+            . "`prune-exports` daily) arrived with the Phase 07 App Builder generation worker (AB-05) on "
+            . "2026-12-21. Read the new one, then update this figure.\n  found: " . implode(', ', $commands)
         );
     }
 
