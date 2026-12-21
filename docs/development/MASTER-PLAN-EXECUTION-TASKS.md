@@ -1258,3 +1258,18 @@ a query value (the guard-class trap, CLAUDE.md §1); derive it via the resolved 
 carry the full guard stack, and a tenancy denial must be **403 not 401** (401 force-logs-out the Flutter
 app). (c) `base_revision_id` kept out of `AppStudioDraft::$fillable`; the revision slice sets it by
 property after validating same-project/store ownership.
+
+**AB-04 slice 1 — App Studio admin-API doors (2026-12-21, tenant-authz review CLEAN).**
+`app/Http/Controllers/Api/AppStudioApiController.php` (GET `app-studio` show, POST `app-studio/project`
+create idempotent, POST `app-studio/draft` save), three routes in the `api/admin` group
+(`custom.auth`+`AdminApiLog`). Store resolved from the authenticated principal via
+`AdminApiStore::forPrincipal` (never request input); non-User token refused 200 `status:0` (never 401);
+no approved fine-grained permission invented (gate = User principal + owned store, operators pass);
+payload is secret-free (ids/store_key/state/versions). `AppStudioApiDoorTest` 7 passed (merchant
+journey + idempotent create + optimistic-lock 409 conflict + cross-tenant isolation + caller-supplied
+foreign `?store_id` refused via `AdminApiStore` limb 1 + customer/driver refused 200-not-401 +
+operator-no-store). Route censuses 90+ passed; Contract+routing green. The reviewer's two
+non-blocking hardening items were applied: dead `refuse()` params trimmed, and the explicit
+foreign-`store_id` limb-1 case added. The Flutter client half (the mobile App Builder screen consuming
+these doors) is the AB-04 remainder, with the full premium bilingual dashboard UI; the
+revisions/assets/exports tables are AB-03 slice 2.

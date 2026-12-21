@@ -1351,6 +1351,19 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
         ->middleware(['custom.auth', 'AdminApiLog']);
 
     /*
+     * Phase 07 App Builder (Amendment 04, AB-04) — the merchant's App Studio project doors. The store
+     * is resolved from the authenticated principal (`AdminApiStore::forPrincipal`), never from request
+     * input; a non-User token is refused 200 `status:0` (never 401). `app-studio`, `app-studio/project`
+     * and `app-studio/draft` each share method+URI with no other admin route.
+     */
+    Route::get('app-studio', [\App\Http\Controllers\Api\AppStudioApiController::class, 'show'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    Route::post('app-studio/project', [\App\Http\Controllers\Api\AppStudioApiController::class, 'storeProject'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    Route::post('app-studio/draft', [\App\Http\Controllers\Api\AppStudioApiController::class, 'saveDraft'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
      * `PRICE-002` — THE STORE'S CONFIGURED PRICE LISTS, FROM THE ADMIN APP. READ ONLY.
      *
      * The web twin is `PriceListController::index` (`routes/web.php` `GET price-lists`), gated by
