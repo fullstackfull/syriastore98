@@ -157,9 +157,31 @@ class AppStudioApiController extends Controller
                 'form_schema_version' => (int) $draft->form_schema_version,
                 'row_version' => (int) $draft->row_version,
                 'has_configuration' => $draft->form_json !== null && $draft->form_json !== '',
+                // The saved dashboard model, decoded, so the merchant workspace can PREFILL its editor
+                // with what was last saved. It is the SAME secret-free config the merchant posted (app
+                // name, colours, capability toggles); Firebase files and any secret live in separate
+                // assets, never in `form_json`, so nothing secret is returned. An empty/invalid draft
+                // yields an empty object, never null-vs-missing ambiguity.
+                'form' => $this->draftForm($draft),
                 'updated_at' => optional($draft->updated_at)->toIso8601String(),
             ],
         ];
+    }
+
+    /**
+     * The draft's saved dashboard model as an array, or an empty object. Tolerant of a null/invalid
+     * `form_json` (it decodes to `[]`), so the client always receives an object for the `form` key.
+     *
+     * @return array<string,mixed>
+     */
+    private function draftForm(\App\Models\AppStudioDraft $draft): array
+    {
+        if ($draft->form_json === null || $draft->form_json === '') {
+            return [];
+        }
+        $decoded = json_decode((string) $draft->form_json, true);
+
+        return is_array($decoded) ? $decoded : [];
     }
 
     private function refuse(string $outcome, string $phrase): JsonResponse

@@ -76,9 +76,16 @@ final class AppStudioApiDoorTest extends SecurityTestCase
 
     public function test_draft_saves_read_back_and_optimistic_lock_refuses_a_stale_version(): void
     {
-        $first = $this->bearer($this->merchantA)->postJson(self::DRAFT, ['form' => ['app_name' => 'Acme']]);
+        $first = $this->bearer($this->merchantA)->postJson(self::DRAFT, ['form' => ['app_name' => 'Acme', 'primary_color' => '#0a7']]);
         $first->assertOk()->assertJsonPath('status', 1)->assertJsonPath('data.outcome', 'saved')
-            ->assertJsonPath('data.draft.row_version', 1)->assertJsonPath('data.draft.has_configuration', true);
+            ->assertJsonPath('data.draft.row_version', 1)->assertJsonPath('data.draft.has_configuration', true)
+            // The saved secret-free config is read back so the workspace editor can prefill.
+            ->assertJsonPath('data.draft.form.app_name', 'Acme')
+            ->assertJsonPath('data.draft.form.primary_color', '#0a7');
+
+        // And a fresh GET returns the same saved form (prefill on reopen).
+        $this->bearer($this->merchantA)->getJson(self::SHOW)
+            ->assertOk()->assertJsonPath('data.draft.form.app_name', 'Acme');
 
         $second = $this->bearer($this->merchantA)->postJson(self::DRAFT, ['form' => ['app_name' => 'Acme 2'], 'row_version' => 1]);
         $second->assertOk()->assertJsonPath('data.draft.row_version', 2);
