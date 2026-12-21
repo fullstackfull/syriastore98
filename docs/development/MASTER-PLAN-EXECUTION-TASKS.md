@@ -1390,3 +1390,25 @@ queue claim, NEVER from a merchant request body** — a merchant reaching `claim
 + private storage) is now COMPLETE across slices 1, 2a, 2b, 2c-i, 2c-ii.** Next on the critical path:
 AB-05 (isolated generation worker + jobs + verified private exports) which consumes this machine, and the
 AB-04 remainder (Flutter client + premium bilingual dashboard UI) in parallel.
+
+**AB-05a — independent archive verifier (§5.5, 2026-12-21).** `App\Services\AppStudio\ExportVerifier`
+(+`ExportVerification` value object) — the pure-PHP "no success before artifact verification" keystone.
+Given a generated ZIP and the expected identity it: refuses an unreadable/empty/oversized archive or one
+over 20,000 entries (platform_error); refuses an unsafe entry path (`..`/absolute/backslash — archive
+injection); parses `merchant-export.json` and checks `template.{id,version,tree_sha256}`,
+`manifest.sha256` (I-7) and `generator.version` against the registry/revision; RECOMPUTES
+`source_tree_sha256` independently from the entries with the generator's published rule (SHA-256 over
+sorted `path \0 (x|-) \0 sha256hex(content) \n`, excluding `merchant-export.json`, exec bit from the ZIP
+external attributes) and requires it to equal the archive's claim and any recorded prior-generation hash
+(§5.4 reproducibility); refuses a platform secret (PEM private-key block, `service_account`/`private_key`
+JSON, `key.properties`, keystore magic `FE ED FE ED`, `.jks/.keystore/.p12/.pfx/.bcfks`) or a template
+`never_export` match. Returns a failure_class (`integrity_mismatch`/`platform_error`) + short code only —
+never archive content, a secret or a stack trace (§5.7). Streams entry hashing so a large file is not
+held whole. Tests: `ExportVerifierTest` 13 passed on crafted real ZIPs built with the SAME rule (valid
+pass + recomputed-hash return, tampered-file hash mismatch, missing required file, unsafe path, key.properties,
+PEM content, keystore magic, manifest/registry mismatch, non-reproducible rebuild, never_export, missing
+archive, executable-bit-affects-identity). No model/census change; no tenancy or request-input surface
+(handed an archive path by the orchestrator). Byte-equality with the Dart generator is GAP-160, to be
+nailed by a shared-fixture test in AB-05b alongside the orchestration job (which claims exports and WILL
+get the tenant-authz review). Next: AB-05b (generation job + safe argument-array invoker, faked in tests,
++ drain command + cleanup, consuming the 2c-ii machine and this verifier).
