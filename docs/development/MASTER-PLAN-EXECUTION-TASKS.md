@@ -1325,3 +1325,32 @@ plain count can be *worse* than none under InnoDB REPEATABLE READ), deferred to 
 or an owner decision. (ii) a malformed Firebase file parses `client_app_id = null`, so D-019 does not
 engage for it (nothing to collide) — acceptable, noted. Next: AB-03 slice 2c (exports + export_events +
 template_versions + checks).
+
+**AB-03 slice 2c-i — template-version registry + draft `--check` results (2026-12-21).**
+`app_studio_template_versions` (platform registry, unique `template_id+version`, additive) +
+`app_studio_checks` (project-scoped `--check` result, index `project_id+draft_sha256`) migration
+(hasTable-guarded, no money/GATE-F names). `AppStudioTemplateVersion` model (NOT Cachable; `booted`
+guard enforces forward-only status `draft`→`supported`→`deprecated`→`withdrawn` and freezes
+`tree_sha256`/`generator_version`/`image_ref` once supported — §4.2 I-6, reproducibility; a draft is
+still editable; platform-level, no store, no merchant write). `AppStudioCheck` model (NOT Cachable;
+immutable once `finished_at` set; `project_id`/`requested_by` not fillable). `AppStudioBuildService`:
+`openCheck`/`finishCheck`/`latestCheckForStore`/`checksForStore` (all authorise the project first via the
+slice-1 403; `finishCheck` scopes the lookup to the authorised project so a cross-project check id is a
+404; issues sanitised to code/field/severity only, §4.5 — extra free text dropped) and
+`usableTemplateVersion` (platform read, serves only supported/deprecated). Tests:
+`AppStudioCheckTenancyTest` 4 passed (open→finish+sanitise, immutable-once-finished, cross-tenant 403
+open/finish/list, cross-project check-id 404), `AppStudioTemplateVersionTest` 4 passed (forward-only,
+frozen-once-supported, draft editable, registry serves only usable). CLAUDE.md model-census 128→130 /
+50→52 exceptions / +`AppStudioCheck`,`AppStudioTemplateVersion`; census + config ratchets green,
+CLAUDE.md 308 lines. tenant-authz-reviewer: **CLEAN** on all six points (check cross-tenant isolation,
+finishCheck project-scoped lookup → cross-project 404, issue key-shape sanitisation, check
+immutable-once-finished + non-fillable identity, template forward-only/frozen-once-supported, no
+request-input). One LOW note applied — `finishCheck` now validates `$state` against the enum (422),
+closing an inconsistent-verdict + MySQL-truncation gap (`AppStudioCheckTenancyTest` +1 = 5 passed). Three
+notes deferred to the 2c-ii HTTP door as residuals (NONE a tenant/secret defect): RuntimeException guards
+want an `abort()` translation at the controller; double-finish has no DB-level concurrency control
+(`lockForUpdate` is a SQLite no-op — real-MySQL concern); `app_studio_checks.project_id` has an index but
+no FK (service always constrains by authorised project, so no isolation impact). Next: AB-03 slice 2c-ii
+(`app_studio_exports` + `app_studio_export_events` — the generation request/result machine with I-3 dedupe
+idempotency and I-4 once-only result writes), which completes AB-03 persistence and unblocks AB-05 (the
+isolated worker).
