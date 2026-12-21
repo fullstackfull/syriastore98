@@ -174,10 +174,14 @@ class AppStudioBuildService
 
     private const TRANSITIONS = [
         AppStudioExport::STATE_QUEUED => [AppStudioExport::STATE_CLAIMED, AppStudioExport::STATE_FAILED],
+        // RUNNING -> QUEUED is the lease-recovery path (a worker died mid-run); otherwise RUNNING is terminal-bound.
         AppStudioExport::STATE_CLAIMED => [AppStudioExport::STATE_RUNNING, AppStudioExport::STATE_FAILED, AppStudioExport::STATE_QUEUED],
-        AppStudioExport::STATE_RUNNING => [AppStudioExport::STATE_SUCCEEDED, AppStudioExport::STATE_FAILED],
+        AppStudioExport::STATE_RUNNING => [AppStudioExport::STATE_SUCCEEDED, AppStudioExport::STATE_FAILED, AppStudioExport::STATE_QUEUED],
         AppStudioExport::STATE_SUCCEEDED => [AppStudioExport::STATE_EXPIRED],
     ];
+
+    /** The default attempt ceiling before an expired lease fails for good (§5.1). */
+    public const MAX_ATTEMPTS = 3;
 
     public function claimExport(int $exportId, int $workerId, int $leaseSeconds = 600): AppStudioExport
     {
@@ -186,6 +190,73 @@ class AppStudioBuildService
             $e->lease_expires_at = now()->addSeconds($leaseSeconds);
             $e->attempts = (int) $e->attempts + 1;
         });
+    }
+
+    /**
+     * Claim the next runnable export for a worker, or null if none. FAIRNESS (§5.1): the oldest queued
+     * export whose `deliver_after` has arrived AND whose project has NO export already claimed/running
+     * (one running export per project). The pick-then-claim is wrapped in a transaction; true atomicity
+     * against two workers is a MySQL concern (`lockForUpdate` is a no-op on SQLite, CLAUDE.md §1), and
+     * the production drain uses an atomic `UPDATE ... WHERE state='queued'` — this method is the portable
+     * claim routine both the scheduler and a future queue worker share.
+     */
+    public function claimNext(int $workerId, int $leaseSeconds = 600): ?AppStudioExport
+    {
+        return DB::transaction(function () use ($workerId, $leaseSeconds) {
+            $busyProjects = AppStudioExport::query()
+                ->whereIn('state', [AppStudioExport::STATE_CLAIMED, AppStudioExport::STATE_RUNNING])
+                ->pluck('project_id')
+                ->all();
+
+            $next = AppStudioExport::query()
+                ->where('state', AppStudioExport::STATE_QUEUED)
+                ->where(function ($q) {
+                    $q->whereNull('deliver_after')->orWhere('deliver_after', '<=', now());
+                })
+                ->when($busyProjects !== [], fn ($q) => $q->whereNotIn('project_id', $busyProjects))
+                ->orderBy('id')
+                ->first();
+
+            if ($next === null) {
+                return null;
+            }
+
+            return $this->claimExport((int) $next->id, $workerId, $leaseSeconds);
+        });
+    }
+
+    /**
+     * Return exports whose lease has expired back to the queue (a worker died), or fail them for good
+     * once the attempt ceiling is reached (§5.1). Only `platform_error`-class interruptions are retried;
+     * a definite failure is not reached here (the runner fails those directly). Returns the number acted
+     * on.
+     */
+    public function requeueExpiredLeases(int $maxAttempts = self::MAX_ATTEMPTS): int
+    {
+        $stuck = AppStudioExport::query()
+            ->whereIn('state', [AppStudioExport::STATE_CLAIMED, AppStudioExport::STATE_RUNNING])
+            ->whereNotNull('lease_expires_at')
+            ->where('lease_expires_at', '<', now())
+            ->orderBy('id')
+            ->get();
+
+        $acted = 0;
+        foreach ($stuck as $export) {
+            if ((int) $export->attempts >= $maxAttempts) {
+                $this->failExport((int) $export->id, 'platform_error', 'lease_exhausted');
+            } else {
+                $backoff = now()->addSeconds(60 * (int) $export->attempts);
+                $this->transition((int) $export->id, AppStudioExport::STATE_QUEUED, 'system', null, 'lease_expired', function (AppStudioExport $e) use ($backoff) {
+                    $e->claimed_by = null;
+                    $e->lease_expires_at = null;
+                    $e->started_at = null;
+                    $e->deliver_after = $backoff;
+                });
+            }
+            $acted++;
+        }
+
+        return $acted;
     }
 
     public function startExport(int $exportId): AppStudioExport

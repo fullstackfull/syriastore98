@@ -1447,3 +1447,27 @@ lands; not a live leak (no secret takes that shape, and the exception path store
 Next: AB-05b-ii (drain command `app-studio:run-exports` with
 fairness + `withoutOverlapping`, lease-expiry requeue, retention prune, and the signed download door — the
 one merchant-facing surface, which gets its own review), then the AB-04 Flutter/dashboard remainder.
+
+**AB-05b-ii-A — drain command + fairness + lease requeue (2026-12-21).** `AppStudioBuildService`:
+`claimNext(workerId)` (the shared claim routine — oldest queued whose `deliver_after` has arrived and
+whose project has NO claimed/running export, then `claimExport`; one running export per project, §5.1
+fairness; true atomicity is a MySQL concern, `lockForUpdate` a SQLite no-op), `requeueExpiredLeases()`
+(a stuck claimed/running export past its lease returns to `queued` with a backoff `deliver_after` while
+`attempts < 3`, else fails `platform_error`/`lease_exhausted`), and a new `RUNNING→QUEUED` transition for
+lease recovery (identity and result hashes untouched; dedupe_key kept — a requeued export stays live).
+`app/Console/Commands/RunAppStudioExports.php` (`app-studio:run-exports`, scheduled `everyMinute()`
+`withoutOverlapping()` in routes/console.php, the `zid:process-events` precedent): requeue expired leases,
+then claim+run up to `--max` via `AppStudioExportRunner`, each to a terminal state. `AppServiceProvider`
+binds `GeneratorInvoker → ProcessGeneratorInvoker` (a test binds the fake over it). Tests:
+`AppStudioExportDrainTest` 4 passed (command drains two tenants' exports to succeeded + archive stored;
+claimNext skips an in-flight project; expired lease requeued with attempts preserved + dedupe kept;
+attempt-ceiling fails `lease_exhausted` releasing dedupe). No model/census change; platform-worker code,
+no HTTP route, no merchant-reachable path. tenant-authz-reviewer: **CLEAN** (drain/claim/requeue reachable
+only from the command + runner + schedule + tests, confirmed by repo-wide grep; `RUNNING→QUEUED` driven
+only by `requeueExpiredLeases` actor `system`, never merchant-reachable, and identity/result-hash
+immutability is enforced at the model layer regardless; a stale re-claimed runner's `succeedExport` is
+refused by the state machine; attempt ceiling bounded 1→2→3→fail; no request input). Non-blocking note:
+the schedule needs `schedule:run` in the server crontab (same caveat as the sibling scheduled commands).
+Next: AB-05b-ii-B
+(retention prune command + the signed 5-minute download door — the one merchant-facing surface, its own
+review), then the AB-04 Flutter/dashboard remainder.

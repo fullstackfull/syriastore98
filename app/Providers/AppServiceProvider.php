@@ -382,7 +382,16 @@ class AppServiceProvider extends ServiceProvider
             \App\Support\Marketing\RecoveryNudgeTransport::class,
             \App\Services\Marketing\MailRecoveryNudgeTransport::class
         );
-       
+
+        // Phase 07 App Builder (AB-05b). The export runner needs a generator invoker; in production it
+        // is the argument-array Symfony-Process invoker. A test binds a fake over this so the whole
+        // runner can be exercised without the Dart toolchain. Bound by interface so OQ-2 (web host vs a
+        // separate worker) can be answered later by swapping the binding, not the orchestration.
+        $this->app->bind(
+            \App\Services\AppStudio\Generator\GeneratorInvoker::class,
+            \App\Services\AppStudio\Generator\ProcessGeneratorInvoker::class
+        );
+
     }
 
     /**
