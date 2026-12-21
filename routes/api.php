@@ -171,7 +171,21 @@ Route::prefix('v1/{slug}')->group(function () {
         Route::get('shipping-methods', [ApiController::class, 'delivery_list']);
         Route::post('shipping-charge', [ApiController::class, 'delivery_charge']);
         Route::get('payment-methods', [ApiController::class, 'payment_list']);
+
+        // --- A10: orders (history/detail/returns/cancel — existing ownership-guarded engine) ---
+        // order_list is customer+store scoped; order_detail uses resolveViewableOrder (generic
+        // not-found, never 401); orderCancel is ownership-guarded in DashboardController.
+        Route::get('orders', [ApiController::class, 'order_list']);
+        Route::get('orders/returns', [ApiController::class, 'return_order_list']);
+        Route::post('orders/detail', [ApiController::class, 'order_detail']);
+        Route::post('orders/cancel', [DashboardController::class, 'orderCancel']);
     });
+
+    // --- A9: checkout / place order (COD) — the existing order engine, unchanged ---
+    // Server-authoritative for totals/stock/eligibility/order state; carries the same
+    // LapsedSubscriptionSellingGuard the storefront place-order route carries.
+    Route::post('checkout', [ApiController::class, 'place_order'])
+        ->middleware(['custom.auth', 'v1.store', 'v1.customer', 'APILog', \App\Http\Middleware\LapsedSubscriptionSellingGuard::class, 'throttle:120,1']);
 });
 
 
