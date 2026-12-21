@@ -1,0 +1,119 @@
+<?php
+
+namespace Tests\Contract;
+
+use App\Models\Customer;
+use App\Models\Product;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
+use Tests\Feature\Security\SecurityTestCase;
+
+/**
+ * Phase 07 (Amendment 04) — THE api/v1 CUSTOMER CONTRACT the White-Label Flutter app (app-unlock,
+ * Stream B) will parse, field by field.
+ * =================================================================================================
+ *
+ * The api/v1 surface is new, so nothing consumes it yet — which is exactly when the contract is
+ * worth pinning. A client reads these keys through helpers that do not throw on a missing one, so a
+ * server-side rename yields a null/empty rather than an error and the shopper sees a blank screen.
+ * This file makes such a rename redden CI instead, and doubles as the precise spec the Flutter data
+ * layer binds to (AB-10 cross-repo contract).
+ *
+ * WHAT IS PINNED (the shapes, not the values):
+ *   - config (public): api_version, store.{id,name,slug}, currency.{code,name}, base_url/image_url/payment_url.
+ *   - auth/login: token, token_type='Bearer', customer.{id,first_name,last_name,name,email,mobile}.
+ *   - session: authenticated, customer.{id,name,email}, store_id.
+ *   - catalogue list: products[] rows {id,name,slug,price,sale_price,final_price,cover_image_url,
+ *     average_rating,stock_status}, pagination.{total,per_page,current_page,last_page}.
+ *   - product detail: product.{...list row...,description,variants,images,pricing_note}.
+ *   - every refusal is 200 {status:0} with data.code, NEVER 401 (the Flutter forced-logout signal).
+ */
+class CustomerApiV1ContractTest extends SecurityTestCase
+{
+    use RefreshDatabase;
+
+    private string $slug;
+    private int $storeId;
+    private int $ownerId;
+    private Customer $customer;
+    private int $productId;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        [$m, $store] = $this->makeTenant();
+        $this->slug = $store->slug;
+        $this->storeId = (int) $store->id;
+        $this->ownerId = (int) $m->id;
+
+        $this->customer = Customer::create(['first_name' => 'Sam', 'last_name' => 'Shopper', 'email' => 'sam-contract@example.test', 'password' => bcrypt('secret123'), 'store_id' => $this->storeId, 'mobile' => '0999111222']);
+
+        $p = new Product(['name' => 'Aspirin', 'slug' => 'aspirin-' . $this->storeId, 'price' => 10, 'sale_price' => 8,
+            'status' => 1, 'product_type' => null, 'category_id' => null, 'store_id' => $this->storeId,
+            'product_stock' => 50, 'stock_status' => 'in_stock', 'average_rating' => 4, 'track_stock' => 0,
+            'variant_product' => 0, 'trending' => 0, 'description' => 'desc']);
+        $p->created_by = $this->ownerId;
+        $p->save();
+        $this->productId = (int) $p->id;
+    }
+
+    private function bearer(object $o)
+    {
+        return $this->withHeader('Authorization', 'Bearer ' . $o->createToken('t')->plainTextToken);
+    }
+
+    private function url(string $path): string
+    {
+        return '/api/v1/' . $this->slug . '/' . $path;
+    }
+
+    public function test_config_envelope(): void
+    {
+        $this->getJson($this->url('config'))
+            ->assertOk()->assertJsonPath('status', 1)
+            ->assertJsonStructure(['status', 'message', 'data' => [
+                'api_version', 'store' => ['id', 'name', 'slug'], 'currency' => ['code', 'name'],
+                'base_url', 'image_url', 'payment_url',
+            ]]);
+    }
+
+    public function test_login_and_session_envelope(): void
+    {
+        $login = $this->postJson($this->url('auth/login'), ['email' => 'sam-contract@example.test', 'password' => 'secret123']);
+        $login->assertOk()->assertJsonPath('status', 1)->assertJsonPath('data.token_type', 'Bearer')
+            ->assertJsonStructure(['data' => ['token', 'token_type', 'customer' => ['id', 'first_name', 'last_name', 'name', 'email', 'mobile']]]);
+
+        $token = $login->json('data.token');
+        $this->withHeader('Authorization', 'Bearer ' . $token)->getJson($this->url('session'))
+            ->assertOk()->assertJsonPath('status', 1)
+            ->assertJsonStructure(['data' => ['authenticated', 'customer' => ['id', 'name', 'email'], 'store_id']]);
+    }
+
+    public function test_catalogue_list_and_detail_envelope(): void
+    {
+        $this->getJson($this->url('products'))
+            ->assertOk()->assertJsonPath('status', 1)
+            ->assertJsonStructure(['data' => [
+                'products' => [['id', 'name', 'slug', 'price', 'sale_price', 'final_price', 'cover_image_url', 'average_rating', 'stock_status']],
+                'pagination' => ['total', 'per_page', 'current_page', 'last_page'],
+            ]]);
+
+        $this->getJson($this->url('products/' . $this->productId))
+            ->assertOk()->assertJsonPath('status', 1)->assertJsonPath('data.product.pricing_note', 'display_only_authoritative_at_checkout')
+            ->assertJsonStructure(['data' => ['product' => ['id', 'name', 'price', 'sale_price', 'final_price', 'description', 'variants', 'images']]]);
+    }
+
+    public function test_every_refusal_is_200_with_a_code_never_401(): void
+    {
+        // A merchant token on an authenticated customer endpoint: forbidden, 200, data.code, not 401.
+        $r = $this->bearer(User::find($this->ownerId))->getJson($this->url('session'));
+        $r->assertOk()->assertJsonPath('status', 0)->assertJsonPath('data.code', 'forbidden');
+        $this->assertNotSame(401, $r->status());
+
+        // An unknown slug fails closed with store_not_found, 200, not 401.
+        $u = $this->getJson('/api/v1/no-such-slug/config');
+        $u->assertOk()->assertJsonPath('status', 0)->assertJsonPath('data.code', 'store_not_found');
+        $this->assertNotSame(401, $u->status());
+    }
+}
