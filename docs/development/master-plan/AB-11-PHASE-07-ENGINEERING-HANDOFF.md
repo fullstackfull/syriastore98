@@ -20,17 +20,19 @@ its own ledger (`MASTER-PLAN-EXECUTION-TASKS.md` § Phase 07), never folded into
 
 ## 1. Branch state at handoff — nothing merged to main (Amendment 04 §5, hard rule)
 
-| Repo | Component | Branch at handoff | Head | main at registration |
+| Repo | Component | Branch at handoff | Head (tested) | main at registration |
 |---|---|---|---|---|
-| `fullstackfull/syriastore98` | A — commerce backend; hosts the App Builder service | `claude/phase07-app-builder` | `c8c29aa7f` | `1a4bddd1a` (PR #154) |
+| `fullstackfull/syriastore98` | A — commerce backend; hosts the App Builder service **and the `api/v1` customer API** | `claude/phase07-app-builder` | `f98383ffc` | `1a4bddd1a` (PR #154) |
 | `fullstackfull/StoreSyria_app98` | B — merchant/employee admin app (kept separate) | `claude/focused-shannon-23zfkl` | `0737693` | `5c3b000` (PR #13) |
-| `fullstackfull/app-unlock` | C — White-Label customer template + generator | `main` | `88d7123` | `88d7123d` (PR #1) |
+| `fullstackfull/app-unlock` | C — White-Label customer template + generator **+ Store Syria v1 customer-commerce adapters** | `claude/phase07-customer-commerce` | `9df6334` | `88d7123d` (PR #1) |
 
-**C is on `main` legitimately:** PR #1 merged *before* this phase began; AB-02 was read-only verification of the
-existing generator contract and changed no C source, so no Phase-07 commit sits on C's main. All Phase-07
-engineering that produced code lives on A's `claude/phase07-app-builder`; the B client work lives on B's
-`claude/focused-shannon-23zfkl`. No Phase-07 branch has been merged to any `main`, and no PR has been opened for
-merge. Any PR, when opened, stays **draft** per the boundary.
+**C's Phase-07 code now lives on a feature branch, not `main`.** AB-02 (read-only generator-contract verification)
+sat on C's `main` at `88d7123` and changed no source. The Stream B customer-commerce adapters built under the
+owner's in-session authorization (B01..B11) are committed on `claude/phase07-customer-commerce` @ `9df6334` and are
+**not** on `main`. All Phase-07 engineering that produced code lives on a feature branch per repo:
+A `claude/phase07-app-builder` @ `f98383ffc`, B `claude/focused-shannon-23zfkl` @ `0737693`,
+C `claude/phase07-customer-commerce` @ `9df6334`. No Phase-07 branch has been merged to any `main`, and no PR has
+been opened for merge. Any PR, when opened, stays **draft** per the boundary.
 
 ---
 
@@ -49,14 +51,35 @@ cross-tenant isolation.
 (source redistribution) stay disabled; commercial activation stays OFF. Human visual/linguistic acceptance of
 the bilingual workspace is a Wave-10 human gate.
 
-### Track B — Customer mobile commerce integration readiness: **measurement done; implementation owner-gated**
+### Track B — Customer mobile commerce integration readiness: **COD journey engineering-complete (owner-authorized in session)**
 
-The compatibility of the legacy customer Flutter calls against the current Store Syria API has been **measured**
-and recorded (`AB-08-CUSTOMER-API-COMPATIBILITY-MATRIX.md`). Building the adapters and completing the approved
-customer journeys (AB-09: discovery→auth→profile→catalogue→search→cart→checkout→COD→orders→coupons→loyalty→
-notifications) is **not started** and is owner-gated, because it introduces new customer-facing API surface and
-touches financial journeys (checkout/COD/coupons/loyalty) — new financial semantics and a public API are outside
-the autonomous authorization (CLAUDE.md §2; Amendment 04 §5).
+The owner authorized building the customer-commerce adapters in session — *"Financial complexity is a reason for
+careful engineering and comprehensive testing, not a reason to defer the entire implementation"* — using **existing
+approved Store Syria business rules, with no new financial semantics, permission model or commercial decision**.
+Two halves were delivered:
+
+- **A (`syriastore98`) — the `api/v1` customer API** (Stream A, A0..A11): a versioned customer surface that reuses
+  the existing hardened WorkDo `ApiController`/`DashboardController`/`CatalogueController` handlers behind the
+  storefront's shared `resolveStoreCustomer()` authz predicate — config/bootstrap, auth, profile/addresses,
+  catalogue/search/variants/filters, wishlist/reviews, cart, coupons, shipping methods, checkout+COD, orders
+  (history/detail/tracking/cancel), and approved reads for returns/loyalty/referrals/notifications. Covered by the
+  **Contract** suite.
+- **C (`app-unlock`) — config-selected adapters** (Stream B, B01..B11): each adapter **extends** its legacy 6amMart
+  repository and overrides specific methods, selected at runtime by `MerchantRuntimeConfig.useStoreSyriaV1`
+  (`api.backend == 'store_syria_v1'`) in `di_container.dart` — the legacy adapters stay registered as the default,
+  so no existing behaviour is disturbed. 18 adapter source files + 16 MockClient test files; 15 config-selected DI
+  sites. The complete **Cash-on-Delivery** journey is wired: config → catalogue → product detail (by-slug) → cart →
+  coupon → shipping → address → checkout → COD → orders → loyalty.
+
+**Money invariants preserved (verified):** no order/line amount is ever sent from the client — the server remains
+authoritative for all totals, tax, discount and shipping; prices are parsed, never re-rounded; duplicate order
+submission is guarded server-side; coupon validity and loyalty eligibility are decided by the Laravel engines.
+Nine backend compatibility gaps were recorded with dispositions (`BACKEND-GAP-REGISTER.md` §14, GAP-V1-01..09),
+none of them a money-correctness gap.
+
+**Still owner-gated (NOT in Track B scope):** live digital payment (only COD is wired; digital-payment adapters are
+sandbox/fake, no live transactions), any live-provider call, the H2 financial review before go-live, and all of
+Track C (§5). Human acceptance of the customer UX remains a Wave-10 gate.
 
 ### Track C — Commercial-release readiness: **deferred to the owner in full (§5 below)**
 
@@ -75,32 +98,47 @@ No part of commercial release is engineering-decidable. Enumerated in §5.
 | AB-05 | A | **DONE** (service) | ExportVerifier (independent §5.5 recompute + secret scan), argument-array export runner (no shell), drain + prune commands, short-lived authorized download path; no success reported before artifact verification |
 | AB-06 | A | **PARTIAL** (ops done; SaaS activation gate owner-gated, defaults OFF) | operator ops-overview door within existing RBAC/tenant boundaries |
 | AB-07 | A+C | **DONE** | two-merchant end-to-end generation + cross-tenant isolation (neither merchant reads the other's manifest/assets/jobs/exports/links) |
-| AB-08 | C(+A read-only) | **MEASURED; impl owner-gated** | versioned compatibility matrix vs current `main` recorded; adapters not built |
-| AB-09 | C | **TODO; owner-gated** | approved customer commerce journeys; blocked on AB-08 build authorization (new financial semantics + public API) |
-| AB-10 | A+B+C | **DONE-partial** | three-repo gates green + integration-gap sweep (§4); customer-commerce-API cross-repo leg blocked on AB-08/AB-09 |
+| AB-08 | A+C | **DONE** | `api/v1` customer API (A, A0..A11, Contract-covered) + config-selected adapters (C, B01..B11); compatibility matrix remains the record of fit |
+| AB-09 | A+C | **DONE (COD)** | approved customer commerce journeys wired end-to-end for Cash-on-Delivery; no amounts sent (server-authoritative); live digital payment stays owner-gated |
+| AB-10 | A+B+C | **DONE** | three-repo gates green (§4); integration-gap sweep closed; customer-commerce cross-repo leg now exercised via the `api/v1` Contract suite + config-selected adapter MockClient suites |
 | AB-11 | A | **this document** | three-track readiness report; gates documented; nothing merged to main |
 
-Every independently-executable Phase-07 engineering wave has an evidence-backed disposition. The only TODO
-(AB-09) and the only un-exercised AB-10 leg are both blocked on the same owner gate, not on engineering.
+Every independently-executable Phase-07 engineering wave now has an evidence-backed disposition. What remains is
+owner-gated by nature (Track C / §5: commercial rights, activation, live payment, credential rotation, human
+acceptance), not blocked on engineering.
 
 ---
 
-## 4. Gate evidence (AB-10, authoritative, 2026-12-21)
+## 4. Gate evidence (B-FINAL, authoritative, 2026-12-21)
 
-**A — `syriastore98` @ `89bdefa96` (branch `claude/phase07-app-builder`; `c8c29aa7f` adds only this handoff + the ledger row):**
-- Unit suite green.
-- Contract suite **326 passed (3298 assertions)**, exit 0 — the shipped Flutter admin API contract.
-- Feature suite **23,373 passed (335,039 assertions)** in ~5,100s, with a real summary line and exit markers
-  (verified NOT an OOM-truncated run — CLAUDE.md §3 warns a killed run looks like a pass).
-- Known-outcome manifest gate **exit 0**: observed outcome set matches `.github/known-test-outcomes.json`
-  **exactly** — 0 declared failures, 0 declared skips, 0 errors, nothing undeclared.
+**A — `syriastore98` @ `f98383ffc` (branch `claude/phase07-app-builder`):**
+- Unit suite **11,041 passed / 1 skipped**, exit 0 (the 1 skip is the project's long-standing declared skip).
+- Contract suite **332 passed (3,420 assertions)**, exit 0 — the shipped Flutter admin API contract **and** the new
+  `api/v1` customer surface (re-measured on this head after the B01 geo/by-slug doors + the i18n census fix).
+- Feature suite **23,483 passed (337,394 assertions)** in 5,716s, with a real summary line and exit markers
+  (verified NOT an OOM-truncated run — CLAUDE.md §3 warns a killed run looks like a pass; the run held this
+  worktree quiet, nothing merging in, no second `php artisan test` process).
+- Known-outcome manifest gate **exit 0**: 23,483 testcases observed, observed outcome set matches
+  `.github/known-test-outcomes.json` **exactly** — 0 declared failures, 0 declared skips, 0 errors, nothing
+  undeclared.
+- The two-merchant App Builder generation + cross-tenant isolation proof (AB-07) and the App Builder journey
+  (AB-05/AB-07) ride inside this Feature run.
 
-**B — `StoreSyria_app98` @ `0737693`:** Flutter 3.47.7 `analyze` 0 errors / 0 warnings / 247 infos; **3,582 passed**.
+**B — `StoreSyria_app98` @ `0737693`:** Flutter 3.47.7 `analyze` 0 errors / 247 infos (inherited baseline);
+**3,582 passed / ~80 skipped**, exit 0 — matches the AB-10 baseline.
 
-**C — `app-unlock` @ `88d7123`:** generator + native suites **3,383 passed**.
+**C — `app-unlock` @ `9df6334` (branch `claude/phase07-customer-commerce`):**
+- Flutter 3.47.7 `flutter test` **3,447 passed**, exit 0 (includes the 16 Store Syria v1 adapter MockClient suites,
+  plus `test/generator` and `test/native`).
+- `flutter analyze` **0 errors** (145 info + 70 warning inherited baseline).
+- `dart run tool/scan_legacy_identity.dart` **0 hard findings** (322 soft baseline) — the template carries no real
+  merchant identity (D-023).
+- CI supply-chain / format gate green (the new `lib/core/store_syria_v1` tree is in the format path list and
+  `dart format`-clean).
 
-**Cross-repo contract:** 6/6 shared admin-API endpoints agree against the vendored `flutter-endpoints.json`
-manifest.
+**Cross-repo contract:** the shared admin-API endpoints agree against the vendored `flutter-endpoints.json`
+manifest; the customer-commerce cross-repo leg is exercised by the `api/v1` Contract cases (A) against the
+config-selected adapter MockClient suites (C), both green above.
 
 **Integration-gap sweep (the purpose of AB-10).** Running the *full* Feature suite surfaced 13 red census
 assertions across 6 files — App Builder code added in AB-03..AB-06 while `tests/Feature/Tenancy` and
@@ -134,9 +172,12 @@ Each item is outside the autonomous engineering authorization. Engineering has l
 2. **SaaS commercial activation gate (AB-06).** Defaults **OFF**. No pricing, quota, licensing-approval or
    entitlement semantics were invented. Turning it on is an owner decision that must be paired with item 1 and
    with item 7.
-3. **AB-08/AB-09 customer-commerce API build authorization.** The customer journeys introduce new public API
-   surface and touch financial flows (checkout, COD, coupons, loyalty). Owner authorization is required before
-   building; the compatibility matrix is ready as the starting point.
+3. **AB-08/AB-09 customer-commerce — build authorized and delivered for COD; LIVE PAYMENT still gated.** The owner
+   authorized building the adapters in session under existing approved business rules with no new financial
+   semantics; the `api/v1` surface (A) and the config-selected COD journey (C) are now engineering-complete and
+   tested (§4). What stays owner-gated: **live digital payment** (only COD is wired; digital-payment adapters are
+   sandbox/fake), any **live-provider call** (item 9), and the **H2 financial review** before any of this goes live
+   (item 5). No public merchant purchase and no production exposure follow from this authorization.
 4. **H1 — human security review.** New App Builder doors, the export runner (process invocation, archive
    handling, path-traversal/symlink/zip-injection defenses), and the asset/Firebase upload surface should pass a
    human security review before any environment beyond development.
