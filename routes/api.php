@@ -179,6 +179,12 @@ Route::prefix('v1/{slug}')->group(function () {
         Route::get('orders/returns', [ApiController::class, 'return_order_list']);
         Route::post('orders/detail', [ApiController::class, 'order_detail']);
         Route::post('orders/cancel', [DashboardController::class, 'orderCancel']);
+
+        // --- A11: loyalty read (existing engine). Returns are orders/returns above.
+        // No customer-facing notification/messaging endpoint exists to reuse, so that
+        // clause is not wired here ("where approved" — none present).
+        Route::get('loyalty', [ApiController::class, 'loyality_program_json']);
+        Route::post('loyalty/reward', [ApiController::class, 'loyality_reward']);
     });
 
     // --- A9: checkout / place order (COD) — the existing order engine, unchanged ---
