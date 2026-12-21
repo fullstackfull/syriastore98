@@ -1894,7 +1894,18 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            variable-table read there -- a countries/states NAME lookup over a reference table, not
            tenant data, so it adds to this entry-point total but to no per-table literal row (which
            is why the `[0]`-sum below moves +5 while this moves +6). */
-        $this->assertSame(['app' => 598, 'packages' => 45], $perDir,
+        /* 598 -> 601 in app/ [2026-12-21, PHASE 07 APP BUILDER, Amendment 04, MEASURED by running
+           this test]: THREE new raw entry points, all literal `DB::table('app_studio_*')` statements
+           added across waves AB-03..AB-05 while `tests/Feature/Tenancy` was in no slice's per-slice
+           set -- the drift CLAUDE.md records for this file, landing on the AB-10 full-suite run.
+           All three are also literal per-table sites, so the `[0]`-sum below moves +3 in step with
+           this (there is no variable-table App Builder read). The four `DB::transaction()` wrappers
+           in the same services are transaction controls, not query entry points, and are not
+           counted -- this delta of exactly +3 against three `DB::table` sites confirms that. Each is
+           verified parent-confined or store-named in the per-table list above:
+           `app_studio_assets` (names store_id, D-019 uniqueness), `app_studio_export_events`
+           (parent export) and `app_studio_revision_assets` (parent revision). */
+        $this->assertSame(['app' => 601, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -2259,7 +2270,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            so it is 592 + 45 and moves with that assertion by construction; it is asserted separately
            so a compensating pair of changes -- one site gained in `app/` and one lost in `packages/`
            -- cannot leave the total looking untouched. */
-        $this->assertSame(643, array_sum($perDir)); // 637 -> 643 [2026-12-19, P05-19]: 598 + 45, the +6 of the app reconciliation above
+        $this->assertSame(646, array_sum($perDir)); // 643 -> 646 [2026-12-21, PHASE 07 APP BUILDER]: 601 + 45, the +3 App Builder entry points above. PRIOR: 637 -> 643 [2026-12-19, P05-19]: 598 + 45, the +6 of the app reconciliation above
     }
 
     /**
@@ -2299,6 +2310,37 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
                totals, a merchant's reward count, the ledger scan behind the granted figure, and
                the recent-rewards list. All four state the store; the second figure holds. */
             'affiliate_transactions' => [8, 0],
+            /* NEW [2026-12-21, PHASE 07 APP BUILDER, Amendment 04]: three App Builder child tables,
+               each read or written rawly through a parent row the caller already proved it owns,
+               never through an implicit tenant scope (none of the three carries a `store_id`
+               column; see TenantModelClassificationTest's platform-global partition). Raw rather
+               than Eloquent deliberately: the build/export path copies bytes and appends a state
+               row, work that must not fire a model event or warm a cache mid-build.
+
+               `app_studio_assets` [1, 0] -- SCOPED, and the one of the three that names `store_id`.
+               `AppStudioAssetService::storeFirebaseConfig()` (app/Services/AppStudio/
+               AppStudioAssetService.php:97) runs the D-019 global-uniqueness probe: it joins
+               `app_studio_projects` and asks whether ANOTHER store already registered this Firebase
+               app id (`app_studio_projects.store_id != ?`), then refuses 409 without naming the
+               other store. It crosses tenants BY DESIGN for a platform-wide uniqueness guarantee
+               and leaks nothing but a boolean; the `store_id` reference is why its unscoped half is
+               0, not because it narrows to the caller. */
+            'app_studio_assets' => [1, 0],
+            /* `app_studio_export_events` [1, 1] -- UNSCOPED and confined by the PARENT export.
+               `AppStudioBuildService::recordEvent()` (:397) inserts one state-transition row keyed
+               on `export_id`. The table has no `store_id` column; an export belongs to a project
+               that carries `store_id` and that the caller resolved through `AppStudioProjectService`
+               (which asserts the 403), so the event's tenant is the export's parent's. A denormalised
+               `store_id` here would be a copy that could drift from the parent's. It is an INSERT of
+               a short state code, never a cross-tenant read. */
+            'app_studio_export_events' => [1, 1],
+            /* `app_studio_revision_assets` [1, 1] -- UNSCOPED and confined by the PARENT revision.
+               `AppStudioExportRunner::materialiseBundle()` (:144) reads the bound assets of ONE
+               revision, keyed on `revision_id`, joining `app_studio_assets` for the stored path. No
+               `store_id` column on either table; the revision belongs to a project the export job
+               was created for, so the rows reached are that project's. `isSafeRelative()` is a
+               second, path-traversal guard on `bundle_path` before any byte is written. */
+            'app_studio_revision_assets' => [1, 1],
             // display reads at AuctionProductController:1568 and :1635 -- the guard enforces
             // "higher than the current highest bid" and must ask the question the PAGE asks, or it
             // would refuse a bid the page invited. `product_id` is globally unique, since `Product`
@@ -3559,7 +3601,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         /* 389 -> 390 on 2026-12-17 [`GAP-1143`]: `transaction_orders` 1 -> 2, the payout guard's
            pending-status read. The no-`store_id` column of that row is UNCHANGED at 0, which is the
            half that would indicate a defect; this total counts statements, not exposure. */
-        $this->assertSame(395, array_sum(array_map(fn ($r) => $r[0], $actual)), // 390 -> 395 [2026-12-19, P05-19]: +1 price_lists, +2 product_variants, +1 shipping_zones, +1 shipping_methods (all literal; the 6th new app site is a variable-table reference read, counted in the entry-point total only)
+        $this->assertSame(398, array_sum(array_map(fn ($r) => $r[0], $actual)), // 395 -> 398 [2026-12-21, PHASE 07 APP BUILDER]: +3, all literal -- app_studio_assets, app_studio_export_events, app_studio_revision_assets (one statement each). PRIOR: 390 -> 395 [2026-12-19, P05-19]: +1 price_lists, +2 product_variants, +1 shipping_zones, +1 shipping_methods (all literal; the 6th new app site is a variable-table reference read, counted in the entry-point total only)
             'THE FIGURES INSIDE THIS MESSAGE ARE THE 2026-11-02 MEASUREMENT AND ARE NOT RATCHETED; '
             . 'the current totals are the ones ASSERTED above and in the dated notes beside them. '
             . 'That split is itself one of this file\'s findings, recorded rather than tidied away '
@@ -3866,7 +3908,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            handler filtered on `store_id` one statement earlier. Dispositioned in full in the
            per-table comment. THIS IS THE HALF THAT MATTERS, so it is asserted rather than
            explained away. */
-        $this->assertSame(170, array_sum(array_map(fn ($r) => $r[1], $actual))); // 169 -> 170 [2026-12-19, P05-19]: +1, the shipping_methods read with no store_id column (confined through the store's own zones); the other five new reads all name store_id
+        $this->assertSame(172, array_sum(array_map(fn ($r) => $r[1], $actual))); // 170 -> 172 [2026-12-21, PHASE 07 APP BUILDER]: +2 -- app_studio_export_events (parent-export insert) and app_studio_revision_assets (parent-revision read), both tables having no store_id column; app_studio_assets names store_id (D-019) so its unscoped half is 0. PRIOR: 169 -> 170 [2026-12-19, P05-19]: +1, the shipping_methods read with no store_id column (confined through the store's own zones); the other five new reads all name store_id
     }
 
     /**
@@ -4632,6 +4674,29 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
                tenant shares rather than about any one of them. Every statement is a count, a min,
                a max or a distinct list of queue NAMES; none returns a row of anybody's data.
                `sessions` is listed with them below, in alphabetical order. */
+            /* NEW [2026-12-21, PHASE 07 APP BUILDER, Amendment 04], AND NEITHER IS A TENANCY FINDING
+               -- measured, not inferred. Both App Builder child tables genuinely have NO `store_id`
+               column, so a tenant predicate is not expressible here; it is not omitted. Their
+               confinement is the PARENT row, proved one call earlier, and that is asserted elsewhere
+               rather than written down here:
+
+               `app_studio_export_events` -- `AppStudioBuildService::recordEvent()` inserts a state
+               row keyed on `export_id`. An export belongs to an `app_studio_projects` row that DOES
+               carry `store_id` and that the caller resolved through `AppStudioProjectService`
+               (which `abort()`s 403 on a store mismatch, because `null_tenant => 'open'` adds no
+               predicate for an operator principal). A `store_id` on the event would be a
+               denormalised copy that could drift from its parent's.
+
+               `app_studio_revision_assets` -- `AppStudioExportRunner::materialiseBundle()` reads the
+               bound assets of ONE revision, keyed on `revision_id`; the revision belongs to the
+               project the export job was created for. `isSafeRelative()` is a second path-traversal
+               guard before any byte is written.
+
+               The third App Builder raw table, `app_studio_assets`, is NOT here: its one statement
+               names `store_id` (the D-019 cross-store uniqueness probe), so it has no unscoped site
+               and never enters this test's loop. */
+            'app_studio_export_events',
+            'app_studio_revision_assets',
             'cache',
             'currency',
             // NEW WITH P1-INV-20, AND NOT A TENANCY FINDING -- measured, not inferred from the
