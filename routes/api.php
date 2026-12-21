@@ -76,6 +76,34 @@ Route::post(
     [DeliverySyriaOrderController::class, 'updateStatus']
 );
 
+/*
+|--------------------------------------------------------------------------
+| Phase 07 (Amendment 04) — api/v1 customer-commerce API (additive)
+|--------------------------------------------------------------------------
+|
+| The versioned customer API the White-Label Flutter app (app-unlock) consumes.
+| It is a thin FACADE over Store Syria's existing commerce engines — no new
+| financial semantics, no competing engine (Amendment 04 §5). The store is taken
+| from the route slug by `v1.store` (never request input); customer-scoped routes
+| additionally carry `custom.auth` (authN) then `v1.customer` (authZ: a customer
+| of THIS store — a merchant/driver token or a cross-store customer is refused).
+|
+| `v1` is a literal first path segment, like `admin`, so these two-plus-segment
+| routes cannot collide with the one-segment `{slug}/…` storefront routes below;
+| reads use GET, which the POST storefront routes also cannot shadow. Routes for
+| later slices (auth, catalogue, cart, checkout, orders) are appended to this
+| group as each Stream-A slice lands.
+*/
+Route::prefix('v1/{slug}')->group(function () {
+    // Public bootstrap — a guest must boot the app before signing in. Secret-free.
+    Route::get('config', [\App\Http\Controllers\Api\V1\BootstrapController::class, 'config'])
+        ->middleware(['v1.store', 'APILog']);
+
+    // Authenticated shopper session probe.
+    Route::get('session', [\App\Http\Controllers\Api\V1\BootstrapController::class, 'session'])
+        ->middleware(['custom.auth', 'v1.store', 'v1.customer', 'APILog']);
+});
+
 
 
 
