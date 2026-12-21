@@ -6,6 +6,8 @@ use App\Models\Customer;
 use App\Models\DeliveryBoy;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Tests\Feature\Security\SecurityTestCase;
 
 /**
@@ -25,6 +27,10 @@ final class AppStudioApiDoorTest extends SecurityTestCase
     private const SHOW = '/api/admin/app-studio';
     private const CREATE = '/api/admin/app-studio/project';
     private const DRAFT = '/api/admin/app-studio/draft';
+    private const ASSETS = '/api/admin/app-studio/assets';
+
+    // A real 1x1 transparent PNG.
+    private const PNG_1X1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 
     private User $merchantA;
     private User $merchantB;
@@ -170,5 +176,95 @@ final class AppStudioApiDoorTest extends SecurityTestCase
         $r = $this->bearer($operator->fresh())->getJson(self::SHOW);
         $r->assertOk()->assertJsonPath('status', 0)->assertJsonPath('data.outcome', 'no_store');
         $this->assertNotSame(401, $r->status());
+    }
+
+    private function png(): UploadedFile
+    {
+        return UploadedFile::fake()->createWithContent('logo.png', base64_decode(self::PNG_1X1));
+    }
+
+    private function googleServices(string $appId, string $apiKey): UploadedFile
+    {
+        $json = json_encode([
+            'project_info' => ['project_number' => '123', 'project_id' => 'demo', 'storage_bucket' => 'demo.appspot.com'],
+            'client' => [[
+                'client_info' => ['mobilesdk_app_id' => $appId, 'android_client_info' => ['package_name' => 'com.demo.app']],
+                'api_key' => [['current_key' => $apiKey]],
+            ]],
+        ]);
+
+        return UploadedFile::fake()->createWithContent('google-services.json', (string) $json);
+    }
+
+    public function test_a_merchant_uploads_an_image_and_lists_it(): void
+    {
+        Storage::fake('app_studio');
+
+        $up = $this->bearer($this->merchantA)->post(self::ASSETS, ['kind' => 'image', 'file' => $this->png()]);
+        $up->assertOk()->assertJsonPath('status', 1)->assertJsonPath('data.outcome', 'saved')
+            ->assertJsonPath('data.asset.kind', 'image')->assertJsonPath('data.asset.media_type', 'image/png');
+
+        $list = $this->bearer($this->merchantA)->getJson(self::ASSETS);
+        $list->assertOk()->assertJsonPath('status', 1);
+        $this->assertCount(1, $list->json('data.assets'));
+    }
+
+    public function test_a_firebase_client_file_is_summarised_without_its_key(): void
+    {
+        Storage::fake('app_studio');
+        $apiKey = 'AIzaSyZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ';
+
+        $up = $this->bearer($this->merchantA)->post(self::ASSETS, [
+            'kind' => 'firebase_android',
+            'file' => $this->googleServices('1:123:android:abc', $apiKey),
+        ]);
+        $up->assertOk()->assertJsonPath('status', 1)->assertJsonPath('data.asset.kind', 'firebase_android')
+            ->assertJsonPath('data.asset.client_app_id', '1:123:android:abc')
+            ->assertJsonPath('data.asset.meta.project_id', 'demo');
+        // The API key appears nowhere in the response.
+        $this->assertStringNotContainsString($apiKey, $up->getContent());
+    }
+
+    public function test_a_firebase_file_with_server_credentials_is_refused(): void
+    {
+        Storage::fake('app_studio');
+        $serviceAccount = UploadedFile::fake()->createWithContent('google-services.json', (string) json_encode([
+            'type' => 'service_account',
+            'private_key' => "-----BEGIN PRIVATE KEY-----\nMIIabc\n-----END PRIVATE KEY-----\n",
+        ]));
+
+        $up = $this->bearer($this->merchantA)->post(self::ASSETS, ['kind' => 'firebase_android', 'file' => $serviceAccount]);
+        $up->assertOk()->assertJsonPath('status', 0)
+            ->assertJsonPath('data.outcome', 'upload_rejected')
+            ->assertJsonPath('data.code', 'firebase_admin_credentials_present');
+        $this->assertNotSame(401, $up->status());
+        // Nothing was stored.
+        $this->assertSame([], Storage::disk('app_studio')->allFiles());
+    }
+
+    public function test_a_non_merchant_cannot_upload_or_list_assets(): void
+    {
+        Storage::fake('app_studio');
+        $customer = Customer::create([
+            'first_name' => 'Shop', 'last_name' => 'Per', 'email' => 'shopper-asset@example.test',
+            'password' => bcrypt('secret'), 'store_id' => $this->storeA,
+        ]);
+
+        $this->bearer($customer)->post(self::ASSETS, ['kind' => 'image', 'file' => $this->png()])
+            ->assertOk()->assertJsonPath('status', 0)->assertJsonPath('data.outcome', 'not_authorised');
+        $this->bearer($customer)->getJson(self::ASSETS)
+            ->assertOk()->assertJsonPath('status', 0)->assertJsonPath('data.outcome', 'not_authorised');
+        $this->assertSame([], Storage::disk('app_studio')->allFiles());
+    }
+
+    public function test_a_second_merchant_does_not_see_the_first_stores_assets(): void
+    {
+        Storage::fake('app_studio');
+        $this->bearer($this->merchantA)->post(self::ASSETS, ['kind' => 'image', 'file' => $this->png()])->assertOk();
+
+        // Merchant B has its own (empty) asset list.
+        $list = $this->bearer($this->merchantB)->getJson(self::ASSETS);
+        $list->assertOk()->assertJsonPath('status', 1);
+        $this->assertCount(0, $list->json('data.assets'));
     }
 }

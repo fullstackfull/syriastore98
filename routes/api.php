@@ -1365,6 +1365,12 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
     // AB-06 — operator-only platform-wide App Studio ops overview (refuses every merchant principal).
     Route::get('app-studio/operator/overview', [\App\Http\Controllers\Api\AppStudioApiController::class, 'operatorOverview'])
         ->middleware(['custom.auth', 'AdminApiLog']);
+    // AB-04 v3 — the store's App Studio assets: list, and upload one (image or Firebase client file).
+    // The file rides the multipart body; the store is resolved from the principal. No source/export here.
+    Route::get('app-studio/assets', [\App\Http\Controllers\Api\AppStudioApiController::class, 'assets'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    Route::post('app-studio/assets', [\App\Http\Controllers\Api\AppStudioApiController::class, 'uploadAsset'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
 
     /*
      * `PRICE-002` — THE STORE'S CONFIGURED PRICE LISTS, FROM THE ADMIN APP. READ ONLY.

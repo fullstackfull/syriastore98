@@ -3,8 +3,10 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\AppStudioAsset;
 use App\Models\User;
 use App\Policies\UserPolicy;
+use App\Services\AppStudio\AppStudioAssetService;
 use App\Services\AppStudio\AppStudioProjectService;
 use App\Support\Api\AdminApiStore;
 use App\Traits\ApiResponser;
@@ -40,13 +42,24 @@ class AppStudioApiController extends Controller
     private const OUTCOME_NO_STORE = 'no_store';
     private const OUTCOME_SAVED = 'saved';
     private const OUTCOME_CONFLICT = 'conflict';
+    private const OUTCOME_UPLOAD_REJECTED = 'upload_rejected';
 
     private const REFUSED_NOT_AUTHORISED = 'This app builder is for store accounts.';
     private const REFUSED_NO_STORE = 'Choose a store first.';
     private const REFUSED_CONFLICT = 'The draft changed since you loaded it; reload and try again.';
+    private const REFUSED_NO_FILE = 'Choose a file to upload.';
 
-    public function __construct(private readonly AppStudioProjectService $projects)
-    {
+    /** The asset kinds a merchant may upload through this door. */
+    private const UPLOAD_KINDS = [
+        AppStudioAsset::KIND_IMAGE,
+        AppStudioAsset::KIND_FIREBASE_ANDROID,
+        AppStudioAsset::KIND_FIREBASE_IOS,
+    ];
+
+    public function __construct(
+        private readonly AppStudioProjectService $projects,
+        private readonly AppStudioAssetService $assets,
+    ) {
     }
 
     /** GET api/admin/app-studio — the merchant's project + draft summary, or a not-created state. */
@@ -104,6 +117,116 @@ class AppStudioApiController extends Controller
         }
 
         return $this->success($this->projectPayload((int) $project->id, $storeId) + ['outcome' => self::OUTCOME_SAVED], 'app_studio_project');
+    }
+
+    /** GET api/admin/app-studio/assets — the store's uploaded assets (secret-free summaries). */
+    public function assets(Request $request): JsonResponse
+    {
+        [$refusal, , $storeId] = $this->resolve($request);
+        if ($refusal !== null) {
+            return $refusal;
+        }
+
+        $project = \App\Models\AppStudioProject::withoutGlobalScopes()->where('store_id', $storeId)->first();
+        if ($project === null) {
+            return $this->success(['assets' => []], 'app_studio_assets');
+        }
+
+        return $this->success(['assets' => $this->assetList((int) $project->id, $storeId)], 'app_studio_assets');
+    }
+
+    /**
+     * POST api/admin/app-studio/assets — upload one asset (an app image, or a Firebase CLIENT file).
+     *
+     * The store is resolved from the principal and the project ensured (idempotent); the file is read
+     * from the multipart body (never a path or URL from input). `kind` selects the service path: an
+     * image is byte-sniffed (PNG/WebP) and a Firebase file is REFUSED if it carries server-credential
+     * material (the bytes are discarded) and summarised without its API key. Every service refusal
+     * (bad type/size, `firebase_admin_credentials_present`, the D-019 cross-store collision) is mapped
+     * to an HTTP 200 `status:0` refusal with the service's own code, so the Flutter app never sees a
+     * 4xx/401 here. No source or export travels on this door.
+     */
+    public function uploadAsset(Request $request): JsonResponse
+    {
+        [$refusal, $principal, $storeId] = $this->resolve($request);
+        if ($refusal !== null) {
+            return $refusal;
+        }
+
+        $kind = (string) $request->input('kind');
+        if (! in_array($kind, self::UPLOAD_KINDS, true)) {
+            return $this->refuse(self::OUTCOME_UPLOAD_REJECTED, 'unknown_kind');
+        }
+
+        $file = $request->file('file');
+        if ($file === null || ! $file->isValid()) {
+            return $this->refuse(self::OUTCOME_UPLOAD_REJECTED, self::REFUSED_NO_FILE);
+        }
+
+        $bytes = (string) file_get_contents($file->getRealPath());
+        $originalName = $file->getClientOriginalName();
+
+        $project = $this->projects->createForStore($storeId, (int) $principal->id);
+
+        try {
+            if ($kind === AppStudioAsset::KIND_IMAGE) {
+                $asset = $this->assets->recordImageAsset((int) $project->id, $storeId, $bytes, $originalName, (int) $principal->id);
+            } else {
+                $asset = $this->assets->recordFirebaseAsset((int) $project->id, $storeId, $kind, $bytes, $originalName, (int) $principal->id);
+            }
+        } catch (HttpException $e) {
+            // 403 (cross-tenant) is not reachable for a merchant's own project; a 422/409 from the
+            // asset service carries the merchant-facing reason as its message (a machine code for the
+            // Firebase-secret and D-019 cases, a sentence for size/type). Surface it as a 200 `status:0`
+            // refusal with the reason in `data.code` so the client can branch, never a 4xx/401.
+            if (in_array($e->getStatusCode(), [409, 422], true)) {
+                return $this->error(
+                    ['outcome' => self::OUTCOME_UPLOAD_REJECTED, 'code' => (string) $e->getMessage()],
+                    (string) $e->getMessage()
+                );
+            }
+            throw $e;
+        }
+
+        return $this->success([
+            'asset' => $this->assetSummary($asset),
+            'assets' => $this->assetList((int) $project->id, $storeId),
+            'outcome' => self::OUTCOME_SAVED,
+        ], 'app_studio_assets');
+    }
+
+    /**
+     * The store's assets as secret-free summaries, newest first.
+     *
+     * @return array<int,array<string,mixed>>
+     */
+    private function assetList(int $projectId, int $storeId): array
+    {
+        return $this->assets->assetsForStore($projectId, $storeId)
+            ->map(fn (AppStudioAsset $a) => $this->assetSummary($a))
+            ->all();
+    }
+
+    /**
+     * ONE asset, secret-free: id, kind, media type, size, dimensions, the sanitised display name, the
+     * public Firebase app id and the parsed NON-SECRET summary — never the storage path, never a key.
+     *
+     * @return array<string,mixed>
+     */
+    private function assetSummary(AppStudioAsset $asset): array
+    {
+        return [
+            'id' => (int) $asset->id,
+            'kind' => (string) $asset->kind,
+            'media_type' => $asset->media_type,
+            'size_bytes' => (int) $asset->size_bytes,
+            'width' => $asset->width,
+            'height' => $asset->height,
+            'original_name' => $asset->original_name,
+            'client_app_id' => $asset->client_app_id,
+            'meta' => $asset->meta,
+            'created_at' => optional($asset->created_at)->toIso8601String(),
+        ];
     }
 
     /**
