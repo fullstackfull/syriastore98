@@ -141,6 +141,16 @@ Route::prefix('v1/{slug}')->group(function () {
         Route::get('products', [\App\Http\Controllers\Api\V1\CatalogueController::class, 'products']);
         Route::get('search', [\App\Http\Controllers\Api\V1\CatalogueController::class, 'search']);
         Route::get('products/{productId}', [\App\Http\Controllers\Api\V1\CatalogueController::class, 'show']);
+        // Public: approved reviews for a product.
+        Route::get('products/{productId}/reviews', [\App\Http\Controllers\Api\V1\WishlistReviewController::class, 'reviews']);
+    });
+
+    // --- A5: wishlist + review create (authenticated shopper, own rows only) ---
+    Route::middleware(['custom.auth', 'v1.store', 'v1.customer', 'APILog', 'throttle:120,1'])->group(function () {
+        Route::get('wishlist', [\App\Http\Controllers\Api\V1\WishlistReviewController::class, 'wishlist']);
+        Route::post('wishlist', [\App\Http\Controllers\Api\V1\WishlistReviewController::class, 'add']);
+        Route::delete('wishlist/{productId}', [\App\Http\Controllers\Api\V1\WishlistReviewController::class, 'remove']);
+        Route::post('products/{productId}/reviews', [\App\Http\Controllers\Api\V1\WishlistReviewController::class, 'addReview']);
     });
 });
 
