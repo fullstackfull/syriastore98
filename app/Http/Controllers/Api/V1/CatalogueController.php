@@ -78,6 +78,39 @@ class CatalogueController extends V1Controller
             return $this->error(['code' => 'not_found'], __('Product not found.'), 200);
         }
 
+        return $this->detailResponse($product);
+    }
+
+    /**
+     * GAP-V1-05 — product detail BY SLUG.
+     *
+     * The White-Label app addresses detail by the product SLUG (legacy
+     * product/details/{slug}); the id-based show() route is unchanged. Resolve by
+     * where(store_id)+where(slug) — never a bare find()/first() over slug alone,
+     * which would reach another tenant's catalogue (CLAUDE.md §1, GAP-243 class).
+     * Returns the byte-identical body of show() via the shared detailResponse().
+     */
+    public function showBySlug(Request $request, $slug, $productSlug)
+    {
+        $store = $this->store($request);
+
+        $product = Product::where('store_id', $store->id)
+            ->where('slug', (string) $productSlug)
+            ->where('status', 1)
+            ->first();
+
+        if (! $product) {
+            return $this->error(['code' => 'not_found'], __('Product not found.'), 200);
+        }
+
+        return $this->detailResponse($product);
+    }
+
+    // ---- helpers ----------------------------------------------------------
+
+    /** The shared product-detail body used by both show() (by id) and showBySlug(). */
+    private function detailResponse(Product $product)
+    {
         $images = ProductImage::where('product_id', $product->id)->get(['id', 'image_url', 'image_path'])
             ->map(fn ($i) => ['id' => (int) $i->id, 'image_url' => $i->image_url])->all();
 
@@ -104,8 +137,6 @@ class CatalogueController extends V1Controller
 
         return $this->success(['product' => $data], __('Product loaded.'));
     }
-
-    // ---- helpers ----------------------------------------------------------
 
     private function listProducts(Request $request, bool $isSearch)
     {

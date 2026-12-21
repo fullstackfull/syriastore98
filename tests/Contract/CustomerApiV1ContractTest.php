@@ -104,6 +104,40 @@ class CustomerApiV1ContractTest extends SecurityTestCase
             ->assertJsonStructure(['data' => ['product' => ['id', 'name', 'price', 'sale_price', 'final_price', 'description', 'variants', 'images']]]);
     }
 
+    public function test_product_detail_by_slug_envelope(): void
+    {
+        // GAP-V1-05: the by-slug detail door pins the SAME product shape as by-id.
+        $this->getJson($this->url('products/by-slug/aspirin-' . $this->storeId))
+            ->assertOk()->assertJsonPath('status', 1)
+            ->assertJsonPath('data.product.pricing_note', 'display_only_authoritative_at_checkout')
+            ->assertJsonPath('data.product.name', 'Aspirin')
+            ->assertJsonStructure(['data' => ['product' => ['id', 'name', 'slug', 'price', 'sale_price', 'final_price', 'description', 'variants', 'images']]]);
+
+        // A slug from no product is a 200 refusal with data.code, never 401.
+        $this->getJson($this->url('products/by-slug/no-such-product'))
+            ->assertOk()->assertJsonPath('status', 0)->assertJsonPath('data.code', 'not_found');
+    }
+
+    public function test_geo_lookup_envelopes(): void
+    {
+        // GAP-V1-03: address-form picker reads. Shapes pinned: {id,name} + parent ids.
+        $country = \App\Models\Country::create(['name' => 'Syria']);
+        $state = \App\Models\State::create(['name' => 'Damascus Governorate', 'country_id' => $country->id]);
+        \App\Models\City::create(['name' => 'Damascus City', 'state_id' => $state->id, 'country_id' => $country->id]);
+
+        $this->getJson($this->url('geo/countries'))
+            ->assertOk()->assertJsonPath('status', 1)
+            ->assertJsonStructure(['status', 'message', 'data' => ['countries' => [['id', 'name']]]]);
+
+        $this->getJson($this->url('geo/states?country_id=' . $country->id))
+            ->assertOk()->assertJsonPath('status', 1)
+            ->assertJsonStructure(['data' => ['states' => [['id', 'name', 'country_id']]]]);
+
+        $this->getJson($this->url('geo/cities?state_id=' . $state->id))
+            ->assertOk()->assertJsonPath('status', 1)
+            ->assertJsonStructure(['data' => ['cities' => [['id', 'name', 'state_id', 'country_id']]]]);
+    }
+
     public function test_every_refusal_is_200_with_a_code_never_401(): void
     {
         // A merchant token on an authenticated customer endpoint: forbidden, 200, data.code, not 401.

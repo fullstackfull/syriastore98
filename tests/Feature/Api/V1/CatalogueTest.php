@@ -130,4 +130,48 @@ final class CatalogueTest extends SecurityTestCase
         $this->getJson($this->url($this->slugB, 'products/' . $this->productB1))
             ->assertOk()->assertJsonPath('status', 1)->assertJsonPath('data.product.name', 'Forbidden B');
     }
+
+    // --- GAP-V1-05: product detail BY SLUG (new door; id route unchanged) -----
+
+    private function slugOf(int $storeId, string $name): string
+    {
+        return \Illuminate\Support\Str::slug($name) . '-' . $storeId;
+    }
+
+    public function test_product_detail_by_slug_returns_the_product_for_the_right_store(): void
+    {
+        $slug = $this->slugOf($this->storeAId, 'Aspirin A');
+        $r = $this->getJson($this->url($this->slugA, 'products/by-slug/' . $slug))
+            ->assertOk()->assertJsonPath('status', 1);
+        $r->assertJsonPath('data.product.name', 'Aspirin A');
+        $this->assertEquals(8.0, $r->json('data.product.final_price'));
+        $this->assertCount(1, $r->json('data.product.variants'));
+        $this->assertSame('ASP-100', $r->json('data.product.variants.0.sku'));
+    }
+
+    public function test_product_detail_by_slug_body_is_identical_to_by_id(): void
+    {
+        $slug = $this->slugOf($this->storeAId, 'Aspirin A');
+        $byId = $this->getJson($this->url($this->slugA, 'products/' . $this->productA1))->assertOk()->json('data.product');
+        $bySlug = $this->getJson($this->url($this->slugA, 'products/by-slug/' . $slug))->assertOk()->json('data.product');
+        $this->assertSame($byId, $bySlug, 'by-slug detail body must match by-id byte for byte');
+    }
+
+    public function test_product_detail_by_slug_cannot_cross_tenants(): void
+    {
+        // Store B's product slug requested through store A's slug → not_found (unscoped Product guard).
+        $slugB = $this->slugOf($this->storeBId, 'Forbidden B');
+        $this->getJson($this->url($this->slugA, 'products/by-slug/' . $slugB))
+            ->assertOk()->assertJsonPath('status', 0)->assertJsonPath('data.code', 'not_found');
+
+        // And it IS reachable through its own store's slug.
+        $this->getJson($this->url($this->slugB, 'products/by-slug/' . $slugB))
+            ->assertOk()->assertJsonPath('status', 1)->assertJsonPath('data.product.name', 'Forbidden B');
+    }
+
+    public function test_product_detail_by_unknown_slug_is_not_found(): void
+    {
+        $this->getJson($this->url($this->slugA, 'products/by-slug/no-such-product'))
+            ->assertOk()->assertJsonPath('status', 0)->assertJsonPath('data.code', 'not_found');
+    }
 }

@@ -140,9 +140,17 @@ Route::prefix('v1/{slug}')->group(function () {
         Route::get('categories', [\App\Http\Controllers\Api\V1\CatalogueController::class, 'categories']);
         Route::get('products', [\App\Http\Controllers\Api\V1\CatalogueController::class, 'products']);
         Route::get('search', [\App\Http\Controllers\Api\V1\CatalogueController::class, 'search']);
+        // GAP-V1-05: product detail by SLUG (literal "by-slug" segment keeps it
+        // unambiguous against products/{productId}); same body as show().
+        Route::get('products/by-slug/{productSlug}', [\App\Http\Controllers\Api\V1\CatalogueController::class, 'showBySlug']);
         Route::get('products/{productId}', [\App\Http\Controllers\Api\V1\CatalogueController::class, 'show']);
         // Public: approved reviews for a product.
         Route::get('products/{productId}/reviews', [\App\Http\Controllers\Api\V1\WishlistReviewController::class, 'reviews']);
+
+        // GAP-V1-03: address-form geo lookups (global reference tables; public).
+        Route::get('geo/countries', [\App\Http\Controllers\Api\V1\GeoController::class, 'countries']);
+        Route::get('geo/states', [\App\Http\Controllers\Api\V1\GeoController::class, 'states']);
+        Route::get('geo/cities', [\App\Http\Controllers\Api\V1\GeoController::class, 'cities']);
     });
 
     // --- A5: wishlist + review create (authenticated shopper, own rows only) ---
