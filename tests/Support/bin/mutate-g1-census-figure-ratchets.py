@@ -70,7 +70,7 @@ MUTATIONS = [
     Mutation(
         name="the reader's own docblock states the stale `final_price`",
         path=READER,
-        old='`final_price` = 64',
+        old='`final_price` = 66',
         new='`final_price` = 57',
         test_file=LINE_KEY_TEST,
         filter=LINE_KEY_CASE,
@@ -78,7 +78,7 @@ MUTATIONS = [
     Mutation(
         name='the accuracy test docblock states the stale `final_price`',
         path=ACCURACY,
-        old='`final_price` = 64',
+        old='`final_price` = 66',
         new='`final_price` = 57',
         test_file=LINE_KEY_TEST,
         filter=LINE_KEY_CASE,
