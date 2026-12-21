@@ -1468,6 +1468,29 @@ only by `requeueExpiredLeases` actor `system`, never merchant-reachable, and ide
 immutability is enforced at the model layer regardless; a stale re-claimed runner's `succeedExport` is
 refused by the state machine; attempt ceiling bounded 1→2→3→fail; no request input). Non-blocking note:
 the schedule needs `schedule:run` in the server crontab (same caveat as the sibling scheduled commands).
-Next: AB-05b-ii-B
-(retention prune command + the signed 5-minute download door — the one merchant-facing surface, its own
-review), then the AB-04 Flutter/dashboard remainder.
+Next: AB-05b-ii-B.
+
+**AB-05b-ii-B — export-archive retention prune (§6.2, 2026-12-21).** `AppStudioBuildService::
+pruneExpiredExports($keepPerProject=2)` — succeeded exports past `expires_at` have their archive bytes
+deleted (the export row, with its ids/hashes/history, is KEPT as `expired` via the reviewed
+`expireExport`), EXCEPT the latest N successful per project, which are always kept; `deleteArchive`
+removes only the export's own `exports/{id}/` directory on the private disk (path from immutable ints).
+`app/Console/Commands/PruneAppStudioExports.php` (`app-studio:prune-exports`, scheduled `daily()`
+`withoutOverlapping()`). Platform/retention operation, not merchant-reachable, no new state transition.
+Tests: `AppStudioExportPruneTest` 2 passed (prunes a stale non-latest-two archive, keeps fresh + the
+latest two + a project's sole export). No model/census change. Reuses the already-CLEAN `expireExport`;
+deletion is scoped to the export's own directory and the design treats archives as reproducible from
+their revision.
+
+**AB-05 Track-A generation SERVICE is now complete and authorised-engineering-done: verifier (AB-05a),
+runner + safe invoker (AB-05b-i), drain + fairness + lease recovery (AB-05b-ii-A), retention prune
+(AB-05b-ii-B).** **OWNER-GATED, NOT BUILT (Wave 10 / behind the commercial-activation gate): the
+merchant-facing export REQUEST and DOWNLOAD doors.** Handing a generated source ZIP to a merchant is
+*source redistribution*, which Amendment 04 keeps DISABLED until the owner establishes rights; the
+platform may generate and privately hold source (done), but exposing request/download to merchants is a
+commercial-activation decision. These doors belong behind the AB-06 activation gate (default OFF,
+refusing) and are recorded here as gated rather than self-executed. Next executable (independent, not
+gated): AB-07 (two-merchant end-to-end generation via the service + cross-tenant isolation across
+manifest/assets/exports/storage), and AB-06's activation-gate MECHANISM in its OFF default. The AB-04
+Flutter/dashboard remainder (the merchant workspace reads/draft UI — the non-redistribution parts) runs
+in parallel.

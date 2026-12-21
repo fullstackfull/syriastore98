@@ -162,3 +162,10 @@ Schedule::command('marketing:release-recovery-nudges')->everyFiveMinutes()->with
  * and a future `ShouldQueue` job would call the same `claimNext()` routine.
  */
 Schedule::command('app-studio:run-exports')->everyMinute()->withoutOverlapping();
+
+/*
+ * Phase 07 App Builder (AB-05) — delete expired export archives, keeping the latest per project
+ * (design §6.2). Daily; the archive is large and reproducible from its revision, so only the bytes
+ * are removed — the export row (hashes, history) stays.
+ */
+Schedule::command('app-studio:prune-exports')->daily()->withoutOverlapping();

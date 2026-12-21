@@ -6,6 +6,7 @@ use App\Models\AppStudioCheck;
 use App\Models\AppStudioExport;
 use App\Models\AppStudioTemplateVersion;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use RuntimeException;
 
 /**
@@ -302,6 +303,67 @@ class AppStudioBuildService
         return $this->transition($exportId, AppStudioExport::STATE_EXPIRED, 'system', null, 'expired', function (AppStudioExport $e) {
             $e->dedupe_key = null;
         });
+    }
+
+    /**
+     * Retention (§6.2): expire succeeded exports whose archive has passed its `expires_at`, deleting the
+     * stored archive bytes — but ALWAYS keep the latest `$keepPerProject` successful exports per project
+     * (so a merchant's most recent builds survive even once "old"). The row is kept (`expired`) for its
+     * audit/hash history; only the blob directory is removed. Returns the number pruned.
+     *
+     * A platform/retention operation (scheduled, not merchant-reachable). It never deletes a revision,
+     * an asset, or the export row itself — only the large, reproducible archive.
+     */
+    public function pruneExpiredExports(int $keepPerProject = 2): int
+    {
+        $pruned = 0;
+
+        $projectIds = AppStudioExport::query()
+            ->where('state', AppStudioExport::STATE_SUCCEEDED)
+            ->distinct()
+            ->pluck('project_id');
+
+        foreach ($projectIds as $projectId) {
+            // The ids to KEEP: the most recent successful exports for this project.
+            $keepIds = AppStudioExport::query()
+                ->where('project_id', $projectId)
+                ->where('state', AppStudioExport::STATE_SUCCEEDED)
+                ->orderByDesc('id')
+                ->limit($keepPerProject)
+                ->pluck('id')
+                ->all();
+
+            $stale = AppStudioExport::query()
+                ->where('project_id', $projectId)
+                ->where('state', AppStudioExport::STATE_SUCCEEDED)
+                ->whereNotIn('id', $keepIds)
+                ->whereNotNull('expires_at')
+                ->where('expires_at', '<', now())
+                ->orderBy('id')
+                ->get();
+
+            foreach ($stale as $export) {
+                $this->deleteArchive($export);
+                $this->expireExport((int) $export->id);
+                $pruned++;
+            }
+        }
+
+        return $pruned;
+    }
+
+    /** Remove an export's stored archive directory from the private disk (idempotent). */
+    private function deleteArchive(AppStudioExport $export): void
+    {
+        $path = (string) $export->archive_path;
+        if ($path === '') {
+            return;
+        }
+        $dir = dirname($path);
+        $disk = Storage::disk((string) config('app_studio.disk', 'app_studio'));
+        if ($disk->exists($dir)) {
+            $disk->deleteDirectory($dir);
+        }
     }
 
     /**
