@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\AppStudioAsset;
+use App\Models\AppStudioExport;
 use App\Models\User;
 use App\Policies\UserPolicy;
 use App\Services\AppStudio\AppStudioAssetService;
@@ -11,10 +12,13 @@ use App\Services\AppStudio\AppStudioBuildService;
 use App\Services\AppStudio\AppStudioCapabilitySchema;
 use App\Services\AppStudio\AppStudioDraftValidator;
 use App\Services\AppStudio\AppStudioProjectService;
+use App\Services\AppStudio\ExportVerifier;
 use App\Support\Api\AdminApiStore;
 use App\Traits\ApiResponser;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
+use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 /**
@@ -46,11 +50,21 @@ class AppStudioApiController extends Controller
     private const OUTCOME_SAVED = 'saved';
     private const OUTCOME_CONFLICT = 'conflict';
     private const OUTCOME_UPLOAD_REJECTED = 'upload_rejected';
+    private const OUTCOME_QUEUED = 'queued';
+    private const OUTCOME_GENERATE_REJECTED = 'generate_rejected';
+    private const OUTCOME_NOT_FOUND = 'not_found';
+    private const OUTCOME_DOWNLOAD_DISABLED = 'download_disabled';
+    private const OUTCOME_DOWNLOAD_UNAVAILABLE = 'download_unavailable';
 
     private const REFUSED_NOT_AUTHORISED = 'This app builder is for store accounts.';
     private const REFUSED_NO_STORE = 'Choose a store first.';
     private const REFUSED_CONFLICT = 'The draft changed since you loaded it; reload and try again.';
     private const REFUSED_NO_FILE = 'Choose a file to upload.';
+    private const REFUSED_NO_TEMPLATE = 'No app template is published yet; generation is unavailable.';
+    private const REFUSED_EMPTY_DRAFT = 'Configure the app before requesting a build.';
+    private const REFUSED_NOT_FOUND = 'That build was not found.';
+    private const REFUSED_DOWNLOAD_DISABLED = 'Internal downloads are turned off for this environment.';
+    private const REFUSED_NOT_VERIFIED = 'This build is not a verified artifact ready to download.';
 
     /** The asset kinds a merchant may upload through this door. */
     private const UPLOAD_KINDS = [
@@ -63,6 +77,7 @@ class AppStudioApiController extends Controller
         private readonly AppStudioProjectService $projects,
         private readonly AppStudioAssetService $assets,
         private readonly AppStudioBuildService $builds,
+        private readonly ExportVerifier $verifier,
     ) {
     }
 
@@ -268,6 +283,254 @@ class AppStudioApiController extends Controller
             'template_version' => $version?->version,
             'capabilities' => $capabilities,
         ], 'app_studio_capabilities');
+    }
+
+    /**
+     * POST api/admin/app-studio/generate — ENQUEUE a generation of the merchant's current project.
+     *
+     * The store is resolved from the principal (never request input). The project is ensured (idempotent),
+     * the usable template version is read from the PLATFORM registry (a merchant never picks a version),
+     * and the current draft is frozen into — or reuses — one immutable revision ({@see
+     * AppStudioProjectService::ensureRevisionForStore}, I-1). The export is then enqueued through the
+     * existing state machine ({@see AppStudioBuildService::requestExport}), whose dedupe key folds a
+     * double-press into ONE queued/live export (I-3). It does NOT run the generator — a worker claims and
+     * runs it later (§5.1/§5.3) — so the door returns the export in its `queued`/live state with no
+     * secret, no archive and no source. A non-`User` token is refused `not_authorised` (HTTP 200
+     * `status:0`, never 401); an empty draft is refused `generate_rejected`/`empty_draft`; no published
+     * template is refused `generate_rejected`/`no_template`.
+     */
+    public function generate(Request $request): JsonResponse
+    {
+        [$refusal, $principal, $storeId] = $this->resolve($request);
+        if ($refusal !== null) {
+            return $refusal;
+        }
+
+        $templateId = (string) config('app_studio.template_id');
+        $version = $this->builds->usableTemplateVersion($templateId);
+        if ($version === null) {
+            return $this->error(['outcome' => self::OUTCOME_GENERATE_REJECTED, 'code' => 'no_template'], self::REFUSED_NO_TEMPLATE);
+        }
+
+        $project = $this->projects->createForStore($storeId, (int) $principal->id); // idempotent
+
+        try {
+            $revision = $this->projects->ensureRevisionForStore((int) $project->id, $storeId, (int) $principal->id);
+        } catch (HttpException $e) {
+            if ($e->getStatusCode() === 422) {
+                return $this->error(['outcome' => self::OUTCOME_GENERATE_REJECTED, 'code' => 'empty_draft'], self::REFUSED_EMPTY_DRAFT);
+            }
+            throw $e;
+        }
+
+        $export = $this->builds->requestExport(
+            (int) $project->id,
+            $storeId,
+            (int) $revision->id,
+            (string) $version->version,
+            (string) ($version->generator_version ?? ''),
+            (int) $principal->id,
+        );
+
+        return $this->success(
+            $this->exportSummary($export) + ['outcome' => self::OUTCOME_QUEUED],
+            'app_studio_export'
+        );
+    }
+
+    /** GET api/admin/app-studio/exports — the merchant's build history (secret-free summaries, newest first). */
+    public function exports(Request $request): JsonResponse
+    {
+        [$refusal, , $storeId] = $this->resolve($request);
+        if ($refusal !== null) {
+            return $refusal;
+        }
+
+        $project = \App\Models\AppStudioProject::withoutGlobalScopes()->where('store_id', $storeId)->first();
+        if ($project === null) {
+            return $this->success(['exports' => []], 'app_studio_exports');
+        }
+
+        $exports = $this->builds->exportsForStore((int) $project->id, $storeId)
+            ->map(fn (AppStudioExport $e) => $this->exportSummary($e))
+            ->all();
+
+        return $this->success(['exports' => $exports], 'app_studio_exports');
+    }
+
+    /**
+     * GET api/admin/app-studio/exports/{export} — JOB PROGRESS + verified-artifact DETAIL + CHECKSUMS for
+     * ONE of the merchant's own exports: its state, the append-only transition events, the result digests
+     * and whether it is a verified artifact. The export id is a ROUTE parameter, authorised THROUGH the
+     * caller's own resolved project ({@see AppStudioBuildService::exportForStore}) — a cross-tenant or
+     * cross-project id collapses to a single `not_found` refusal (HTTP 200 `status:0`, never a 403/404
+     * that leaks existence, and never 401). Secret-free: hashes, sizes, states, short event codes only —
+     * never the archive path, the manifest bytes or any server credential.
+     */
+    public function exportShow(Request $request, int $export): JsonResponse
+    {
+        [$refusal, , $storeId] = $this->resolve($request);
+        if ($refusal !== null) {
+            return $refusal;
+        }
+
+        $project = \App\Models\AppStudioProject::withoutGlobalScopes()->where('store_id', $storeId)->first();
+        if ($project === null) {
+            return $this->error(['outcome' => self::OUTCOME_NOT_FOUND], self::REFUSED_NOT_FOUND);
+        }
+
+        try {
+            $row = $this->builds->exportForStore((int) $project->id, $storeId, $export);
+            $events = $this->builds->exportEventsForStore((int) $project->id, $storeId, $export);
+        } catch (HttpException $e) {
+            if (in_array($e->getStatusCode(), [403, 404], true)) {
+                return $this->error(['outcome' => self::OUTCOME_NOT_FOUND], self::REFUSED_NOT_FOUND);
+            }
+            throw $e;
+        }
+
+        return $this->success($this->exportDetail($row, $events), 'app_studio_export');
+    }
+
+    /**
+     * GET api/admin/app-studio/exports/{export}/download — INTERNAL authorized download of a VERIFIED
+     * artifact (AB-05 "short-lived authorized download; no success before artifact verification").
+     *
+     * GATED BY A FEATURE FLAG THAT DEFAULTS OFF (`app_studio.internal_download_enabled`): source
+     * redistribution / commercial activation stay disabled until the owner establishes rights (Amendment
+     * 04 §5). When off, the door refuses `download_disabled` and streams nothing. When explicitly enabled
+     * for an internal/pilot host, the door still:
+     *   - resolves the store from the PRINCIPAL and the export THROUGH the caller's own project (a foreign
+     *     id is a single `not_found`, never 401);
+     *   - requires the export to be `succeeded` with an archive still present (not expired);
+     *   - RE-VERIFIES the stored archive with {@see ExportVerifier} against the export's own recorded
+     *     identity before streaming a single byte — no success before verification — refusing
+     *     `download_unavailable` if verification fails;
+     *   - records the download (counter + audit event) and streams the archive from the PRIVATE disk as a
+     *     per-request, authenticated, short-lived response. This is never a public or redistributable URL.
+     */
+    public function download(Request $request, int $export): Response
+    {
+        [$refusal, $principal, $storeId] = $this->resolve($request);
+        if ($refusal !== null) {
+            return $refusal;
+        }
+
+        // The disabled default is the FIRST gate: with internal downloads off, nothing about an export is
+        // even looked up, let alone streamed.
+        if (! (bool) config('app_studio.internal_download_enabled', false)) {
+            return $this->error(['outcome' => self::OUTCOME_DOWNLOAD_DISABLED], self::REFUSED_DOWNLOAD_DISABLED);
+        }
+
+        $project = \App\Models\AppStudioProject::withoutGlobalScopes()->where('store_id', $storeId)->first();
+        if ($project === null) {
+            return $this->error(['outcome' => self::OUTCOME_NOT_FOUND], self::REFUSED_NOT_FOUND);
+        }
+
+        try {
+            $row = $this->builds->exportForStore((int) $project->id, $storeId, $export);
+        } catch (HttpException $e) {
+            if (in_array($e->getStatusCode(), [403, 404], true)) {
+                return $this->error(['outcome' => self::OUTCOME_NOT_FOUND], self::REFUSED_NOT_FOUND);
+            }
+            throw $e;
+        }
+
+        if ((string) $row->state !== AppStudioExport::STATE_SUCCEEDED) {
+            return $this->error(['outcome' => self::OUTCOME_DOWNLOAD_UNAVAILABLE, 'code' => 'not_verified'], self::REFUSED_NOT_VERIFIED);
+        }
+
+        $archivePath = (string) $row->archive_path;
+        $disk = Storage::disk((string) config('app_studio.disk', 'app_studio'));
+        if ($archivePath === '' || ! $disk->exists($archivePath)) {
+            return $this->error(['outcome' => self::OUTCOME_DOWNLOAD_UNAVAILABLE, 'code' => 'artifact_expired'], self::REFUSED_NOT_VERIFIED);
+        }
+
+        // NO SUCCESS BEFORE VERIFICATION: re-derive the archive's identity from its bytes and refuse if it
+        // no longer matches what this export recorded. The expected identity comes from the export's own
+        // write-once result fields, so no registry lookup is trusted here.
+        $verification = $this->verifier->verify($disk->path($archivePath), [
+            'template_id' => (string) config('app_studio.template_id'),
+            'template_version' => (string) $row->template_version,
+            'template_tree_sha256' => (string) $row->template_tree_sha256,
+            'manifest_sha256' => (string) $row->manifest_sha256,
+            'generator_version' => (string) $row->generator_version,
+            'expected_source_tree_sha256' => $row->source_tree_sha256,
+        ]);
+
+        if (! $verification->ok) {
+            return $this->error(['outcome' => self::OUTCOME_DOWNLOAD_UNAVAILABLE, 'code' => (string) $verification->code], self::REFUSED_NOT_VERIFIED);
+        }
+
+        $this->builds->recordDownload((int) $row->id, (int) $principal->id);
+
+        return $disk->download($archivePath, 'app-studio-export-' . (int) $row->id . '.zip', [
+            'Content-Type' => 'application/zip',
+        ]);
+    }
+
+    /**
+     * ONE export as a secret-free summary for a history list: identity, lifecycle state, whether it is a
+     * verified artifact, the result digests and counts, timestamps. NEVER the archive path, the manifest
+     * bytes or a server credential.
+     *
+     * @return array<string,mixed>
+     */
+    private function exportSummary(AppStudioExport $export): array
+    {
+        return [
+            'id' => (int) $export->id,
+            'state' => (string) $export->state,
+            'verified' => (string) $export->state === AppStudioExport::STATE_SUCCEEDED,
+            'template_version' => (string) $export->template_version,
+            'generator_version' => (string) $export->generator_version,
+            'attempts' => (int) $export->attempts,
+            'failure_class' => $export->failure_class,
+            'checksums' => $this->checksums($export),
+            'archive_size' => $export->archive_size === null ? null : (int) $export->archive_size,
+            'file_count' => $export->file_count === null ? null : (int) $export->file_count,
+            'download_count' => (int) $export->download_count,
+            'created_at' => optional($export->created_at)->toIso8601String(),
+            'finished_at' => optional($export->finished_at)->toIso8601String(),
+            'expires_at' => optional($export->expires_at)->toIso8601String(),
+        ];
+    }
+
+    /**
+     * ONE export's full DETAIL: the summary plus its append-only transition events (short codes only) and
+     * the failure code when it failed. The append-only log is the "job progress" timeline.
+     *
+     * @param  \Illuminate\Support\Collection<int,object>  $events
+     * @return array<string,mixed>
+     */
+    private function exportDetail(AppStudioExport $export, \Illuminate\Support\Collection $events): array
+    {
+        return $this->exportSummary($export) + [
+            'failure_code' => $export->last_error,
+            'events' => $events->map(fn (object $e) => [
+                'from_state' => $e->from_state,
+                'to_state' => (string) $e->to_state,
+                'actor_type' => $e->actor_type,
+                'detail' => $e->detail,
+                'at' => $e->created_at,
+            ])->all(),
+        ];
+    }
+
+    /**
+     * The result digests of an export (I-7), null until it succeeds. Hashes only — a digest reveals
+     * nothing about content and is the whole point of the verified-artifact contract.
+     *
+     * @return array<string,string|null>
+     */
+    private function checksums(AppStudioExport $export): array
+    {
+        return [
+            'manifest_sha256' => $export->manifest_sha256,
+            'template_tree_sha256' => $export->template_tree_sha256,
+            'source_tree_sha256' => $export->source_tree_sha256,
+            'archive_sha256' => $export->archive_sha256,
+        ];
     }
 
     /**

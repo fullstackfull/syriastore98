@@ -1496,6 +1496,25 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
     // saved choices; READ ONLY (choices are saved through the draft-save door). No generator.
     Route::get('app-studio/capabilities', [\App\Http\Controllers\Api\AppStudioApiController::class, 'capabilities'])
         ->middleware(['custom.auth', 'AdminApiLog']);
+    /*
+     * AB-04 v6 — the merchant generation workspace: ENQUEUE a build, read build history + one build's
+     * state/events/checksums, and an INTERNAL authorized download of a verified artifact. The store is
+     * resolved from the principal; the export id is a numeric ROUTE parameter authorised through the
+     * caller's own project (a foreign id is a 200 `status:0` `not_found`, never 401). `generate` only
+     * enqueues (a worker runs it); download is gated behind `app_studio.internal_download_enabled`
+     * (DEFAULT OFF — source redistribution / commercial activation stay disabled) and re-verifies the
+     * archive before streaming. No new financial semantics; no shell execution; no secret on any door.
+     */
+    Route::post('app-studio/generate', [\App\Http\Controllers\Api\AppStudioApiController::class, 'generate'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    Route::get('app-studio/exports', [\App\Http\Controllers\Api\AppStudioApiController::class, 'exports'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    Route::get('app-studio/exports/{export}/download', [\App\Http\Controllers\Api\AppStudioApiController::class, 'download'])
+        ->whereNumber('export')
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    Route::get('app-studio/exports/{export}', [\App\Http\Controllers\Api\AppStudioApiController::class, 'exportShow'])
+        ->whereNumber('export')
+        ->middleware(['custom.auth', 'AdminApiLog']);
 
     /*
      * `PRICE-002` — THE STORE'S CONFIGURED PRICE LISTS, FROM THE ADMIN APP. READ ONLY.

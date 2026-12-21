@@ -1905,7 +1905,15 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            verified parent-confined or store-named in the per-table list above:
            `app_studio_assets` (names store_id, D-019 uniqueness), `app_studio_export_events`
            (parent export) and `app_studio_revision_assets` (parent revision). */
-        $this->assertSame(['app' => 601, 'packages' => 45], $perDir,
+        /* 601 -> 602 in app/ [2026-12-21, PHASE 07 AB-04 v6, MEASURED by running this test]: ONE new
+           raw entry point, a literal `DB::table('app_studio_export_events')` read added by
+           `AppStudioBuildService::exportEventsForStore()` for the AB-04 job-progress door. It is a
+           literal per-table site, so the `[0]`-sum below moves +1 in step with this. It is confined to
+           ONE export the caller already authorised through `AppStudioProjectService::findForStore()`
+           (the explicit 403), reached only by `export_id`; it is the second statement against that
+           already-listed table, which is why the per-table row above moves [1,1] -> [2,2] rather than a
+           new table appearing. */
+        $this->assertSame(['app' => 602, 'packages' => 45], $perDir,
             'The raw query-builder entry-point count moved. Every one of these is invisible to '
             . 'every Eloquent global scope, so a NEW site needs an explicit `store_id` predicate '
             . 'written at the call site -- there is no other remedy. A REMOVED one probably means '
@@ -2270,7 +2278,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            so it is 592 + 45 and moves with that assertion by construction; it is asserted separately
            so a compensating pair of changes -- one site gained in `app/` and one lost in `packages/`
            -- cannot leave the total looking untouched. */
-        $this->assertSame(646, array_sum($perDir)); // 643 -> 646 [2026-12-21, PHASE 07 APP BUILDER]: 601 + 45, the +3 App Builder entry points above. PRIOR: 637 -> 643 [2026-12-19, P05-19]: 598 + 45, the +6 of the app reconciliation above
+        $this->assertSame(647, array_sum($perDir)); // 646 -> 647 [2026-12-21, PHASE 07 AB-04 v6]: 602 + 45, the +1 app_studio_export_events read above. PRIOR: 643 -> 646 [2026-12-21, PHASE 07 APP BUILDER]: 601 + 45, the +3 App Builder entry points above. PRIOR: 637 -> 643 [2026-12-19, P05-19]: 598 + 45, the +6 of the app reconciliation above
     }
 
     /**
@@ -2326,14 +2334,19 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
                and leaks nothing but a boolean; the `store_id` reference is why its unscoped half is
                0, not because it narrows to the caller. */
             'app_studio_assets' => [1, 0],
-            /* `app_studio_export_events` [1, 1] -- UNSCOPED and confined by the PARENT export.
-               `AppStudioBuildService::recordEvent()` (:397) inserts one state-transition row keyed
-               on `export_id`. The table has no `store_id` column; an export belongs to a project
-               that carries `store_id` and that the caller resolved through `AppStudioProjectService`
-               (which asserts the 403), so the event's tenant is the export's parent's. A denormalised
-               `store_id` here would be a copy that could drift from the parent's. It is an INSERT of
-               a short state code, never a cross-tenant read. */
-            'app_studio_export_events' => [1, 1],
+            /* `app_studio_export_events` [2, 2] -- 1 -> 2 [2026-12-21, PHASE 07 AB-04 v6, MEASURED by
+               running this test]: UNSCOPED and confined by the PARENT export, BOTH statements.
+               `AppStudioBuildService::recordEvent()` inserts one state-transition row keyed on
+               `export_id` (the original site), and `AppStudioBuildService::exportEventsForStore()`
+               now READS that log keyed on `export_id` for the AB-04 job-progress door -- but only
+               AFTER `exportForStore()` has resolved+authorised the owning project through
+               `AppStudioProjectService::findForStore()` (the explicit 403; a cross-tenant/cross-project
+               export id is a 404 before the query runs). The table has no `store_id` column; an export
+               belongs to a project that carries `store_id`, so the event's tenant is the export's
+               parent's and a denormalised `store_id` here would be a copy that could drift. Neither
+               statement is a cross-tenant read: the write is a short state code, the read is confined
+               to one authorised export. */
+            'app_studio_export_events' => [2, 2],
             /* `app_studio_revision_assets` [1, 1] -- UNSCOPED and confined by the PARENT revision.
                `AppStudioExportRunner::materialiseBundle()` (:144) reads the bound assets of ONE
                revision, keyed on `revision_id`, joining `app_studio_assets` for the stored path. No
@@ -3601,7 +3614,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
         /* 389 -> 390 on 2026-12-17 [`GAP-1143`]: `transaction_orders` 1 -> 2, the payout guard's
            pending-status read. The no-`store_id` column of that row is UNCHANGED at 0, which is the
            half that would indicate a defect; this total counts statements, not exposure. */
-        $this->assertSame(398, array_sum(array_map(fn ($r) => $r[0], $actual)), // 395 -> 398 [2026-12-21, PHASE 07 APP BUILDER]: +3, all literal -- app_studio_assets, app_studio_export_events, app_studio_revision_assets (one statement each). PRIOR: 390 -> 395 [2026-12-19, P05-19]: +1 price_lists, +2 product_variants, +1 shipping_zones, +1 shipping_methods (all literal; the 6th new app site is a variable-table reference read, counted in the entry-point total only)
+        $this->assertSame(399, array_sum(array_map(fn ($r) => $r[0], $actual)), // 398 -> 399 [2026-12-21, PHASE 07 AB-04 v6]: +1, the second literal app_studio_export_events statement (the exportEventsForStore read; parent-export confined). PRIOR: 395 -> 398 [2026-12-21, PHASE 07 APP BUILDER]: +3, all literal -- app_studio_assets, app_studio_export_events, app_studio_revision_assets (one statement each). PRIOR: 390 -> 395 [2026-12-19, P05-19]: +1 price_lists, +2 product_variants, +1 shipping_zones, +1 shipping_methods (all literal; the 6th new app site is a variable-table reference read, counted in the entry-point total only)
             'THE FIGURES INSIDE THIS MESSAGE ARE THE 2026-11-02 MEASUREMENT AND ARE NOT RATCHETED; '
             . 'the current totals are the ones ASSERTED above and in the dated notes beside them. '
             . 'That split is itself one of this file\'s findings, recorded rather than tidied away '
@@ -3908,7 +3921,7 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
            handler filtered on `store_id` one statement earlier. Dispositioned in full in the
            per-table comment. THIS IS THE HALF THAT MATTERS, so it is asserted rather than
            explained away. */
-        $this->assertSame(172, array_sum(array_map(fn ($r) => $r[1], $actual))); // 170 -> 172 [2026-12-21, PHASE 07 APP BUILDER]: +2 -- app_studio_export_events (parent-export insert) and app_studio_revision_assets (parent-revision read), both tables having no store_id column; app_studio_assets names store_id (D-019) so its unscoped half is 0. PRIOR: 169 -> 170 [2026-12-19, P05-19]: +1, the shipping_methods read with no store_id column (confined through the store's own zones); the other five new reads all name store_id
+        $this->assertSame(173, array_sum(array_map(fn ($r) => $r[1], $actual))); // 172 -> 173 [2026-12-21, PHASE 07 AB-04 v6]: +1, the second app_studio_export_events statement (the exportEventsForStore read); the table has no store_id column and the read is confined through the authorised parent export. PRIOR: 170 -> 172 [2026-12-21, PHASE 07 APP BUILDER]: +2 -- app_studio_export_events (parent-export insert) and app_studio_revision_assets (parent-revision read), both tables having no store_id column; app_studio_assets names store_id (D-019) so its unscoped half is 0. PRIOR: 169 -> 170 [2026-12-19, P05-19]: +1, the shipping_methods read with no store_id column (confined through the store's own zones); the other five new reads all name store_id
     }
 
     /**

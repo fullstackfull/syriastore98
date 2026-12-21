@@ -2069,6 +2069,66 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . 'The one deliberate cross-tenant read in the service is operator-gated here; it '
                 . 'returns aggregate counts, never another store\'s data. Never 401.',
         ],
+        'app-studio/generate' => [
+            'file' => 'tests/Feature/AppStudio/AppStudioExportDoorTest.php',
+            'class' => \Tests\Feature\AppStudio\AppStudioExportDoorTest::class,
+            'verdict' => 'test_a_shoppers_token_is_refused_200_not_401',
+            'owner' => 'test_a_merchant_enqueues_a_build_and_a_second_press_dedupes',
+            'tenancy' => 'test_a_second_merchant_cannot_see_the_first_builds',
+            'reason' => '2026-12-21. AB-04 v6 the generation-request door (`generate`), added after '
+                . 'the four censuses were written, which is why it lands here. Verdict: a shopper '
+                . 'token passes `custom.auth` and is refused `not_authorised` at the generate path (a '
+                . 'driver token is driven the same way in the sibling case). Owner: the merchant '
+                . 'enqueues a build and a second press on an unchanged draft folds into the SAME live '
+                . 'export (reused revision + the existing dedupe key). Tenancy: merchant B sees none '
+                . 'of A\'s builds, and a caller-supplied foreign `store_id` cannot widen A\'s resolved '
+                . 'store — the door only enqueues, runs no generator, and carries no secret. Never 401.',
+        ],
+        'app-studio/exports' => [
+            'file' => 'tests/Feature/AppStudio/AppStudioExportDoorTest.php',
+            'class' => \Tests\Feature\AppStudio\AppStudioExportDoorTest::class,
+            'verdict' => 'test_a_shoppers_token_is_refused_200_not_401',
+            'owner' => 'test_build_history_and_detail_report_state_events_and_checksums',
+            'tenancy' => 'test_a_second_merchant_cannot_see_the_first_builds',
+            'reason' => '2026-12-21. AB-04 v6 the build-HISTORY door (`exports`, read-only). Verdict: '
+                . 'a shopper token is refused `not_authorised` at the exports path (a driver token in '
+                . 'the sibling case). Owner: the merchant reads its own build history with each '
+                . 'build\'s state and secret-free checksum block. Tenancy: merchant B\'s history is '
+                . 'empty — it never sees A\'s exports — and the foreign-`store_id` case proves the '
+                . 'resolved store cannot be widened by caller input. Secret-free: hashes, sizes and '
+                . 'states only, never the archive path or manifest bytes. Never 401.',
+        ],
+        'app-studio/exports/{export}' => [
+            'file' => 'tests/Feature/AppStudio/AppStudioExportDoorTest.php',
+            'class' => \Tests\Feature\AppStudio\AppStudioExportDoorTest::class,
+            'verdict' => 'test_a_shoppers_token_is_refused_200_not_401',
+            'owner' => 'test_build_history_and_detail_report_state_events_and_checksums',
+            'tenancy' => 'test_a_second_merchant_cannot_see_the_first_builds',
+            'reason' => '2026-12-21. AB-04 v6 the build job-progress + verified-artifact DETAIL door '
+                . '(`exportShow`, read-only). The export id is a numeric ROUTE parameter authorised '
+                . 'THROUGH the caller\'s own resolved project. Verdict: a shopper token is refused '
+                . '`not_authorised`. Owner: the merchant reads its own build\'s state, append-only '
+                . 'progress events and checksums. Tenancy: merchant B asking for A\'s export id '
+                . 'receives a SINGLE `not_found` (HTTP 200 `status:0`) — a cross-project id collapses '
+                . 'to one outcome with no 403/404 existence oracle and no 401. Secret-free.',
+        ],
+        'app-studio/exports/{export}/download' => [
+            'file' => 'tests/Feature/AppStudio/AppStudioExportDoorTest.php',
+            'class' => \Tests\Feature\AppStudio\AppStudioExportDoorTest::class,
+            'verdict' => 'test_a_shoppers_token_is_refused_200_not_401',
+            'owner' => 'test_an_enabled_internal_download_streams_a_verified_artifact',
+            'tenancy' => 'test_a_second_merchant_cannot_download_the_first_stores_artifact',
+            'reason' => '2026-12-21. AB-04 v6 / AB-05 the INTERNAL authorized download door '
+                . '(`download`). It is gated behind `app_studio.internal_download_enabled` which '
+                . 'DEFAULTS OFF (source redistribution / commercial activation stay disabled, '
+                . 'Amendment 04 §5): off, it refuses `download_disabled` and streams nothing. Verdict: '
+                . 'a shopper token is refused `not_authorised` BEFORE the flag is even read — the '
+                . 'principal gate precedes the feature gate. Owner: with the flag on, the merchant '
+                . 'downloads its OWN verified artifact, re-verified against its recorded identity '
+                . 'before a byte is streamed (no success before verification) and the download '
+                . 'recorded. Tenancy: merchant B driving A\'s export id gets a single `not_found` and '
+                . 'no bytes. A tampered or unfinished artifact is refused even when enabled. Never 401.',
+        ],
     ];
 
     /* --------------------------------------------------------------------------------------- */

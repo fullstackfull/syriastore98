@@ -163,6 +163,40 @@ class AppStudioBuildService
         return AppStudioExport::where('project_id', $project->id)->orderByDesc('id')->get();
     }
 
+    /**
+     * The append-only transition log of a caller-owned export (AB-04 job-progress door), oldest first.
+     * The export is authorised THROUGH its owned project first ({@see exportForStore}, 403/404), so a
+     * cross-tenant or cross-project export id never reaches the event query. Each row carries only short
+     * codes (from/to state, actor type, a `detail` code) — never content or a secret (§4.5/§5.7).
+     *
+     * @return \Illuminate\Support\Collection<int,object>
+     */
+    public function exportEventsForStore(int $projectId, int $callerStoreId, int $exportId): \Illuminate\Support\Collection
+    {
+        $export = $this->exportForStore($projectId, $callerStoreId, $exportId);
+
+        return DB::table('app_studio_export_events')
+            ->where('export_id', $export->id)
+            ->orderBy('id')
+            ->get(['id', 'from_state', 'to_state', 'actor_type', 'detail', 'created_at']);
+    }
+
+    /**
+     * Record one authorized internal download of a VERIFIED export (AB-04 download door): bump the
+     * download counter and append a `downloaded` audit event. NOT a state transition — a succeeded
+     * export stays succeeded — so it is written directly rather than through {@see transition()}; the
+     * counter is a query-builder increment (it never changes the write-once result hashes the model
+     * guards, and `AppStudioExport` is not `Cachable`, so no stale read follows). The CALLER authorises
+     * ownership and re-verifies the archive BEFORE calling this; this method mints no access of its own.
+     */
+    public function recordDownload(int $exportId, ?int $userId = null): void
+    {
+        DB::transaction(function () use ($exportId, $userId) {
+            AppStudioExport::query()->whereKey($exportId)->increment('download_count');
+            $this->recordEvent($exportId, AppStudioExport::STATE_SUCCEEDED, AppStudioExport::STATE_SUCCEEDED, 'merchant', $userId, 'downloaded');
+        });
+    }
+
     /*
      * ---------------------------------------------------------------------------------------------
      * Worker transitions (AB-05). These operate on the platform queue by export id — the worker is

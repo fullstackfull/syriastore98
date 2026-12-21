@@ -174,6 +174,38 @@ class AppStudioProjectService
     }
 
     /**
+     * The revision a generation request should build, for a caller-owned project (AB-04 generate door).
+     *
+     * IDEMPOTENT ACROSS REPEATED GENERATE PRESSES: if the project's latest revision already carries the
+     * canonical identity of the CURRENT draft, that revision is reused; otherwise the draft is frozen
+     * into a NEW immutable revision (I-1). Reusing the identical revision is what lets a double-press of
+     * "generate" fold into one export through the downstream dedupe key (which is keyed on the revision),
+     * rather than minting a fresh revision — and a fresh export — on every press. The project is
+     * authorised first (403 on cross-tenant); the draft is reached through the relationship, never by a
+     * revision id from request input. An empty draft aborts 422 (there is nothing to build).
+     */
+    public function ensureRevisionForStore(int $projectId, int $callerStoreId, ?int $userId = null, ?string $note = null): AppStudioRevision
+    {
+        $project = $this->findForStore($projectId, $callerStoreId);
+
+        $draft = AppStudioDraft::where('project_id', $project->id)->first();
+        $manifest = $this->decodeForm($draft?->form_json);
+        abort_if($manifest === [], 422, 'Configure the app before generating.');
+
+        $sha = CanonicalManifest::sha256($manifest);
+
+        $latest = AppStudioRevision::where('project_id', $project->id)
+            ->orderByDesc('revision_no')
+            ->first();
+
+        if ($latest !== null && (string) $latest->manifest_sha256 === $sha) {
+            return $latest;
+        }
+
+        return $this->freezeRevisionForStore($projectId, $callerStoreId, $userId, $note);
+    }
+
+    /**
      * Resolve one revision of a caller-owned project, refusing (403) a revision of another tenant's
      * project and (404) one that does not belong to this project at all. Reached through the authorised
      * project — a revision id from request input is never bound directly (§4.6).

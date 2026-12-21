@@ -968,7 +968,7 @@ class BuilderRawQueryVisibilityTest extends TestCase
             /* 591 -> 592 on 2026-12-17 [GAP-1143]: the payout guard's `transaction_orders` read.
                This premise mirrors RawQueryTenancyInventoryTest's app total by construction, so it
                moves with it; a disagreement between the two means the instruments have drifted. */
-            ['app' => 601, 'packages' => 45], // 598 -> 601 [2026-12-21, PHASE 07 APP BUILDER]: mirrors RawQueryTenancyInventoryTest's reconciled DB:: entry-point total; the three new DB::table('app_studio_*') sites were FOUND and verified parent-confined or store-named there. PRIOR: 592 -> 598 [2026-12-19, P05-19]: the six new sites were FOUND (not matched blindly) and verified store-safe there
+            ['app' => 602, 'packages' => 45], // 601 -> 602 [2026-12-21, PHASE 07 AB-04 v6]: mirrors RawQueryTenancyInventoryTest's reconciled total; the one new DB::table('app_studio_export_events') read (AppStudioBuildService::exportEventsForStore, the AB-04 job-progress door) was FOUND and verified parent-export-confined there. PRIOR: 598 -> 601 [2026-12-21, PHASE 07 APP BUILDER]: mirrors RawQueryTenancyInventoryTest's reconciled DB:: entry-point total; the three new DB::table('app_studio_*') sites were FOUND and verified parent-confined or store-named there. PRIOR: 592 -> 598 [2026-12-19, P05-19]: the six new sites were FOUND (not matched blindly) and verified store-safe there
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '
