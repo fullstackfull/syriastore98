@@ -1412,3 +1412,38 @@ archive, executable-bit-affects-identity). No model/census change; no tenancy or
 nailed by a shared-fixture test in AB-05b alongside the orchestration job (which claims exports and WILL
 get the tenant-authz review). Next: AB-05b (generation job + safe argument-array invoker, faked in tests,
 + drain command + cleanup, consuming the 2c-ii machine and this verifier).
+
+**AB-05b-i — export generation runner + safe invoker (2026-12-21).** `Generator\GeneratorInvoker`
+(interface — the orchestrator/generator boundary, so OQ-2 web-host-vs-worker stays open and the whole
+runner is testable without Dart), `GeneratorRequest`/`GeneratorRunResult` (carry only exit code, timeout,
+and a truncated code-only stderr digest — never message text, §5.7), `ProcessGeneratorInvoker` (production
+invocation: Symfony `Process` with an ARGUMENT ARRAY — no shell, so untrusted scratch paths can't be
+word-split/globbed; minimal allow-list env (PATH + config), NOT inherited, so no secret leaks to the
+child; wall-clock timeout → platform_error; base command + cwd from config, inert by default), and
+`AppStudioExportRunner` — drives a CLAIMED export: start→running, materialise `in/merchant.manifest.json`
+(the revision's canonical text) + `in/bundle/` (bound assets, `isSafeRelative`-guarded against path
+escape) + empty `out/`, invoke, map the outcome (§5.3: timeout/exit≠0/missing output → platform_error;
+exit 1 → input_invalid; exit 0 → verify), VERIFY with `ExportVerifier` before accepting anything, store
+the archive + `merchant-export.json` on the private disk at `app-studio/{project_id}/exports/{export_id}/`
+(path from immutable ints only, never merchant text), succeed with the result hashes (I-4) — and clean up
+the scratch dir in `finally` on every path. On any exception it fails `platform_error`/`runner_exception`
+with no message leaked (§5.7). `config/app-studio.php` (non-secret, inert defaults) + `tests/Support/
+AppStudio/FakeGeneratorInvoker`. Tests: `AppStudioExportRunnerTest` 6 passed (verified success stores the
+archive privately + file_count; input error→input_invalid + dedupe released; timeout→platform_error;
+missing output→platform_error; verification fail→integrity_mismatch with NOTHING stored; missing template
+version→platform_error) + a premise test asserting the config file resolves under the `app_studio` key
+(reads keys `setUp` does not override; verified red when mis-named). No model/census change.
+tenant-authz-reviewer: six of seven surfaces CLEAN (no command injection — argument array, no shell; no
+env inheritance; no bundle-path escape; archive path from immutable ints only; private disk; verify
+strictly before store; scratch cleanup in `finally`; worker transitions unreachable from any merchant
+door — no route added). One MEDIUM defect FIXED: the config file was committed as `config/app-studio.php`
+(hyphen) while every read uses `config('app_studio.*')`, so in production the slice was inert
+(template_unavailable for every export) and the test couldn't catch it (it set the keys in-process) —
+renamed to `config/app_studio.php` and added the premise assertion above. One LOW hardening note recorded
+as a residual: `ProcessGeneratorInvoker::digest()` extracts the first lowercase token per stderr line
+(code-only in practice; the char class already excludes uppercase/leading-digit/punctuation), so a bare
+all-lowercase token could pass — tighten to a known-code allow-list when the generator's `--report-json`
+lands; not a live leak (no secret takes that shape, and the exception path stores only `runner_exception`).
+Next: AB-05b-ii (drain command `app-studio:run-exports` with
+fairness + `withoutOverlapping`, lease-expiry requeue, retention prune, and the signed download door — the
+one merchant-facing surface, which gets its own review), then the AB-04 Flutter/dashboard remainder.
