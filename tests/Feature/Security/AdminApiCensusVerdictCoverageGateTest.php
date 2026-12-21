@@ -2129,6 +2129,85 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . 'recorded. Tenancy: merchant B driving A\'s export id gets a single `not_found` and '
                 . 'no bytes. A tampered or unfinished artifact is refused even when enabled. Never 401.',
         ],
+        /*
+         * 2026-12-21. AB-06 the SUPER ADMIN App Builder operations doors (operator-only, platform-wide),
+         * siblings of `operator/overview` above and INVERTING THE TENANCY LEG the same way: there is no
+         * owning store, so no foreign-tenant-refused leg exists. The three legs are read as the overview
+         * entry reads them — verdict = a MERCHANT (non-operator panel login) refused, gated operator-first
+         * on `UserPolicy::isOperator()`; owner = the operator is served (the positive control); tenancy = a
+         * SHOPPER token (passes `custom.auth`, `auth('web')` null) refused — and a DRIVER token is refused
+         * in the parallel data-set case. Every refusal is 200 `status:0` `not_authorised`, never 401. The
+         * verdict and tenancy cases are the shared data-provider methods that drive EVERY door; the owner
+         * case is the per-door operator positive. Renaming any of them reddens this file.
+         */
+        'app-studio/operator/template-versions' => [
+            'file' => 'tests/Feature/AppStudio/AppStudioSuperAdminOpsTest.php',
+            'class' => \Tests\Feature\AppStudio\AppStudioSuperAdminOpsTest::class,
+            'verdict' => 'test_a_merchant_is_refused_every_operator_door',
+            'owner' => 'test_an_operator_lists_template_versions_with_status',
+            'tenancy' => 'test_a_shopper_is_refused_every_operator_door',
+            'reason' => '2026-12-21. AB-06 operator template-version registry (read). Operator-only, '
+                . 'platform-wide; tenancy leg inverted (see the block above). Driver refused in the '
+                . 'parallel data-set case.',
+        ],
+        'app-studio/operator/template-versions/{templateVersion}' => [
+            'file' => 'tests/Feature/AppStudio/AppStudioSuperAdminOpsTest.php',
+            'class' => \Tests\Feature\AppStudio\AppStudioSuperAdminOpsTest::class,
+            'verdict' => 'test_a_merchant_is_refused_every_operator_door',
+            'owner' => 'test_an_operator_marks_a_draft_version_supported',
+            'tenancy' => 'test_a_shopper_is_refused_every_operator_door',
+            'reason' => '2026-12-21. AB-06 operator template-version status change (forward-only, I-6). '
+                . 'Operator-only, platform-wide; the version id is a platform resource, not a tenant. '
+                . 'Driver refused in the parallel data-set case.',
+        ],
+        'app-studio/operator/health' => [
+            'file' => 'tests/Feature/AppStudio/AppStudioSuperAdminOpsTest.php',
+            'class' => \Tests\Feature\AppStudio\AppStudioSuperAdminOpsTest::class,
+            'verdict' => 'test_a_merchant_is_refused_every_operator_door',
+            'owner' => 'test_the_health_door_reports_queue_depth_and_in_flight',
+            'tenancy' => 'test_a_shopper_is_refused_every_operator_door',
+            'reason' => '2026-12-21. AB-06 operator generator health + queue/worker monitoring (read). '
+                . 'Operator-only, platform-wide; tenancy leg inverted. Driver refused in the parallel '
+                . 'data-set case.',
+        ],
+        'app-studio/operator/jobs' => [
+            'file' => 'tests/Feature/AppStudio/AppStudioSuperAdminOpsTest.php',
+            'class' => \Tests\Feature\AppStudio\AppStudioSuperAdminOpsTest::class,
+            'verdict' => 'test_a_merchant_is_refused_every_operator_door',
+            'owner' => 'test_the_jobs_door_reports_failure_class_without_leaking_internals',
+            'tenancy' => 'test_a_shopper_is_refused_every_operator_door',
+            'reason' => '2026-12-21. AB-06 operator export job history + failure diagnostics (read; no '
+                . 'stack trace or secret). Operator-only, platform-wide. Driver refused in the parallel '
+                . 'data-set case.',
+        ],
+        'app-studio/operator/artifacts' => [
+            'file' => 'tests/Feature/AppStudio/AppStudioSuperAdminOpsTest.php',
+            'class' => \Tests\Feature\AppStudio\AppStudioSuperAdminOpsTest::class,
+            'verdict' => 'test_a_merchant_is_refused_every_operator_door',
+            'owner' => 'test_the_artifacts_door_reports_retention_and_counts',
+            'tenancy' => 'test_a_shopper_is_refused_every_operator_door',
+            'reason' => '2026-12-21. AB-06 operator artifact retention / prune status (read, counts only). '
+                . 'Operator-only, platform-wide. Driver refused in the parallel data-set case.',
+        ],
+        'app-studio/operator/audit' => [
+            'file' => 'tests/Feature/AppStudio/AppStudioSuperAdminOpsTest.php',
+            'class' => \Tests\Feature\AppStudio\AppStudioSuperAdminOpsTest::class,
+            'verdict' => 'test_a_merchant_is_refused_every_operator_door',
+            'owner' => 'test_a_template_status_change_appears_in_the_audit_history',
+            'tenancy' => 'test_a_shopper_is_refused_every_operator_door',
+            'reason' => '2026-12-21. AB-06 operator App Builder audit history (read). Operator-only, '
+                . 'platform-wide. Driver refused in the parallel data-set case.',
+        ],
+        'app-studio/operator/commercial-activation' => [
+            'file' => 'tests/Feature/AppStudio/AppStudioSuperAdminOpsTest.php',
+            'class' => \Tests\Feature\AppStudio\AppStudioSuperAdminOpsTest::class,
+            'verdict' => 'test_a_merchant_is_refused_every_operator_door',
+            'owner' => 'test_commercial_activation_is_off_by_default',
+            'tenancy' => 'test_a_shopper_is_refused_every_operator_door',
+            'reason' => '2026-12-21. AB-06 the server-side commercial-activation gate (GET state + POST '
+                . 'attempt). Operator-only, platform-wide; OFF by default and refused server-side while '
+                . 'the operator-set entitlement flag is off. Driver refused in the parallel data-set case.',
+        ],
     ];
 
     /* --------------------------------------------------------------------------------------- */

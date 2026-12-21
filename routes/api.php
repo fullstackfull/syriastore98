@@ -1483,6 +1483,31 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
     // AB-06 — operator-only platform-wide App Studio ops overview (refuses every merchant principal).
     Route::get('app-studio/operator/overview', [\App\Http\Controllers\Api\AppStudioApiController::class, 'operatorOverview'])
         ->middleware(['custom.auth', 'AdminApiLog']);
+    /*
+     * AB-06 — the SUPER ADMIN App Builder operations doors (operator-only, platform-wide). Each gates on
+     * `UserPolicy::isOperator()` FIRST inside the handler (CLAUDE.md §1: `isAbleTo()` alone refuses the
+     * operator); a merchant/customer/driver token passes `custom.auth` but is refused 200 `status:0`,
+     * never 401. Template-version management, generator/queue health, job history + diagnostics, artifact
+     * retention, audit history, and the server-side commercial-activation gate (OFF by default).
+     */
+    Route::get('app-studio/operator/template-versions', [\App\Http\Controllers\Api\AppStudioOperatorController::class, 'templateVersions'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    Route::post('app-studio/operator/template-versions/{templateVersion}', [\App\Http\Controllers\Api\AppStudioOperatorController::class, 'setTemplateVersionStatus'])
+        ->whereNumber('templateVersion')
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    Route::get('app-studio/operator/health', [\App\Http\Controllers\Api\AppStudioOperatorController::class, 'health'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    Route::get('app-studio/operator/jobs', [\App\Http\Controllers\Api\AppStudioOperatorController::class, 'jobs'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    Route::get('app-studio/operator/artifacts', [\App\Http\Controllers\Api\AppStudioOperatorController::class, 'artifacts'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    Route::get('app-studio/operator/audit', [\App\Http\Controllers\Api\AppStudioOperatorController::class, 'audit'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    // The commercial-activation gate: a READ of the state, and an ATTEMPT refused server-side while OFF.
+    Route::get('app-studio/operator/commercial-activation', [\App\Http\Controllers\Api\AppStudioOperatorController::class, 'commercialStatus'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    Route::post('app-studio/operator/commercial-activation', [\App\Http\Controllers\Api\AppStudioOperatorController::class, 'commercialActivate'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
     // AB-04 v3 — the store's App Studio assets: list, and upload one (image or Firebase client file).
     // The file rides the multipart body; the store is resolved from the principal. No source/export here.
     Route::get('app-studio/assets', [\App\Http\Controllers\Api\AppStudioApiController::class, 'assets'])
