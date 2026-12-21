@@ -28,6 +28,7 @@ final class AppStudioApiDoorTest extends SecurityTestCase
     private const CREATE = '/api/admin/app-studio/project';
     private const DRAFT = '/api/admin/app-studio/draft';
     private const ASSETS = '/api/admin/app-studio/assets';
+    private const VALIDATE = '/api/admin/app-studio/validate';
 
     // A real 1x1 transparent PNG.
     private const PNG_1X1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
@@ -266,5 +267,39 @@ final class AppStudioApiDoorTest extends SecurityTestCase
         $list = $this->bearer($this->merchantB)->getJson(self::ASSETS);
         $list->assertOk()->assertJsonPath('status', 1);
         $this->assertCount(0, $list->json('data.assets'));
+    }
+
+    public function test_validate_is_labelled_simulated_and_reports_a_blocking_error(): void
+    {
+        // A configured-but-no-name draft: a blocking error, and clearly a simulation.
+        $this->bearer($this->merchantA)->postJson(self::DRAFT, ['form' => ['primary_color' => '#0a7']]);
+
+        $r = $this->bearer($this->merchantA)->getJson(self::VALIDATE);
+        $r->assertOk()->assertJsonPath('status', 1)
+            ->assertJsonPath('data.simulated', true)
+            ->assertJsonPath('data.ok', false);
+        $codes = array_map(fn ($i) => $i['code'], $r->json('data.issues'));
+        $this->assertContains('app_name_required', $codes);
+        $this->assertContains('no_app_icon', $codes);
+    }
+
+    public function test_validate_passes_a_complete_configured_draft_with_an_icon(): void
+    {
+        Storage::fake('app_studio');
+        $this->bearer($this->merchantA)->postJson(self::DRAFT, ['form' => ['app_name' => 'Acme', 'primary_color' => '#0a7cff']]);
+        $this->bearer($this->merchantA)->post(self::ASSETS, ['kind' => 'image', 'file' => $this->png()]);
+
+        $r = $this->bearer($this->merchantA)->getJson(self::VALIDATE);
+        $r->assertOk()->assertJsonPath('data.simulated', true)->assertJsonPath('data.ok', true);
+    }
+
+    public function test_a_non_merchant_cannot_validate(): void
+    {
+        $customer = Customer::create([
+            'first_name' => 'Shop', 'last_name' => 'Per', 'email' => 'shopper-validate@example.test',
+            'password' => bcrypt('secret'), 'store_id' => $this->storeA,
+        ]);
+        $this->bearer($customer)->getJson(self::VALIDATE)
+            ->assertOk()->assertJsonPath('status', 0)->assertJsonPath('data.outcome', 'not_authorised');
     }
 }

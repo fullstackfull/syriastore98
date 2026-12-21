@@ -7,6 +7,7 @@ use App\Models\AppStudioAsset;
 use App\Models\User;
 use App\Policies\UserPolicy;
 use App\Services\AppStudio\AppStudioAssetService;
+use App\Services\AppStudio\AppStudioDraftValidator;
 use App\Services\AppStudio\AppStudioProjectService;
 use App\Support\Api\AdminApiStore;
 use App\Traits\ApiResponser;
@@ -193,6 +194,38 @@ class AppStudioApiController extends Controller
             'assets' => $this->assetList((int) $project->id, $storeId),
             'outcome' => self::OUTCOME_SAVED,
         ], 'app_studio_assets');
+    }
+
+    /**
+     * GET api/admin/app-studio/validate — a SIMULATED validation of the saved draft config, for the
+     * workspace preview. NOT the authoritative generator `--check` (§5.3): it runs no generator and
+     * persists nothing, and the response is labelled `simulated: true`. A `pass` here does not promise
+     * the real build will accept the configuration. Reads only the caller's own store's draft + asset
+     * kinds (store resolved from the principal); issues carry code/field/severity only.
+     */
+    public function validateDraft(Request $request): JsonResponse
+    {
+        [$refusal, , $storeId] = $this->resolve($request);
+        if ($refusal !== null) {
+            return $refusal;
+        }
+
+        $project = \App\Models\AppStudioProject::withoutGlobalScopes()->where('store_id', $storeId)->first();
+        if ($project === null) {
+            return $this->success([
+                'simulated' => true,
+                'ok' => false,
+                'issues' => [['code' => 'not_created', 'field' => 'project', 'severity' => 'error']],
+            ], 'app_studio_validation');
+        }
+
+        $draft = $this->projects->draftForStore((int) $project->id, $storeId);
+        $form = $draft === null ? [] : $this->draftForm($draft);
+        $kinds = $this->assets->assetsForStore((int) $project->id, $storeId)->pluck('kind')->all();
+
+        $result = (new AppStudioDraftValidator())->validate($form, $kinds);
+
+        return $this->success(['simulated' => true] + $result, 'app_studio_validation');
     }
 
     /**

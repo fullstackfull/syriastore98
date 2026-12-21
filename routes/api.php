@@ -1371,6 +1371,9 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
         ->middleware(['custom.auth', 'AdminApiLog']);
     Route::post('app-studio/assets', [\App\Http\Controllers\Api\AppStudioApiController::class, 'uploadAsset'])
         ->middleware(['custom.auth', 'AdminApiLog']);
+    // AB-04 v4 — a SIMULATED validation preview of the saved draft (no generator, persists nothing).
+    Route::get('app-studio/validate', [\App\Http\Controllers\Api\AppStudioApiController::class, 'validateDraft'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
 
     /*
      * `PRICE-002` — THE STORE'S CONFIGURED PRICE LISTS, FROM THE ADMIN APP. READ ONLY.
