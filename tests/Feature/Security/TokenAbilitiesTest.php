@@ -44,6 +44,13 @@ class TokenAbilitiesTest extends SecurityTestCase
     private const MINT_SITES = [
         'app/Http/Controllers/Api/AuthController.php' => 3,
         'app/Http/Controllers/Api/DashboardController.php' => 2,
+        // Phase 07 (Amendment 04, Stream A) api/v1 customer login. One mint, and it passes the
+        // `storefront` ability from the closed set VOCABULARY above -- the same scope the legacy
+        // customer paths in AuthController mint, because it is the same principal (a Customer).
+        // Verified at app/Http/Controllers/Api/V1/CustomerAuthController.php: the sole
+        // `createToken(self::TOKEN_NAME, ['storefront'])`, asserted by
+        // test_the_v1_customer_login_mints_a_storefront_scoped_token below.
+        'app/Http/Controllers/Api/V1/CustomerAuthController.php' => 1,
     ];
 
     public function test_a_merchant_login_mints_a_merchant_scoped_token(): void
@@ -307,6 +314,42 @@ class TokenAbilitiesTest extends SecurityTestCase
             $this->newestAbilities(),
             'a shopper token is still a universal credential, so one read out of a log reaches the'
             . ' merchant admin API as well as the storefront'
+        );
+    }
+
+    /**
+     * THE PHASE 07 api/v1 CUSTOMER MINT SITE — the White-Label app's own storefront mint, a THIRD
+     * beside the two legacy ones (Amendment 04, Stream A). It must come out `storefront`-scoped
+     * like every other Customer principal, never `["*"]`, so a token read from a log cannot reach
+     * the merchant admin API. The route resolves the store from the slug (`v1.store`), so this
+     * drives `register` — the reachable mint; `login` needs a pre-existing credential — through the
+     * single `CustomerAuthController::issue()` the file's one `createToken(` lives in.
+     */
+    public function test_the_v1_customer_login_mints_a_storefront_scoped_token(): void
+    {
+        $merchant = $this->makeMerchant();
+        $store = $this->makeStore($merchant);
+
+        $response = $this->postJson('/api/v1/' . $store->slug . '/auth/register', [
+            'first_name' => 'Shopper',
+            'last_name' => 'V1',
+            'email' => 'v1shopper-' . uniqid() . '@example.test',
+            'mobile' => '0900000000',
+            'password' => 'password123',
+        ]);
+
+        $response->assertOk();
+        $this->assertSame(
+            1,
+            $response->json('status'),
+            'the v1 registration was refused, so nothing was minted: ' . (string) $response->json('message')
+        );
+
+        $this->assertSame(
+            '["storefront"]',
+            $this->newestAbilities(),
+            'the White-Label customer token is a universal credential, so one read out of a log'
+            . ' reaches the merchant admin API as well as the storefront'
         );
     }
 

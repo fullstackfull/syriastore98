@@ -215,7 +215,12 @@ class AdminApiSurfaceTest extends SecurityTestCase
             );
         }
 
-        $this->assertSame(3, $checked, 'Expected exactly three forgot-password API routes.');
+        // SIX since Phase 07 (Amendment 04, Stream A): the three legacy storefront
+        // `{slug}/forgot-password-*` routes plus the three api/v1 `v1/{slug}/auth/forgot-password/*`
+        // routes (send-otp, verify-otp, reset). All six reuse Api\AuthController's single
+        // store-scoped OTP implementation, and the per-route assertion above has confirmed every
+        // one carries `throttle:auth` — the v1 trio declares it explicitly in routes/api.php.
+        $this->assertSame(6, $checked, 'Expected exactly six forgot-password API routes (3 legacy + 3 api/v1).');
     }
 
     // ---------------------------------------------------------------

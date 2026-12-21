@@ -122,11 +122,12 @@ class AppStudioOperatorController extends Controller
     /** GET api/admin/app-studio/operator/audit — App Builder operator audit history. */
     public function audit(Request $request): JsonResponse
     {
-        if (($refusal = $this->guard()) !== null) {
-            return $refusal;
+        $operator = $this->operator();
+        if ($operator === null) {
+            return $this->refuse(self::OUTCOME_NOT_AUTHORISED, self::REFUSED_NOT_AUTHORISED);
         }
 
-        return $this->success(['entries' => $this->ops->auditHistory()], 'app_studio_audit');
+        return $this->success(['entries' => $this->ops->auditHistory($operator)], 'app_studio_audit');
     }
 
     /** GET api/admin/app-studio/operator/commercial-activation — the gate state (activated=false default). */

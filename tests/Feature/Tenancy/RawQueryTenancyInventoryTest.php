@@ -2326,8 +2326,8 @@ class RawQueryTenancyInventoryTest extends SecurityTestCase
                row, work that must not fire a model event or warm a cache mid-build.
 
                `app_studio_assets` [1, 0] -- SCOPED, and the one of the three that names `store_id`.
-               `AppStudioAssetService::storeFirebaseConfig()` (app/Services/AppStudio/
-               AppStudioAssetService.php:97) runs the D-019 global-uniqueness probe: it joins
+               `AppStudioAssetService::recordFirebaseAsset()` (app/Services/AppStudio/
+               AppStudioAssetService.php) runs the D-019 global-uniqueness probe: it joins
                `app_studio_projects` and asks whether ANOTHER store already registered this Firebase
                app id (`app_studio_projects.store_id != ?`), then refuses 409 without naming the
                other store. It crosses tenants BY DESIGN for a platform-wide uniqueness guarantee

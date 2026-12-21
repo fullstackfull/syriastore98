@@ -7,6 +7,7 @@ use App\Models\AppStudioProject;
 use App\Models\AppStudioTemplateVersion;
 use App\Models\AuditLog;
 use App\Models\User;
+use App\Policies\UserPolicy;
 use Illuminate\Support\Carbon;
 use RuntimeException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
@@ -263,8 +264,16 @@ class AppStudioOperatorService
      *
      * @return array<int,array<string,mixed>>
      */
-    public function auditHistory(int $limit = 50): array
+    public function auditHistory(User $operator, int $limit = 50): array
     {
+        // Operator-first (CLAUDE.md §1): this AuditLog read is DELIBERATELY platform-wide — the
+        // caller is the platform operator, whose role already spans tenants (AB-06). Its control
+        // is therefore the PRINCIPAL, not a store predicate, so it is gated here as well as in the
+        // calling controller: a non-operator cannot reach this cross-tenant read even if a future
+        // caller forgets the guard. `isAbleTo()` alone would refuse the operator, so the operator
+        // test comes first exactly as every other operator door in this service does.
+        abort_unless(UserPolicy::isOperator($operator), 403);
+
         $limit = max(1, min(200, $limit));
 
         return AuditLog::query()
