@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\AppStudio;
 
+use App\Models\AppStudioTemplateVersion;
 use App\Models\Customer;
 use App\Models\DeliveryBoy;
 use App\Models\User;
@@ -29,6 +30,7 @@ final class AppStudioApiDoorTest extends SecurityTestCase
     private const DRAFT = '/api/admin/app-studio/draft';
     private const ASSETS = '/api/admin/app-studio/assets';
     private const VALIDATE = '/api/admin/app-studio/validate';
+    private const CAPABILITIES = '/api/admin/app-studio/capabilities';
 
     // A real 1x1 transparent PNG.
     private const PNG_1X1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
@@ -301,5 +303,92 @@ final class AppStudioApiDoorTest extends SecurityTestCase
         ]);
         $this->bearer($customer)->getJson(self::VALIDATE)
             ->assertOk()->assertJsonPath('status', 0)->assertJsonPath('data.outcome', 'not_authorised');
+    }
+
+    /** Publish one supported template version carrying a capability menu, as an operator would. */
+    private function publishTemplateWithCapabilities(): void
+    {
+        AppStudioTemplateVersion::create([
+            'template_id' => (string) config('app_studio.template_id'),
+            'version' => '1.0.0',
+            'status' => AppStudioTemplateVersion::STATUS_SUPPORTED,
+            'capabilities' => [
+                ['key' => 'push_notifications', 'default' => true, 'locked' => false, 'label_en' => 'Push notifications', 'label_ar' => 'الإشعارات'],
+                ['key' => 'wishlist', 'default' => false, 'locked' => false, 'label_en' => 'Wishlist', 'label_ar' => 'قائمة الرغبات'],
+                ['key' => 'catalogue', 'default' => true, 'locked' => true, 'label_en' => 'Catalogue', 'label_ar' => 'الكتالوج'],
+            ],
+            'released_at' => now(),
+        ]);
+    }
+
+    public function test_the_capability_menu_defaults_until_the_merchant_chooses(): void
+    {
+        $this->publishTemplateWithCapabilities();
+        $this->bearer($this->merchantA)->postJson(self::CREATE)->assertOk();
+
+        $r = $this->bearer($this->merchantA)->getJson(self::CAPABILITIES);
+        $r->assertOk()->assertJsonPath('status', 1)->assertJsonPath('data.template_version', '1.0.0');
+
+        $byKey = collect($r->json('data.capabilities'))->keyBy('key');
+        $this->assertTrue($byKey['push_notifications']['selected']);
+        $this->assertFalse($byKey['wishlist']['selected']);
+        $this->assertTrue($byKey['catalogue']['selected']);
+        // Non-secret bilingual labels travel; no key or manifest bytes.
+        $this->assertSame('Wishlist', $byKey['wishlist']['label_en']);
+        $this->assertSame('قائمة الرغبات', $byKey['wishlist']['label_ar']);
+    }
+
+    public function test_a_saved_choice_shows_as_selected_and_a_locked_capability_ignores_it(): void
+    {
+        $this->publishTemplateWithCapabilities();
+        $this->bearer($this->merchantA)->postJson(self::CREATE)->assertOk();
+        // The merchant saves their choices through the ordinary draft-save door (no separate write door).
+        $this->bearer($this->merchantA)->postJson(self::DRAFT, ['form' => [
+            'app_name' => 'Acme',
+            'capabilities' => ['wishlist' => true, 'catalogue' => false],
+        ]])->assertOk();
+
+        $byKey = collect($this->bearer($this->merchantA)->getJson(self::CAPABILITIES)->json('data.capabilities'))->keyBy('key');
+        $this->assertTrue($byKey['wishlist']['selected'], 'the saved choice is reflected');
+        $this->assertTrue($byKey['catalogue']['selected'], 'a locked capability ignores the saved choice');
+    }
+
+    public function test_with_no_published_template_the_menu_is_empty(): void
+    {
+        // No template version published: nothing to toggle yet, and the door says so without erroring.
+        $this->bearer($this->merchantA)->postJson(self::CREATE)->assertOk();
+        $r = $this->bearer($this->merchantA)->getJson(self::CAPABILITIES);
+        $r->assertOk()->assertJsonPath('status', 1)->assertJsonPath('data.template_version', null);
+        $this->assertSame([], $r->json('data.capabilities'));
+    }
+
+    public function test_a_second_merchant_does_not_see_the_first_stores_capability_choices(): void
+    {
+        $this->publishTemplateWithCapabilities();
+        $this->bearer($this->merchantA)->postJson(self::CREATE)->assertOk();
+        $this->bearer($this->merchantA)->postJson(self::DRAFT, ['form' => [
+            'app_name' => 'Acme', 'capabilities' => ['wishlist' => true],
+        ]])->assertOk();
+
+        // Merchant B has made no project/choice: wishlist falls back to its default (false).
+        $byKey = collect($this->bearer($this->merchantB)->getJson(self::CAPABILITIES)->json('data.capabilities'))->keyBy('key');
+        $this->assertFalse($byKey['wishlist']['selected'], 'B does not inherit A\'s choice');
+    }
+
+    public function test_a_non_merchant_cannot_read_the_capability_menu(): void
+    {
+        // The refusal is in resolve(), before any template/project lookup, so no fixture is needed —
+        // and this is the FIRST authenticated call in the test, so no prior web login lingers in the
+        // shared feature-test app instance (production resolves each request on a fresh instance).
+        $this->publishTemplateWithCapabilities();
+
+        $driver = DeliveryBoy::create([
+            'name' => 'Driver', 'email' => 'driver-caps@example.test',
+            'password' => bcrypt('secret'), 'store_id' => $this->storeA,
+            'created_by' => $this->merchantA->id,
+        ]);
+        $r = $this->bearer($driver)->getJson(self::CAPABILITIES);
+        $r->assertOk()->assertJsonPath('status', 0)->assertJsonPath('data.outcome', 'not_authorised');
+        $this->assertNotSame(401, $r->status());
     }
 }

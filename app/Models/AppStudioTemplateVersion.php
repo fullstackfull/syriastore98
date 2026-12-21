@@ -45,6 +45,7 @@ class AppStudioTemplateVersion extends Model
         'tree_sha256',
         'generator_version',
         'manifest_schemas',
+        'capabilities',
         'toolchain',
         'image_ref',
         'released_at',
@@ -53,6 +54,7 @@ class AppStudioTemplateVersion extends Model
 
     protected $casts = [
         'manifest_schemas' => 'array',
+        'capabilities' => 'array',
         'toolchain' => 'array',
         'released_at' => 'datetime',
     ];

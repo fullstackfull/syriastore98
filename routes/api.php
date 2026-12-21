@@ -1374,6 +1374,10 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
     // AB-04 v4 — a SIMULATED validation preview of the saved draft (no generator, persists nothing).
     Route::get('app-studio/validate', [\App\Http\Controllers\Api\AppStudioApiController::class, 'validateDraft'])
         ->middleware(['custom.auth', 'AdminApiLog']);
+    // AB-04 v5 — the capability MENU (operator/template-defined features) merged with the merchant's
+    // saved choices; READ ONLY (choices are saved through the draft-save door). No generator.
+    Route::get('app-studio/capabilities', [\App\Http\Controllers\Api\AppStudioApiController::class, 'capabilities'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
 
     /*
      * `PRICE-002` — THE STORE'S CONFIGURED PRICE LISTS, FROM THE ADMIN APP. READ ONLY.

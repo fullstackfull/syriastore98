@@ -7,6 +7,8 @@ use App\Models\AppStudioAsset;
 use App\Models\User;
 use App\Policies\UserPolicy;
 use App\Services\AppStudio\AppStudioAssetService;
+use App\Services\AppStudio\AppStudioBuildService;
+use App\Services\AppStudio\AppStudioCapabilitySchema;
 use App\Services\AppStudio\AppStudioDraftValidator;
 use App\Services\AppStudio\AppStudioProjectService;
 use App\Support\Api\AdminApiStore;
@@ -60,6 +62,7 @@ class AppStudioApiController extends Controller
     public function __construct(
         private readonly AppStudioProjectService $projects,
         private readonly AppStudioAssetService $assets,
+        private readonly AppStudioBuildService $builds,
     ) {
     }
 
@@ -226,6 +229,45 @@ class AppStudioApiController extends Controller
         $result = (new AppStudioDraftValidator())->validate($form, $kinds);
 
         return $this->success(['simulated' => true] + $result, 'app_studio_validation');
+    }
+
+    /**
+     * GET api/admin/app-studio/capabilities — the merchant's CAPABILITY MENU: the optional features the
+     * active template version declares (operator-defined, §4.1), each merged with the merchant's own
+     * saved on/off choice from their draft (`form.capabilities`). Store resolved from the principal.
+     *
+     * The menu is operator/template-defined, never invented here. When no usable template version is
+     * published (the inert default), the menu is empty — there is nothing to toggle yet. The merchant's
+     * CHOICES are saved through the existing draft-save door (this is read-only): they ride in
+     * `form.capabilities`. Secret-free: keys, non-secret bilingual labels and booleans only.
+     */
+    public function capabilities(Request $request): JsonResponse
+    {
+        [$refusal, , $storeId] = $this->resolve($request);
+        if ($refusal !== null) {
+            return $refusal;
+        }
+
+        $templateId = (string) config('app_studio.template_id');
+        $version = $this->builds->usableTemplateVersion($templateId);
+        $menu = ($version !== null && is_array($version->capabilities)) ? $version->capabilities : [];
+
+        $project = \App\Models\AppStudioProject::withoutGlobalScopes()->where('store_id', $storeId)->first();
+        $chosen = [];
+        if ($project !== null) {
+            $draft = $this->projects->draftForStore((int) $project->id, $storeId);
+            $form = $draft === null ? [] : $this->draftForm($draft);
+            if (isset($form['capabilities']) && is_array($form['capabilities'])) {
+                $chosen = $form['capabilities'];
+            }
+        }
+
+        $capabilities = (new AppStudioCapabilitySchema())->compose($menu, $chosen);
+
+        return $this->success([
+            'template_version' => $version?->version,
+            'capabilities' => $capabilities,
+        ], 'app_studio_capabilities');
     }
 
     /**
