@@ -1,0 +1,17 @@
+# /etc/systemd/system/storesyria-queue.service -- set User and both paths, then:
+#   sudo systemctl daemon-reload && sudo systemctl enable --now storesyria-queue
+[Unit]
+Description=Store Syria queue worker
+After=network.target mariadb.service
+
+[Service]
+User=www-data
+WorkingDirectory=/var/www/storesyria
+ExecStart=/usr/bin/php artisan queue:work --sleep=3 --tries=3 --max-time=3600
+Restart=always
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=90
+
+[Install]
+WantedBy=multi-user.target

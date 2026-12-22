@@ -146,6 +146,21 @@ class DocumentRootDenyRulesAreArmedTest extends TestCase
             'the white-label template'     => ['/mobile/white-label/lib/main.dart'],
             'a template image'             => ['/mobile/white-label/assets/images/logo.png'],
             'the template directory'       => ['/mobile/white-label/'],
+            // 2026-12-22: the document root is the whole repository, and all of these were served.
+            'the internal documents'       => ['/docs/security/P1-SEC-40-INCIDENT.md'],
+            'the instructions'             => ['/CLAUDE.md'],
+            'a workflow'                   => ['/.github/workflows/ci.yml'],
+            'another dotenv file'          => ['/.env.production'],
+            'a dotenv file in a folder'    => ['/config/.env.local'],
+            'a development script'         => ['/database/seed-p2dev.php'],
+            'a model'                      => ['/app/Models/User.php'],
+            'a theme script'               => ['/themes/stylique/verification.php'],
+            'a module script'              => ['/packages/workdo/Zid/src/Routes/web.php'],
+            'a PHP file among the uploads' => ['/uploads/2/avatar.php'],
+            'the same, through the disk'   => ['/storage/uploads/2/avatar.phtml'],
+            'a second front controller'    => ['/packages/index.php'],
+            'the update script'            => ['/deployment/deploy.sh'],
+            'the list of dependencies'     => ['/vendor/composer/installed.json'],
         ];
     }
 
@@ -171,6 +186,15 @@ class DocumentRootDenyRulesAreArmedTest extends TestCase
             'a nested mobile path'         => ['/shop/mobile/product/1'],
             'a storefront route'           => ['/shop/my-store/product/42'],
             'an admin api route'           => ['/api/admin/orders'],
+            'the public front controller'  => ['/public/index.php'],
+            'a certificate challenge'      => ['/.well-known/acme-challenge/token'],
+            'a library asset'              => ['/vendor/datatables/datatables.min.js'],
+            'a module asset'               => ['/packages/workdo/SkipCart/src/resources/assets/css/style.css'],
+            'a module sample file'         => ['/packages/workdo/ImportExport/src/resources/assets/sample/sample.csv'],
+            'a theme asset'                => ['/themes/stylique/assets/js/tailwind.js'],
+            'the service worker'           => ['/serviceWorker.js'],
+            'the public documentation'     => ['/platform/docs'],
+            'a store that starts with app' => ['/apple-store/products'],
         ];
     }
 

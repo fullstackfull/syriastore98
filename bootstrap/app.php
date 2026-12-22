@@ -173,6 +173,9 @@ return Application::configure(basePath: dirname(__DIR__))
         // That last point corrects an earlier claim here that the auction permissions are not
         // seeded: the MODULE ships its own PermissionTableSeeder and the enable path runs it.
         $middleware->appendToGroup('web', \App\Http\Middleware\ModuleOrderMutationGuard::class);
+        // P1-SEC-103. `/update/database` migrated and seeded for any visitor, and `/install` opened on a server that had
+        // lost `storage/installed`. The routes are a package's. Inert on every other route.
+        $middleware->appendToGroup('web', \App\Http\Middleware\InstallerDoorGuard::class);
         // P1-SEC-17 F1. Two vendored modules (Donation, LotteryPrizes) return `https://api.telegram.org/
         // bot<TOKEN>/sendMessage` -- the merchant's bot token -- to an anonymous caller from their own
         // `getWhatsappUrl()`. Closed here for the same reasons as the guards above; see the class.

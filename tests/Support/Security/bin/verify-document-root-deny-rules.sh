@@ -104,6 +104,14 @@ printf '* text=auto\n'               > "$DOCROOT/.gitattributes"
 printf '<?php\n'                     > "$DOCROOT/database/migrations/2026_01_01_000000_x.php"
 printf '<?php\n'                     > "$DOCROOT/tests/SomeTest.php"
 
+# 2026-12-22: the rest of the repository, which the document root also holds.
+mkdir -p "$DOCROOT"/{docs/security,.github/workflows,app/Models,themes/stylique/assets,uploads/2,public/vendor/datatables,vendor/composer,.well-known/acme-challenge,packages/workdo/SkipCart/src/resources/assets}
+printf 'internal\n' | tee "$DOCROOT/docs/security/note.md" "$DOCROOT/CLAUDE.md" "$DOCROOT/.github/workflows/ci.yml" \
+  "$DOCROOT/.env.production" "$DOCROOT/app/Models/User.php" "$DOCROOT/themes/stylique/verification.php" \
+  "$DOCROOT/uploads/2/avatar.php" "$DOCROOT/vendor/composer/installed.json" > /dev/null
+printf 'asset\n' | tee "$DOCROOT/themes/stylique/assets/a.js" "$DOCROOT/uploads/2/photo.jpg" "$DOCROOT/public/vendor/datatables/d.js" \
+  "$DOCROOT/.well-known/acme-challenge/token" "$DOCROOT/packages/workdo/SkipCart/src/resources/assets/a.css" > /dev/null
+
 chmod -R a+rX "$WORK"
 
 # --- the expectations ----------------------------------------------------------------
@@ -127,6 +135,20 @@ EXPECTATIONS=(
   "deny|/backup.sql.gz|a compressed dump"
   "deny|/database/migrations/2026_01_01_000000_x.php|an internal directory"
   "deny|/tests/SomeTest.php|the test suite"
+  "deny|/docs/security/note.md|an internal document"
+  "deny|/CLAUDE.md|the instructions"
+  "deny|/.github/workflows/ci.yml|a workflow"
+  "deny|/.env.production|another dotenv file"
+  "deny|/app/Models/User.php|application code"
+  "deny|/themes/stylique/verification.php|a PHP file among theme assets"
+  "deny|/uploads/2/avatar.php|A PHP FILE AMONG THE UPLOADS"
+  "deny|/vendor/composer/installed.json|the list of dependencies"
+  "serve|/themes/stylique/assets/a.js|a theme script"
+  "serve|/uploads/2/photo.jpg|an uploaded photo"
+  "serve|/vendor/datatables/d.js|a library asset, through the rewrite beside the real vendor folder"
+  "serve|/packages/workdo/SkipCart/src/resources/assets/a.css|a module stylesheet"
+  "serve|/.well-known/acme-challenge/token|a certificate challenge"
+  "serve|/index.php|the front controller by name"
   "serve|/storage/uploads/logo/brand.jpg|AN UPLOADED IMAGE, through the rewrite and the symlink"
   "serve|/public/css/store-syria-ds.css|a stylesheet by its public-prefixed URL"
   "serve|/public/js/flipdown.js|a script by its public-prefixed URL"

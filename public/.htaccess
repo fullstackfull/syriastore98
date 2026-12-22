@@ -38,6 +38,10 @@ RedirectMatch 404 "(?i)/\.(git|svn|hg|bzr|idea|vscode|env|DS_Store)(/|$)"
     </IfModule>
 </FilesMatch>
 
+# --- Nothing hidden, and no PHP file but the front controller (2026-12-22; see ../.htaccess) --
+RedirectMatch 404 "(?i)/\.(?!well-known(/|$))"
+RedirectMatch 404 "(?i)^/(?!(public/)?index\.php$).+\.(php[0-9]?|phtml|phar)$"
+
 <IfModule mod_rewrite.c>
     <IfModule mod_negotiation.c>
         Options -MultiViews -Indexes

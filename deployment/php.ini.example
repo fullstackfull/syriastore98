@@ -1,0 +1,15 @@
+; For PHP-FPM or mod_php: /etc/php/8.3/fpm/conf.d/99-storesyria.ini. PHP's own limits (2 MB a file, 8 MB a form)
+; refuse a product with several pictures before the application sees it.
+upload_max_filesize = 20M
+post_max_size = 64M
+max_file_uploads = 50
+max_input_vars = 5000
+memory_limit = 512M
+max_execution_time = 120
+expose_php = Off
+display_errors = Off
+log_errors = On
+; With opcache.validate_timestamps = 0 set FPM_SERVICE for deploy.sh, or the old code keeps running.
+opcache.enable = 1
+opcache.memory_consumption = 256
+opcache.max_accelerated_files = 50000
