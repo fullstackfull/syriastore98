@@ -112,12 +112,12 @@ void main() {
       'l_name': 'الخطيب',
       'email': email,
       'phone': '0999000111',
-      'password': 'first-password-1',
+      'password': 'example-password-1',
     };
     ok(await auth.registration(body));
     expect(refused(await auth.registration(body)), arabic);
     expect(refused(await auth.login(email, 'wrong', 'email')), arabic);
-    await signedIn(ok(await auth.login(email, 'first-password-1', 'email')));
+    await signedIn(ok(await auth.login(email, 'example-password-1', 'email')));
     final profile = ok(await StoreSyriaProfileRepository(
             dioClient: dio, sharedPreferences: prefs, client: client)
         .getProfileInfo());
@@ -317,11 +317,11 @@ void main() {
     final saved = await api.resetPassword(
         email: email,
         resetToken: '${checked.data['reset_token']}',
-        password: 'second-password-2');
+        password: 'example-password-2');
     expect(saved.ok, true, reason: saved.message);
 
-    refused(await auth.login(email, 'first-password-1', 'email'));
-    await signedIn(ok(await auth.login(email, 'second-password-2', 'email')));
+    refused(await auth.login(email, 'example-password-1', 'email'));
+    await signedIn(ok(await auth.login(email, 'example-password-2', 'email')));
     ok(await auth.logout());
     expect((await api.quote()).isUnauthenticated, true);
   });
