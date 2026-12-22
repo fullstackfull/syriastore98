@@ -840,7 +840,7 @@ private function processPaymera00000($request, $slug)
                     'XOF',
                     'XPF',
                 ]
-            ) ? number_format($totalprice, 2, '.', '') : number_format($totalprice, 2, '.', '') * 100;
+            ) ? number_format($totalprice, 2, '.', '') : \App\Support\Money\StripeMinorUnits::nonZeroDecimalAmount($totalprice, $CURRENCY_NAME);
 
             $return_url_parameters = function ($return_type) {
                 return '&return_type=' . $return_type . '&payment_processor=stripe';
@@ -6124,7 +6124,7 @@ private function webhook(
                     'XOF',
                     'XPF',
                 ]
-            ) ? number_format($totalprice, 2, '.', '') : number_format($totalprice, 2, '.', '') * 100;
+            ) ? number_format($totalprice, 2, '.', '') : \App\Support\Money\StripeMinorUnits::nonZeroDecimalAmount($totalprice, $CURRENCY_NAME);
 
             $return_url_parameters = function ($return_type) {
                 return '&return_type=' . $return_type . '&payment_processor=stripe';
