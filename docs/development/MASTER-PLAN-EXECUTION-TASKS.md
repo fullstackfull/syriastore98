@@ -1523,3 +1523,42 @@ gated): AB-07 (two-merchant end-to-end generation via the service + cross-tenant
 manifest/assets/exports/storage), and AB-06's activation-gate MECHANISM in its OFF default. The AB-04
 Flutter/dashboard remainder (the merchant workspace reads/draft UI — the non-redistribution parts) runs
 in parallel.
+
+---
+
+# FINAL REVIEW WAVES R01–R12 (owner directive 2026-12-22)
+
+Evidence record: `docs/development/R-FINAL-REVIEW-2026-12-22.md`. Boundaries: no APP_KEY rotation,
+no incident #120, no history rewrite, no production, no live financial, no commercial activation;
+human H1/H2 gates never self-attested; blocked merges stay PR-ready.
+
+**R11 INTEGRATION MAP (syriastore98), measured 2026-12-22**
+
+| Branch | Purpose | Head | Base | Unique vs base | Disposition |
+|---|---|---|---|---|---|
+| `claude/focused-shannon-23zfkl` | Master Plan line + R-review fixes (integration candidate) | `8acb6723f` | `e6c1ae744` | MP sweep + Lynomia fix + decisions + Phase07 merge + Stripe/COD fixes | **active integration branch** |
+| `claude/phase07-app-builder` | Phase 07 App Builder + api/v1 (50 commits) | `0f6e23f9b` | `e6c1ae744` | App Studio, api/v1, Geo, i18n | **MERGED into focused-shannon @ `8505fd0e0`** (zero-conflict) |
+| `claude/admiring-goldberg-74e7u4` | pre-Phase-07 integration line | `e6c1ae744` (origin) | — | — | base; superseded by focused-shannon |
+| `claude/affectionate-mendel-298yrd` | PR #144 Laravel-12 consolidation | `16428c50a` | `main` | L12 consolidation | **merge to `main` BLOCKED on 2 human gates** (SECURITY-DIFF-REVIEW, independent financial review) — not self-attestable |
+| `origin/main` | — | `1a4bddd1a` | — | — | protected; no autonomous merge |
+
+**Merge readiness:** focused-shannon is the consolidated engineering candidate (Phase 07 + MP + the
+three R-fixes). A merge of it to `main` is NOT performed: the project's standing gate is that `main`
+integration goes through PR #144's two human gates (H1 security-diff + H2 financial), which are the
+owner's and cannot be self-attested. Left PR-ready. Nothing merged to `main` this session.
+
+```
+# R-WAVES
+R01 | requirement review | 394 baseline / 221 verified / 173 open re-confirmed; open set is Wave-10 owner/human-gated (verify-first sweep 2026-12-21 + this review). No NOT-IMPLEMENTED=0 assumption; partials revisited.
+R02 | architecture/dead-code | DONE (agent + verify): Stripe 3-decimal FIXED; timezone/created_by/USD/dead-imports recorded (known/deferred). No silent-middleware-drop.
+R03 | adversarial security | DONE (agent, independent): api/v1 + App Studio + Lynomia CLEAN; 1 pre-existing latent note (null-store_id customer) recorded.
+R04 | financial/commerce | DONE (agent + verify): money paths hardened; POS clamp H2-deferred (in-code); ordersave parity owed (observability).
+R05 | feature/journey review | PARTIAL: covered by R03/R04/R08 + prior MP sweep (storefront/INV-006/campaigns/analytics green). Full per-journey UX pass = Wave-10 human acceptance.
+R06 | premium UI/UX | NOT STARTED this session (browser/Flutter visual pass; APP_DEBUG off) — continuation point; human visual acceptance is Wave-10.
+R07 | import white-label into syriastore98 (mobile/white-label/) + rewire App Builder | NOT STARTED — largest remaining engineering; app-unlock = 1,644 files/29MB; requires template-out-of-web-root + service/path/registry rewire + generation re-verify. Continuation point.
+R08 | cross-system compatibility | DONE (agent + verify): COD-500 FIXED; customer order-cancel = GAP-V1-10 (owed backend fix); 3 cosmetic recorded.
+R09 | server/hosting compatibility | NOT STARTED — deployment manifests/env templates/worker config. Continuation point.
+R10 | integrated testing | IN PROGRESS: governance+appstudio+tenancy+money+v1 slices green on the merged tree; full Unit/Contract/Feature gate = next.
+R11 | main-branch integration | Phase07↔MP merged (8505fd0e0); map above; main merge human-gated (PR #144). 
+R12 | server-ready package | NOT STARTED — depends on R07/R09. Continuation point.
+```
