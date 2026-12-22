@@ -25,15 +25,18 @@
         @if (auth()->user()->type == 'super admin')
             <div class="form-group col-md-12">
                 {!! Form::label('name', __('Name'), ['class' => 'form-label']) !!}
-                {!! Form::text('name', null, ['class' => 'form-control','id'=>'name','placeholder'=>__('Enter Name'), 'required' => 'true']) !!}
+                {!! Form::text('name', null, ['class' => 'form-control','id'=>'name','placeholder'=>__('Enter Name'), 'required' => 'true', 'aria-describedby' => 'name-help']) !!}
+                <x-ss.field-help for="name" />
             </div>
             <div class="form-group col-md-12">
                 {!! Form::label('email', __('Email'), ['class' => 'form-label']) !!}
-                {!! Form::email('email', null, ['class' => 'form-control','id'=>'email','placeholder' =>__('Enter Email'), 'required' => 'true']) !!}
+                {!! Form::email('email', null, ['class' => 'form-control','id'=>'email','placeholder' =>__('Enter Email'), 'required' => 'true', 'aria-describedby' => 'email-help']) !!}
+                <x-ss.field-help for="email" />
             </div>
             <div class="form-group col-md-12">
                 {!! Form::label('password', __('Password'), ['class' => 'form-label']) !!}
-                {{Form::password('password',array('class'=>'form-control','id'=>'password','placeholder' =>__('Enter Password'), 'required' => 'true'))}}
+                {{Form::password('password',array('class'=>'form-control','id'=>'password','placeholder' =>__('Enter Password'), 'required' => 'true','aria-describedby'=>'password-help'))}}
+                <x-ss.field-help for="password" />
             </div>
         @endif
 

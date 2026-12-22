@@ -61,26 +61,26 @@
 
                             <div class="mt-3">
                                 <label class="ss-field__label" for="campaign_name">{{ __('Campaign name') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
-                                <input class="form-control" type="text" id="campaign_name" name="name"
+                                <input class="form-control" type="text" id="campaign_name" aria-describedby="campaign_name-help" name="name"
                                        maxlength="{{ \App\Support\Marketing\Campaigns::MAX_NAME }}"
                                        value="{{ old('name', $draft['name']) }}"
                                        placeholder="{{ __('e.g. Spring offer') }}" required>
-                                <p class="ss-field__hint">{{ __('Only you see this. It is how you will find the campaign later.') }}</p>
+                                <p class="ss-field__hint" id="campaign_name-help">{{ __('Only you see this. It is how you will find the campaign later.') }}</p>
                             </div>
 
                             <div class="mt-3">
                                 <label class="ss-field__label" for="campaign_subject">{{ __('Subject') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
-                                <input class="form-control" type="text" id="campaign_subject" name="subject"
+                                <input class="form-control" type="text" id="campaign_subject" aria-describedby="campaign_subject-help" name="subject"
                                        maxlength="{{ \App\Support\Marketing\Campaigns::MAX_SUBJECT }}"
                                        value="{{ old('subject', $draft['subject']) }}" required>
-                                <p class="ss-field__hint">{{ __('This is the line your customer sees before they open anything.') }}</p>
+                                <p class="ss-field__hint" id="campaign_subject-help">{{ __('This is the line your customer sees before they open anything.') }}</p>
                             </div>
 
                             <div class="mt-3">
                                 <label class="ss-field__label" for="campaign_body">{{ __('Message') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
-                                <textarea class="form-control" id="campaign_body" name="body" rows="12"
+                                <textarea class="form-control" id="campaign_body" aria-describedby="campaign_body-help" name="body" rows="12"
                                           maxlength="{{ \App\Support\Marketing\Campaigns::MAX_BODY }}" required>{{ old('body', $draft['body']) }}</textarea>
-                                <p class="ss-field__hint">
+                                <p class="ss-field__hint" id="campaign_body-help">
                                     {{ __('Plain text. Leave a blank line between paragraphs. Your shop name and a way to unsubscribe are added for you.') }}
                                 </p>
                             </div>
@@ -95,12 +95,12 @@
 
                             <div class="mt-3">
                                 <label class="ss-field__label" for="campaign_segment">{{ __('Audience') }}</label>
-                                <select class="form-control" id="campaign_segment" name="segment_id">
+                                <select class="form-control" id="campaign_segment" aria-describedby="campaign_segment-help" name="segment_id">
                                     @foreach ($segments as $value => $label)
                                         <option value="{{ $value }}" @selected((string) old('segment_id', $draft['segment_id']) === (string) $value)>{{ __($label) }}</option>
                                     @endforeach
                                 </select>
-                                <p class="ss-field__hint">
+                                <p class="ss-field__hint" id="campaign_segment-help">
                                     {{ __('Segments come from the customer segments screen. Whichever you choose, only people who have agreed to receive offers are included.') }}
                                 </p>
                             </div>

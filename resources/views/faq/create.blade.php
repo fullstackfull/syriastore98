@@ -2,7 +2,8 @@
 <div class="row">
     <div class="form-group col-md-12">
         {!! Form::label('topic', __('Topic'), ['class' => 'form-label']) !!}<span class="ss-label__required" aria-hidden="true">*</span>
-        {!! Form::text('topic', old('topic'), ['class' => 'form-control', 'required' => 'required']) !!}
+        {!! Form::text('topic', old('topic'), ['class' => 'form-control', 'required' => 'required', 'aria-describedby' => 'topic-help']) !!}
+        <x-ss.field-help for="topic" />
     </div>
 </div>
 

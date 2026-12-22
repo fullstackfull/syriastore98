@@ -303,7 +303,7 @@
                                             name="shipment_lines[{{ $ssLineKey }}]"
                                             min="0" step="1" max="{{ (int) $ssLine['remaining'] }}"
                                             placeholder="0"
-                                            aria-describedby="ss-shipment-line-help-{{ $ssLineKey }}">
+                                            aria-describedby="ss-shipment-line-{{ $ssLineKey }}-help">
                                         <x-ss.field-help for="ss-shipment-line-{{ $ssLineKey }}">{{ __(':count still to ship', ['count' => (int) $ssLine['remaining']]) }}</x-ss.field-help>
                                     </div>
                                 @endif

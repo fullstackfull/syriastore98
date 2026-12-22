@@ -116,7 +116,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 462 lines
+### `warning` — 465 lines
 
 > **[2026-12-16, INTEGRATION] 458 -> 460, AND THE WAY IT NEARLY LANDED AT 459 IS THE REASON THIS
 > NOTE EXISTS: TWO BRANCHES BUMPED THIS HEADING TO THE SAME VALUE AND GIT MERGED THEM SILENTLY.**

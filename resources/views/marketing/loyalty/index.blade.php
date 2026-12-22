@@ -139,9 +139,9 @@
                             <div class="col-md-6 col-lg-4">
                                 <label class="form-label" for="loyalty-points-per-unit">{{ __('Points earned per unit spent') }}</label>
                                 <input class="form-control ss-num" type="number" step="0.01" min="0" max="{{ $maxPointsPerUnit }}"
-                                       id="loyalty-points-per-unit" name="points_per_unit"
+                                       id="loyalty-points-per-unit" aria-describedby="loyalty-points-per-unit-help" name="points_per_unit"
                                        value="{{ $programme->pointsPerUnit }}" @disabled($vendoredInstalled)>
-                                <p class="ss-stat__hint" id="loyalty-points-per-unit-hint">
+                                <p class="ss-stat__hint" id="loyalty-points-per-unit-help">
                                     {{ __('Counted on what the customer actually paid, after any discount.') }}
                                 </p>
                             </div>
@@ -149,9 +149,9 @@
                             <div class="col-md-6 col-lg-4">
                                 <label class="form-label" for="loyalty-point-value">{{ __('What one point is worth') }}</label>
                                 <input class="form-control ss-num" type="number" step="0.01" min="0" max="{{ $maxPointValue }}"
-                                       id="loyalty-point-value" name="point_value"
+                                       id="loyalty-point-value" aria-describedby="loyalty-point-value-help" name="point_value"
                                        value="{{ $programme->pointValue }}" @disabled($vendoredInstalled)>
-                                <p class="ss-stat__hint">{{ __('In your shop currency.') }}</p>
+                                <p class="ss-stat__hint" id="loyalty-point-value-help">{{ __('In your shop currency.') }}</p>
                             </div>
                         </div>
 
@@ -199,28 +199,28 @@
                                 <div class="col-md-6 col-lg-4">
                                     <label class="form-label" for="loyalty-min-redeem">{{ __('Points needed before a customer can spend them') }}</label>
                                     <input class="form-control ss-num" type="number" step="1" min="1" max="{{ $maxMinRedeem }}"
-                                           id="loyalty-min-redeem" name="min_redeem_points"
+                                           id="loyalty-min-redeem" aria-describedby="loyalty-min-redeem-help" name="min_redeem_points"
                                            value="{{ $programme->minRedeemPoints }}" @disabled($vendoredInstalled)>
-                                    <p class="ss-stat__hint">{{ __('They spend their whole balance at once.') }}</p>
+                                    <p class="ss-stat__hint" id="loyalty-min-redeem-help">{{ __('They spend their whole balance at once.') }}</p>
                                 </div>
 
                                 <div class="col-md-6 col-lg-4">
                                     <label class="form-label" for="loyalty-max-share">{{ __('Most of an order points may pay for') }}</label>
                                     <div class="input-group">
                                         <input class="form-control ss-num" type="number" step="1" min="1" max="100"
-                                               id="loyalty-max-share" name="max_order_share"
+                                               id="loyalty-max-share" aria-describedby="loyalty-max-share-help" name="max_order_share"
                                                value="{{ $programme->maxOrderSharePercent }}" @disabled($vendoredInstalled)>
                                         <span class="input-group-text">%</span>
                                     </div>
-                                    <p class="ss-stat__hint">{{ __('A discount code carries a minimum basket so this holds at checkout.') }}</p>
+                                    <p class="ss-stat__hint" id="loyalty-max-share-help">{{ __('A discount code carries a minimum basket so this holds at checkout.') }}</p>
                                 </div>
 
                                 <div class="col-md-6 col-lg-4">
                                     <label class="form-label" for="loyalty-coupon-days">{{ __('Days a discount code stays valid') }}</label>
                                     <input class="form-control ss-num" type="number" step="1" min="1" max="{{ $maxCouponDays }}"
-                                           id="loyalty-coupon-days" name="coupon_days"
+                                           id="loyalty-coupon-days" aria-describedby="loyalty-coupon-days-help" name="coupon_days"
                                            value="{{ $programme->couponDays }}" @disabled($vendoredInstalled)>
-                                    <p class="ss-stat__hint">{{ __('Counted from the day the customer takes it out.') }}</p>
+                                    <p class="ss-stat__hint" id="loyalty-coupon-days-help">{{ __('Counted from the day the customer takes it out.') }}</p>
                                 </div>
                             </div>
                         </x-ss.advanced-fields>

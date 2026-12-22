@@ -177,7 +177,7 @@
                                                             <input type="number" name="surcharge" id="edit-surcharge-{{ $field->id }}"
                                                                 class="ss-input" min="0" step="0.01"
                                                                 value="{{ $field->hasFlatCharge() ? $field->flatCharge() : '' }}"
-                                                                aria-describedby="edit-surcharge-help-{{ $field->id }}">
+                                                                aria-describedby="edit-surcharge-{{ $field->id }}-help">
                                                             <x-ss.field-help for="edit-surcharge-{{ $field->id }}">
                                                                 {{ __('Charged once for each item in the basket. Leave empty for no charge.') }}
                                                             </x-ss.field-help>

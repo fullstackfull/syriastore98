@@ -41,13 +41,17 @@
                          `required` attribute is what announces the constraint. --}}
                     <label class="form-label" for="warehouse-name">{{ __('Name') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
                     <input class="form-control" type="text" id="warehouse-name" name="name"
-                           maxlength="255" value="{{ $warehouse['name'] }}" required>
+                           maxlength="255" value="{{ $warehouse['name'] }}" required
+                           aria-describedby="name-help">
+                    <x-ss.field-help for="name" context="warehouse" />
                 </div>
 
                 <div class="mb-3">
                     <label class="form-label" for="warehouse-code">{{ __('Code') }}</label>
                     <input class="form-control" type="text" id="warehouse-code" name="code"
-                           maxlength="64" value="{{ $warehouse['code'] }}">
+                           maxlength="64" value="{{ $warehouse['code'] }}"
+                           aria-describedby="code-help">
+                    <x-ss.field-help for="code" context="warehouse" />
                 </div>
 
                 <div class="mb-3">

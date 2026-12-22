@@ -13,16 +13,19 @@
 <div class="row">
     <div class="form-group col-md-6">
         {!! Form::label('title', __('Title'), ['class' => 'form-label']) !!}
-        {!! Form::text('title', null, ['class' => 'form-control', 'id' => 'title']) !!}
+        {!! Form::text('title', null, ['class' => 'form-control', 'id' => 'title', 'aria-describedby' => 'title-help']) !!}
+        <x-ss.field-help for="title" />
     </div>
 
     <div class="form-group col-md-6">
         {{ Form::label('slug', __('Slug'), ['class' => 'form-label']) }}
-        {{ Form::text('slug', null, ['class' => 'form-control', 'id' => 'slug']) }}
+        {{ Form::text('slug', null, ['class' => 'form-control', 'id' => 'slug', 'aria-describedby' => 'slug-help']) }}
+        <x-ss.field-help for="slug" />
     </div>
     <div class="form-group col-md-12">
         {!! Form::label('short_description', __('Short Description'), ['class' => 'form-label']) !!}
-        {!! Form::text('short_description', null, ['class' => 'form-control', 'id' => 'short_description']) !!}
+        {!! Form::text('short_description', null, ['class' => 'form-control', 'id' => 'short_description', 'aria-describedby' => 'short_description-help']) !!}
+        <x-ss.field-help for="short_description" />
     </div>
 
     <div class="form-group col-md-12">
@@ -31,7 +34,8 @@
     </div>
     <div class="form-group  col-md-6">
         {!! Form::label('category_id', __('Category'), ['class' => 'form-label']) !!}
-        {!! Form::select('category_id', $blogCategoryList, null, ['class' => 'form-control select category', 'data-role' => 'tagsinput', 'id' => 'category_id', 'name' =>'category_id','placeholder' => 'Select Option']) !!}
+        {!! Form::select('category_id', $blogCategoryList, null, ['class' => 'form-control select category', 'data-role' => 'tagsinput', 'id' => 'category_id', 'name' =>'category_id','placeholder' => 'Select Option', 'aria-describedby' => 'category_id-help']) !!}
+        <x-ss.field-help for="category_id" />
     </div>
 
     <div class="form-group col-md-5">

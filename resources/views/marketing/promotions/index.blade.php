@@ -139,15 +139,15 @@
                             <div class="col-md-6 col-lg-4">
                                 <label class="form-label" for="bogo-buy-qty">{{ __('Items a customer has to buy') }}</label>
                                 <input class="form-control ss-num" type="number" step="1" min="1" max="{{ $maxBuyQty }}"
-                                       id="bogo-buy-qty" name="buy_qty" value="{{ $rule->buyQty }}" @disabled($standsDown)>
-                                <p class="ss-stat__hint">{{ __('Counted in items, not in orders.') }}</p>
+                                       id="bogo-buy-qty" aria-describedby="bogo-buy-qty-help" name="buy_qty" value="{{ $rule->buyQty }}" @disabled($standsDown)>
+                                <p class="ss-stat__hint" id="bogo-buy-qty-help">{{ __('Counted in items, not in orders.') }}</p>
                             </div>
 
                             <div class="col-md-6 col-lg-4">
                                 <label class="form-label" for="bogo-free-qty">{{ __('Items they get free') }}</label>
                                 <input class="form-control ss-num" type="number" step="1" min="1" max="{{ $maxFreeQty }}"
-                                       id="bogo-free-qty" name="free_qty" value="{{ $rule->freeQty }}" @disabled($standsDown)>
-                                <p class="ss-stat__hint">{{ __('The cheapest qualifying items are the free ones.') }}</p>
+                                       id="bogo-free-qty" aria-describedby="bogo-free-qty-help" name="free_qty" value="{{ $rule->freeQty }}" @disabled($standsDown)>
+                                <p class="ss-stat__hint" id="bogo-free-qty-help">{{ __('The cheapest qualifying items are the free ones.') }}</p>
                             </div>
                         </div>
 
@@ -192,20 +192,20 @@
                             <div class="row g-3">
                                 <div class="col-md-6 col-lg-4">
                                     <label class="form-label" for="bogo-scope">{{ __('Which items count together') }}</label>
-                                    <select class="form-select" id="bogo-scope" name="scope" @disabled($standsDown)>
+                                    <select class="form-select" id="bogo-scope" aria-describedby="bogo-scope-help" name="scope" @disabled($standsDown)>
                                         @foreach ($scopes as $value => $label)
                                             <option value="{{ $value }}" @selected($rule->scope === $value)>{{ __($label) }}</option>
                                         @endforeach
                                     </select>
-                                    <p class="ss-stat__hint">{{ __('By default two sizes of one shirt count as two items.') }}</p>
+                                    <p class="ss-stat__hint" id="bogo-scope-help">{{ __('By default two sizes of one shirt count as two items.') }}</p>
                                 </div>
 
                                 <div class="col-md-6 col-lg-4">
                                     <label class="form-label" for="bogo-max-free-units">{{ __('Most items free in one basket') }}</label>
                                     <input class="form-control ss-num" type="number" step="1" min="1" max="{{ $maxMaxFreeUnits }}"
-                                           id="bogo-max-free-units" name="max_free_units"
+                                           id="bogo-max-free-units" aria-describedby="bogo-max-free-units-help" name="max_free_units"
                                            value="{{ $rule->maxFreeUnits }}" @disabled($standsDown)>
-                                    <p class="ss-stat__hint">{{ __('Your limit on one basket. There is always a limit.') }}</p>
+                                    <p class="ss-stat__hint" id="bogo-max-free-units-help">{{ __('Your limit on one basket. There is always a limit.') }}</p>
                                 </div>
                             </div>
                         </x-ss.advanced-fields>

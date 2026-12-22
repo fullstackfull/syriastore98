@@ -12,7 +12,8 @@
 <div class="row">
 <div class="form-group  col-md-12">
         {!! Form::label('name', __('Name'), ['class' => 'ss-label']) !!}
-        {!! Form::text('name', null, ['class' => 'ss-input', 'required' => 'true', 'id' => 'name', 'placeholder' => __('Enter Brand Name')]) !!}
+        {!! Form::text('name', null, ['class' => 'ss-input', 'required' => 'true', 'id' => 'name', 'placeholder' => __('Enter Brand Name'), 'aria-describedby' => 'name-help']) !!}
+        <x-ss.field-help for="name" />
     </div>
     <div class="ss-field col-md-12">
         <div class="row">
@@ -47,8 +48,8 @@
             <input type="hidden" name="status" value="0">
             {!! Form::checkbox('status', 1, null, [
                 'class' => 'form-check-input status mb-1',
-                'id' => 'status',
-            ]) !!}
+                'id' => 'status', 'aria-describedby' => 'status-help']) !!}
+            <x-ss.field-help for="status" />
             <label class="ss-label form-check-label" for="status">{{ __('Status') }}</label>
         </div>
     </div>

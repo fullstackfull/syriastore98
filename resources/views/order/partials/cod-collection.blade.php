@@ -143,20 +143,20 @@
 
                         <div class="col-md-6 mb-3">
                             <label class="form-label" for="ss-cod-collector-id">{{ __('Collector Reference') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
-                            <input type="number" class="form-control ss-input" id="ss-cod-collector-id"
+                            <input type="number" class="form-control ss-input" id="ss-cod-collector-id" aria-describedby="ss-cod-collector-id-help"
                                    name="collector_id" min="1" step="1" required aria-required="true">
-                            <small class="text-muted">{{ __('Which merchant account, courier or delivery company took the cash.') }}</small>
+                            <small class="text-muted" id="ss-cod-collector-id-help">{{ __('Which merchant account, courier or delivery company took the cash.') }}</small>
                         </div>
 
                         <div class="col-md-6 mb-3">
                             <label class="form-label" for="ss-cod-amount">{{ __('Amount Collected') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
-                            <input type="number" class="form-control ss-input" id="ss-cod-amount"
+                            <input type="number" class="form-control ss-input" id="ss-cod-amount" aria-describedby="ss-cod-amount-help"
                                    name="amount" min="0" step="0.01" required aria-required="true"
                                    value="{{ $ssCodAmountDue }}">
                             {{-- PREFILLED WITH THE ORDER TOTAL AND STILL EDITABLE: the rule compares
                                  the two and refuses a disagreement, so this is a convenience and
                                  never the check. --}}
-                            <small class="text-muted">{{ __('This order\'s total is filled in. A collection that does not match it cannot settle the order.') }}</small>
+                            <small class="text-muted" id="ss-cod-amount-help">{{ __('This order\'s total is filled in. A collection that does not match it cannot settle the order.') }}</small>
                         </div>
 
                         <div class="col-md-6 mb-3">
@@ -165,16 +165,16 @@
                                  words are that this must record when the cash changed hands and not
                                  when the row was written, and a prefilled "now" invites exactly the
                                  value it refuses. --}}
-                            <input type="datetime-local" class="form-control ss-input" id="ss-cod-collected-at"
+                            <input type="datetime-local" class="form-control ss-input" id="ss-cod-collected-at" aria-describedby="ss-cod-collected-at-help"
                                    name="collected_at" required aria-required="true">
-                            <small class="text-muted">{{ __('When the cash changed hands, which is not when this record was written.') }}</small>
+                            <small class="text-muted" id="ss-cod-collected-at-help">{{ __('When the cash changed hands, which is not when this record was written.') }}</small>
                         </div>
 
                         <div class="col-12 mb-3">
                             <label class="form-label" for="ss-cod-evidence">{{ __('Supporting Evidence') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
-                            <textarea class="form-control ss-input" id="ss-cod-evidence"
+                            <textarea class="form-control ss-input" id="ss-cod-evidence" aria-describedby="ss-cod-evidence-help"
                                       name="evidence" rows="2" maxlength="16000" required aria-required="true"></textarea>
-                            <small class="text-muted">{{ __('A receipt number, a signature reference or a photo reference. What counts as sufficient depends on who collected.') }}</small>
+                            <small class="text-muted" id="ss-cod-evidence-help">{{ __('A receipt number, a signature reference or a photo reference. What counts as sufficient depends on who collected.') }}</small>
                         </div>
                     </div>
 

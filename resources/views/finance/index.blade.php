@@ -852,7 +852,8 @@
                     </div>
                     <div class="mb-3">
                         <label class="form-label" for="addBalanceDescription">{{ __('Reason / Description') }}</label>
-                        <textarea name="description" id="addBalanceDescription" class="form-control" rows="3" maxlength="255" required></textarea>
+                        <textarea name="description" id="addBalanceDescription" aria-describedby="addBalanceDescription-help" class="form-control" rows="3" maxlength="255" required></textarea>
+                        <x-ss.field-help for="addBalanceDescription">{{ __('Kept with this entry in your list of transactions, where you can also search for it.') }}</x-ss.field-help>
                     </div>
                 </div>
                 <div class="modal-footer">
@@ -891,7 +892,8 @@
                     </div>
                     <div class="mb-3">
                         <label class="form-label" for="deductBalanceDescription">{{ __('Reason / Description') }}</label>
-                        <textarea name="description" id="deductBalanceDescription" class="form-control" rows="3" maxlength="255" required></textarea>
+                        <textarea name="description" id="deductBalanceDescription" aria-describedby="deductBalanceDescription-help" class="form-control" rows="3" maxlength="255" required></textarea>
+                        <x-ss.field-help for="deductBalanceDescription">{{ __('Kept with this entry in your list of transactions, where you can also search for it.') }}</x-ss.field-help>
                     </div>
                 </div>
                 <div class="modal-footer">
@@ -939,7 +941,8 @@
                     </div>
                     <div class="mb-3">
                         <label class="form-label" for="withdrawalPaymentDetails">{{ __('Payment Details') }}</label>
-                        <textarea name="payment_details" id="withdrawalPaymentDetails" class="form-control" rows="3" maxlength="2000" required></textarea>
+                        <textarea name="payment_details" id="withdrawalPaymentDetails" aria-describedby="withdrawalPaymentDetails-help" class="form-control" rows="3" maxlength="2000" required></textarea>
+                        <x-ss.field-help for="withdrawalPaymentDetails">{{ __('Where the money should be sent, such as the account name and number for a bank transfer.') }}</x-ss.field-help>
                     </div>
                     <div class="mb-3">
                         <label class="form-label" for="withdrawalNote">{{ __('Note') }}</label>

@@ -13,19 +13,21 @@
 <div class="row">
     <div class="form-group col-md-6">
         {!! Form::label('title', __('Title'), ['class' => 'form-label']) !!}<span class="ss-label__required" aria-hidden="true">*</span>
-        {!! Form::text('title', old('title'), ['class' => 'form-control', 'required' => 'required', 'id' => 'title']) !!}
+        {!! Form::text('title', old('title'), ['class' => 'form-control', 'required' => 'required', 'id' => 'title', 'aria-describedby' => 'title-help']) !!}
+        <x-ss.field-help for="title" />
     </div>
     <div class="form-group col-md-6">
         {{ Form::label('slug', __('Slug'), ['class' => 'form-label']) }}
-        {{ Form::text('slug', null, ['class' => 'form-control', 'id' => 'slug']) }}
+        {{ Form::text('slug', null, ['class' => 'form-control', 'id' => 'slug', 'aria-describedby' => 'slug-help']) }}
+        <x-ss.field-help for="slug" />
     </div>
     <div class="form-group col-md-12">
         {!! Form::label('short_description', __('Short Description'), ['class' => 'form-label']) !!}<span class="ss-label__required" aria-hidden="true">*</span>
         {!! Form::text('short_description', old('short_description'), [
             'class' => 'form-control',
             'required' => 'required',
-            'id' => 'short_description'
-        ]) !!}
+            'id' => 'short_description', 'aria-describedby' => 'short_description-help']) !!}
+        <x-ss.field-help for="short_description" />
     </div>
     <div class="form-group col-md-12">
         {!! Form::label('content', __('Content'), ['class' => 'form-label']) !!}
@@ -38,8 +40,8 @@
             'data-role' => 'tagsinput',
             'id' => 'category_id',
             'name' => 'category_id',
-            'placeholder' => 'Select Option',
-        ]) !!}
+            'placeholder' => 'Select Option', 'aria-describedby' => 'category_id-help']) !!}
+        <x-ss.field-help for="category_id" />
     </div>
 
     <div class="form-group col-md-5">

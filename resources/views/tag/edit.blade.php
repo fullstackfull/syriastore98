@@ -3,7 +3,8 @@
     <div class="col-12">
         <div class="form-group">
             {{Form::label('name',__('Tag Name'),array('class'=>'form-label'))}}
-            {{Form::text('name',null,array('class'=>'form-control','placeholder'=>__('Enter Tag Name' )))}}
+            {{Form::text('name',null,array('class'=>'form-control','placeholder'=>__('Enter Tag Name' ),'aria-describedby'=>'name-help'))}}
+            <x-ss.field-help for="name" />
         </div>
     </div>
     <div class="modal-footer pb-0">

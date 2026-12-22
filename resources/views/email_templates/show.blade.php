@@ -88,7 +88,8 @@
 
                         <div class="form-group col-md-6">
                             {{ Form::label('subject', __('Subject'), ['class' => 'form-label text-dark']) }}<span class="ss-label__required" aria-hidden="true">*</span>
-                            {{ Form::text('subject', null, ['class' => 'form-control font-style', 'required' => 'required']) }}
+                            {{ Form::text('subject', null, ['class' => 'form-control font-style', 'required' => 'required', 'aria-describedby' => 'subject-help']) }}
+                            <x-ss.field-help for="subject" />
                         </div>
                         <div class="form-group col-md-6">
                             {{ Form::label('from', __('From'), ['class' => 'form-label text-dark']) }}<span class="ss-label__required" aria-hidden="true">*</span>
