@@ -3,6 +3,9 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Models\Utility;
+use App\Support\Money\CurrencyDecimals;
+use App\Support\Money\CurrencySymbol;
+use App\Support\Money\OrderCurrencyStamp;
 use Illuminate\Http\Request;
 
 /**
@@ -13,7 +16,7 @@ use Illuminate\Http\Request;
  *
  * `config` is PUBLIC (a guest shopper must boot the app before signing in). It is
  * SECRET-FREE by construction: it reads only the store's public identity and the
- * display currency via Utility::GetValByName — never a payment gateway key or any
+ * display currency ({@see OrderCurrencyStamp}) — never a payment gateway key or any
  * other credential. `session` is behind v1.customer and echoes the resolved
  * shopper so a client can confirm its token.
  */
@@ -34,9 +37,14 @@ class BootstrapController extends V1Controller
                 'name'  => $store->name ?? '',
                 'slug'  => $store->slug,
             ],
+            // The same authority an order is stamped with, so the app shows a price in the currency
+            // the shopper is charged. Prices on this API are already in it: nothing is converted.
             'currency' => [
-                'code'   => Utility::GetValByName('CURRENCY', $store->id) ?? '$',
-                'name'   => Utility::GetValByName('CURRENCY_NAME', $store->id) ?? 'USD',
+                'code'     => OrderCurrencyStamp::codeFor($store->id),
+                'name'     => OrderCurrencyStamp::codeFor($store->id),
+                'symbol'   => CurrencySymbol::clean(OrderCurrencyStamp::symbolFor($store->id)),
+                'decimals' => CurrencyDecimals::of(Utility::GetValueByName(CurrencyDecimals::SETTING, $store->id)),
+                'symbol_position' => Utility::GetValueByName('site_currency_symbol_position', $store->id) === 'post' ? 'after' : 'before',
             ],
             'base_url'  => url('/api/v1/' . $store->slug),
             'image_url' => $imgBase,

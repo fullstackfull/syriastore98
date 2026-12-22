@@ -241,25 +241,25 @@ class Utility extends Model
         $return = '';
 
         if (!empty($name)) {
-            // Create a unique cache key based on store_id and theme_id
-            $cacheKey = "settings_store_{$store_id}";
+            // NOT CACHED HERE (R-FINAL 2026-12-22). This was a rememberForever() under the
+            // store-wide key `settings_store_<id>` whose closure loaded ONE name, so the entry held
+            // only whichever name was asked for first. Every other name fell through to the
+            // defaults, and nothing forgot the entry when a merchant saved a setting. MEASURED on
+            // api/v1/{slug}/config: a dinar store answered {code: KD, name: USD}.
+            // `Setting` is a cached model that flushes on write, which is all the caching needed.
+            $query = Setting::where('name', $name);
 
-            // Retrieve the settings from cache or store them if not already cached
-            $settings = Cache::rememberForever($cacheKey, function () use ($name, $store_id) {
-                // Initialize the query
-                $query = Setting::where('name', $name);
+            // Apply store_id condition if it's not empty
+            if (!empty($store_id)) {
+                $query->where('store_id', $store_id);
+            }
 
-                // Apply store_id condition if it's not empty
-                if (!empty($store_id)) {
-                    $query->where('store_id', $store_id);
-                }
+            $stored = $query->pluck('value', 'name')->toArray();
 
-                // Fetch the settings and convert to array
-                return $query->pluck('value', 'name')->toArray();
-            });
-            // Check if the setting is found, otherwise check utility setting
-            if (!empty($settings) && isset($settings[$name])) {
-                $return = $settings[$name];
+            // Check if the setting is found, otherwise check utility setting (the platform's own
+            // value, or the default) -- unchanged.
+            if (isset($stored[$name])) {
+                $return = $stored[$name];
             } else {
                 $utility_setting = Self::Setting();
                 if (!empty($utility_setting[$name])) {

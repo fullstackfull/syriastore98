@@ -94,6 +94,39 @@ final class V1FoundationTest extends SecurityTestCase
         }
     }
 
+    /**
+     * R-FINAL 2026-12-22. A dinar store was announced to its own app as `$` / `USD`, while its
+     * orders were stamped KWD: the shopper read one currency and owed another.
+     */
+    public function test_config_reports_the_currency_the_store_charges_in(): void
+    {
+        $store = \App\Models\Store::find($this->storeAId);
+        $save = function (string $name, string $value) use ($store): void {
+            \App\Models\Setting::updateOrCreate(
+                ['name' => $name, 'store_id' => $store->id, 'created_by' => $store->created_by],
+                ['value' => $value]
+            );
+        };
+        // What SettingController writes for one currency choice.
+        foreach (['defult_currancy' => 'KWD', 'CURRENCY_NAME' => 'KWD', 'defult_currancy_symbol' => 'KD',
+            'CURRENCY' => 'KD', 'currency_format' => '3', 'site_currency_symbol_position' => 'post'] as $name => $value) {
+            $save($name, $value);
+        }
+
+        $this->assertSame(
+            ['code' => 'KWD', 'name' => 'KWD', 'symbol' => 'KD', 'decimals' => 3, 'symbol_position' => 'after'],
+            $this->getJson($this->configUrl($this->storeASlug))->json('data.currency')
+        );
+        $this->assertSame('KWD', \App\Support\Money\OrderCurrencyStamp::codeFor($this->storeAId), 'an order is stamped with the same code');
+
+        // Two names for one store, through the reader the merchant app's doors use: the second must
+        // not be answered from the first one's cache entry, and a change must be seen.
+        $this->assertSame('KD', \App\Models\Utility::GetValByName('CURRENCY', $this->storeAId));
+        $this->assertSame('KWD', \App\Models\Utility::GetValByName('CURRENCY_NAME', $this->storeAId));
+        $save('CURRENCY', 'SAR');
+        $this->assertSame('SAR', \App\Models\Utility::GetValByName('CURRENCY', $this->storeAId));
+    }
+
     public function test_an_unknown_slug_fails_closed_without_a_401(): void
     {
         $r = $this->getJson($this->configUrl('no-such-store-slug'));
