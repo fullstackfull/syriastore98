@@ -450,13 +450,12 @@ void main() {
 /// in this gate in three sessions; the first was an exit code swallowed by a
 /// pipe.
 ///
-/// "First-party" is derived, not declared: every `.dart` file this branch added
-/// since its baseline commit. So a new file is covered the moment it is
+/// "First-party" is derived, not declared: every tracked `.dart` file that is
+/// not in the frozen list of the purchased source
+/// (`tool/provenance_baseline.tsv`). So a new file is covered the moment it is
 /// committed, and an inherited file never enters the list.
 void _formatGateCoversFirstPartyCode() {
   group('the CI format gate', () {
-    const baseline = '9b4206c'; // where this branch left main
-
     late List<String> gated;
     late List<String> firstParty;
 
@@ -472,25 +471,15 @@ void _formatGateCoversFirstPartyCode() {
           .where((p) => p.isNotEmpty)
           .toList();
 
-      final added = Process.runSync('git', [
-        'log',
-        '--diff-filter=A',
-        '--name-only',
-        '--format=',
-        '$baseline..HEAD',
-        '--',
-        '*.dart',
-      ]);
-      final live = Process.runSync('git', ['ls-files', '*.dart']);
-      final tracked = (live.stdout as String)
-          .split('\n')
-          .where((p) => p.isNotEmpty)
+      final inherited = File('tool/provenance_baseline.tsv')
+          .readAsLinesSync()
+          .where((l) => l.isNotEmpty && !l.startsWith('#'))
+          .map((l) => l.split('\t').last)
           .toSet();
-      firstParty = (added.stdout as String)
+      final live = Process.runSync('git', ['ls-files', '*.dart']);
+      firstParty = (live.stdout as String)
           .split('\n')
-          .map((p) => p.trim())
-          .where((p) => p.isNotEmpty && tracked.contains(p))
-          .toSet()
+          .where((p) => p.isNotEmpty && !inherited.contains(p))
           .toList()
         ..sort();
     });

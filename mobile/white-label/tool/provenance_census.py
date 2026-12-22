@@ -30,6 +30,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # Where this branch left the purchased source. Changing this is changing the
 # definition of "inherited", so it is named here once and nowhere else.
 BASELINE = "9b4206c"
+BASELINE_LIST = os.path.join(REPO, "tool", "provenance_baseline.tsv")
 
 KINDS = (
     "INHERITED_UNMODIFIED",
@@ -63,19 +64,34 @@ def _zsplit(text: str) -> list[str]:
     return [p for p in text.split("\0") if p]
 
 
+def _baseline() -> dict[str, tuple[str, str]]:
+    """path -> (mode, blob) of the purchased source, from the frozen list."""
+    out = {}
+    with open(BASELINE_LIST, encoding="utf-8") as fh:
+        for line in fh:
+            if line.startswith("#") or not line.strip():
+                continue
+            mode, blob, path = line.rstrip("\n").split("\t", 2)
+            out[path] = (mode, blob)
+    return out
+
+
 def _history():
-    base = set(_zsplit(_git("ls-tree", "-r", "-z", "--name-only", BASELINE)))
-    head = set(_zsplit(_git("ls-files", "-z")))
-    changed: dict[str, tuple[int, int]] = {}
-    for line in _git("diff", "--numstat", f"{BASELINE}..HEAD").splitlines():
-        parts = line.split("\t")
-        if len(parts) == 3 and parts[2]:
-            added, deleted, path = parts
-            changed[path] = (
-                0 if added == "-" else int(added),
-                0 if deleted == "-" else int(deleted),
-            )
-    return base, head, changed
+    """Compares content with the frozen baseline: no commit history is needed.
+
+    `git ls-files -s` prints the same blob ids the baseline list holds, so "is
+    this file still exactly what was purchased" is answered by content. Only the
+    size of a change (lines added and removed) needed the old text; it was
+    measured in the source repository and is in SOURCE-PROVENANCE-MATRIX.md.
+    """
+    baseline = _baseline()
+    current = {}
+    for entry in _zsplit(_git("ls-files", "-s", "-z")):
+        meta, path = entry.split("\t", 1)
+        mode, blob, _stage = meta.split(" ")
+        current[path] = (mode, blob)
+    changed = {p for p, v in current.items() if p in baseline and baseline[p] != v}
+    return set(baseline), set(current), changed
 
 
 def _is_build_output(rel: str) -> bool:
@@ -98,7 +114,7 @@ def _export_paths(root: str) -> list[str]:
 
 
 def census(paths: list[str], size_root: str, base, head, changed) -> dict:
-    buckets = {k: {"files": 0, "bytes": 0, "code_lines": 0, "added": 0, "deleted": 0}
+    buckets = {k: {"files": 0, "bytes": 0, "code_lines": 0}
                for k in KINDS}
     by_dir: dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
     for rel in paths:
@@ -118,10 +134,6 @@ def census(paths: list[str], size_root: str, base, head, changed) -> dict:
                     row["code_lines"] += fh.read().count(b"\n")
         except OSError:
             pass
-        if kind == "INHERITED_MODIFIED":
-            added, deleted = changed[rel]
-            row["added"] += added
-            row["deleted"] += deleted
         by_dir[rel.split("/")[0] if "/" in rel else "(root)"][kind] += 1
     return {
         "total_files": len(paths),
@@ -138,11 +150,8 @@ def print_census(title: str, result: dict) -> None:
         if row["files"] == 0 and kind == "GENERATED_OR_MERCHANT":
             continue
         share = 100.0 * row["files"] / total if total else 0.0
-        churn = ""
-        if kind == "INHERITED_MODIFIED" and row["files"]:
-            churn = f"   (+{row['added']:,} / -{row['deleted']:,} lines since {BASELINE})"
         print(f"  {kind:22} {row['files']:5} files {share:5.1f}%  "
-              f"{row['bytes']:12,} bytes  {row['code_lines']:7,} code lines{churn}")
+              f"{row['bytes']:12,} bytes  {row['code_lines']:7,} code lines")
     print("  by top-level directory:")
     for name, row in result["by_directory"].items():
         parts = "  ".join(f"{k}={v}" for k, v in sorted(row.items()))

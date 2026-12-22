@@ -60,7 +60,8 @@ RedirectMatch 404 "(?i)^/(composer\.(json|lock)|package(-lock)?\.json|yarn\.lock
 
 # --- Internal framework directories. The first rule is the identity-document one. -----
 RedirectMatch 404 "(?i)^/storage/(logs|framework|app)(/|$)"
-RedirectMatch 404 "(?i)^/(bootstrap/cache|tests|database/(migrations|seeders|factories))(/|$)"
+# `mobile/` is the white-label app template: its source is never a web asset.
+RedirectMatch 404 "(?i)^/(bootstrap/cache|mobile|tests|database/(migrations|seeders|factories))(/|$)"
 
 <IfModule mod_rewrite.c>
     <IfModule mod_negotiation.c>

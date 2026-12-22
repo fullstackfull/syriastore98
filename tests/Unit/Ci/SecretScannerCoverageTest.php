@@ -214,6 +214,40 @@ class SecretScannerCoverageTest extends TestCase
     }
 
     /**
+     * R07 -- the imported white-label template carries synthetic key-shaped values. They are
+     * allowed as WHOLE VALUES under every rule, so everything near them is still screened: a value one character
+     * off, a second key on the same line, and an ordinary key in the template's own test tree.
+     */
+    public function test_only_the_exact_synthetic_template_values_pass(): void
+    {
+        $synthetic = 'AIzaSyFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE0';
+        $other = 'AIzaSyD3m0Qk7Zr1Xw9Lb5Nv2Tc8Hj4Gf6Ys0Pu';
+        $dir = '/mobile/white-label/test/fixtures';
+
+        $scan = function (string $line) use ($dir): array {
+            [$repo, $base] = $this->throwawayRepo();
+            mkdir($repo . $dir, 0777, true);
+            file_put_contents($repo . $dir . '/a.json', $line . "\n");
+            $this->commitAll($repo);
+
+            return $this->runScanner($repo, $base);
+        };
+
+        [$code, $out] = $scan('{"api_key": "' . $synthetic . '"}');
+        $this->assertSame(0, $code, "The template's own synthetic value must not block the build.\n" . $out);
+
+        foreach ([
+            'an ordinary key in the same directory' => '{"k": "' . $other . '"}',
+            'a value one character off'             => '{"k": "' . substr($synthetic, 0, -1) . '1"}',
+            'a second key on the same line'         => '{"k": "' . $synthetic . '", "j": "' . $other . '"}',
+        ] as $what => $line) {
+            [$code, $out] = $scan($line);
+            $this->assertSame(1, $code, "Not caught: {$what}.\n" . $out);
+            $this->assertStringContainsString('google-api-key', $out, $what);
+        }
+    }
+
+    /**
      * THE EXCLUSION FOR THIS FILE IS EXACTLY ONE FILE WIDE, AND THAT IS ASSERTED BOTH WAYS.
      *
      * WHY THE EXCLUSION EXISTS. This file must contain a real-shaped AWS key, because

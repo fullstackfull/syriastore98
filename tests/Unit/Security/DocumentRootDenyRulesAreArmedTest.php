@@ -141,6 +141,11 @@ class DocumentRootDenyRulesAreArmedTest extends TestCase
             'a git attributes file'        => ['/.gitattributes'],
             'an internal directory'        => ['/database/migrations/2026_01_01_x.php'],
             'the test suite'               => ['/tests/Unit/Security/DocumentRootDenyRulesAreArmedTest.php'],
+            // R07: the white-label template + generator live in this repository but are not web
+            // assets. Its images and fonts have extensions the front-controller rewrite would skip.
+            'the white-label template'     => ['/mobile/white-label/lib/main.dart'],
+            'a template image'             => ['/mobile/white-label/assets/images/logo.png'],
+            'the template directory'       => ['/mobile/white-label/'],
         ];
     }
 
@@ -161,6 +166,9 @@ class DocumentRootDenyRulesAreArmedTest extends TestCase
             'the authorised KYC door'      => ['/verification/documents/7/download'],
             'the KYC access log door'      => ['/verification/documents/7/access-log'],
             'the operator review queue'    => ['/platform/verification'],
+            // `mobile` is a path SEGMENT at the root only: these must keep working.
+            'a storefront slug that starts with mobile' => ['/mobile-shop/products'],
+            'a nested mobile path'         => ['/shop/mobile/product/1'],
             'a storefront route'           => ['/shop/my-store/product/42'],
             'an admin api route'           => ['/api/admin/orders'],
         ];

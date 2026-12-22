@@ -11,6 +11,7 @@ Measured 2026-10-28 at commit `4e6c39b`.
 * **The export surface** is the file list of a real generated export (the two synthetic merchants of Session 8), minus build output. Files in an export that are tracked in neither state are `GENERATED_OR_MERCHANT`: the merchant's own Firebase files, their art, the generated defines, the runtime document and the export metadata.
 * **Caveats, stated rather than hidden.** A file counted as unmodified is unmodified *in this repository's history*; this says nothing about how much the vendor's own code had been customised before the purchase. Line counts are raw lines, not statements. Assets are counted as files and bytes, never as "lines".
 * Reproduce with `python3 tool/provenance_census.py [<export dir>]`.
+* **Since the import into the platform repository (2026-12-22)** that history is no longer beside the template. The baseline is kept as a frozen list (`tool/provenance_baseline.tsv`: mode, blob, path), and the tool classifies by content against it. The line counts of changes on this page were measured in the source repository and are not re-measured.
 
 ## 1. The repository as a whole (1677 tracked files)
 
