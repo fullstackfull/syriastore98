@@ -112,6 +112,7 @@
     "docs/integration/",
     "docs/architecture/",
     "test/",
+    "test_e2e/",
     ".claude/",
     ".github/",
     ".mcp.json",

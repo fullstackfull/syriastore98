@@ -37,9 +37,9 @@ import 'store_syria_v1_client.dart';
 /// absolute quantity; WorkDo's `cart_qty` is relative (increase/decrease/remove)
 /// keyed by product_id+variant_id. The adapter bridges this with a cache of cart
 /// lines populated from each list read, and translates an absolute change into
-/// the matching number of increase/decrease steps. Variant ADD needs a numeric
-/// v1 variant id the app does not yet hold, so a variant add is refused honestly
-/// until the detail door surfaces it (GAP-V1-05/09); non-variant add works.
+/// the matching number of increase/decrease steps. Products with variants are
+/// added from `StoreSyriaProductSheet`, which knows the store's variant ids; the
+/// legacy call carries only a variant's text, so it is refused here.
 class StoreSyriaCartRepository extends CartRepository {
   StoreSyriaCartRepository({
     required super.dioClient,
@@ -126,8 +126,8 @@ class StoreSyriaCartRepository extends CartRepository {
     final hasVariant =
         cart.variation != null || (cart.variantKey?.isNotEmpty ?? false);
     if (hasVariant) {
-      // GAP-V1-09: the app has a variant TYPE string, not the numeric v1
-      // variant id addtocart needs. Refuse honestly rather than add a wrong line.
+      // A variant's text does not name the store's variant: refuse rather than
+      // add a wrong line.
       return ApiResponseModel.withError(
           'Selecting a variant is not available on this store yet.');
     }
@@ -162,16 +162,26 @@ class StoreSyriaCartRepository extends CartRepository {
       return ApiResponseModel.withSuccess(
           _legacy({'message': 'Cart updated.'}));
     }
-    final type = delta > 0 ? 'increase' : 'decrease';
+    // The store changes a quantity by one at a time.
+    Future<V1Envelope> step(int by) async {
+      final env = await client.post('cart/qty', token: _token(), body: {
+        'customer_id': _customerId(),
+        'product_id': ref.productId,
+        'variant_id': ref.variantId,
+        'quantity_type': by > 0 ? 'increase' : 'decrease',
+      });
+      if (env.ok) ref.qty += by;
+      return env;
+    }
+
+    final before = ref.qty;
     try {
-      for (var i = 0; i < delta.abs(); i++) {
-        final env = await client.post('cart/qty', token: _token(), body: {
-          'customer_id': _customerId(),
-          'product_id': ref.productId,
-          'variant_id': ref.variantId,
-          'quantity_type': type,
-        });
+      while (ref.qty != quantity) {
+        final env = await step(delta.sign);
         if (!env.ok) {
+          // A quantity the store cannot give is refused whole: the screen
+          // still shows the old one, so the basket must hold it too.
+          while (ref.qty != before && (await step(-delta.sign)).ok) {}
           return ApiResponseModel.withError(env.message.isNotEmpty
               ? env.message
               : 'Could not update the quantity.');

@@ -1003,5 +1003,17 @@
   "top_rated_vendors": "सर्वोच्च रेटेड",
   "new_vendors": "नई दुकानें",
   "shop_by_category": "श्रेणी अनुसार खरीदें",
-  "my_account": "मेरा खाता"
+  "my_account": "मेरा खाता",
+  "checkout_not_reached": "स्टोर से संपर्क नहीं हो सका। अपना कनेक्शन जाँचें और फिर कोशिश करें।",
+  "checkout_needs_address": "डिलीवरी के विकल्प और कुल राशि देखने के लिए पता जोड़ें।",
+  "checkout_no_cash": "इस ऑर्डर के लिए कैश ऑन डिलीवरी उपलब्ध नहीं है।",
+  "checkout_figures": "ऑर्डर का सारांश",
+  "choose_an_option": "एक विकल्प चुनें",
+  "this_field_is_required": "यह फ़ील्ड आवश्यक है",
+  "reset_code_intro": "अपने खाते का ईमेल पता दर्ज करें। नया पासवर्ड बनाने के लिए हम एक कोड भेजेंगे।",
+  "reset_code_sent": "वह कोड दर्ज करें जो हमने यहाँ भेजा है:",
+  "reset_code": "कोड",
+  "reset_choose_password": "कम से कम 8 अक्षरों का नया पासवर्ड चुनें।",
+  "show_password": "पासवर्ड दिखाएँ",
+  "hide_password": "पासवर्ड छिपाएँ"
 }

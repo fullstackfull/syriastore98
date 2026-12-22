@@ -85,9 +85,9 @@ class StoreSyriaProductDetailsRepository extends ProductDetailsRepository {
         final x = raw.cast<String, dynamic>();
         return <String, dynamic>{
           'type': x['variant'],
-          'price': storeSyriaMoney(x['price']),
+          'price': storeSyriaMoney(x['final_price'] ?? x['price']),
           'sku': x['sku'],
-          'qty': x['product_stock'] ?? 0,
+          'qty': storeSyriaStock(x),
           'variant_id': x['id'], // numeric v1 variant id (GAP-V1-09 bridge)
         };
       }).toList();
@@ -98,13 +98,14 @@ class StoreSyriaProductDetailsRepository extends ProductDetailsRepository {
         'slug': v['slug'],
         'variant_product': v['variant_product'] ?? 0,
         'attributes': <int>[],
+        'product_type': 'physical',
         'unit_price': price,
         'purchase_price': 0.0,
         'discount': discount,
         'discount_type': 'amount',
         'shipping_cost': 0.0,
         'request_status': 1,
-        'current_stock': v['product_stock'] ?? 0,
+        'current_stock': storeSyriaStock(v),
         'status': 1,
         'details': v['detail'] ?? v['description'],
         'thumbnail_full_url': <String, dynamic>{

@@ -46,7 +46,7 @@ void main() {
           headers: {'content-type': 'application/json'});
 
   test(
-      'getList maps v1 addresses into AddressModel (names null per GAP-V1-03) '
+      'getList maps v1 addresses into AddressModel with their places '
       'and carries the bearer', () async {
     late http.Request seen;
     final mock = MockClient((req) async {
@@ -61,6 +61,9 @@ void main() {
             'country_id': 5,
             'state_id': 9,
             'city_id': 20,
+            'country': 'Syria',
+            'state': 'Damascus',
+            'city': 'Mazzeh',
             'postcode': '0100',
             'full_name': 'Sam Shopper',
             'phone': '0999',
@@ -83,7 +86,9 @@ void main() {
     expect(list.single.phone, '0999');
     expect(list.single.addressType, 'Home');
     expect(list.single.isBilling, true);
-    expect(list.single.country, isNull); // name unavailable on v1 (GAP-V1-03)
+    expect(list.single.country, 'Syria');
+    expect(list.single.city, 'Mazzeh');
+    expect(list.single.cityId, 20);
   });
 
   test('delete targets addresses/{id}', () async {
@@ -98,19 +103,51 @@ void main() {
     expect(seen.path, '/api/v1/$slug/addresses/2');
   });
 
-  test(
-      'add/update are surfaced as unavailable (GAP-V1-03) without a network call',
+  test('add and update send the store ids of the place, and its refusal back',
       () async {
-    var called = false;
+    final sent = <String, Map<String, dynamic>>{};
+    var accept = true;
     final mock = MockClient((req) async {
-      called = true;
-      return envelope(1, {});
+      sent['${req.method} ${req.url.path}'] =
+          jsonDecode(req.body) as Map<String, dynamic>;
+      return accept
+          ? envelope(1, {'address': {}}, message: 'Saved.')
+          : envelope(0, {'code': 'validation_failed'},
+              message: 'The city is not in this state.');
     });
-    final add = await repoWith(mock).add(AddressModel());
-    final upd = await repoWith(mock).update(<String, dynamic>{}, 2);
-    expect(add.isSuccess, false);
-    expect(upd.isSuccess, false);
-    expect(called, false);
+    final address = AddressModel(
+        id: 2,
+        contactPersonName: 'Sam Shopper',
+        phone: '0999',
+        addressType: 'home',
+        address: '12 Main St',
+        zip: '1234',
+        countryId: 5,
+        stateId: 9,
+        cityId: 20);
+    final body = {
+      'title': 'home',
+      'full_name': 'Sam Shopper',
+      'phone': '0999',
+      'address': '12 Main St',
+      'postcode': '1234',
+      'country': 5,
+      'state': 9,
+      'city': 20,
+      'default_address': 0,
+    };
+
+    expect((await repoWith(mock).add(address)).isSuccess, true);
+    expect((await repoWith(mock).update(address.toJson(), 2)).isSuccess, true);
+    expect(sent, {
+      'POST /api/v1/$slug/addresses': body,
+      'PUT /api/v1/$slug/addresses/2': body,
+    });
+
+    accept = false;
+    final refused = await repoWith(mock).add(address);
+    expect(refused.isSuccess, false);
+    expect(refused.error.toString(), contains('not in this state'));
   });
 
   test('delivery-restricted lists are empty (no v1 door)', () async {

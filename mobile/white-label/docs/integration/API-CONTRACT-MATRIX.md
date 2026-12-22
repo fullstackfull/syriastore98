@@ -58,6 +58,7 @@ Flutter integrates these behind the existing feature interfaces as **config-sele
 | `GET /api/v1/{slug}/loyalty` | loyalty read | `EXISTS_COMPATIBLE_V1` | **`StoreSyriaLoyaltyRepository.getList`** (balance→total_loyalty_point, reward_history paginator→loyalty_point_list; per-txn balance 0 as v1 has no ledger; convertPointToCurrency + referrals have no v1 door — legacy/gap) |
 | `GET /api/v1/{slug}/products/by-slug/{slug}` | product detail BY SLUG (B01, `254a51ff2`; body == `show()`) | `EXISTS_COMPATIBLE_V1` | **`StoreSyriaProductDetailsRepository.get(slug)`** (→ ProductDetailsModel with pinned crash-field types + variant ids for GAP-V1-09; GAP-V1-05 closed end-to-end) |
 | `GET /api/v1/{slug}/geo/{countries,states,cities}` | geo id+name lookups (B01, `254a51ff2`) | `EXISTS_COMPATIBLE_V1` | enables address name display + eventual address write (closes GAP-V1-03's backend half; pending app slice) |
+| `POST /api/v1/{slug}/checkout/quote` | delivery methods, tax, coupon and total before the order (2026-12-22) | `EXISTS_COMPATIBLE_V1` | **`StoreSyriaCommerceApi.quote`** behind the checkout screen; with it addresses are written, options are added by number and the password is reset. The current state of every api/v1 gap is `BACKEND-GAP-REGISTER.md` 14.1. |
 
 Rows marked "pending slice" have the backend contract in place; the app adapter + journey wiring land in the
 subsequent Stream-B slices. This section is the drift anchor for the api/v1 contract: re-verify against the

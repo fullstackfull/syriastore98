@@ -21,6 +21,8 @@ import 'package:syriapharmacy/core/store_syria_v1/store_syria_auth_repository.da
 import 'package:syriapharmacy/core/store_syria_v1/store_syria_cart_repository.dart';
 import 'package:syriapharmacy/core/store_syria_v1/store_syria_catalogue_repository.dart';
 import 'package:syriapharmacy/core/store_syria_v1/store_syria_checkout_repository.dart';
+import 'package:syriapharmacy/core/store_syria_v1/store_syria_commerce_api.dart';
+import 'package:syriapharmacy/core/store_syria_v1/store_syria_v1_client.dart';
 import 'package:syriapharmacy/core/store_syria_v1/store_syria_coupon_repository.dart';
 import 'package:syriapharmacy/core/store_syria_v1/store_syria_loyalty_repository.dart';
 import 'package:syriapharmacy/core/store_syria_v1/store_syria_order_details_repository.dart';
@@ -423,8 +425,21 @@ Future<void> init() async {
   sl.registerFactory(() => RestockController(restockServiceInterface: sl()));
 
   //interface
-  // Phase 07 (Amendment 04): config-selected Store Syria api/v1 address adapter
-  // (read + delete; add/update deferred on GAP-V1-03); legacy adapter default.
+  // The Store Syria product sheet, address form and checkout exist only while
+  // the merchant document selects that backend (StoreSyriaCommerceApi.isSelected).
+  if (sl<MerchantRuntimeConfig>().useStoreSyriaV1) {
+    StoreSyriaV1Client.language = () =>
+        sl<SharedPreferences>().getString(AppConstants.languageCode) ??
+        AppConstants.languages.first.languageCode;
+    sl.registerLazySingleton(() => StoreSyriaCommerceApi.build(
+          sharedPreferences: sl(),
+          apiBaseUrl: sl<MerchantRuntimeConfig>().apiBaseUrl,
+          storeSlug: sl<MerchantRuntimeConfig>().storeSlug,
+        ));
+  }
+
+  // Phase 07 (Amendment 04): config-selected Store Syria api/v1 address adapter;
+  // legacy adapter default.
   AddressRepoInterface addressRepoInterface =
       sl<MerchantRuntimeConfig>().useStoreSyriaV1
           ? StoreSyriaAddressRepository.build(

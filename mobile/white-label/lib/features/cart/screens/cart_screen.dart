@@ -1,5 +1,6 @@
 import 'dart:developer';
 import 'package:flutter/material.dart';
+import 'package:syriapharmacy/core/store_syria_v1/store_syria_commerce_api.dart';
 import 'package:syriapharmacy/core/animations/app_animations.dart';
 import 'package:syriapharmacy/common/basewidget/custom_asset_image_widget.dart';
 import 'package:syriapharmacy/common/basewidget/custom_loader_widget.dart';
@@ -931,7 +932,7 @@ class CartScreenState extends State<CartScreen> {
                                                                         child: Column(
                                                                           children: [
                                                                             Row(children: [
-                                                                              SizedBox(
+                                                                              if (!StoreSyriaCommerceApi.isSelected) SizedBox(
                                                                                 height: 24,
                                                                                 width: 30,
                                                                                 child: Checkbox(

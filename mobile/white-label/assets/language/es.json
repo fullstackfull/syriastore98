@@ -1001,5 +1001,17 @@
   "top_rated_vendors": "Mejor valoradas",
   "new_vendors": "Tiendas nuevas",
   "shop_by_category": "Comprar por categoría",
-  "my_account": "Mi cuenta"
+  "my_account": "Mi cuenta",
+  "checkout_not_reached": "No se pudo conectar con la tienda. Compruebe su conexión e inténtelo de nuevo.",
+  "checkout_needs_address": "Añada una dirección de entrega para ver las opciones de envío y el total.",
+  "checkout_no_cash": "El pago contra entrega no está disponible para este pedido.",
+  "checkout_figures": "Resumen del pedido",
+  "choose_an_option": "Elija una opción",
+  "this_field_is_required": "Este campo es obligatorio",
+  "reset_code_intro": "Introduzca el correo de su cuenta. Le enviaremos un código para crear una nueva contraseña.",
+  "reset_code_sent": "Introduzca el código que enviamos a:",
+  "reset_code": "Código",
+  "reset_choose_password": "Elija una nueva contraseña de al menos 8 caracteres.",
+  "show_password": "Mostrar contraseña",
+  "hide_password": "Ocultar contraseña"
 }

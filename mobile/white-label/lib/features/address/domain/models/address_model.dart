@@ -15,6 +15,11 @@ class AddressModel {
   bool? isBilling;
   String? guestId;
   String? email;
+
+  /// Ids of the place names above, for a backend that stores places by id.
+  int? countryId;
+  int? stateId;
+  int? cityId;
   AddressModel(
       {this.id,
         this.contactPersonName,
@@ -32,6 +37,9 @@ class AddressModel {
         this.isBilling,
         this.guestId,
         this.email,
+        this.countryId,
+        this.stateId,
+        this.cityId,
       });
 
   AddressModel.fromJson(Map<String, dynamic> json) {
@@ -50,6 +58,9 @@ class AddressModel {
     longitude = json['longitude'];
     isBilling = json['is_billing']??false;
     email = json['email'];
+    countryId = json['country_id'];
+    stateId = json['state_id'];
+    cityId = json['city_id'];
   }
 
   Map<String, dynamic> toJson() {
@@ -70,6 +81,9 @@ class AddressModel {
     data['is_billing'] = isBilling;
     data['guest_id'] = guestId;
     data['email'] = email;
+    if (countryId != null) data['country_id'] = countryId;
+    if (stateId != null) data['state_id'] = stateId;
+    if (cityId != null) data['city_id'] = cityId;
     return data;
   }
 }

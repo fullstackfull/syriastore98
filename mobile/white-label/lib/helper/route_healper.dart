@@ -19,7 +19,11 @@ import 'package:syriapharmacy/features/category/domain/models/category_model.dar
 import 'package:syriapharmacy/features/category/screens/category_screen.dart';
 import 'package:syriapharmacy/features/chat/domain/models/message_model.dart';
 import 'package:syriapharmacy/features/chat/screens/media_viewer_screen.dart';
+import 'package:syriapharmacy/core/store_syria_v1/store_syria_commerce_api.dart';
 import 'package:syriapharmacy/features/checkout/screens/checkout_screen.dart';
+import 'package:syriapharmacy/store_syria/screens/store_syria_address_form_screen.dart';
+import 'package:syriapharmacy/store_syria/screens/store_syria_checkout_screen.dart';
+import 'package:syriapharmacy/store_syria/screens/store_syria_password_reset_screen.dart';
 import 'package:syriapharmacy/features/checkout/screens/digital_payment_order_place_screen.dart';
 import 'package:syriapharmacy/features/clearance_sale/screens/clearance_sale_all_product_screen.dart';
 import 'package:syriapharmacy/features/clearance_sale/screens/clearance_sale_shop_all_product_screen.dart';
@@ -1219,6 +1223,9 @@ class RouterHelper {
                   '${state.uri.queryParameters['address']?.replaceAll(' ', '+')}'));
               address = AddressModel.fromJson(jsonDecode(addressStr));
             }
+            if (StoreSyriaCommerceApi.isSelected) {
+              return StoreSyriaAddressFormScreen(address: address);
+            }
             return AddNewAddressScreen(
               isEnableUpdate: qp['isEnableUpdate'] == 'true',
               fromCheckout: qp['fromCheckout'] == 'true',
@@ -1361,7 +1368,9 @@ class RouterHelper {
             }),
         FadeGoRoute(
             path: forgetPasswordScreen,
-            builder: (context, state) => const ForgetPasswordScreen()),
+            builder: (context, state) => StoreSyriaCommerceApi.isSelected
+                ? const StoreSyriaPasswordResetScreen()
+                : const ForgetPasswordScreen()),
         FadeGoRoute(
           path: otpLoginScreen,
           builder: (context, state) {
@@ -1512,6 +1521,9 @@ class RouterHelper {
         FadeGoRoute(
           path: checkoutScreen,
           builder: (context, state) {
+            if (StoreSyriaCommerceApi.isSelected) {
+              return const StoreSyriaCheckoutScreen();
+            }
             final qp = state.uri.queryParameters;
 
             final cartListStr = qp['cartList'] ?? '[]';

@@ -65,10 +65,9 @@ class StoreSyriaCouponRepository extends CouponRepository {
             status: 403));
       }
 
-      final discount =
-          storeSyriaMoneyOrNull(env.data['coupon_discount_amount']) ??
-              storeSyriaMoneyOrNull(env.data['amount']) ??
-              0.0;
+      // `amount` is the money taken off; `coupon_discount_amount` is the
+      // coupon's own number, which is a rate for a percentage coupon.
+      final discount = storeSyriaMoneyOrNull(env.data['amount']) ?? 0.0;
       return ApiResponseModel.withSuccess(_legacy({
         'coupon_discount': discount,
         'coupon_code': env.data['coupon_code'] ?? code,

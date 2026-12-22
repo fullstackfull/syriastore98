@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:syriapharmacy/core/store_syria_v1/store_syria_commerce_api.dart';
 import 'package:syriapharmacy/common/basewidget/custom_loader_widget.dart';
 import 'package:syriapharmacy/features/cart/domain/models/cart_model.dart';
 import 'package:syriapharmacy/features/cart/widgets/cart_quantity_button_widget.dart';
@@ -107,7 +108,9 @@ class CartWidget extends StatelessWidget {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Checkbox (nicely aligned vertically)
+                    // Checkbox (nicely aligned vertically). A Store Syria
+                    // basket is ordered whole, so there is nothing to tick.
+                    if (!StoreSyriaCommerceApi.isSelected)
                     Padding(
                       padding: const EdgeInsets.only(top: 24),
                       child: SizedBox(

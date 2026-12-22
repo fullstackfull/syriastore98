@@ -10,7 +10,7 @@ extended/developer licence — would clear most of the uncleared surface at
 once. This is the list to put in front of whoever can answer for it, and
 the list of files nothing references, which need no answer at all.
 
-Totals: **312 tracked asset files**, 6,960,726 bytes.
+Totals: **312 tracked asset files**, 6,966,063 bytes.
 
 Scope: the `assets/` tree only. The generated launcher, notification and
 splash art under `android/` and `ios/` is first-party by construction
@@ -23,7 +23,7 @@ number below is smaller than that bucket's.
 | `assets/config/` | 1 | 838 | ? 1 | 1 | 1 | 0 |
 | `assets/fonts/` | 16 | 3,116,948 | ttf 16 | 10 | 0 | 0 |
 | `assets/images/` | 208 | 1,151,046 | png 124, webp 83, svg 1 | 197 | 6 | 83 |
-| `assets/language/` | 5 | 489,995 | json 5 | 3 | 0 | 0 |
+| `assets/language/` | 5 | 495,332 | json 5 | 3 | 0 | 0 |
 | `assets/launch/` | 2 | 1,166 | svg/xml 2 | 2 | 2 | 0 |
 | `assets/licenses/` | 6 | 47,374 | ? 6 | 6 | 6 | 0 |
 | `assets/lottie/` | 15 | 1,699,823 | json 15 | 9 | 0 | 0 |

@@ -15,20 +15,11 @@ import 'store_syria_v1_client.dart';
 /// Config-selected implementation behind `AddressRepositoryInterface` (it EXTENDS
 /// the legacy [AddressRepository]); the legacy 6amMart adapter is the default.
 ///
-/// READ + DELETE map cleanly onto `GET/DELETE api/v1/{slug}/addresses`
-/// (`ProfileController@addresses`/`deleteAddress`, keyed to the signed-in
-/// customer). The v1 address carries numeric `country_id`/`state_id`/`city_id`
-/// and NOT the country/state/city NAMES the app's `AddressModel` shows, so those
-/// name fields are left null for the list display (GAP-V1-03 — the geo-name
-/// lookups are owner-gated backend work). This is a display gap only: checkout
-/// builds `billing_info` from the numeric ids directly (see
-/// `StoreSyriaCheckoutRepository`), so order placement is unaffected.
-///
-/// ADD/UPDATE are DEFERRED (GAP-V1-03): the app's `AddressModel` carries
-/// country/state/city as NAMES, not the numeric ids the v1 write door needs, so
-/// a faithful write requires the geo pickers the gap covers. The write is
-/// surfaced as unavailable rather than sending wrong ids. The delivery-restricted
-/// country/zip lists have no v1 door and return empty.
+/// `GET/POST/PUT/DELETE api/v1/{slug}/addresses`
+/// (`ProfileController`, keyed to the signed-in customer). The store keeps
+/// country, state and city by id and sends their names along; the ids come from
+/// its `geo/*` lists, chosen in `StoreSyriaAddressFormScreen`. The
+/// delivery-restricted country/zip lists have no v1 door and return empty.
 class StoreSyriaAddressRepository extends AddressRepository {
   StoreSyriaAddressRepository({
     required super.dioClient,
@@ -73,12 +64,14 @@ class StoreSyriaAddressRepository extends AddressRepository {
         'contact_person_name': a['full_name'],
         'address_type': a['title'],
         'address': a['address'],
-        'zip': a['postcode'],
+        'zip': a['postcode']?.toString(),
         'phone': a['phone'],
-        // GAP-V1-03: v1 carries country_id/state_id/city_id, not names.
-        'country': null,
-        'state': null,
-        'city': null,
+        'country': a['country'],
+        'state': a['state'],
+        'city': a['city'],
+        'country_id': a['country_id'],
+        'state_id': a['state_id'],
+        'city_id': a['city_id'],
         'is_billing': (a['default_address'] == 1),
         'email': null,
       };
@@ -99,14 +92,40 @@ class StoreSyriaAddressRepository extends AddressRepository {
   }
 
   @override
-  Future<ApiResponseModel> add(AddressModel addressModel) async =>
-      // GAP-V1-03: needs numeric geo ids the AddressModel (names) cannot supply.
-      ApiResponseModel.withError('Adding an address is not available yet.');
+  Future<ApiResponseModel> add(AddressModel addressModel) => _write(() => client
+      .post('addresses', token: _token(), body: _body(addressModel.toJson())));
 
   @override
   Future<ApiResponseModel> update(
-          Map<String, dynamic> addressModel, int addressId) async =>
-      ApiResponseModel.withError('Editing an address is not available yet.');
+          Map<String, dynamic> addressModel, int addressId) =>
+      _write(() => client.put('addresses/$addressId',
+          token: _token(), body: _body(addressModel)));
+
+  static Map<String, dynamic> _body(Map<String, dynamic> a) =>
+      <String, dynamic>{
+        'title': a['address_type'],
+        'full_name': a['contact_person_name'],
+        'phone': a['phone'],
+        'address': a['address'],
+        'postcode': a['zip'],
+        'country': a['country_id'],
+        'state': a['state_id'],
+        'city': a['city_id'],
+        'default_address': a['is_billing'] == true ? 1 : 0,
+      };
+
+  Future<ApiResponseModel> _write(Future<V1Envelope> Function() send) async {
+    try {
+      final env = await send();
+      return env.ok
+          ? ApiResponseModel.withSuccess(_legacy({'message': env.message}))
+          : ApiResponseModel.withError(env.message.isNotEmpty
+              ? env.message
+              : 'Could not save the address.');
+    } catch (e) {
+      return ApiResponseModel.withError(ApiErrorHandler.getMessage(e));
+    }
+  }
 
   @override
   Future<ApiResponseModel> getDeliveryRestrictedCountryList() async =>

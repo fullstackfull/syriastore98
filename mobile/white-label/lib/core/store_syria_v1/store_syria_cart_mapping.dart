@@ -15,21 +15,13 @@
 /// is the server's at checkout (`place_order`). Precision is preserved by
 /// parsing the server strings straight to double; nothing is rounded here.
 ///
-/// PER-UNIT vs PER-LINE (verified in `ApiController@cart_list`, 2026-12-21):
-///   orignal_price            = per-UNIT original price
-///   per_product_discount_price = per-UNIT discount
-///   discount_price           = per-LINE discount (× qty)
-///   final_price              = per-LINE final    (× qty)
-/// The app's `CartModel` is per-unit (`price`, `discountedPrice`, `discount`)
-/// with a separate `quantity`, so:
-///   price           = orignal_price                               (per-unit original)
-///   discount        = per_product_discount_price                  (per-unit discount)
-///   discounted_price= orignal_price - per_product_discount_price  (per-unit final)
-///   quantity        = qty
-/// TAX is applied at CART LEVEL by WorkDo (top-level `tax_price`), not per line,
-/// so the per-line `tax` is genuinely 0 in this model — this is NOT a substituted
-/// unknown; the authoritative cart tax + final payable come from the server cart
-/// totals surfaced at checkout (B06/B07), never recomputed in Flutter.
+/// `final_price` is what the store charges for the whole line and
+/// `orignal_price` the listed price of one unit. The app's `CartModel` is per
+/// unit, so the unit price is `final_price / qty`, and the difference to the
+/// listed price (when that is higher) is its discount.
+///
+/// Tax is inside the store's product prices or on the cart as a whole, never on
+/// a line, so the line's `tax` is 0; checkout shows the store's own figure.
 library;
 
 /// Parse a WorkDo money value — a SetNumber() string like "100.00", or a raw
@@ -43,16 +35,30 @@ double? storeSyriaMoneyOrNull(dynamic v) {
 
 double storeSyriaMoney(dynamic v) => storeSyriaMoneyOrNull(v) ?? 0.0;
 
+/// Stands for "nothing limits the quantity" where a legacy model needs a number.
+const int storeSyriaNoLimit = 1000000;
+
+/// How many of a v1 product or variant can be bought, as the legacy models
+/// count stock.
+int storeSyriaStock(Map<String, dynamic> v) {
+  if (v['sellable'] == false) return 0;
+  if (v['sellable'] == true) return v['available'] as int? ?? storeSyriaNoLimit;
+  return int.tryParse('${v['product_stock']}') ?? 0;
+}
+
 /// Translate one WorkDo `product_list[]` line into the legacy `CartModel.fromJson`
 /// body. Every numeric field the model parses strictly is coerced to the exact
 /// type it requires (`price`/`discount`/`tax` -> double via `.toDouble()`;
 /// `product_id`/`seller_id`/`quantity` -> int-parseable).
 Map<String, dynamic> storeSyriaCartLineToLegacy(Map<String, dynamic> line) {
-  final unitOriginal = storeSyriaMoney(line['orignal_price']);
-  final unitDiscount = storeSyriaMoney(line['per_product_discount_price']);
-  final unitFinal = unitOriginal - unitDiscount;
-  final availability = (line['availability'] ?? '').toString();
-  final available = availability.isEmpty || availability == 'available';
+  final qty = int.tryParse('${line['qty']}') ?? 1;
+  final listed = storeSyriaMoney(line['orignal_price']);
+  final charged = storeSyriaMoneyOrNull(line['final_price']);
+  final unitFinal = charged == null ? listed : charged / (qty > 0 ? qty : 1);
+  final unitOriginal = listed > unitFinal ? listed : unitFinal;
+  // Half a hundredth is the rounding of a line's total, not a discount.
+  final saved = unitOriginal - unitFinal;
+  final unitDiscount = saved > 0.005 ? saved : 0.0;
 
   return <String, dynamic>{
     'id': line['cart_id'],
@@ -68,7 +74,7 @@ Map<String, dynamic> storeSyriaCartLineToLegacy(Map<String, dynamic> line) {
       'path': line['image'],
       'status': 200,
     },
-    'price': unitOriginal, // per-unit original (double)
+    'price': unitFinal + unitDiscount, // per-unit original (double)
     'discounted_price': unitFinal, // per-unit final (double)
     'discount': unitDiscount, // per-unit discount (double)
     'discount_type': 'amount',
@@ -78,7 +84,26 @@ Map<String, dynamic> storeSyriaCartLineToLegacy(Map<String, dynamic> line) {
     'quantity': line['qty'],
     'variant': (line['variant_name'] ?? '').toString(),
     'variant_id': line['variant_id'],
-    'is_product_available': available ? 1 : 0,
+    'is_product_available': line['sellable'] == false ? 0 : 1,
+    'slug': line['slug'],
+    'product_type': line['product_type'] ?? 'physical',
+    // The whole cart is ordered: a line cannot be left out of checkout.
+    'is_checked': 1,
+    'cart_group_id': 'store',
+    // Delivery is chosen and priced at checkout, never per line.
+    'shipping_type': 'order_wise',
+    'shipping_cost': 0,
+    'minimum_order_amount_info': 0,
+    'product': <String, dynamic>{
+      'minimum_order_qty': 1,
+      'total_current_stock':
+          line['available'] is int ? line['available'] : storeSyriaNoLimit,
+      'thumbnail_full_url': <String, dynamic>{
+        'key': 'cover',
+        'path': line['image'],
+        'status': 200,
+      },
+    },
   };
 }
 
@@ -94,7 +119,9 @@ class StoreSyriaCartLineRef {
   final int cartId;
   final int productId;
   final int variantId;
-  final int qty;
+
+  /// What the basket holds, kept up with every step the store accepts.
+  int qty;
 }
 
 /// Build the cart-line refs from a WorkDo `product_list`.

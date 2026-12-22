@@ -57,7 +57,8 @@ void main() {
       return envelope(
           1,
           {
-            'coupon_discount_amount': '20.00',
+            // A 10% coupon: its own number is the rate, `amount` is the money.
+            'coupon_discount_amount': '10.00',
             'amount': '20.00',
             'coupon_code': 'SAVE20',
           },

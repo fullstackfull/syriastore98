@@ -500,3 +500,18 @@ A new class of gap, distinct from sections 12–13: these are places where the *
 **B11 RECONCILE (2026-12-21) — app-unlock customer capability vs api/v1, final Stream-B disposition.** Config-selected (`MerchantRuntimeConfig.useStoreSyriaV1`, manifest `api.backend == store_syria_v1`; a backend-selection test pins it, legacy stays the default). **DONE + tested adapters (config/boot + full COD journey):** splash/config (B08), catalogue browse, search, product detail (by-slug), wishlist, reviews, cart, coupon, shipping, address read, checkout+COD, orders+cancel, loyalty. **Residual dispositions:** GAP-V1-05 CLOSED end-to-end (slug door + detail adapter). GAP-V1-08 resolved by decision (no guest cart). GAP-V1-03 backend doors exist (B01 geo) — the app-side geo-selector + address WRITE remain an executable follow-up (the address list read is done). GAP-V1-09: the detail adapter now carries numeric v1 variant ids; wiring the cart add-path to send `variant_id` for a selected variant is the remaining follow-up (non-variant add works). **NEEDS BACKEND WORK (not independently executable app-side, owner-gated):** GAP-V1-01 (profile image upload), GAP-V1-02 (signed-in password change), GAP-V1-04 (home merchandising flags + related products), GAP-V1-06 (search multi-facet + suggest), GAP-V1-07 (review images / order-wise / delivery-man). The order page and tracking use `StoreSyriaOrderDetailsRepository` since 2026-12-22. No feature was removed for an incomplete adapter (feature-preservation).
 
 Summary: 10 api/v1 gaps so far (GAP-V1-01..10); P-equivalent all deferred to owner-gated backend work; none blocks the adapter from functioning in a degraded-but-honest mode (GAP-V1-05 defers product detail entirely to the legacy adapter under v1 until a slug door exists). Expect more as the remaining Stream B adapters (cart, checkout, orders, loyalty) are written against `api/v1`.
+
+### 14.1 Status on 2026-12-22, after a real purchase
+
+The app has bought from a real Laravel server on MariaDB, with nothing faked on either side
+(`tests/Support/bin/run-customer-app-journey.php` in the platform repository runs `test_e2e/` and then
+compares the rows with what the app showed). This section replaces the older text of the rows it names.
+
+| Gap | Now |
+|---|---|
+| GAP-V1-03 | **Closed.** Addresses are added and edited with the shop's own country, state and city ids (`StoreSyriaPlacePicker`); the server refuses a state or city that belongs elsewhere. |
+| GAP-V1-05 | **Closed.** The product page is read by slug or number, with each option's own number, price and stock. |
+| GAP-V1-09 | **Closed.** An option is added by its number (`StoreSyriaCommerceApi.addToCart`). A quantity still moves one at a time on the server; the adapter undoes a change that was refused half-way, so the basket and the screen agree. |
+| Checkout total | **New door:** `POST checkout/quote` answers delivery methods, tax, coupon and total before the order; the order is placed at the total that was shown. |
+| Password reset | **Closed in the app:** the code from the e-mail and a new password are entered in the app. |
+| GAP-V1-01, 02, 04, 06, 07, 08 | Unchanged: no profile image, signed-in password change, home sections, several filters at once, review images or guest basket on api/v1. A guest is asked to sign in before buying. |

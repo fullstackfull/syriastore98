@@ -4,6 +4,7 @@ import 'package:syriapharmacy/common/basewidget/custom_directionality_widget.dar
 import 'package:syriapharmacy/common/basewidget/discount_tag_widget.dart';
 import 'package:syriapharmacy/common/basewidget/not_logged_in_bottom_sheet_widget.dart';
 import 'package:syriapharmacy/data/model/api_response.dart';
+import 'package:syriapharmacy/core/store_syria_v1/store_syria_commerce_api.dart';
 import 'package:syriapharmacy/features/auth/controllers/auth_controller.dart';
 import 'package:syriapharmacy/features/cart/domain/models/cart_model.dart';
 import 'package:syriapharmacy/features/product/domain/models/product_model.dart';
@@ -20,6 +21,7 @@ import 'package:syriapharmacy/helper/route_healper.dart';
 import 'package:syriapharmacy/localization/language_constrants.dart';
 import 'package:syriapharmacy/features/cart/controllers/cart_controller.dart';
 import 'package:syriapharmacy/main.dart';
+import 'package:syriapharmacy/store_syria/widgets/store_syria_product_sheet.dart';
 import 'package:syriapharmacy/theme/controllers/theme_controller.dart';
 import 'package:syriapharmacy/utill/custom_themes.dart';
 import 'package:syriapharmacy/utill/dimensions.dart';
@@ -35,7 +37,9 @@ class CartBottomSheetWidget extends StatefulWidget {
       {super.key, required this.product, this.callback});
 
   @override
-  CartBottomSheetWidgetState createState() => CartBottomSheetWidgetState();
+  State<CartBottomSheetWidget> createState() => StoreSyriaCommerceApi.isSelected
+      ? StoreSyriaProductSheetState()
+      : CartBottomSheetWidgetState();
 }
 
 class CartBottomSheetWidgetState extends State<CartBottomSheetWidget> {

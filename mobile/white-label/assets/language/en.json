@@ -2679,5 +2679,17 @@
   "new_vendors": "New stores",
   "shop_by_category": "Shop by category",
   "my_account": "My account",
-  "to_have_it_shipped_today": "to_have_it_shipped_today"
+  "to_have_it_shipped_today": "to_have_it_shipped_today",
+  "checkout_not_reached": "The store could not be reached. Check your connection and try again.",
+  "checkout_needs_address": "Add a delivery address to see the delivery options and the total.",
+  "checkout_no_cash": "Cash on delivery is not available for this order.",
+  "checkout_figures": "Order summary",
+  "choose_an_option": "Choose an option",
+  "this_field_is_required": "This field is required",
+  "reset_code_intro": "Enter the email address of your account. We will send you a code to set a new password.",
+  "reset_code_sent": "Enter the code we sent to:",
+  "reset_code": "Code",
+  "reset_choose_password": "Choose a new password of at least 8 characters.",
+  "show_password": "Show password",
+  "hide_password": "Hide password"
 }

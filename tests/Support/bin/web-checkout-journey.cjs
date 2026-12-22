@@ -4,6 +4,7 @@
  * The delivery methods on that page exist only after its own JavaScript has asked for them, so no
  * test that posts the form can see a page that never offers one. Started by
  * `run-customer-app-journey.php`, which makes the shop and checks the orders left behind.
+ * `CheckoutScriptSelectorsResolveTest` holds the source to what is measured here.
  */
 const { chromium } = require('playwright');
 

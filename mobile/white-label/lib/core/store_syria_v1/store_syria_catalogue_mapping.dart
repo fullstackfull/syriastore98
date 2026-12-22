@@ -24,6 +24,8 @@
 ///    (`status: 200` keeps the path; a non-200 blanks it by design).
 library;
 
+import 'store_syria_cart_mapping.dart';
+
 const int kStoreSyriaLegacyPageSize = 10;
 
 double storeSyriaNum(dynamic v) =>
@@ -44,7 +46,7 @@ Map<String, dynamic> storeSyriaProductToLegacy(Map<String, dynamic> v) {
     'unit_price': price,
     'discount': discount,
     'discount_type': 'amount',
-    'current_stock': v['product_stock'] ?? 0,
+    'current_stock': storeSyriaStock(v),
     'thumbnail_full_url': <String, dynamic>{
       'key': 'cover',
       'path': v['cover_image_url'],

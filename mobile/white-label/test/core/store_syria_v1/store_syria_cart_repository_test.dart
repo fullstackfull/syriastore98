@@ -191,6 +191,49 @@ void main() {
     expect(qtyCalls.first['customer_id'], '7');
   });
 
+  test('a quantity goes up and down again, and is refused whole', () async {
+    var held = 1; // the store's own row; it has two in stock
+    final asked = <String>[];
+    final repo = repoWith(MockClient((req) async {
+      if (req.method == 'GET') {
+        return envelope(1, cartEnvData([workdoLine(cartId: 11, qty: held)]));
+      }
+      final type = jsonDecode(req.body)['quantity_type'] as String;
+      asked.add(type);
+      if (type == 'increase' && held == 2) {
+        return envelope(0, {'message': 'نفدت الكمية'}, message: 'fail');
+      }
+      held += type == 'increase' ? 1 : -1;
+      return envelope(1, {'ok': true});
+    }));
+    await repo.getCartList();
+
+    expect((await repo.updateQuantity(11, 2)).isSuccess, true);
+    expect((await repo.updateQuantity(11, 1)).isSuccess, true);
+    expect(held, 1, reason: 'lowering right after raising reaches the store');
+
+    asked.clear();
+    final refused = await repo.updateQuantity(11, 3);
+    expect(refused.isSuccess, false);
+    expect(refused.error, 'نفدت الكمية'); // not the bare word "fail"
+    expect(asked, ['increase', 'increase', 'decrease']);
+    expect(held, 1);
+  });
+
+  test('every request names the language of the app', () async {
+    addTearDown(() => StoreSyriaV1Client.language = null);
+    final spoken = <String?>[];
+    final repo = repoWith(MockClient((req) async {
+      spoken.add(req.headers['Accept-Language']);
+      return envelope(1, cartEnvData([workdoLine()]));
+    }));
+    await repo.getCartList();
+    StoreSyriaV1Client.language = () => 'ar';
+    await repo.getCartList();
+    await repo.delete(11);
+    expect(spoken, [null, 'ar', 'ar']);
+  });
+
   test('delete sends quantity_type=remove for the cached line', () async {
     Map<String, dynamic>? removeBody;
     final mock = MockClient((req) async {

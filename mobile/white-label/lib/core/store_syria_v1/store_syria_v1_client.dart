@@ -66,6 +66,13 @@ class StoreSyriaV1Client {
         _baseUrl = _trimTrailingSlash(apiBaseUrl),
         _slug = storeSlug;
 
+  /// The app's language, so that the store answers in it. Set at start-up.
+  static String? Function()? language;
+
+  /// How long to wait for an answer before saying the store was not reached;
+  /// without it a dead connection leaves the shopper on a turning circle.
+  static const Duration patience = Duration(seconds: 30);
+
   final http.Client _http;
   final String _baseUrl;
   final String _slug;
@@ -83,6 +90,8 @@ class StoreSyriaV1Client {
   Map<String, String> _headers({bool json = false, String? token}) {
     final h = <String, String>{'Accept': 'application/json'};
     if (json) h['Content-Type'] = 'application/json';
+    final spoken = language?.call();
+    if (spoken != null && spoken.isNotEmpty) h['Accept-Language'] = spoken;
     if (token != null && token.isNotEmpty) h['Authorization'] = 'Bearer $token';
     return h;
   }
@@ -90,8 +99,9 @@ class StoreSyriaV1Client {
   Future<V1Envelope> get(String path,
       {Map<String, dynamic>? query, String? token}) async {
     try {
-      final res =
-          await _http.get(_uri(path, query), headers: _headers(token: token));
+      final res = await _http
+          .get(_uri(path, query), headers: _headers(token: token))
+          .timeout(patience);
       return _parse(res);
     } catch (e) {
       throw V1TransportException('GET $path failed: $e');
@@ -101,11 +111,13 @@ class StoreSyriaV1Client {
   Future<V1Envelope> post(String path,
       {Map<String, dynamic>? body, String? token}) async {
     try {
-      final res = await _http.post(
-        _uri(path),
-        headers: _headers(json: true, token: token),
-        body: jsonEncode(body ?? <String, dynamic>{}),
-      );
+      final res = await _http
+          .post(
+            _uri(path),
+            headers: _headers(json: true, token: token),
+            body: jsonEncode(body ?? <String, dynamic>{}),
+          )
+          .timeout(patience);
       return _parse(res);
     } catch (e) {
       throw V1TransportException('POST $path failed: $e');
@@ -114,8 +126,9 @@ class StoreSyriaV1Client {
 
   Future<V1Envelope> delete(String path, {String? token}) async {
     try {
-      final res =
-          await _http.delete(_uri(path), headers: _headers(token: token));
+      final res = await _http
+          .delete(_uri(path), headers: _headers(token: token))
+          .timeout(patience);
       return _parse(res);
     } catch (e) {
       throw V1TransportException('DELETE $path failed: $e');
@@ -125,11 +138,13 @@ class StoreSyriaV1Client {
   Future<V1Envelope> put(String path,
       {Map<String, dynamic>? body, String? token}) async {
     try {
-      final res = await _http.put(
-        _uri(path),
-        headers: _headers(json: true, token: token),
-        body: jsonEncode(body ?? <String, dynamic>{}),
-      );
+      final res = await _http
+          .put(
+            _uri(path),
+            headers: _headers(json: true, token: token),
+            body: jsonEncode(body ?? <String, dynamic>{}),
+          )
+          .timeout(patience);
       return _parse(res);
     } catch (e) {
       throw V1TransportException('PUT $path failed: $e');
@@ -150,12 +165,19 @@ class StoreSyriaV1Client {
     return V1Envelope(
       httpStatus: res.statusCode,
       ok: decoded['status'] == 1,
-      message: decoded['message']?.toString() ?? '',
+      message: _message(decoded['message'], dataMap['message']),
       data: dataMap,
       rawData: data,
       code: dataMap['code']?.toString(),
     );
   }
+
+  /// Some refusals say only "fail" on the envelope and give the reason, in the
+  /// shopper's language, inside `data`.
+  static String _message(dynamic said, dynamic reason) =>
+      said == 'fail' && reason is String && reason.isNotEmpty
+          ? reason
+          : said?.toString() ?? '';
 
   static String _trimTrailingSlash(String s) =>
       s.endsWith('/') ? s.substring(0, s.length - 1) : s;

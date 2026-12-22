@@ -45,30 +45,12 @@ void main() {
           jsonEncode({'status': status, 'message': message, 'data': data}), 200,
           headers: {'content-type': 'application/json'});
 
-  Map<String, dynamic> addressesData() => {
-        'addresses': [
-          {
-            'id': 2,
-            'full_name': 'Sam Shopper',
-            'phone': '0999',
-            'country_id': 5,
-            'state_id': 9,
-            'city_id': 20,
-            'address': '12 Main St',
-          },
-        ],
-      };
-
-  test(
-      'COD resolves the address into billing_info ids, posts payment_type cod '
-      'with NO amount, and returns order_ids', () async {
-    Map<String, dynamic>? checkoutBody;
+  test('COD names the saved address and sends NO amount', () async {
+    Map<String, dynamic>? body;
     final mock = MockClient((req) async {
-      if (req.method == 'GET' && req.url.path == '/api/v1/$slug/addresses') {
-        return envelope(1, addressesData());
-      }
+      expect(req.method, 'POST');
       expect(req.url.path, '/api/v1/$slug/checkout');
-      checkoutBody = jsonDecode(req.body) as Map<String, dynamic>;
+      body = jsonDecode(req.body) as Map<String, dynamic>;
       return envelope(1, {'order_id': 123, 'slug': slug},
           message: 'Order placed.');
     });
@@ -79,39 +61,30 @@ void main() {
     expect(res.isSuccess, true);
     expect(res.response!.data['order_ids'], 123);
     expect(res.response!.data['new_user'], false);
-
-    // billing_info carries the address GEO IDS; payment is cod; NO amount sent.
-    expect(checkoutBody!['payment_type'], 'cod');
-    final bi = checkoutBody!['billing_info'] as Map<String, dynamic>;
-    expect(bi['delivery_country'], 5);
-    expect(bi['delivery_state'], 9);
-    expect(bi['delivery_city'], 20);
-    expect(bi['billing_user_telephone'], '0999');
-    expect(bi['firstname'], 'Sam Shopper');
-    expect(checkoutBody!.containsKey('amount'), false);
-    expect(checkoutBody!.containsKey('total'), false);
-    expect(checkoutBody!['coupon_code'], 'SAVE20');
-    expect(checkoutBody!['order_note'], 'leave at door');
+    expect(body, {
+      'address_id': 2,
+      'payment_type': 'cod',
+      'coupon_code': 'SAVE20',
+      'note': 'leave at door',
+    });
   });
 
-  test(
-      'an unknown/missing delivery address asks the shopper to choose one '
-      '(no checkout POST)', () async {
-    var postedCheckout = false;
+  test('without a delivery address nothing is ordered', () async {
+    var asked = false;
     final mock = MockClient((req) async {
-      if (req.method == 'GET') return envelope(1, addressesData());
-      postedCheckout = true;
+      asked = true;
       return envelope(1, {'order_id': 1});
     });
-    final res = await repoWith(mock).cashOnDeliveryPlaceOrder(addressID: '999');
-    expect(res.isSuccess, false);
-    expect(postedCheckout, false);
+    for (final id in [null, '']) {
+      final res = await repoWith(mock).cashOnDeliveryPlaceOrder(addressID: id);
+      expect(res.isSuccess, false);
+    }
+    expect(asked, false);
   });
 
   test('a place_order refusal maps to an error (shown by ApiChecker)',
       () async {
     final mock = MockClient((req) async {
-      if (req.method == 'GET') return envelope(1, addressesData());
       return envelope(0, {'code': 'out_of_stock'},
           message: 'Product has out of stock.');
     });
