@@ -5510,7 +5510,7 @@ public function handlePaymeraTrigger00($orderId)
 
             throw $ssPreTransactionFailure;
         }
-        \Illuminate\Support\Facades\DB::beginTransaction();
+        $attachments = module_is_active('CheckoutAttachment'); \Illuminate\Support\Facades\DB::beginTransaction(); // asked first: the answer is kept in the shared cache table, and written in here it would stay locked for every shop until the commit
 
         try {
             $order->save();
@@ -5567,7 +5567,7 @@ public function handlePaymeraTrigger00($orderId)
 
 
             // add in  Order table end
-            if (module_is_active('CheckoutAttachment')) {
+            if ($attachments) {
                 \Workdo\CheckoutAttachment\app\Models\CheckoutAttachment::CheckoutAttachment($order, $slug, $request);
             }
             // Utility::paymentWebhook($order);
@@ -7477,7 +7477,7 @@ $result = app(\App\Services\StoreNotificationService::class)
 
             throw $ssPreTransactionFailure;
         }
-        \Illuminate\Support\Facades\DB::beginTransaction();
+        $attachments = module_is_active('CheckoutAttachment'); \Illuminate\Support\Facades\DB::beginTransaction(); // asked first: the answer is kept in the shared cache table, and written in here it would stay locked for every shop until the commit
 
         try {
         $order->save();
@@ -7486,7 +7486,7 @@ $result = app(\App\Services\StoreNotificationService::class)
            rollback must undo the attribution, not the movement. */
         $this->attributeStockEvidenceTo($order);
         // add in  Order table end
-        if (module_is_active('CheckoutAttachment')) {
+        if ($attachments) {
             \Workdo\CheckoutAttachment\app\Models\CheckoutAttachment::CheckoutAttachmentOrderStore($order, $slug);
         }
         // Utility::paymentWebhook($order);

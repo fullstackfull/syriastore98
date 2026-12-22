@@ -40,12 +40,11 @@ All fifteen are expected to be CAUGHT.
   M16  the stock give-back removed from the cap refusal's compensation: a refused shopper keeps a
        decrement nobody will release. F1, found by independent review -- `DB::rollBack()` does not
        reach it, because the basket loop runs in autocommit before the transaction opens.
-  M17  the cart give-back removed: the shopper loses their basket as well as their checkout.
+  M17  the basket is emptied before the order's transaction opens, as both writers did until
+       2026-12-22: the shopper loses their basket as well as their checkout.
   M18  the intake-claim release removed: the claim stays at 'writing' for 120 seconds and the
        shopper's retry -- with or without the coupon, because the fingerprint excludes it -- is
-       refused as a duplicate. Only a cache-reading assertion catches this; a retry-shaped probe
-       does NOT, because the cart give-back re-inserts the line with a NEW id and so changes the
-       fingerprint (measured: 26 assertions, 0 failures against a leaking claim).
+       refused as a duplicate.
   M19  the e-mail limb's lock put back over the JOIN. F2: InnoDB locks every row a locking read
        EXAMINES and `order_billing_details` has no index, so the lock set becomes every tenant's
        billing rows -- measured on MariaDB, and structural here because no SQLite test can see a
@@ -116,32 +115,28 @@ MUTATIONS = [
         path=API,
         old="""            if ($ssCapVerdict === \\App\\Services\\CouponRedemptionGuard::TOTAL_SPENT) {
                 DB::rollBack();
-                $this->ssCompensateCouponCapRefusal($ssIntakeClaim ?? null, $appliedStockChanges ?? [], $ssRemovedCartLines ?? []);
+                $this->ssCompensateRefusedOrder($ssIntakeClaim ?? null, $appliedStockChanges ?? []);
 
                 return $this->error(['message' => __('This coupon has been fully redeemed.')]);
             }
 
             if ($ssCapVerdict === \\App\\Services\\CouponRedemptionGuard::USER_SPENT) {
                 DB::rollBack();
-                $this->ssCompensateCouponCapRefusal($ssIntakeClaim ?? null, $appliedStockChanges ?? [], $ssRemovedCartLines ?? []);
+                $this->ssCompensateRefusedOrder($ssIntakeClaim ?? null, $appliedStockChanges ?? []);
 
                 return $this->error(['message' => __("Sorry, you've exceeded the usage limit for this coupon. Please choose another coupon or proceed without applying one.")]);
             }
         }
 
-        try {
-
         /*
          * RECONCILE THE STORED TOTAL AGAINST ITS OWN COMPONENTS.  P1-ORD-02 criterion 3.""",
         new="""            if ($ssCapVerdict !== \\App\\Services\\CouponRedemptionGuard::OK) {
                 DB::rollBack();
-                $this->ssCompensateCouponCapRefusal($ssIntakeClaim ?? null, $appliedStockChanges ?? [], $ssRemovedCartLines ?? []);
+                $this->ssCompensateRefusedOrder($ssIntakeClaim ?? null, $appliedStockChanges ?? []);
 
                 return $this->error(['message' => __('This coupon has been fully redeemed.')]);
             }
         }
-
-        try {
 
         /*
          * RECONCILE THE STORED TOTAL AGAINST ITS OWN COMPONENTS.  P1-ORD-02 criterion 3.""",
@@ -153,23 +148,21 @@ MUTATIONS = [
         path=API,
         old="""            if ($ssCapVerdict === \\App\\Services\\CouponRedemptionGuard::USER_SPENT) {
                 DB::rollBack();
-                $this->ssCompensateCouponCapRefusal($ssIntakeClaim ?? null, $appliedStockChanges ?? [], $ssRemovedCartLines ?? []);
+                $this->ssCompensateRefusedOrder($ssIntakeClaim ?? null, $appliedStockChanges ?? []);
 
                 return $this->error(['message' => __("Sorry, you've exceeded the usage limit for this coupon. Please choose another coupon or proceed without applying one.")]);
             }
         }
 
-        try {
         $order->save();""",
         new="""            if ($ssCapVerdict !== \\App\\Services\\CouponRedemptionGuard::OK) {
                 DB::rollBack();
-                $this->ssCompensateCouponCapRefusal($ssIntakeClaim ?? null, $appliedStockChanges ?? [], $ssRemovedCartLines ?? []);
+                $this->ssCompensateRefusedOrder($ssIntakeClaim ?? null, $appliedStockChanges ?? []);
 
                 return $this->error(['message' => __('This coupon has been fully redeemed.')]);
             }
         }
 
-        try {
         $order->save();""",
         test_file=FEAT,
         filter='test_a_claim_that_finds_no_coupon_changes_nothing_about_the_order',
@@ -300,25 +293,21 @@ MUTATIONS = [
         path=API,
         old="""            if ($ssCapVerdict === \\App\\Services\\CouponRedemptionGuard::USER_SPENT) {
                 DB::rollBack();
-                $this->ssCompensateCouponCapRefusal($ssIntakeClaim ?? null, $appliedStockChanges ?? [], $ssRemovedCartLines ?? []);
+                $this->ssCompensateRefusedOrder($ssIntakeClaim ?? null, $appliedStockChanges ?? []);
 
                 return $this->error(['message' => __("Sorry, you've exceeded the usage limit for this coupon. Please choose another coupon or proceed without applying one.")]);
             }
         }
 
-        try {
-
         /*
          * RECONCILE THE STORED TOTAL AGAINST ITS OWN COMPONENTS.  P1-ORD-02 criterion 3.""",
         new="""            if ($ssCapVerdict === \\App\\Services\\CouponRedemptionGuard::USER_SPENT) {
                 DB::rollBack();
-                $this->ssCompensateCouponCapRefusal($ssIntakeClaim ?? null, $appliedStockChanges ?? [], $ssRemovedCartLines ?? []);
+                $this->ssCompensateRefusedOrder($ssIntakeClaim ?? null, $appliedStockChanges ?? []);
 
                 return $this->error(['message' => __('This coupon has been fully redeemed.')]);
             }
         }
-
-        try {
 
         /*
          * RECONCILE THE STORED TOTAL AGAINST ITS OWN COMPONENTS.  P1-ORD-02 criterion 3.""",
@@ -328,18 +317,26 @@ MUTATIONS = [
     Mutation(
         name='M16 the stock give-back is removed from the cap refusal compensation',
         path=API,
-        old="""        $this->restoreStockDecrements($stockChanges);
-        $this->restoreRemovedCartLines($removedCartLines);""",
-        new="""        $this->restoreRemovedCartLines($removedCartLines);""",
+        old="""        $this->releaseStorefrontIntakeClaim($intakeClaim);
+        $this->restoreStockDecrements($stockChanges);""",
+        new="""        $this->releaseStorefrontIntakeClaim($intakeClaim);""",
         test_file=FEAT,
         filter='test_a_refused_claim_writes_no_order_at_all',
     ),
     Mutation(
-        name='M17 the cart give-back is removed, so a refused shopper loses their basket',
+        name='M17 the basket is emptied before the transaction, so a refused shopper loses it',
         path=API,
-        old="""        $this->restoreStockDecrements($stockChanges);
-        $this->restoreRemovedCartLines($removedCartLines);""",
-        new="""        $this->restoreStockDecrements($stockChanges);""",
+        old="""        DB::beginTransaction();
+
+        try {
+
+        if (! $this->takeOrderedLinesOutOfTheBasket($products, $customerId, (int) $store->id)) {""",
+        new="""        $ssTaken = $this->takeOrderedLinesOutOfTheBasket($products, $customerId, (int) $store->id);
+        DB::beginTransaction();
+
+        try {
+
+        if (! $ssTaken) {""",
         test_file=FEAT,
         filter='test_a_refused_claim_writes_no_order_at_all',
     ),

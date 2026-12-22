@@ -550,6 +550,7 @@ class ProductStockService
         try {
             StockHolds::releaseConsumed($evidence, $productId, $variantId);
         } catch (\Throwable $theLedgerIsUnreadable) {
+            \App\Support\Database\RetriedTransaction::rethrowIfLost($theLedgerIsUnreadable);
             /* ADVISORY, for the reason `flushModelCache()` beside it is: the stock write has already
                happened, so raising here would turn a successful order into an error after money may
                have been taken -- the F121/F123 shape this project has been bitten by twice. Worst
@@ -1065,6 +1066,7 @@ class ProductStockService
                 );
             }
         } catch (\Throwable $theSourcingCouldNotBeRecorded) {
+            \App\Support\Database\RetriedTransaction::rethrowIfLost($theSourcingCouldNotBeRecorded);
             Log::warning('Warehouse sourcing was not recorded for a stock decrement', [
                 'store_id' => $model->store_id ?? null,
                 'is_variant' => $isVariant,

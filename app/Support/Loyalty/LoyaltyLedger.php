@@ -264,6 +264,7 @@ final class LoyaltyLedger
                 reason: $reason,
             );
         } catch (\Throwable $e) {
+            \App\Support\Database\RetriedTransaction::rethrowIfLost($e);
             report($e);
 
             return null;

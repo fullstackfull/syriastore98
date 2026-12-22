@@ -562,6 +562,9 @@ final class PlanPurchaseSettlement
      * back by other surfaces. A flush that covered one of them would leave the rest stale and would
      * read as if the question had been handled.
      *
+     * SINCE 2026-12-22 the `database` cache store does this by itself
+     * (`App\Support\Cache\TransactionAwareDatabaseStore`); this flush is for a file or redis store.
+     *
      * `flushCache()` on a non-taggable store is `Cache::flush()`, so this erases the whole store —
      * including, as the review also measured, an unrelated in-flight `gateway-return-claim:*` key.
      * That is the pre-existing F194 behaviour of this project's model cache and not something this

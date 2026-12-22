@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Order;
+use App\Support\Database\RetriedTransaction;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -426,7 +427,7 @@ class OrderReplacement
         $replacement = null;
 
         try {
-            DB::transaction(function () use ($original, &$replacement, $lines) {
+            RetriedTransaction::run(function () use ($original, &$replacement, $lines) {
                 /*
                  * D-15 CONDITION 8 — THE CRITICAL CONDITIONS ARE RE-TESTED UNDER A ROW LOCK.
                  *

@@ -65,6 +65,7 @@ class CartScopesTest extends SecurityTestCase
      * Cart::forCustomer(). The only raw ones allowed are listed below, each derived from the principal; a new
      * `Cart::where('customer_id', ...)->delete()` is the defect again. Comments are stripped with the tokenizer (a
      * docblock quoting the old statement is not a statement) and the argument is read with balanced parentheses.
+     * `customer_id` may stand anywhere in the statement: it was once looked for right after `Cart::` only.
      */
     public function test_no_host_basket_delete_is_keyed_on_a_raw_customer_id(): void
     {
@@ -90,7 +91,7 @@ class CartScopesTest extends SecurityTestCase
             $relative = str_replace(base_path() . '/', '', $file->getPathname());
             $offset = 0;
 
-            while (preg_match("/Cart::where\(\s*'customer_id'\s*,/", $code, $m, PREG_OFFSET_CAPTURE, $offset)) {
+            while (preg_match("/\bCart::[^;]*?[wW]here\(\s*'customer_id'\s*,/", $code, $m, PREG_OFFSET_CAPTURE, $offset)) {
                 $argStart = $m[0][1] + strlen($m[0][0]);
                 $depth = 1;
                 $i = $argStart;
@@ -113,9 +114,9 @@ class CartScopesTest extends SecurityTestCase
         sort($found);
 
         $this->assertSame([
-            // ordersave() and its sibling: the customer is the token's own, from resolveStoreCustomer() (S19).
+            // takeOrderedLinesOutOfTheBasket(): the token's own customer, from resolveStoreCustomer() (S19), and only the
+            // lines that were ordered.
             'app/Http/Controllers/Api/ApiController.php :: $customerId',
-            'app/Http/Controllers/Api/ApiController.php :: $customer_id',
             // cartClear(): the logged-in arm.
             "app/Http/Controllers/CartController.php :: auth('customers')->id()",
         ], $found, 'A basket delete is keyed on a raw customer id. Use Cart::forCustomer(auth(\'customers\')->id()).');

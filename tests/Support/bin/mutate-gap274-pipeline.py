@@ -207,8 +207,8 @@ MUTATIONS = [
     Mutation(
         "the row's store is not passed, so the confinement has nothing to check",
         OBSERVER,
-        "ImageVariants::generate($model->cover_image_path, self::storeOf($model->store_id));",
-        "ImageVariants::generate($model->cover_image_path, null);",
+        "self::generate($model->cover_image_path, self::storeOf($model->store_id));",
+        "self::generate($model->cover_image_path, null);",
         RENDER, 'test_a_row_whose_path_names_a_sibling_stores_folder_gets_no_variants_there',
     ),
 

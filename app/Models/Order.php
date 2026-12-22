@@ -1095,7 +1095,7 @@ $order_array['tax_price_formatted']   = order_currency_format_with_sym($order->t
             return $return;
         }
     }
-    public static function order_status_change($date = [])
+    public static function order_status_change($date = [], ?callable $whenCancelled = null) // $whenCancelled(Order): what else a cancel has to save, in its own transaction
     {
         $order_id = $date['order_id'];
         $order_status = $date['order_status'] = \App\Support\Orders\FulfilmentStateMachine::wordOf($date['order_status']); // GAP-135, the `==` clause. The machine's `governs()` is STRICT while the arms below compare LOOSELY, and under PHP 8 `true == 'cancel'` is TRUE -- so a BOOLEAN ran the cancel arm on a value no transition rule had governed: `cancel_date` stamped, 0 -> 2, the entitlement reversed, while every caller's restock gate (`(string) $x === 'cancel'`) read `'1'` and left the goods off the shelf. Asked HERE, before refuseIllegalTransition(), so the value the machine judges is the value every arm acts on, and `$date` is reassigned too because the two module arms at the end of this method are handed the array rather than this local. The rule lives on the machine so the five doors sharing this writer -- the vendored LotteryPrizes one included, which cannot be given its own fix -- have ONE definition; a string is returned unchanged, so the six governed words and every already-refused value are untouched. Kept to ONE line so no line number in this file moves: four citations elsewhere name `:702`, `:709`, `:1064` and `:1453`. Account and measurement: FulfilmentStateMachine::wordOf(). Pinned by OrderStatusWordIsNotABooleanTest.
@@ -1151,11 +1151,11 @@ if ($order_status == 'cancel') {
      * cancellation must be durable before the money moves: if the save fails, nothing was
      * cancelled and nothing should be reversed.
      *
-     * STOCK IS DELIBERATELY NOT TOUCHED HERE and must never be. `OrderReplacement::cancelAndReplace()`
-     * calls this same method, and a cancel-plus-reissue pair must net to zero movement rather than
-     * restoring -- which is why the restore lives in the callers behind per-line markers.
+     * STOCK IS NOT THIS METHOD'S BUSINESS. `OrderReplacement::cancelAndReplace()` calls it too, and a
+     * cancel-plus-reissue pair moves no goods. A door that has to put them back hands that over as
+     * `$whenCancelled`: it is saved with the cancel, or neither is. An event is for a saved cancel.
      */
-    $order->save();
+    if (($refusal = self::saveJudgedMove($order, $order_status, $whenCancelled)) !== null) { return ['status' => 'error', 'message' => $refusal]; }
 
     app(\App\Services\OrderEntitlementReversal::class)->reverseOrLog(
         $order,
@@ -1163,7 +1163,7 @@ if ($order_status == 'cancel') {
         'order_status_change'
     );
 
-    event(new OrderPaymentStatus($order));
+    \Illuminate\Support\Facades\DB::afterCommit(fn () => rescue(fn () => event(new OrderPaymentStatus($order))));
 
     $return['status'] = 'success';
     $return['message'] = 'Order status changed.';
@@ -1171,7 +1171,7 @@ if ($order_status == 'cancel') {
 }            if ($order_status == 'confirmed') {
                 $order->confirmed_date = now();
                 $order->delivered_status = 4;
-                $order->save();
+                if (($refusal = self::saveJudgedMove($order, $order_status)) !== null) { return ['status' => 'error', 'message' => $refusal]; }
                 event(new OrderPaymentStatus($order));
 
                 $return['status'] = 'success';
@@ -1183,7 +1183,7 @@ if ($order_status == 'cancel') {
 
                 $order->picked_date = now();
                 $order->delivered_status = 5;
-                $order->save();
+                if (($refusal = self::saveJudgedMove($order, $order_status)) !== null) { return ['status' => 'error', 'message' => $refusal]; }
                 event(new OrderPaymentStatus($order));
 
                 $return['status'] = 'success';
@@ -1196,7 +1196,7 @@ if ($order_status == 'cancel') {
 
                 $order->shipped_date = now();
                 $order->delivered_status = 6;
-                $order->save();
+                if (($refusal = self::saveJudgedMove($order, $order_status)) !== null) { return ['status' => 'error', 'message' => $refusal]; }
                 event(new OrderPaymentStatus($order));
 
                 $return['status'] = 'success';
@@ -1210,7 +1210,7 @@ if ($order_status == 'cancel') {
                 $order->return_date = now()->toDateString(); // DATE column: a Carbon binds as 'Y-m-d H:i:s', which MySQL truncates and SQLite keeps. ReturnDateIsTheStampedColumnTest.
                 $order->delivered_status = 3;
                 $order->return_status = 1;
-                $order->save();
+                if (($refusal = self::saveJudgedMove($order, $order_status)) !== null) { return ['status' => 'error', 'message' => $refusal]; }
                 event(new OrderPaymentStatus($order));
 
                 $return['status'] = 'success';
@@ -1221,7 +1221,7 @@ if ($order_status == 'cancel') {
             if ($order_status ==  'delivered') {
                 $order->delivery_date = now();
                 $order->delivered_status = 1;
-                $order->save();
+                if (($refusal = self::saveJudgedMove($order, $order_status)) !== null) { return ['status' => 'error', 'message' => $refusal]; }
 
                 /*
                  * NO PAYMENT EVENT FROM A DELIVERY TRANSITION. Owner decision, 2026-10-24:
@@ -1376,20 +1376,20 @@ if ($order_status == 'cancel') {
      * change, which CLAUDE.md puts in the escalate-to-owner set, not a defect.
      *
      * THE RAW COLUMN VALUE IS PASSED, NOT A CAST ONE, and that is deliberate: one shipped handler
-     * writes the literal `-` into this column (`Api\ApiController:10616`), and under PHP 8 a cast
+     * writes the literal `-` into this column (`Api\ApiController::ordersave()`), and under PHP 8 a cast
      * would have made such a row cancellable when it is not today. The machine reproduces the
      * writer's own loose comparisons for the two pre-existing rules.
      *
-     * THE ONE DOOR THIS CANNOT REACH is `Api\DashboardController::updateStatus()`, which writes
-     * `delivered_status` directly instead of calling this method. It grew its own cancellation and
-     * return rules under P4-F104/F105 and still has none on the other four arms. Routing it through
-     * here is the remainder of GAP-135, recorded rather than done.
+     * THE DOORS THAT DO NOT COME THROUGH HERE write `delivered_status` themselves: `updateStatus()`
+     * in `Api\DashboardController`, `Api\DeliverySyriaOrderController` and `OrderController`, and
+     * `Api\DashboardController::orderCancel()`. The first three ask the same state machine before
+     * they write. The last one cancels only what is still pending.
      *
-     * KEPT SHORT AT THE CALL SITE ON PURPOSE. `OrderKanbanTest` parses the first 6,000 characters
-     * of `order_status_change()` to read its status vocabulary out of the source, so prose inside
-     * that window pushes the later branches out of the parse -- measured: a long comment at the
-     * call site broke that test's own premise assertion. All of the account therefore lives here,
-     * below the writer, where it cannot move anything.
+     * KEPT SHORT AT THE CALL SITE ON PURPOSE. Tests read the body of `order_status_change()` as
+     * source, `Tests\Unit\Commerce\ModuleStatusArmAnswerShapeTest` among them, and a long comment
+     * in there once pushed the later branches out of what `OrderKanbanTest` read (it drives the
+     * method since). All of the account therefore lives here, below the writer, where it cannot
+     * move anything.
      *
      * @param  \App\Models\Order  $order
      * @param  mixed  $order_status  the raw status word, exactly as the caller supplied it
@@ -1397,7 +1397,7 @@ if ($order_status == 'cancel') {
     private static function refuseIllegalTransition($order, $order_status): ?string
     {
         return \App\Support\Orders\FulfilmentStateMachine::refusalFor(
-            $order->delivered_status,
+            $order->getRawOriginal('delivered_status'),
             $order_status
         );
     }
@@ -1880,7 +1880,7 @@ if ($order_status == 'cancel') {
     public static function product_return($date = [])
     {
         try {
-            return \Illuminate\Support\Facades\DB::transaction(fn () => self::performProductReturn($date));
+            return \App\Support\Database\RetriedTransaction::forOrder((int) $date['order_id'], fn () => self::performProductReturn($date));
         } catch (\App\Support\Orders\NegativePayableTotal $negative) {
             /*
              * GAP-261 / P04-P6-04 (FIN) -- THE NON-NEGATIVITY INVARIANT, ANSWERED AS A REFUSAL.
@@ -1937,6 +1937,7 @@ if ($order_status == 'cancel') {
             ];
         }
 
+        $Order->discardChanges()->reloadForUpdate(); // the checks below are about the row, not about a copy from the model cache
         if ($Order->delivered_status != 1) {
             $return['status'] = 'error';
             $return['message'] = __('The product has not been delivered. Therefore you cannot return the product.');
@@ -2830,5 +2831,156 @@ public function ShippingMethod()
     public function scopeNewSales($query)
     {
         return self::onlyNewSales($query);
+    }
+
+    /**
+     * Lock this order's row for the rest of the caller's transaction, and read it again.
+     *
+     * AN ORDER IN MEMORY CAN BE BEHIND ITS ROW. Another request may have moved the order since it
+     * was read, and a copy from the model cache can be older still. So a decision that must hold --
+     * "it is still pending, cancel it", "these goods have not gone back yet, credit them" -- is
+     * taken after this call, on what the row holds while nobody else can change it.
+     *
+     * CALL IT FIRST IN THE TRANSACTION. MySQL answers later plain reads from the moment of the first
+     * one, and every door here locks the order before it touches stock, so two of them cannot wait
+     * for each other.
+     *
+     * A RAW READ ON PURPOSE: the model cache does not know about locks, so the Eloquent spelling can
+     * be answered from the cache and then locks nothing. Changes made on this object and not saved
+     * yet are kept, and `getRawOriginal()` is what the row holds.
+     *
+     * SQLite has no row locks, so the race itself is proved on a real server by
+     * `tests/Support/Security/bin/verify-order-move-concurrency-on-mysql.php`.
+     *
+     * @return bool false when the row no longer exists
+     */
+    public function reloadForUpdate(): bool
+    {
+        $row = \Illuminate\Support\Facades\DB::table('orders')
+            ->where('id', $this->id)
+            ->where('store_id', $this->store_id)
+            ->lockForUpdate()
+            ->first();
+
+        if ($row === null) {
+            return false;
+        }
+
+        $unsaved = $this->getDirty();
+        $this->setRawAttributes((array) $row, true);
+        $this->setRawAttributes(array_merge($this->getAttributes(), $unsaved));
+
+        /* On a file or redis store a save empties the model cache BEFORE the transaction commits, and a
+           reader in between puts the old row back, for good. So the copies are dropped once more when the
+           change is really in the table; a cache that fails then must not undo what was saved. */
+        \Illuminate\Support\Facades\DB::afterCommit(fn () => rescue(fn () => $this->flushCache()));
+
+        return true;
+    }
+
+    /**
+     * {@see self::reloadForUpdate()} for a door that judged a status move before its transaction.
+     *
+     * @return bool false when another request moved the order after it was judged. The door then
+     *              writes nothing. The copy it judged may have come from the model cache, so that is
+     *              emptied and the next read is the row.
+     */
+    public function lockForJudgedMove(): bool
+    {
+        $judgedOn = (string) $this->getRawOriginal('delivered_status');
+        $driver = $this->driverInOffice();
+
+        if ($this->reloadForUpdate() && (string) $this->getRawOriginal('delivered_status') === $judgedOn
+            && $driver === $this->driverInOffice()) {
+            return true;
+        }
+
+        $this->discardChanges();
+        $this->flushCache();
+
+        return false;
+    }
+
+    /**
+     * Whose order the row says it is, when that is what lets the caller move it: a signed-in driver, or a
+     * door that takes the order from its driver. For everybody else the driver may change meanwhile.
+     */
+    private function driverInOffice(): ?int
+    {
+        return auth('deliveryboy')->check() || $this->isDirty('deliveryboy_id')
+            ? (int) $this->getRawOriginal('deliveryboy_id')
+            : null;
+    }
+
+    /**
+     * Save a status move that was judged on this copy, unless another request moved the order since.
+     *
+     * @param  callable(Order): void|null  $also  what has to be saved with it, or not at all
+     * @return bool false when it was moved; nothing is written then
+     */
+    public function saveUnlessMoved(?callable $also = null): bool
+    {
+        return \App\Support\Database\RetriedTransaction::run(function () use ($also): bool {
+            if (! $this->lockForJudgedMove() || ! $this->save()) {
+                return false;
+            }
+
+            if ($also !== null) {
+                $also($this);
+            }
+
+            return true;
+        }, $this);
+    }
+
+    /**
+     * Save a status move of `order_status_change()`, if the row still permits it.
+     *
+     * TWO REQUESTS CAN PASS THE FIRST QUESTION TOGETHER. Two cancels of one pending order were both
+     * told yes, both wrote, and both callers then put the goods back: the stock came back twice. In
+     * the same way a "confirmed" that was judged before a cancel landed brought the cancelled order
+     * back to life. So the machine is asked again here, about the row, while the row is locked.
+     *
+     * Through `save()` and not a conditional UPDATE, because the loyalty, referral and verified
+     * purchase reversals hang on the model's `updated` event and read `wasChanged()`.
+     *
+     * @param  mixed  $word  the status word the move was asked for with
+     * @param  callable(Order): void|null  $also  what has to be saved with it, or not at all. The goods of
+     *         a cancelled order used to go back in a second transaction. When that one failed the order
+     *         stayed cancelled, could not be cancelled again, and the goods were gone.
+     * @return string|null why the move is refused, or null when it was saved
+     */
+    private static function saveJudgedMove(Order $order, $word, ?callable $also = null): ?string
+    {
+        $status = $order->delivered_status;
+        $driver = $order->driverInOffice();
+
+        return \App\Support\Database\RetriedTransaction::run(function () use ($order, $word, $status, $driver, $also): ?string {
+            if (! $order->reloadForUpdate() || $driver !== $order->driverInOffice()) {
+                $order->discardChanges();
+
+                return 'Order not found.';
+            }
+
+            $refusal = self::refuseIllegalTransition($order, $word);
+
+            if ($refusal !== null) {
+                $order->discardChanges();
+
+                return $refusal;
+            }
+
+            $order->delivered_status = $status;
+
+            if (! $order->save()) {
+                return 'This action is not available.';
+            }
+
+            if ($also !== null) {
+                $also($order);
+            }
+
+            return null;
+        }, $order);
     }
 }

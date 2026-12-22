@@ -106,6 +106,7 @@ final class VerifiedPurchaseReversal
         try {
             return self::reassess($order);
         } catch (\Throwable $e) {
+            \App\Support\Database\RetriedTransaction::rethrowIfLost($e);
             Log::warning('Verified-purchase withdrawal failed; a review may still claim a purchase that was undone.', [
                 'order_id' => $order->getAttributes()['id'] ?? null,
                 'class' => get_class($e),
@@ -157,6 +158,7 @@ final class VerifiedPurchaseReversal
 
             return self::reassess($order);
         } catch (\Throwable $e) {
+            \App\Support\Database\RetriedTransaction::rethrowIfLost($e);
             Log::warning('Verified-purchase withdrawal failed; a review may still claim a purchase that was undone.', [
                 'order_id' => $orderId,
                 'class' => get_class($e),

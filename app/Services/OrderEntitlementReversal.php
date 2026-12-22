@@ -130,6 +130,7 @@ class OrderEntitlementReversal
         try {
             return $this->reverse($order, $reason, $note);
         } catch (\Throwable $e) {
+            \App\Support\Database\RetriedTransaction::rethrowIfLost($e);
             Log::critical('Entitlement reversal failed; the order was still cancelled or refunded.', [
                 'order_id' => $order->getKey(),
                 'store_id' => $order->getAttributes()['store_id'] ?? null,
@@ -304,7 +305,7 @@ class OrderEntitlementReversal
             ]);
 
             return true;
-        });
+        }, 3);
     }
 
     /**

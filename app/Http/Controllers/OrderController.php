@@ -2730,9 +2730,6 @@ public function store(Request $request)
              * already on the row this method updates, and it is updated inside
              * the same transaction as the stock it accounts for.
              */
-            $previousReturnStatus = (int) $order->return_status;
-            $isNewApproval = ((int) $status === 2) && $previousReturnStatus !== 2;
-
             /*
              * TRANSACTION BOUNDARY, around the LOCAL writes only. This method
              * makes no external call -- the e-mail and webhook side effects of
@@ -2746,7 +2743,11 @@ public function store(Request $request)
              * because the guard above reads `return_status`, the next attempt
              * then restocked the surviving lines a second time.
              */
-            DB::transaction(function () use ($order, $status, $isNewApproval) {
+            \App\Support\Database\RetriedTransaction::run(function () use ($order, $status) {
+                if (! $order->reloadForUpdate()) { return; } // two approvals at once must not both read "not approved yet"
+                $previousReturnStatus = (int) $order->return_status;
+                $isNewApproval = ((int) $status === 2) && $previousReturnStatus !== 2;
+
                 if ($isNewApproval) {
                     $this->restoreReturnedStock($order);
                 }
@@ -2754,7 +2755,7 @@ public function store(Request $request)
                 $order->return_price = $order->final_price;
                 $order->return_status = $status;
                 $order->save();
-            });
+            }, $order);
         }
 
         $return['message'] = __('Return request approve successfully');
@@ -3196,9 +3197,6 @@ public function store(Request $request)
 
         $data['order_id'] = $orderId;
         $data['order_status'] = $request->delivered;
-        $responce = Order::order_status_change($data);
-        $order = Order::order_detail($data['order_id']);
-        $d_order = Order::find($data['order_id']);
 
         /*
          * THE GOODS COME BACK HERE TOO.  P4-F034.
@@ -3208,21 +3206,17 @@ public function store(Request $request)
          * own cancel door credited it; this one did not, and nothing on the `orders` row
          * distinguished the two -- `cancel_date` and `delivered_status = 2` are identical.
          *
-         * `=== 'success'` IS THE REPLAY GUARD, and it is the same one the storefront door relies
-         * on: `Order::order_status_change()` answers `error` for a cancel from any non-pending
-         * state (app/Models/Order.php:702), so a second attempt never reaches this line. The
-         * trait's per-line markers bound it a second time, because five other doors share that
-         * loop and not all of them have a transition guard of their own.
+         * THE ENGINE RUNS THE RESTORE, for a cancel it has just saved and in the same transaction, so
+         * neither happens without the other. A REPLAY never gets that far: the engine refuses a cancel
+         * from any state but pending. The trait's per-line markers bound it a second time, because
+         * five other doors share that loop and not all of them have a transition guard of their own.
          *
-         * NOT inside `Order::order_status_change()` itself: that is what
-         * `OrderReplacement::cancelAndReplace()` calls, and the cancel-plus-reissue pair must net
-         * -N rather than restore.
+         * HANDED OVER FROM HERE and not the engine's own decision: `OrderReplacement::cancelAndReplace()`
+         * calls it too, and the cancel-plus-reissue pair must net -N rather than restore.
          */
-        if (($responce['status'] ?? null) === 'success'
-            && strtolower(trim((string) ($data['order_status'] ?? ''))) === 'cancel'
-            && $d_order) {
-            $this->restoreCancelledOrderStock($d_order, is_array($order['product'] ?? null) ? $order['product'] : []);
-        }
+        $responce = Order::order_status_change($data, $this->restoreCancelledOrderStock(...));
+        $order = Order::order_detail($data['order_id']);
+        $d_order = Order::find($data['order_id']);
 
         /*
          * ========================================================================================
@@ -3773,52 +3767,32 @@ public function store(Request $request)
         $data['order_id'] = $order->id;
         $data['order_status'] = 'cancel';
 
-        $responce = Order::order_status_change($data);
+        /*
+         * STOCK IS RESTORED ONLY IF THE CANCELLATION ACTUALLY SUCCEEDED, which is what makes the
+         * endpoint repeat-safe: a second attempt is refused by order_status_change() and adds nothing.
+         *
+         * ATOMIC. Each line was `$model->stock += $item['qty']; $model->save();` -- the same
+         * read-modify-write lost update App\Services\ProductStockService exists to remove: two
+         * concurrent cancellations both read the same stock and both wrote `stock + qty`, so the
+         * second overwrote the first and a cancelled order's goods never came back.
+         *
+         * ONE TRANSACTION WITH THE CANCEL, which the engine opens. It used to be a second one, so that
+         * the notifications of `OrderPaymentStatus` never sat inside a transaction. The engine now
+         * sends that event after the commit, and so a failed restore no longer leaves an order that is
+         * cancelled without its goods. The reversal of the merchant's money is still a separate step.
+         *
+         * THE LOOP LIVES IN A TRAIT, BECAUSE FIVE OTHER DOORS NEEDED IT.  P4-F034. It was inline here
+         * and this was the ONLY door that ran it, so a merchant cancelling through the order screen,
+         * the Flutter app or a courier webhook got no stock back at all -- measured at 4 where 7 was
+         * due. See App\Http\Controllers\Concerns\RestoresCancelledOrderStock for the census, the store
+         * predicate and the two markers it consults.
+         *
+         * HANDED OVER FROM HERE and not the engine's own decision: OrderReplacement::cancelAndReplace()
+         * calls it too, and the replacement pair must net -N.
+         */
+        $responce = Order::order_status_change($data, $this->restoreCancelledOrderStock(...));
 
-        // STOCK IS RESTORED ONLY IF THE CANCELLATION ACTUALLY SUCCEEDED. Moving this inside
-        // the success branch is what makes the endpoint repeat-safe: a second attempt is
-        // refused by order_status_change and now adds nothing.
         if ($responce['status'] == 'success') {
-            $order_detail = Order::order_detail($request->order_id);
-
-            /*
-             * ATOMIC, AND TRANSACTIONAL. Each line was
-             * `$model->stock += $item['qty']; $model->save();` -- the same
-             * read-modify-write lost update App\Services\ProductStockService
-             * exists to remove: two concurrent cancellations both read the same
-             * stock and both wrote `stock + qty`, so the second overwrote the
-             * first and a cancelled order's goods never came back.
-             *
-             * THE BOUNDARY COVERS THIS LOOP ONLY, deliberately. It does NOT
-             * extend over the Order::order_status_change() call above, because
-             * that method fires `event(new OrderPaymentStatus($order))`
-             * (app/Models/Order.php:554) whose listeners send notifications --
-             * an external HTTP call must never sit inside a transaction, and a
-             * wallet listener behind GATE F must not be rolled back by a stock
-             * failure either. The replay guard stays exactly where it was: this
-             * loop still runs only on `$responce['status'] == 'success'`, which
-             * a second attempt never reaches.
-             *
-             * The store predicate is new, for the same reason as in
-             * restoreReturnedStock(): `product_id` comes out of the order's
-             * product_json, so the previous unscoped lookup could add stock to a
-             * product in another store.
-             */
-            /*
-             * THE RESTORE NOW LIVES IN A TRAIT, BECAUSE FIVE OTHER DOORS NEEDED IT.  P4-F034.
-             *
-             * This loop was inline here and this was the ONLY door that ran it, so a merchant
-             * cancelling through the order screen, the Flutter app or a courier webhook got no
-             * stock back at all -- measured at 4 where 7 was due. See
-             * App\\Http\\Controllers\\Concerns\\RestoresCancelledOrderStock for the census and for the
-             * two markers the loop now consults, which it did not need while it had one caller.
-             *
-             * It stays in the CALLER rather than moving into Order::order_status_change(): that
-             * method is what OrderReplacement::cancelAndReplace() calls, and the replacement pair
-             * must net -N.
-             */
-            $this->restoreCancelledOrderStock($order, $order_detail['product'] ?? []);
-
             $return['status'] = 'success';
             $return['message'] = __('Order cancel successfully!');
             return response()->json($return);
@@ -3931,7 +3905,15 @@ public function store(Request $request)
         if (! $alreadyDelivered) {
             $order->delivered_status = 1;
             $order->delivery_date = Carbon::now();
-            $order->save();
+
+            if (! $order->saveUnlessMoved()) {
+                return response()->json([
+                    'status' => 'error',
+                    'delivered_status' => $order->delivered_status,
+                    'delivery_date' => $order->delivery_date,
+                    'message' => __('This order was just updated. Please review it and try again.'),
+                ]);
+            }
         }
 
         return response()->json([
@@ -4066,83 +4048,89 @@ public function store(Request $request)
             ], 403);
         }
 
-        if ($order->deliveryboy_id != $request->delivery_boy) {
-            \App\Models\DeliveryEarning::where('order_id', $order->id)->delete();
-        }
+        // One assignment of an order at a time: two clicks at once both found no commission yet, and wrote one each.
+        \App\Support\Database\RetriedTransaction::run(function () use ($order, $deliveryBoy): void {
+            abort_unless($order->reloadForUpdate(), 404);
 
-        /*
-         * The RESOLVED driver, not the request value (review N3).
-         *
-         * MEASURED AS AN EQUIVALENT MUTANT, and recorded as that rather than claimed as a fix: putting
-         * `$request->delivery_boy` back here fails no test, and it should not, because the two cannot
-         * differ. The row was fetched BY that id, so they agree numerically; and the shape that would
-         * separate them on MySQL -- a junk-suffixed `'7abc'`, which `WHERE id = ?` coerces to row 7 while
-         * the write stores the string -- is rejected by this handler's own `'delivery_boy' =>
-         * 'required|integer|exists:delivery_boys,id'` before any of this runs.
-         *
-         * It is changed anyway because the guard above exists precisely because this line used to read
-         * request input, and leaving it reading request input makes the next person re-derive that
-         * equivalence argument from scratch.
-         */
-        $order->deliveryboy_id = $deliveryBoy->id;
-        $order->save();
-
-        $shippingMethod = \App\Support\Shipping\OrderShippingMethod::methodForStore($order->delivery_id, $order->store_id); // P04-RET-01 RESIDUAL: the fourteenth reader. `ShippingMethod` is not in `scoped_models`, and this row's `method_name` is the WHOLE gate on the driver's commission -- see `OrderShippingMethod::methodForStore()` for the arithmetic in both directions. Kept to ONE LINE so no `OrderController.php:<n>` citation moves.
-
-        if (
-            $shippingMethod &&
-            $deliveryBoy &&
-            \App\Support\Shipping\ShippingMethodKind::ofForDriverCommission($shippingMethod) === \App\Support\Shipping\ShippingMethodKind::LOCAL_PICKUP && // GAP-1421: the identity the two PRICING doors already read, with the lenient legacy name this gate has always accepted preserved -- see ShippingMethodKind::ofForDriverCommission() for why that lenience is kept and what the one behaviour change is. Kept to ONE LINE so no `OrderController.php:<n>` citation moves.
-            $deliveryBoy->is_commission_enabled == 1
-        ) {
-            $commissionPercentage = (float) ($deliveryBoy->commission_percentage ?? 0);
-            $shippingCost = (float) ($order->delivery_price ?? 0);
+            // A delete that finds nothing would still hold back every other order that is given to a driver.
+            if ($order->deliveryboy_id != $deliveryBoy->id && \App\Models\DeliveryEarning::where('order_id', $order->id)->exists()) {
+                \App\Models\DeliveryEarning::where('order_id', $order->id)->delete();
+            }
 
             /*
-             * P1-SEC-42 -- ONE COMMISSION ROW PER ORDER. Re-submitting the SAME driver used to
-             * credit the driver again, every time.
+             * The RESOLVED driver, not the request value (review N3).
              *
-             * The cleanup above is gated on a CHANGE of driver
-             * (`if ($order->deliveryboy_id != $request->delivery_boy)`). The insert below was
-             * gated on nothing of the kind, so an UNCHANGED driver skipped the delete and still
-             * inserted. MEASURED through this route, with a `local pickup` method, delivery_price
-             * 20 and a driver at 10%: 1 POST -> 1 row / 2.00; 2 POSTs -> 2 rows / 4.00; 3 POSTs ->
-             * 3 rows / 6.00, where 2.00 is what is owed. A merchant double-clicking the assign
-             * button, or the AJAX caller retrying, is enough.
+             * MEASURED AS AN EQUIVALENT MUTANT, and recorded as that rather than claimed as a fix: putting
+             * `$request->delivery_boy` back here fails no test, and it should not, because the two cannot
+             * differ. The row was fetched BY that id, so they agree numerically; and the shape that would
+             * separate them on MySQL -- a junk-suffixed `'7abc'`, which `WHERE id = ?` coerces to row 7 while
+             * the write stores the string -- is rejected by this handler's own `'delivery_boy' =>
+             * 'required|integer|exists:delivery_boys,id'` before any of this runs.
              *
-             * It was LATENT while `delivery_earnings` was declared by no migration -- the insert
-             * answered 500 to every caller -- and became LIVE the moment GATE F's
-             * 2026_11_02_000600_create_delivery_earnings_table.php landed. Found by independent
-             * review of the GATE F wave-4 diagnosis and re-measured before being changed.
-             *
-             * WHY `exists()` AND NOT AN UNCONDITIONAL DELETE OR `updateOrCreate`. Both of those
-             * also fix the duplication, and both LOSE MONEY STATE: a row already moved to
-             * `paid` would be deleted and re-created, or overwritten, as `pending`. Doing nothing
-             * when the earning is already recorded is the only one of the three that is idempotent
-             * in the `status` column too. Evaluated here -- AFTER the delete -- so a genuine driver
-             * change still replaces the row: the delete removes it, `exists()` is false, and the
-             * new driver's earning is written.
-             *
-             * `DeliveryEarning` is one of the models that are NOT `Cachable` (CLAUDE.md keeps the
-             * census; this comment deliberately does not restate it), so this read sees
-             * the delete above rather than a cached pre-delete row.
+             * It is changed anyway because the guard above exists precisely because this line used to read
+             * request input, and leaving it reading request input makes the next person re-derive that
+             * equivalence argument from scratch.
              */
-            $alreadyRecorded = \App\Models\DeliveryEarning::where('order_id', $order->id)->exists();
+            $order->deliveryboy_id = $deliveryBoy->id;
+            $order->save();
 
-            if ($commissionPercentage > 0 && $shippingCost > 0 && ! $alreadyRecorded) {
-                $earningAmount = ($shippingCost * $commissionPercentage) / 100;
+            $shippingMethod = \App\Support\Shipping\OrderShippingMethod::methodForStore($order->delivery_id, $order->store_id); // P04-RET-01 RESIDUAL: the fourteenth reader. `ShippingMethod` is not in `scoped_models`, and this row's `method_name` is the WHOLE gate on the driver's commission -- see `OrderShippingMethod::methodForStore()` for the arithmetic in both directions. Kept to ONE LINE so no `OrderController.php:<n>` citation moves.
 
-                \App\Models\DeliveryEarning::create([
-                    'delivery_boy_id'       => $deliveryBoy->id,
-                    'order_id'              => $order->id,
-                    'shipping_method_id'    => $shippingMethod->id,
-                    'shipping_cost'         => $shippingCost,
-                    'commission_percentage' => $commissionPercentage,
-                    'commission_amount'     => $earningAmount,
-                    'status'                => 'pending',
-                ]);
+            if (
+                $shippingMethod &&
+                $deliveryBoy &&
+                \App\Support\Shipping\ShippingMethodKind::ofForDriverCommission($shippingMethod) === \App\Support\Shipping\ShippingMethodKind::LOCAL_PICKUP && // GAP-1421: the identity the two PRICING doors already read, with the lenient legacy name this gate has always accepted preserved -- see ShippingMethodKind::ofForDriverCommission() for why that lenience is kept and what the one behaviour change is. Kept to ONE LINE so no `OrderController.php:<n>` citation moves.
+                $deliveryBoy->is_commission_enabled == 1
+            ) {
+                $commissionPercentage = (float) ($deliveryBoy->commission_percentage ?? 0);
+                $shippingCost = (float) ($order->delivery_price ?? 0);
+
+                /*
+                 * P1-SEC-42 -- ONE COMMISSION ROW PER ORDER. Re-submitting the SAME driver used to
+                 * credit the driver again, every time.
+                 *
+                 * The cleanup above is gated on a CHANGE of driver
+                 * (`if ($order->deliveryboy_id != $request->delivery_boy)`). The insert below was
+                 * gated on nothing of the kind, so an UNCHANGED driver skipped the delete and still
+                 * inserted. MEASURED through this route, with a `local pickup` method, delivery_price
+                 * 20 and a driver at 10%: 1 POST -> 1 row / 2.00; 2 POSTs -> 2 rows / 4.00; 3 POSTs ->
+                 * 3 rows / 6.00, where 2.00 is what is owed. A merchant double-clicking the assign
+                 * button, or the AJAX caller retrying, is enough.
+                 *
+                 * It was LATENT while `delivery_earnings` was declared by no migration -- the insert
+                 * answered 500 to every caller -- and became LIVE the moment GATE F's
+                 * 2026_11_02_000600_create_delivery_earnings_table.php landed. Found by independent
+                 * review of the GATE F wave-4 diagnosis and re-measured before being changed.
+                 *
+                 * WHY `exists()` AND NOT AN UNCONDITIONAL DELETE OR `updateOrCreate`. Both of those
+                 * also fix the duplication, and both LOSE MONEY STATE: a row already moved to
+                 * `paid` would be deleted and re-created, or overwritten, as `pending`. Doing nothing
+                 * when the earning is already recorded is the only one of the three that is idempotent
+                 * in the `status` column too. Evaluated here -- AFTER the delete -- so a genuine driver
+                 * change still replaces the row: the delete removes it, `exists()` is false, and the
+                 * new driver's earning is written.
+                 *
+                 * `DeliveryEarning` is one of the models that are NOT `Cachable` (CLAUDE.md keeps the
+                 * census; this comment deliberately does not restate it), so this read sees
+                 * the delete above rather than a cached pre-delete row.
+                 */
+                $alreadyRecorded = \App\Models\DeliveryEarning::where('order_id', $order->id)->exists();
+
+                if ($commissionPercentage > 0 && $shippingCost > 0 && ! $alreadyRecorded) {
+                    $earningAmount = ($shippingCost * $commissionPercentage) / 100;
+
+                    \App\Models\DeliveryEarning::create([
+                        'delivery_boy_id'       => $deliveryBoy->id,
+                        'order_id'              => $order->id,
+                        'shipping_method_id'    => $shippingMethod->id,
+                        'shipping_cost'         => $shippingCost,
+                        'commission_percentage' => $commissionPercentage,
+                        'commission_amount'     => $earningAmount,
+                        'status'                => 'pending',
+                    ]);
+                }
             }
-        }
+        }, $order);
 
         if ($order && $deliveryBoy) {
             try {

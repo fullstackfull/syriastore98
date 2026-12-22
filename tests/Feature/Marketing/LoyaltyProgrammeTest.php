@@ -537,10 +537,30 @@ final class LoyaltyProgrammeTest extends TestCase
         $programme = LoyaltyProgramme::forStore(self::STORE);
 
         $this->assertNotNull($programme->redeemFor(self::SHOPPER));
-        $this->assertNull($programme->redeemFor(self::SHOPPER),
-            'the second press has nothing to spend; the quote is re-asked inside the transaction');
+        $this->assertNull($programme->redeemFor(self::SHOPPER), 'the second press has nothing to spend');
 
         $this->assertSame(1, DB::table('coupons')->where('store_id', self::STORE)->count());
+        $this->assertSame(0.0, LoyaltyProgramme::balanceFor(self::STORE, self::SHOPPER));
+    }
+
+    /** Two presses at once: this one has seen the full balance when the other one spends it. */
+    public function test_points_that_another_press_spent_meanwhile_are_not_spent_again(): void
+    {
+        $this->rules(self::STORE, ['minRedeemPoints' => 1]);
+        LoyaltyProgramme::earnForOrder(self::STORE, self::SHOPPER, $this->order(), 100.0);
+        $programme = LoyaltyProgramme::forStore(self::STORE);
+        $theirs = null;
+
+        DB::connection()->beforeStartingTransaction(function () use ($programme, &$theirs): void {
+            if ($theirs === null) {
+                $theirs = ''; // their press starts a transaction as well
+                $theirs = $programme->redeemFor(self::SHOPPER);
+            }
+        });
+
+        $this->assertNull($programme->redeemFor(self::SHOPPER));
+        $this->assertNotEmpty($theirs, 'premise: the other press got its coupon');
+        $this->assertSame([$theirs], DB::table('coupons')->where('store_id', self::STORE)->pluck('coupon_code')->all());
         $this->assertSame(0.0, LoyaltyProgramme::balanceFor(self::STORE, self::SHOPPER));
     }
 

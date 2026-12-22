@@ -4,7 +4,10 @@ namespace Tests\Feature\Storage;
 
 use App\Models\User;
 use App\Models\Utility;
+use App\Support\Storage\StorageUsage;
+use Illuminate\Filesystem\Filesystem;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\File;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
@@ -270,6 +273,46 @@ class StorageAccountingIsExactTest extends TestCase
             . 'every upload-delete cycle'
         );
         $this->assertFileDoesNotExist($absolute, 'the method under test did not delete the file');
+    }
+
+    /**
+     * ONE FILE, TWO REQUESTS THAT DELETE IT. Both see it, one removes it, and both gave its bytes back:
+     * a merchant could bring the figure down to 0 with other files still there.
+     */
+    #[Test]
+    public function test_a_file_deleted_by_two_requests_at_once_is_credited_once(): void
+    {
+        foreach (['changeStorageLimit', 'changeproductStorageLimit'] as $door) {
+            $merchant = $this->merchant('5.000000');
+            $file = 'uploads/zz9storage/' . uniqid('probe-') . '.bin';
+            @mkdir(dirname(base_path($file)), 0o777, true);
+            file_put_contents(base_path($file), str_repeat('x', 1048576));
+            $this->disposable[] = base_path($file);
+
+            File::swap(new class (fn () => StorageUsage::giveBack($merchant->id, 1048576)) extends Filesystem {
+                public int $rivals = 0;
+
+                public function __construct(private \Closure $theirCredit)
+                {
+                }
+
+                public function delete($paths)
+                {
+                    if ($this->rivals++ === 0) {
+                        parent::delete($paths);
+                        ($this->theirCredit)();
+                    }
+
+                    return parent::delete($paths);
+                }
+            });
+
+            Utility::{$door}($merchant->id, $door === 'changeStorageLimit' ? $file : [$file]);
+
+            $this->assertSame(1, File::getFacadeRoot()->rivals, 'premise: the other request came first');
+            $this->assertSame('4.000000', $this->storedUsage($merchant), $door . ' gave the bytes of one file back twice');
+            File::swap(new Filesystem());
+        }
     }
 
     // ---------------------------------------------------------------------------------------------

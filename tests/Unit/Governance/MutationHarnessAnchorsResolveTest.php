@@ -16,11 +16,11 @@ use PHPUnit\Framework\TestCase;
  * ways a mutation run lies, and its fifth says the quiet part: nothing ever runs the harnesses, so
  * it becomes permanent and silent.
  *
- * Re-measured 2026-12-17 over both harness directories — 297 scripts, 3,493 arms resolved:
+ * Re-measured 2026-12-22 over both harness directories — 301 scripts, 3,594 arms resolved:
  *
- *     234  every arm this instrument can resolve lands exactly once
- *      41  carry at least one arm that does not land (81 arms in all)
- *      23  this instrument cannot read at all (see UNREADABLE below)
+ *     242  every arm this instrument can resolve lands exactly once
+ *      37  carry at least one arm that does not land (66 arms in all)
+ *      23  this instrument cannot read, or not whole (see UNREADABLE below); one is among the 37 too
  *
  * THE HEADLINE USED TO CARRY A COUNT OF ITS OWN AND IT DISAGREED WITH THIS BLOCK — it said
  * EIGHTY-FIVE while the measurement three lines below said 82, and nothing asserted either. It is
@@ -118,16 +118,12 @@ final class MutationHarnessAnchorsResolveTest extends TestCase
         'tests/Support/bin/mutate-f1-f2-f3-password-and-newsletter.py' => 2,
         'tests/Support/bin/mutate-gap060-ws5.py' => 2,
         'tests/Support/bin/mutate-j31-validity.py' => 1,
-        'tests/Support/bin/mutate-j37-referral-rewards.py' => 5,
         'tests/Support/bin/mutate-j43-m-containment.py' => 2,
         'tests/Support/bin/mutate-j63-payment-refusal-correlation.py' => 2,
         'tests/Support/bin/mutate-j8-cart-name-snapshot.py' => 1,
         'tests/Support/bin/mutate-market002-seed-guard.py' => 1,
         'tests/Support/bin/mutate-mkt001f-menu-zone-coverage.py' => 1,
         'tests/Support/bin/mutate-mkt003-bogo.py' => 2,
-        'tests/Support/bin/mutate-mkt005-ledger.py' => 1,
-        'tests/Support/bin/mutate-mkt005-loyalty-programme.py' => 2,
-        'tests/Support/bin/mutate-mkt006-loyalty-refund-reversal.py' => 7,
         'tests/Support/bin/mutate-nav004.py' => 1,
         'tests/Support/bin/mutate-operator-contrast-census.py' => 3,
         'tests/Support/bin/mutate-p01d2-durable-claim.py' => 4,
@@ -198,7 +194,7 @@ final class MutationHarnessAnchorsResolveTest extends TestCase
     ];
 
     /** The dead-arm total at the measurement above: a CEILING, so a partial repair stays green. */
-    private const DEAD_ARM_CEILING = 81;
+    private const DEAD_ARM_CEILING = 66;
 
     /** Computed, not `base_path()`: this is a plain TestCase and boots no container. */
     private function root(): string

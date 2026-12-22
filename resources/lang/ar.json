@@ -3504,6 +3504,8 @@
     "Your AWS IAM Username or Access Key ID": "اسم المستخدم الخاص بك في AWS IAM أو معرف مفتاح الوصول",
     "Your Cart": "عربتك",
     "Your cart is empty.": "عربتك فارغة",
+    "The payment gateway has returned the money, but it could not be recorded here. Do not refund it again: check the payment gateway and ask support to record it.": "أعادت بوابة الدفع المبلغ، لكن تعذّر تسجيل ذلك هنا. لا تُعِد المبلغ مرة أخرى: راجع بوابة الدفع واطلب من الدعم تسجيله.",
+    "Your cart has changed. Please review it and try again.": "تغيّرت محتويات عربتك. يرجى مراجعتها ثم المحاولة مرة أخرى.",
     "Your Custom Domain IP Is This: ": "عنوانك الإلكتروني المخصص هو هذا:",
     "Your email address": "عنوان بريدك الإلكتروني",
     "Your email address is not verified": "عنوان بريدك الإلكتروني غير مؤكد",

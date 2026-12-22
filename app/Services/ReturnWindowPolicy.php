@@ -351,6 +351,7 @@ final class ReturnWindowPolicy
 
             return true;
         } catch (\Throwable $e) {
+            \App\Support\Database\RetriedTransaction::rethrowIfLost($e);
             /*
              * Registered in `docs/security/P01-OBSERVABILITY-INVENTORY.md`. An order with no
              * recorded terms is never enforced, so this line is the only trace that a shopper's

@@ -392,6 +392,14 @@ class AppServiceProvider extends ServiceProvider
             \App\Services\AppStudio\Generator\ProcessGeneratorInvoker::class
         );
 
+        // Every store of config/cache.php with the `database` driver, which is what production runs on: two transactions with
+        // nothing in common rolled each other back over the model cache's rows. The class says how, and what it does instead.
+        $this->callAfterResolving('cache', function ($cache) {
+            $cache->extend('database', fn ($app, array $config) => $cache->repository(
+                \App\Support\Cache\TransactionAwareDatabaseStore::fromConfig($app, $config),
+                $config
+            ));
+        });
     }
 
     /**

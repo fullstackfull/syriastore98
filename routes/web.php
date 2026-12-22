@@ -959,7 +959,7 @@ Route::get(
      * COMPILED ARTEFACTS -- routes, views, config, the optimisation manifest -- which is what a
      * settings screen's "clear cache" is for and which carries no payment state. The one thing
      * `cache:clear` additionally bought was dropping `settings_store_<id>`, the `rememberForever`
-     * entry `Utility::GetValByName()` writes and which nothing else forgets. That is forgotten
+     * entry `Utility::GetValByName()` wrote until 2026-12-22 and nothing else forgot. It is forgotten
      * directly, for the store the caller is actually in, which is the same targeted shape the F188
      * slice used on the language routes.
      *

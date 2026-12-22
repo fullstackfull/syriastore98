@@ -9,6 +9,7 @@ use App\Support\Loyalty\LoyaltyProgramme;
 use App\Support\Orders\FulfilmentStateMachine;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Security\SecurityTestCase;
 
 /**
@@ -402,6 +403,47 @@ final class LoyaltyEarnOnOrderTest extends SecurityTestCase
         }
 
         return $cases;
+    }
+
+    /**
+     * A merchant can still mark a cancelled or returned order as paid, and its shopper then got points for an
+     * order that is over. Nothing took them back: the cancellation had looked for points before there were any.
+     */
+    #[DataProvider('terminalStates')]
+    public function test_an_order_that_is_over_earns_nothing_when_it_is_marked_as_paid(int $deliveredStatus, string $word): void
+    {
+        [, $store] = $this->makeTenant();
+        $this->programme($store);
+        $shopper = $this->shopper($store);
+        $values = ['customer_id' => $shopper->id, 'is_guest' => 0, 'final_price' => 150.00, 'payment_status' => 'Unpaid'];
+
+        $order = $this->makeOrder($store, $values);
+        $order->delivered_status = $deliveredStatus;
+        $order->save();
+        $order->payment_status = 'Paid';
+        $order->save();
+
+        $this->assertSame([], $this->rows($store, $shopper), "a {$word} order gave points");
+
+        $this->makeOrder($store, $values)->update(['payment_status' => 'Paid']);
+
+        $this->assertSame(150.0, $this->balance($store, $shopper), 'control: an order that goes on earns them');
+    }
+
+    /** Somebody marked the order as unpaid again while its points were being worked out. */
+    public function test_an_order_that_is_unpaid_again_by_then_earns_nothing(): void
+    {
+        [, $store] = $this->makeTenant();
+        $this->programme($store);
+        $shopper = $this->shopper($store);
+        $order = $this->makeOrder($store, ['customer_id' => $shopper->id, 'is_guest' => 0, 'final_price' => 150.00, 'payment_status' => 'Unpaid']);
+        $earned = fn (): float => LoyaltyProgramme::earnForOrder((int) $store->id, (int) $shopper->id, (int) $order->id, 150.0);
+
+        $this->assertSame(0.0, $earned());
+
+        DB::table('orders')->where('id', $order->id)->update(['payment_status' => 'Paid']);
+
+        $this->assertSame(150.0, $earned(), 'control: a paid order earns them');
     }
 
     public function test_a_merchant_moving_an_order_forward_does_not_take_points_back(): void

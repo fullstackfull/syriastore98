@@ -1811,6 +1811,8 @@
     "Featured products get successfully.": "Featured products get successfully.",
     "Product category found.": "Product category found.",
     "Your cart is empty.": "Your cart is empty.",
+    "The payment gateway has returned the money, but it could not be recorded here. Do not refund it again: check the payment gateway and ask support to record it.": "The payment gateway has returned the money, but it could not be recorded here. Do not refund it again: check the payment gateway and ask support to record it.",
+    "Your cart has changed. Please review it and try again.": "Your cart has changed. Please review it and try again.",
     "can not increase product quantity.": "can not increase product quantity.",
     "This product is out of stock.": "This product is out of stock.",
     "can not increase product quantity": "can not increase product quantity",

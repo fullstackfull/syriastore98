@@ -7,7 +7,6 @@ use App\Models\ProductImage;
 use App\Models\Setting;
 use App\Models\Store;
 use App\Models\User;
-use App\Models\Plan;
 use App\Models\Utility;
 use App\Models\WoocommerceConection;
 use Illuminate\Http\Request;
@@ -101,12 +100,9 @@ class WoocomProductController extends Controller
         if(auth()->user() && auth()->user()->isAbleTo('Create Woocommerce Product'))
         {
             $user = auth()->user();
-            // P1-SEC-64b (f), the same three lines as `ProductController::store()`: `creatorId()` is
-            // the platform operator for a self-demoted merchant, so the cap below was the operator's.
-            $creator = \App\Support\Saas\QuotaOwner::forActor($user);
-            $total_products = $user->countProducts();
-            $plan = Plan::find($creator->plan_id);
-            if (($total_products >= $plan->max_products) && ($plan->max_products != -1)) {
+            // P1-SEC-64b (f): the merchant's own plan, never the operator's (`QuotaOwner::forActor()`).
+            $entitlements = \App\Support\Saas\PlanEntitlements::forActor($user);
+            if (! $entitlements->allowsOneMore($entitlements::PRODUCTS, (float) $user->countProducts())) {
                 return redirect()->back()->with('error', __('Your Product limit is over, Please upgrade plan'));
             }
             
@@ -227,7 +223,12 @@ class WoocomProductController extends Controller
                 $product->attribute_id          = $attribute['id'] ?? null;
                 $product->store_id              = getCurrentStore();
                 $product->created_by            = auth()->user()->id;
-                $product->save();
+
+                if (! $entitlements->saveOneMore($entitlements::PRODUCTS, $product)) {
+                    \App\Services\StoredUpload::discard($user->creatorId(), (float) ($file_size ?? 0), $uplaod['url'] ?? null);
+
+                    return redirect()->back()->with('error', __('Your Product limit is over, Please upgrade plan'));
+                }
 
                 /*
                  * `INV-003` -- AND THIS DOOR IS THE REASON THE RECORD EXISTS AT ALL.

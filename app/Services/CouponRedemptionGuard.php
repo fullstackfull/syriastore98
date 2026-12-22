@@ -44,11 +44,12 @@ use Illuminate\Support\Facades\DB;
  * {@see claim()} is called **inside the order writer's own transaction, before the ORDER is
  * written** -- and that qualifier is load-bearing, because the first version of this sentence said
  * "before anything is written" and a reviewer found three give-backs missing behind it (F1,
- * 2026-12-06). The storefront writers decrement stock, delete the shopper's cart lines and take a
- * 120-second duplicate-submission claim **before** they open the transaction, all in autocommit,
- * so a caller refusing on this guard's verdict must compensate those three itself:
- * `DB::rollBack()` is correct and reaches none of them. See
- * `Api\ApiController::ssCompensateCouponCapRefusal()`. It takes `lockForUpdate()` on the `coupons` row, so every concurrent redemption of
+ * 2026-12-06). The storefront writers decrement stock and take a 120-second duplicate-submission
+ * claim **before** they open the transaction, both in autocommit, so a caller refusing on this
+ * guard's verdict must compensate those two itself: `DB::rollBack()` is correct and reaches
+ * neither of them. See `Api\ApiController::ssCompensateRefusedOrder()`. (The third was the shopper's
+ * basket; since 2026-12-22 it is emptied inside the transaction and needs no give-back.) It takes
+ * `lockForUpdate()` on the `coupons` row, so every concurrent redemption of
  * ONE coupon is serialised behind the first one to arrive, re-counts the caps inside that window,
  * and answers a verdict. The lock is released when the caller's transaction ends, which is after
  * the redemption row is inserted -- so the next caller counts a table that already holds it.

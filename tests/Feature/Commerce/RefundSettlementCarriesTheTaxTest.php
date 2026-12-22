@@ -2404,7 +2404,7 @@ class RefundSettlementCarriesTheTaxTest extends SecurityTestCase
         );
 
         /* THE REAL SERVICE, through the entry point the Settings screen uses. */
-        $converted = \App\Services\StoreCurrencyChange::apply($store->id, 'USD', 'SYP');
+        $converted = \App\Services\StoreCurrencyChange::apply($store->id, 'SYP', fn () => null);
         $this->assertTrue($converted, 'PREMISE: the conversion ran');
 
         $row = DB::table('orders')->where('id', $order->id)->first();

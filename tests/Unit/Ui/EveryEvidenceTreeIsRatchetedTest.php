@@ -102,6 +102,8 @@ final class EveryEvidenceTreeIsRatchetedTest extends TestCase
         'docs/development/evidence',
         'docs/development/phase-1/evidence',
         'evidence',
+        // The customer app's API reading notes, imported with the template: text only.
+        'mobile/white-label/docs/integration/evidence',
     ];
 
     /** The Phase-2.5 tree, which the census takes as its DEFAULT root and the sibling ratchet owns. */

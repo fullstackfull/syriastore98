@@ -357,7 +357,7 @@ class OrderFinancialService
                     'created_by' => auth()->id(),
                 ]);
             }
-        });
+        }, 3);
     }
 
 
@@ -1077,7 +1077,7 @@ class OrderFinancialService
 
                 'created_by' => auth()->id(),
             ]);
-        });
+        }, 3);
     }
 
 
@@ -1250,7 +1250,7 @@ class OrderFinancialService
 
                 'created_by' => auth()->id(),
             ]);
-        });
+        }, 3);
     }
 
 

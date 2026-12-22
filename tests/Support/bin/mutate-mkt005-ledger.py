@@ -124,6 +124,7 @@ MUTATIONS = [
          * `wasChanged()` AND NOT A BARE COMPARISON.""",
         test_file=T_OBS,
         filter='test_a_store_without_the_vendored_module_behaves_exactly_as_before',
+        expected='survives',
     ),
     Mutation(
         name='3. the wasChanged gate ALONE is deleted [EXPECTED SURVIVOR: layers 3-4 answer]',
@@ -132,6 +133,7 @@ MUTATIONS = [
         new='        if (false) {',
         test_file=T_OBS,
         filter='test_a_save_that_does_not_touch_the_balance_logs_nothing',
+        expected='survives',
     ),
 
     # ---------------------------------------------------------------- what the row says
@@ -146,9 +148,7 @@ MUTATIONS = [
     Mutation(
         name='5. kind is taken from the sign even when nothing says why',
         path=OBSERVER,
-        old="""            kind: $note === null
-                ? LoyaltyLedger::ADJUST
-                : ($delta > 0 ? LoyaltyLedger::EARN : LoyaltyLedger::REDEEM),""",
+        old='            kind: self::kindFor($note, $delta),',
         new='            kind: $delta > 0 ? LoyaltyLedger::EARN : LoyaltyLedger::REDEEM,',
         test_file=T_OBS,
         filter='test_an_unattributed_movement_is_logged_as_an_adjustment',
@@ -364,6 +364,7 @@ MUTATIONS = [
          * `wasChanged()` AND NOT A BARE COMPARISON.""",
         test_file=T_OBS,
         filter='test_a_store_without_the_vendored_module_behaves_exactly_as_before',
+        expected='survives',
     ),
     Mutation(
         name="26. the ledger's zero-movement refusal is deleted",
@@ -400,6 +401,7 @@ MUTATIONS = [
         new='        if (false) {',
         test_file=T_OBS,
         filter='test_a_customer_with_no_store_is_not_logged',
+        expected='survives',
     ),
     Mutation(
         name='24. an Arabic entry is replaced by its English key',

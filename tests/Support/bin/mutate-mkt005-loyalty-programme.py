@@ -56,9 +56,9 @@ MUTATIONS = [
         path=SVC,
         old="""            ->where('customer_id', $customerId)
             ->where('source', self::SOURCE)
-            ->sum('points_delta');""",
+            ->when($toSpend,""",
         new="""            ->where('customer_id', $customerId)
-            ->sum('points_delta');""",
+            ->when($toSpend,""",
         test_file=SERVICE,
         filter='test_the_vendored_observers_rows_are_not_counted_as_this_programmes',
     ),
@@ -123,8 +123,8 @@ MUTATIONS = [
     Mutation(
         name='10. earning is not idempotent, so a rewritten status pays again',
         path=SVC,
-        old="            if (self::alreadyEarned($storeId, $orderId)) {\n                return 0.0;\n            }",
-        new="            if (false) {\n                return 0.0;\n            }",
+        old="        if (self::alreadyEarned($storeId, $orderId)) {\n            return 0.0;\n        }",
+        new="        if (false) {\n            return 0.0;\n        }",
         test_file=SERVICE,
         filter='test_one_order_earns_exactly_once_however_often_it_is_rewritten',
     ),
@@ -182,26 +182,28 @@ MUTATIONS = [
         # has run at all. Only a real change to a NON-settling spelling tells the predicate from its
         # absence.
         filter='test_a_payment_status_change_that_is_not_a_settlement_earns_nothing',
+        # DECLARED SURVIVOR since 2026-12-22: `earnOnce()` asks the stored order the same question again.
+        # Mutation 32 takes that second answer away and is caught.
+        expected='survives',
     ),
     Mutation(
         name='14. a points failure takes the order write down with it',
         path=SVC,
         old="""        } catch (\\Throwable $e) {
+            RetriedTransaction::rethrowIfLost($e);
             report($e);
 
             return 0.0;
         }
     }
 
-    /**
-     * HAS THIS ORDER ALREADY EARNED? Policy decision 3.""",
+    private static function earnOnce(""",
         new="""        } catch (\\Throwable $e) {
             throw $e;
         }
     }
 
-    /**
-     * HAS THIS ORDER ALREADY EARNED? Policy decision 3.""",
+    private static function earnOnce(""",
         test_file=ORDERS,
         filter='test_a_failing_points_write_cannot_fail_an_order',
     ),
@@ -212,16 +214,16 @@ MUTATIONS = [
     Mutation(
         name='15. the reversal is not clamped, so a shopper goes negative',
         path=SVC,
-        old="            $take = min($earned, $before);",
-        new="            $take = $earned;",
+        old="        $take = min($owed, $before);",
+        new="        $take = $owed;",
         test_file=SERVICE,
         filter='test_a_reversal_is_clamped_at_the_balance_and_records_the_shortfall',
     ),
     Mutation(
         name='16. a reversal can happen twice, so points are taken twice for one order',
         path=SVC,
-        old="            if ($alreadyReversed <= -LoyaltyLedger::EPSILON) {\n                return 0.0;\n            }",
-        new="            if (false) {\n                return 0.0;\n            }",
+        old="        return max(0.0, round($earned + $takenBack, 2));",
+        new="        return max(0.0, round($earned, 2));",
         test_file=SERVICE,
         filter='test_a_reversal_happens_once',
     ),
@@ -275,23 +277,9 @@ MUTATIONS = [
         old="                if (abs($balance - $points) >= LoyaltyLedger::EPSILON) {\n                    return null;\n                }",
         new="                if (false) {\n                    return null;\n                }",
         test_file=SERVICE,
-        filter='test_redeeming_twice_in_a_row_spends_the_balance_once',
-        # DECLARED SURVIVOR, and the honest reason rather than a stronger-looking fixture.
-        #
-        # This re-read is the CONCURRENCY guard: two requests that both pass `quoteFor()` before
-        # either writes its REDEEM row. A single-process test cannot produce that interleaving --
-        # the second `redeemFor()` call re-asks for a quote, the first redemption's row has already
-        # taken the derived balance to zero, and the refusal happens above the transaction. So the
-        # case that proves the product-visible property (two clicks spend the balance once) passes
-        # with or without the guard, and no fixture reachable from outside the method changes that.
-        #
-        # Reaching it would mean driving the private path with a stale quote, which tests the
-        # mutation rather than the product. The guard stays because the window is real under a web
-        # server running two workers, and this declaration is the record of why its absence is
-        # invisible here. Two things do cover the surrounding behaviour: mutation 21 (the whole
-        # redemption outside a transaction) is CAUGHT, and the balance is DERIVED from the ledger
-        # rather than stored, so even a lost race cannot leave a negative balance behind.
-        expected='survives',
+        # A declared survivor until 2026-12-22. The lock on this read is a different question, which only a
+        # real MySQL answers: `verify-reward-concurrency-on-mysql.php`.
+        filter='test_points_that_another_press_spent_meanwhile_are_not_spent_again',
     ),
     Mutation(
         name='23. the code is predictable, so a bearer instrument is enumerable',
@@ -391,6 +379,26 @@ MUTATIONS = [
         new="""        $summary['outstanding'] = max(0.0, round($summary['earned'], 2));""",
         test_file=SERVICE,
         filter='test_the_summary_adds_up_and_belongs_to_one_store',
+    ),
+
+    # ---------------------------------------------------------------------------------------------
+    # An order that is over, or unpaid again, by the time its points are written
+    # ---------------------------------------------------------------------------------------------
+    Mutation(
+        name='31. a cancelled or returned order earns points when it is marked as paid',
+        path=SVC,
+        old="            || in_array(FulfilmentStateMachine::stateOf($order->delivered_status), FulfilmentStateMachine::TERMINAL, true)\n",
+        new='',
+        test_file=ORDERS,
+        filter='test_an_order_that_is_over_earns_nothing_when_it_is_marked_as_paid',
+    ),
+    Mutation(
+        name='32. an order that is unpaid again earns points all the same',
+        path=SVC,
+        old="            ! ReferralRewards::paymentHasSettled($order->payment_status)\n",
+        new="            false\n",
+        test_file=ORDERS,
+        filter='test_an_order_that_is_unpaid_again_by_then_earns_nothing',
     ),
 ]
 

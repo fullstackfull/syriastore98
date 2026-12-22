@@ -2324,6 +2324,32 @@ run_one verify-notification-id-coercion-on-mysql \
   "GAP527_MYSQL_DATABASE=gap527_verify" "GAP527_MYSQL_USERNAME=${USER_NAME}" \
   "GAP527_MYSQL_PASSWORD=${PASS}"
 
+# SEVERAL REQUESTS AT ONCE. The next three start eight processes that do something at the same instant, and
+# read the tables after every round (`Tests\Support\Security\MysqlRace`). Each race is first played
+# without its safeguard until a round goes wrong; if none does, the run says so and fails.
+#
+# One order, moved by everybody who may move it: its goods come back once, and it has one answer.
+run_one verify-order-move-concurrency-on-mysql \
+  "ORDERMOVE_MYSQL_SOCKET=${SOCK}" "ORDERMOVE_MYSQL_HOST=${HOST}" "ORDERMOVE_MYSQL_PORT=${PORT}" \
+  "ORDERMOVE_MYSQL_USERNAME=${USER_NAME}" "ORDERMOVE_MYSQL_PASSWORD=${PASS}"
+
+# Points and commissions: earned once, spent once, taken back once.
+run_one verify-reward-concurrency-on-mysql \
+  "REWARDS_MYSQL_SOCKET=${SOCK}" "REWARDS_MYSQL_HOST=${HOST}" "REWARDS_MYSQL_PORT=${PORT}" \
+  "REWARDS_MYSQL_USERNAME=${USER_NAME}" "REWARDS_MYSQL_PASSWORD=${PASS}"
+
+# One basket sent twice becomes one order, and shoppers who have nothing to do with each other do not
+# break each other's checkout.
+run_one verify-checkout-basket-once-on-mysql \
+  "CHECKOUT_MYSQL_SOCKET=${SOCK}" "CHECKOUT_MYSQL_HOST=${HOST}" "CHECKOUT_MYSQL_PORT=${PORT}" \
+  "CHECKOUT_MYSQL_USERNAME=${USER_NAME}" "CHECKOUT_MYSQL_PASSWORD=${PASS}"
+
+# The cache table is not emptied from inside a transaction, where two of them blocked each other, and an
+# old row is not put back into it while one runs.
+run_one verify-transaction-aware-cache-on-mysql \
+  "TXCACHE_MYSQL_SOCKET=${SOCK}" "TXCACHE_MYSQL_HOST=${HOST}" "TXCACHE_MYSQL_PORT=${PORT}" \
+  "TXCACHE_MYSQL_USERNAME=${USER_NAME}" "TXCACHE_MYSQL_PASSWORD=${PASS}"
+
 
 echo "==========================================================================="
 echo "passed: ${#PASSED[@]}   failed: ${#FAILED[@]}   skipped: ${#SKIPPED[@]}"

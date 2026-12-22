@@ -257,6 +257,11 @@ class OrderWriteTransactionTest extends TestCase
                 $what . ' must not be held inside the order-write transaction: '
                 . 'it would hold row locks for a third party\'s response time');
         }
+
+        // The cache is one table for all shops. A key written in here stays locked until the commit, and
+        // every save in every other shop waits for it (`TransactionAwareDatabaseStore`).
+        $this->assertStringNotContainsString('module_is_active(', $inside, 'ask whether a module is on before the transaction');
+        $this->assertStringNotContainsString('Cache::', $inside, 'write to the cache before or after the transaction');
     }
 
     /**

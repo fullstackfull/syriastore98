@@ -25,7 +25,7 @@ class OrderController extends V1Controller
     public function index(Request $request)
     {
         $orders = Order::query()
-            ->select('id', 'product_order_id', 'order_date', 'delivery_date', 'final_price', 'delivery_id',
+            ->select('id', 'product_order_id', 'order_date', 'delivery_date', 'final_price',
                 'delivered_status', 'return_status', 'reward_points', 'payment_type', 'payment_status', 'store_id', 'product_json')
             ->where('store_id', $this->store($request)->id)
             ->where('customer_id', $this->customer($request)->id);
@@ -53,7 +53,6 @@ class OrderController extends V1Controller
             'date' => $order->order_date,
             'delivery_date' => $order->delivery_date,
             'amount' => (float) $order->final_price,
-            'delivery_id' => $order->delivery_id,
             'delivered_status' => (int) $order->delivered_status,
             'return_status' => (int) $order->return_status,
             'reward_points' => $order->reward_points,

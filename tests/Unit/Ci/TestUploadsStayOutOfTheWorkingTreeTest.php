@@ -90,7 +90,9 @@ class TestUploadsStayOutOfTheWorkingTreeTest extends TestCase
     /**
      * The classes that opt OUT, by declaring `$usesTheRealThemeDisk = true`.
      *
-     * **ONE ENTRY, AND IT WAS MEASURED BY MUTATION RATHER THAN BY RUNNING THE SUITE.**
+     * **THE FIRST ENTRY WAS MEASURED BY MUTATION RATHER THAN BY RUNNING THE SUITE.** The second one
+     * (2026-12-22) asserts that a refused product's pictures are deleted again. The deleter works on
+     * the repository itself, so on the fake disk it finds nothing and no such claim can be made.
      *
      * THIS LIST SAID `[]` UNTIL 2026-12-01, on the evidence that "623 tests passed and the working
      * tree stayed clean". That is a FALSE READING of a real run, and the correction is worth
@@ -108,8 +110,8 @@ class TestUploadsStayOutOfTheWorkingTreeTest extends TestCase
      *     real disk (the declaration below) -> 1 FAILED, 5 assertions, naming
      *                                          uploads/1/31_..._attacker.jpg
      *
-     * So exactly one class in the suite holds an assertion the fake makes vacuous, which is the
-     * figure the unintegrated half of this change reported and this half had overwritten.
+     * So at that time exactly one class in the suite held an assertion the fake makes vacuous, which
+     * is the figure the unintegrated half of this change reported and this half had overwritten.
      *
      * A class added here must remove whatever it and the handler it drives write, pass or fail.
      * `MerchantCategoryOwnershipTest` does: on the FAILING run above, `find uploads -type f` stayed
@@ -117,6 +119,7 @@ class TestUploadsStayOutOfTheWorkingTreeTest extends TestCase
      */
     private const DECLARED_REAL_DISK_USERS = [
         'tests/Feature/Security/MerchantCategoryOwnershipTest.php',
+        'tests/Feature/Saas/TwoRequestsForTheLastPlaceTest.php',
     ];
 
     /**

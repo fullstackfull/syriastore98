@@ -3917,13 +3917,13 @@ $products_weight_array[] = [
         // behaviour, reported rather than hidden.
         //
         // The exception is RE-THROWN, so the failure response is unchanged.
-        \Illuminate\Support\Facades\DB::beginTransaction();
+        $attachments = module_is_active('CheckoutAttachment'); \Illuminate\Support\Facades\DB::beginTransaction(); // asked first: the answer is kept in the shared cache table, and written in here it would stay locked for every shop until the commit
 
         try {
             $order->save();
        
             // add in  Order table end
-            if (module_is_active('CheckoutAttachment')) {
+            if ($attachments) {
                 \Workdo\CheckoutAttachment\app\Models\CheckoutAttachment::CheckoutAttachment($order, $slug, $request);
             }
             // Utility::paymentWebhook($order);

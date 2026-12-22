@@ -53,6 +53,7 @@ class OrderObserver
             // هذه الدالة ذكية: تنشئ السجل المالي، وإذا كان الطلب "Paid" تضيفه للمحفظة فوراً
             app(OrderFinancialService::class)->createForOrder($order);
         } catch (\Exception $e) {
+            \App\Support\Database\RetriedTransaction::rethrowIfLost($e);
             /*
              * P4-F032 -- THE SWALLOW IS KEPT; THE SILENCE IS NOT.
              * =====================================================================================
@@ -207,6 +208,7 @@ class OrderObserver
                 );
             }
         } catch (\Throwable $e) {
+            \App\Support\Database\RetriedTransaction::rethrowIfLost($e);
             \Illuminate\Support\Facades\Log::warning('Gateway capture was not bound to the order it produced.', [
                 'order_id' => $order->getKey(),
                 'error' => $e->getMessage(),
@@ -240,6 +242,7 @@ class OrderObserver
             // مزامنة المحفظة بناءً على الحالة الجديدة (مدفوع أو غير مدفوع)
             app(OrderFinancialService::class)->syncFromOrder($order);
         } catch (\Exception $e) {
+            \App\Support\Database\RetriedTransaction::rethrowIfLost($e);
             \Log::error('Order Observer - Updated Error: ' . $e->getMessage());
         }
 
@@ -431,7 +434,14 @@ class OrderObserver
             return;
         }
 
-        \App\Support\Referrals\ReferralRewards::grantFor($order, $buyer);
+        /*
+         * AFTER THE COMMIT, because the limit is per shopper. The merchant app marks an order as paid inside a
+         * transaction, and a transaction does not see what others saved after it began: two orders of one shopper,
+         * marked as paid at the same moment, both found "nothing rewarded yet" and paid two commissions.
+         */
+        \Illuminate\Support\Facades\DB::afterCommit(
+            fn () => \App\Support\Referrals\ReferralRewards::grantFor($order, $buyer)
+        );
     }
 
     /**

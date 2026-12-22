@@ -49,9 +49,9 @@ class LanguageController extends Controller
      *
      * WHAT REPLACES IT, AND WHAT THE FLUSH WAS AND WAS NOT FOR -- both corrected after review.
      *
-     * `Utility::GetValByName()` caches each store's settings under `settings_store_<id>` with
-     * `Cache::rememberForever()` (`Utility.php:245-259`) and nothing in the codebase forgets that
-     * key -- a tree-wide search finds the string only at its own definition. So the forget below is
+     * `Utility::GetValByName()` USED TO cache each store's settings under `settings_store_<id>` with
+     * `Cache::rememberForever()` (removed 2026-12-22: it kept only the first name asked for). Entries
+     * written before that may still sit in a live cache table, so the forget below stays. It is
      * that one key, for the one store being changed, and it is ordered AFTER the `updateOrCreate`
      * calls, which the flush was not: the flush ran first, so a read landing in the gap re-cached
      * the OLD value *forever*. That ordering is a real improvement and it stands on its own.

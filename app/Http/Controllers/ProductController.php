@@ -1084,7 +1084,12 @@ class ProductController extends Controller
                             \Workdo\CartQuantityControl\app\Models\CartQuantityControl::saveData($Product, $request->minimum_quantity, $request->maximum_quantity);
                         }
 
-                        $Product->save();
+                        if (! \App\Support\Saas\PlanEntitlements::forActor($user)->saveOneMore(\App\Support\Saas\PlanEntitlements::PRODUCTS, $Product)) {
+                            $msg['flag'] = 'error';
+                            $msg['msg'] = __('Your Product limit is over, Please upgrade plan');
+
+                            return $msg;
+                        }
 
                         /*
                          * `INV-003` -- THE ABSOLUTE WRITE IS NOW RECORDED. This handler SETS a
@@ -1435,7 +1440,12 @@ class ProductController extends Controller
 
                             $product->tag_id =  implode(',', $tag_product_id);
                         }
-                        $product->save();
+                        if (! \App\Support\Saas\PlanEntitlements::forActor($user)->saveOneMore(\App\Support\Saas\PlanEntitlements::PRODUCTS, $product)) {
+                            $msg['flag'] = 'error';
+                            $msg['msg'] = __('Your Product limit is over, Please upgrade plan');
+
+                            return $msg;
+                        }
 
                         /* `INV-003` -- as in the simple-product limb above. A variant product's own
                            `product_stock` column is still set by this form, so it is still a
@@ -1714,31 +1724,24 @@ class ProductController extends Controller
                 $msg['flag'] = 'error';
                 $msg['msg'] = $e->getMessage();
                 return $msg;
+            } finally {
+                $made = $Product ?? $product ?? null;
+
+                // Refused or failed: no product owns the files that were charged and stored above.
+                if (($result ?? null) === 1 && ! $made?->exists) {
+                    rescue(fn () => \App\Services\StoredUpload::discard(
+                        \Auth::user()->creatorId(),
+                        $totalImageSize,
+                        $made?->cover_image_path,
+                        $path['url'] ?? null,
+                        $path_video['url'] ?? null
+                    ));
+                }
             }
         } else {
             return redirect()->back()->with('error', __('Permission denied.'));
         }
     }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     /**
      * Display the specified resource.

@@ -124,6 +124,7 @@ class StockMovement
                 'updated_at' => now(),
             ]);
         } catch (\Throwable $theRecordCouldNotBeWritten) {
+            \App\Support\Database\RetriedTransaction::rethrowIfLost($theRecordCouldNotBeWritten);
             Log::warning('stock movement not recorded', [
                 'reason' => $theRecordCouldNotBeWritten->getMessage(),
                 'movement' => $movement,
@@ -254,6 +255,7 @@ class StockMovement
                 ->whereNull('order_id')
                 ->update(['order_id' => (int) $orderId, 'updated_at' => now()]);
         } catch (\Throwable $theAttributionFailed) {
+            \App\Support\Database\RetriedTransaction::rethrowIfLost($theAttributionFailed);
             Log::warning('stock movement not attributed', [
                 'reason' => $theAttributionFailed->getMessage(),
                 'token' => $token,

@@ -5,7 +5,9 @@ namespace App\Services;
 use App\Models\CurrencyRate;
 use App\Models\Setting;
 use App\Models\User;
+use App\Support\Database\RetriedTransaction;
 use App\Support\Money\CurrencySymbol;
+use Illuminate\Support\Facades\DB;
 
 /**
  * FIN-CUR — THE RULES FOR CHANGING A STORE'S CURRENCY, IN ONE PLACE.
@@ -38,20 +40,18 @@ use App\Support\Money\CurrencySymbol;
  *      at 1:1 silently restates every price as though the two currencies were worth the same.
  *   4. THE STORED SYMBOL COMES FROM THAT ROW, NOT FROM THE REQUEST. Also P1-SEC-80 round 4, and the
  *      API writer took `defult_currancy_symbol` straight from the caller.
- *   5. THE CONVERSION RUNS ONLY WHEN THE CURRENCY REALLY CHANGES, which is the web writer's own
- *      `$oldCurrency !== $newCurrency` test. A settings save that silently restates every price is
- *      worse than one that does nothing.
+ *   5. THE CONVERSION RUNS ONLY WHEN THE CURRENCY REALLY CHANGES. A settings save that silently
+ *      restates every price is worse than one that does nothing. And it runs ONCE: until 2026-12-22
+ *      a double click converted twice, at both writers, in ten stores out of ten -- a price of 10 USD
+ *      became 1,690,000,000 instead of 130,000, and so did the wallet.
  *
  * WHAT THIS DOES NOT DO, AND MUST NOT. It does not repair a store whose currency was already
  * changed through the API. Those balances and prices are wrong now, and rewriting historical
  * financial data is the owner's decision, not engineering's — a read-only reconciliation is
  * reported to them instead. This makes the two writers agree from here on.
  *
- * ONE DIFFERENCE BETWEEN THE CALLERS IS DELIBERATE AND IS NOT HIDDEN. The API writer wraps the
- * conversion AND its five-setting write in one transaction, so a failure cannot leave converted
- * prices under the old label. The web screen writes a whole settings form, not five rows, so it
- * keeps its own existing transaction semantics; `convertStoreCurrentValues()` is transactional on
- * its own either way.
+ * Both callers hand `apply()` the settings they write, so that the amounts and their currency are
+ * saved together, or neither is.
  */
 final class StoreCurrencyChange
 {
@@ -63,7 +63,7 @@ final class StoreCurrencyChange
     /**
      * May this actor change this store to this currency, and with what symbol?
      *
-     * @return array{ok: bool, reason?: string, message?: string, currency?: string, symbol?: string, from?: string}
+     * @return array{ok: bool, reason?: string, message?: string, currency?: string, symbol?: string}
      */
     public static function prepare(?User $actor, int $storeId, ?string $requestedCode): array
     {
@@ -131,22 +131,22 @@ final class StoreCurrencyChange
             // `clean()`, not the raw column: a stored symbol is merchant-written text and
             // CurrencySymbolStoredXssTest pins that it is cleaned before it is stored again.
             'symbol' => CurrencySymbol::clean($rate->symbol),
-            'from' => $from,
         ];
     }
 
     /**
-     * The store's currency BEFORE this change.
+     * The store's currency as the table holds it. `Setting` is a cached model, and what is converted
+     * from must not be a remembered value.
      *
-     * `withoutGlobalScopes()` because `Setting` is scoped and this is asked while resolving a store
-     * the caller named explicitly -- the admin API's store comes from the request and is authorised
-     * separately, so the scope's idea of "the current tenant" is not the question being asked.
+     * @param  bool  $toChange  read the latest saved row and keep others from changing it
      */
-    public static function currentCurrency(int $storeId): string
+    public static function currentCurrency(int $storeId, bool $toChange = false): string
     {
-        $value = Setting::withoutGlobalScopes()
+        $value = DB::table('settings')
             ->where('store_id', $storeId)
             ->where('name', 'defult_currancy')
+            ->orderBy('id')
+            ->when($toChange, fn ($query) => $query->lockForUpdate())
             ->value('value');
 
         $value = strtoupper(trim((string) $value));
@@ -155,34 +155,39 @@ final class StoreCurrencyChange
     }
 
     /**
-     * Convert the store's stored amounts, when and only when the currency really changes.
+     * Convert the store's stored amounts if the currency really changes, and write the caller's
+     * settings, `defult_currancy` among them.
      *
-     * Delegates to the service the web screen already uses, which converts every product price,
-     * every variant price, the wallet's five balances AND its `currency_code`, and the pending COD
-     * orders, inside one transaction. Its missing-rate exception is deliberately NOT caught here:
-     * the caller decides what a 422 looks like, and swallowing it would write the new label over
-     * unconverted amounts, which is the defect this whole change exists to close.
+     * One change per store at a time: a second click waits for the store's row, and then finds the
+     * store in its new currency.
+     *
+     * The conversion covers every product price, every variant price, the wallet's five balances AND
+     * its `currency_code`, and the pending COD orders. Its missing-rate exception is deliberately NOT
+     * caught here: the caller decides what a 422 looks like, and swallowing it would write the new
+     * label over unconverted amounts, which is the defect this whole change exists to close.
+     *
+     * @param  callable(): void  $saveSettings
+     * @return bool  whether the amounts were converted
      */
-    public static function apply(int $storeId, string $from, string $to): bool
+    public static function apply(int $storeId, string $to, callable $saveSettings): bool
     {
-        $from = strtoupper(trim($from));
         $to = strtoupper(trim($to));
 
-        /*
-         * MEASURED REDUNDANT WITH THE SERVICE'S OWN FIRST LINE, and kept for two reasons that are
-         * not "defence in depth". `convertStoreCurrentValues()` returns immediately when the two
-         * currencies match, so removing this leaves every test passing -- a mutation of it SURVIVES
-         * and that is recorded rather than dressed up. What it buys is (a) the caller's `bool`
-         * answer, which is how a caller knows whether a conversion happened at all, and (b) not
-         * opening a transaction and taking `lockForUpdate` on every product in the store to decide
-         * nothing. It is normalisation plus an early exit, not a control.
-         */
-        if ($from === $to) {
-            return false;
-        }
+        return RetriedTransaction::run(function () use ($storeId, $to, $saveSettings): bool {
+            DB::table('stores')->where('id', $storeId)->lockForUpdate()->value('id');
 
-        app(StoreCurrencyConversionService::class)->convertStoreCurrentValues($storeId, $from, $to);
+            $from = self::currentCurrency($storeId, toChange: true);
 
-        return true;
+            if ($from !== $to) {
+                app(StoreCurrencyConversionService::class)->convertStoreCurrentValues($storeId, $from, $to);
+            }
+
+            $saveSettings();
+
+            /* Prices are written past the models too. On a file or redis store a reader in between would keep the old ones. */
+            DB::afterCommit(fn () => rescue(fn () => (new Setting)->flushCache()));
+
+            return $from !== $to;
+        });
     }
 }

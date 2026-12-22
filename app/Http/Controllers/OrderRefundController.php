@@ -378,6 +378,72 @@ class OrderRefundController extends Controller
     }
 
     /**
+     * Lock this request's row for the rest of the caller's transaction: is it still in the state it
+     * was judged in?
+     *
+     * TWO PEOPLE CAN WORK ON ONE REQUEST AT ONCE. Every door here reads the request, judges it and
+     * writes afterwards, so without this a request rejected in between was accepted or paid out all
+     * the same. On a "no" the caller writes nothing and answers 409, and the person tries again.
+     */
+    private function requestHasNotMoved(OrderRefund $refund): bool
+    {
+        /* After the commit as well as at the save: a reader in between would put the old row, and the
+           old sum of settled refunds, back into the model cache. {@see Order::reloadForUpdate()} */
+        \DB::afterCommit(fn () => rescue(fn () => $refund->flushCache()));
+
+        $state = \DB::table('order_refunds')
+            ->where('id', $refund->id)
+            ->where('store_id', $refund->store_id)
+            ->lockForUpdate()
+            ->value('refund_status');
+
+        return (string) $state === (string) $refund->refund_status;
+    }
+
+    /**
+     * The same question for a door that also works from the order's lines: a cancel gives units back
+     * to them, a payout computes the new total from them, and a restock reads what they lost. Another
+     * return, refund or restock may have rewritten them since. The order is locked first, as at every
+     * other order door, so two of them cannot wait for each other.
+     */
+    private function nothingHasMoved(Order $order, OrderRefund $refund): bool
+    {
+        $lines = $order->product_json;
+
+        return $order->reloadForUpdate()
+            && $order->product_json === $lines
+            && $this->requestHasNotMoved($refund);
+    }
+
+    /**
+     * What this order's settled refunds add up to now. A payout's ceiling is what was paid less this
+     * sum, so a payout of another request of the same order in the meantime makes that ceiling old.
+     * Read from the table: the model cache can be behind it.
+     */
+    private function settledOn(Order $order): float
+    {
+        return round((float) \DB::table('order_refunds')
+            ->where('order_id', $order->id)
+            ->where('store_id', $order->store_id)
+            ->where('refund_status', self::STATE_REFUNDED)
+            ->sum('refund_amount'), 2);
+    }
+
+    /** Do the tables still hold what this payout was worked out from? */
+    private function isAsRead(Order $order, OrderRefund $refund, array $entitlement): bool
+    {
+        return \DB::table('orders')->where('store_id', $order->store_id)->where('id', $order->id)->value('product_json') === $order->getRawOriginal('product_json')
+            && (string) \DB::table('order_refunds')->where('store_id', $order->store_id)->where('id', $refund->id)->value('refund_status') === (string) $refund->refund_status
+            && $this->settledOn($order) === round((float) ($entitlement['already_refunded'] ?? 0), 2);
+    }
+
+    /** The one answer of these doors when somebody else was faster. */
+    private function refundJustMoved()
+    {
+        return $this->refundDenied('This order was just updated. Please review it and try again.', 409);
+    }
+
+    /**
      * `GAP-1004` — HAS AN EXCHANGE ALREADY PAID FOR A LINE OF THIS REFUND, IN GOODS?
      *
      * ═════════════════════════════════════════════════════════════════════════════════════════════
@@ -1362,7 +1428,19 @@ class OrderRefundController extends Controller
         // answers with the new value. See recordRefundAction().
         $cameFrom = (string) $order->refund_status;
 
-        $order->update(['refund_status' => self::STATE_ACCEPT]);
+        /* The order this request is about is locked as well, and the exchange question is asked again
+           while it is: an exchange of the same line locks that row before it is recorded. */
+        $itsOrder = $this->findOrderInCurrentStore($order->order_id);
+
+        $accepted = \App\Support\Database\RetriedTransaction::run(fn (): bool => ($itsOrder
+                ? $this->nothingHasMoved($itsOrder, $order)
+                : $this->requestHasNotMoved($order))
+            && $this->exchangeAlreadyPaidForALine($order) === null
+            && $order->update(['refund_status' => self::STATE_ACCEPT]), $order, ...array_filter([$itsOrder]));
+
+        if (! $accepted) {
+            return $this->refundJustMoved();
+        }
 
         // P4-F087: who agreed to the return.
         $this->recordRefundAction('refund.accepted', $order, [], $cameFrom);
@@ -1500,7 +1578,13 @@ class OrderRefundController extends Controller
         $cameFrom = (string) $order_refund->refund_status;
 
         try {
-            \DB::transaction(function () use ($order, $order_refund, $productJson, $plan, $request) {
+            $cancelled = \App\Support\Database\RetriedTransaction::run(function () use ($order, $order_refund, $productJson, $plan, $request): bool {
+                if (! $this->nothingHasMoved($order, $order_refund)
+                    || $this->exchangeAlreadyPaidForALine($order_refund) !== null
+                ) {
+                    return false;
+                }
+
                 $total_product_price = 0.0;
 
                 foreach ($productJson as $key => &$product) {
@@ -1565,7 +1649,7 @@ class OrderRefundController extends Controller
                  * THE SITE IS A LITERAL AND NOT `__METHOD__`, which the three pre-existing covered
                  * writers use. MEASURED on PHP 8.3.6: inside a closure `__METHOD__` is the string
                  * `{closure}`, not `Class::method` -- and this write is inside the
-                 * `\DB::transaction(function () ...)` above, so `__METHOD__` would log a `site` that
+                 * transaction's closure above, so `__METHOD__` would log a `site` that
                  * names nothing. `self::class . '::<method>'` is the same shape the other sites log
                  * and cannot go stale the way a line number does.
                  */
@@ -1583,7 +1667,9 @@ class OrderRefundController extends Controller
                 $order->save();
 
                 $order_refund->update(['refund_status' => self::STATE_CANCEL]);
-            });
+
+                return true;
+            }, $order, $order_refund);
         } catch (\Throwable $e) {
             \Log::error('Refund cancellation rolled back', [
                 'refund_id' => $order_refund->id,
@@ -1592,6 +1678,10 @@ class OrderRefundController extends Controller
             ]);
 
             return $this->refundDenied('The refund could not be cancelled. Nothing was changed.', 500);
+        }
+
+        if (! $cancelled) {
+            return $this->refundJustMoved();
         }
 
         // P4-F087: who rejected the return -- and this door rewrites the order's totals, so the
@@ -1969,17 +2059,31 @@ class OrderRefundController extends Controller
                retryable. */
             $withheldByCondition = 0;
 
-            \DB::transaction(function () use (
+            $applied = \App\Support\Database\RetriedTransaction::run(function () use (
                 $product_refund_id_array,
                 $order_refund,
                 $order,
                 $storeId,
                 $variantIds,
+                $lostLeft,
                 &$restored,
-                &$lostLeft,
                 &$creditedProducts,
                 &$withheldByCondition
-            ) {
+            ): bool {
+                // counted from the start on every attempt
+                [$restored, $creditedProducts, $withheldByCondition] = [0, [], 0];
+
+                if (! $this->nothingHasMoved($order, $order_refund)) {
+                    return false;
+                }
+
+                // Asked again under the lock: another press may have waited longer than the claim above holds, and a
+                // partial return leaves no mark on the line. From the table, because the model cache can be behind it.
+                if (\DB::table('order_notes')->where('store_id', $storeId)->where('order_id', $order->id)
+                    ->where('note_type', self::stockRestoredNoteType($order_refund->id))->exists()) {
+                    return false;
+                }
+
                 foreach ($product_refund_id_array as $product_refund) {
                     $product_id = $product_refund['product_refund_id'] ?? null;
                     $quantity = $product_refund['quantity'] ?? null;
@@ -2193,12 +2297,12 @@ class OrderRefundController extends Controller
                  * which states the trade rather than leaving it to be discovered.
                  */
                 if ($restored === 0 && $withheldByCondition > 0) {
-                    return;
+                    return true;
                 }
 
                 \App\Models\OrderNote::create([
                     'order_id' => $order->id,
-                    'customer_id' => $order->customer_id,
+                    'customer_id' => $order->customer_id ?: null, // 0 on a guest's order, and no customer 0 exists
                     'status' => 'Stock Manage',
                     // The refund id goes in note_type so the replay check is an
                     // exact equality rather than a LIKE on prose. A prefix match
@@ -2208,7 +2312,9 @@ class OrderRefundController extends Controller
                         . ' (' . $restored . ' line(s)).',
                     'store_id' => $storeId,
                 ]);
-            });
+
+                return true;
+            }, $order, $order_refund);
         } catch (\Throwable $e) {
             \Log::error('Refund restock rolled back; no stock was changed', [
                 'refund_id' => $order_refund->id,
@@ -2219,6 +2325,10 @@ class OrderRefundController extends Controller
             return $this->refundDenied('The stock could not be restored. Nothing was changed.', 500);
         } finally {
             $lock->release();
+        }
+
+        if (! $applied) {
+            return $this->refundJustMoved();
         }
 
         // P4-F087: who put the goods back, and how many lines were credited -- the figure beside
@@ -2272,32 +2382,10 @@ class OrderRefundController extends Controller
      * `Cachable` and an Eloquent read can serve the pre-write row; the WRITE then goes back through
      * the model for the opposite reason, so the cache is flushed.
      *
-     * TWO CLAIMS ABOUT THIS READ WERE OVERSTATED AND ARE CORRECTED HERE, both found by the
-     * independent review of this change rather than by the tests, which cannot see either.
-     *
-     * FIRST, WHAT THE RE-READ ACTUALLY CLOSES. Under MySQL's default REPEATABLE READ, InnoDB fixes
-     * the consistent-read snapshot at the transaction's FIRST read -- which here is the
-     * `Product::where(...)` above, not this statement -- and `config/database.php` sets no
-     * `isolation_level`. So this `SELECT` returns that snapshot, NOT the latest committed row. It
-     * therefore closes the window between the `$order` load and the transaction's first read, which
-     * is the common case and a real improvement over re-encoding the instance; it does NOT see
-     * "anything another door committed in between", which an earlier draft of this paragraph
-     * claimed. `RefundStockCrossDoorTest` cannot detect the difference: it stages its interleave on
-     * the same connection inside the same transaction, so the read trivially sees it.
-     *
-     * SECOND, THE RESIDUAL WAS STATED BACKWARDS. An earlier draft said a writer committing between
-     * this read and the save "still wins". Under MySQL the `UPDATE orders` below blocks on that
-     * session's row lock and lands LAST, so WE win and THEIR `product_json` change is discarded --
-     * the outcome the re-read exists to prevent. The save writes only `product_json` (nothing else
-     * on the instance is dirty), so no money column can be clobbered this way; a concurrent
-     * `product_json` write can.
-     *
-     * A `lockForUpdate` on this read would close both -- it takes the same `orders` row lock the
-     * `UPDATE` takes microseconds later, at the same point in the `products` -> `orders` ordering,
-     * so the deadlock graph does not change, and a locking read sees the latest committed row
-     * rather than the snapshot. It is NOT added here: it is a lock-behaviour change on a financial
-     * path and this suite runs on SQLite, where it is a no-op, so nothing in this repository can
-     * demonstrate it works. Registered with its reasoning instead -- see GAP-140's row.
+     * THE CALLER HOLDS THE ORDER'S ROW LOCK by now ({@see nothingHasMoved()} is the first thing its
+     * transaction does), so nobody can change the lines between this read and the save. Without that
+     * lock this read answered the transaction's own snapshot, and the save discarded whatever another
+     * door had written to `product_json` meanwhile.
      *
      * @param  array<string, true>  $creditedProducts  product ids this call credited, as keys
      */
@@ -2570,6 +2658,21 @@ class OrderRefundController extends Controller
                 'This refund request is already ' . $currentStatus . ' and cannot be changed.',
                 422
             );
+        }
+
+        /*
+         * A GATEWAY IS NOT ASKED FOR MONEY THAT COULD NOT BE RECORDED. It pays when it is asked,
+         * further down, and the move to `Refunded` is judged after its answer. So a payout of a
+         * request nobody had accepted yet sent the money and then answered "cannot move from
+         * Processing to Refunded", and the request could still be rejected as if nothing had been
+         * paid. A payment type with no refund rail asks nobody and keeps its own answer.
+         */
+        if (! in_array(self::STATE_REFUNDED, self::LEGAL_TRANSITIONS[$currentStatus] ?? [], true)
+            && app(\App\Services\RefundIntegrityService::class)->hasGatewayRefundDriver($order->payment_type)
+        ) {
+            $illegal = $this->illegalTransition($order_refund, self::STATE_REFUNDED);
+
+            return $this->refundDenied($illegal['message'], $illegal['status']);
         }
 
         // WIRING App\Services\RefundIntegrityService, which already existed,
@@ -3016,6 +3119,19 @@ class OrderRefundController extends Controller
          * answer, which is the only way those two cannot disagree by construction -- and for Stripe
          * it is `App\Services\Payments\StripeMoney`, the list this project already uses to CHARGE.
          */
+        // One payout of an order at a time, and only if nothing moved since it was read: the gateway pays when it is
+        // asked, and two requests at once with different amounts are two refunds. Held until the payout is written down.
+        $payout = \Illuminate\Support\Facades\Cache::lock('refund_payout_' . $order->id, 300);
+
+        if (! $payout->get()) {
+            return $this->refundJustMoved();
+        }
+        if (! $this->isAsRead($order, $order_refund, $entitlement)) {
+            $payout->release();
+
+            return $this->refundJustMoved();
+        }
+
         $gatewayRefund = app(\App\Services\Payments\Refunds\GatewayRefundExecutor::class)
             ->settle($order, $order_refund, $amount, __METHOD__);
 
@@ -3034,6 +3150,8 @@ class OrderRefundController extends Controller
         // so the merchant's figure is not lost.
         if ($targetStatus !== $currentStatus) {
             if ($illegal = $this->illegalTransition($order_refund, $targetStatus)) {
+                $payout->release();
+
                 return $this->refundDenied($illegal['message'], $illegal['status']);
             }
         }
@@ -3060,11 +3178,31 @@ class OrderRefundController extends Controller
             && ($entitlement['shipping'] ?? 0.0) > 0
             && $targetStatus === self::STATE_REFUNDED;
 
+        /* Money the gateway has paid out, or is paying out, is recorded whatever else happened. */
+        $gatewayActed = in_array($gatewayRefund['outcome']?->state, [
+            \App\Services\Payments\Refunds\RefundOutcome::SETTLED,
+            \App\Services\Payments\Refunds\RefundOutcome::PENDING,
+        ], true);
+
         // ATOMIC. The delivery-price write and the refund record were two
         // separate saves: a failure between them left shipping zeroed on the
         // order with no refund recorded against it.
         try {
-            \DB::transaction(function () use ($order, $order_refund, $amount, $targetStatus, $entitlement, $theShippingColumnWillBeZeroed) {
+            $recorded = \App\Support\Database\RetriedTransaction::run(function () use ($order, $order_refund, $amount, $targetStatus, $entitlement, $theShippingColumnWillBeZeroed, $gatewayActed): bool {
+                $asJudged = $this->nothingHasMoved($order, $order_refund)
+                    && $this->settledOn($order) === round((float) ($entitlement['already_refunded'] ?? 0), 2);
+
+                if (! $asJudged && ! $gatewayActed) {
+                    return false;
+                }
+                if (! $asJudged) {
+                    \Log::warning('A refund the gateway has paid was recorded over an order or request that had moved meanwhile', [
+                        'refund_id' => $order_refund->id,
+                        'order_id' => $order->id,
+                        'state_when_paid' => $order_refund->getRawOriginal('refund_status'),
+                    ]);
+                }
+
                 /*
                  * `GAP-1101` / `J1` -- THE COLUMN IS ZEROED ONLY WHEN THE SHIPPING WAS ACTUALLY
                  * REFUNDABLE. IT USED TO BE ZEROED ON THE FLAG ALONE, ON ANY ORDER.
@@ -3301,7 +3439,7 @@ class OrderRefundController extends Controller
                          * honest claim is that the persisted total is NOT the sum of its components
                          * there; this call is what says so instead of leaving it silent.
                          *
-                         * The site is a literal because this write is inside the `\DB::transaction()`
+                         * The site is a literal because this write is inside the transaction's
                          * closure above -- measured on PHP 8.3.6, `__METHOD__` is `{closure}` there.
                          */
                         (new \App\Services\OrderTotalReconciler())->warnIfInconsistent(
@@ -3402,7 +3540,9 @@ class OrderRefundController extends Controller
                         'refund settled'
                     );
                 }
-            });
+
+                return true;
+            }, $order, $order_refund);
         } catch (\Throwable $e) {
             \Log::error('Refund payout record rolled back', [
                 'refund_id' => $order_refund->id,
@@ -3410,7 +3550,24 @@ class OrderRefundController extends Controller
                 'error' => $e->getMessage(),
             ]);
 
+            if ($gatewayActed) {
+                \Log::critical('A refund the gateway has paid could not be recorded; the order still shows it as open', [
+                    'refund_id' => $order_refund->id,
+                    'order_id' => $order->id,
+                    'amount' => $amount,
+                    'gateway_state' => $gatewayRefund['outcome']->state,
+                ]);
+
+                return $this->refundDenied('The payment gateway has returned the money, but it could not be recorded here. Do not refund it again: check the payment gateway and ask support to record it.', 500);
+            }
+
             return $this->refundDenied('The refund could not be recorded. Nothing was changed.', 500);
+        } finally {
+            $payout->release();
+        }
+
+        if (! $recorded) {
+            return $this->refundJustMoved();
         }
 
         /*

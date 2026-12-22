@@ -610,11 +610,11 @@ final class CouponRedemptionCapTest extends SecurityTestCase
          * **blind to the defect it looks like it covers**: with `stock_management = 'on'`,
          * `product_stock = 50` and `qty = 1` every assertion above passes identically with the
          * product left at 49, the cart row gone and the intake claim still held. The stock
-         * decrements, the per-line cart delete and the 120-second claim all happen OUTSIDE and
-         * BEFORE the transaction the guard runs in, so `DB::rollBack()` reaches none of them.
+         * decrements and the 120-second claim happen OUTSIDE and BEFORE the transaction the guard
+         * runs in, so `DB::rollBack()` reaches neither of them. The basket was the third until
+         * 2026-12-22; it is now emptied inside the transaction and simply stays.
          *
-         * Each of the three is asserted against its own figure, and the third is asserted by
-         * DRIVING A SECOND REQUEST -- the only way to see a cache claim from outside.
+         * Each of the three is asserted against its own figure.
          */
         $this->assertSame(50, (int) DB::table('products')->where('store_id', $store->id)->value('product_stock'),
             'the refusal left the shopper\'s stock decremented: `restoreStockDecrements()` did not run');
@@ -630,19 +630,20 @@ final class CouponRedemptionCapTest extends SecurityTestCase
          * the coupon for the full 120 seconds -- F276's own defect arriving through F276's own
          * mechanism.
          *
-         * **AND IT IS ASSERTED ON THE CACHE AND NOT BY DRIVING A RETRY, BECAUSE THE RETRY CANNOT
-         * SEE IT.** Measured: with the release removed and the two other give-backs in place, a
-         * second identical request SUCCEEDS -- 26 assertions, 0 failures against a leaking claim.
-         * The reason is that the fingerprint's per-line `cart` key is the CART ROW's id, and the
-         * cart give-back re-inserts the line with a NEW id, so the retry hashes to a different key
-         * and never meets the stale claim. The cart fix therefore hides the claim fix from any
-         * retry-shaped probe, and a probe that passes for that reason is exactly the "green for the
-         * wrong reason" shape this project treats as the dangerous one. So the claim is read
-         * directly out of the array store.
+         * IT IS READ OUT OF THE CACHE, and until 2026-12-22 that was the only way to see it: the
+         * line used to be deleted and put back under a NEW id, the fingerprint names each line by
+         * its id, so a retry never met the stale claim and passed against the leak (measured: 26
+         * assertions, 0 failures). The line now keeps its id, so the retry below can tell as well.
          */
         $this->assertSame([], $this->heldIntakeClaims(),
             'the refusal left a storefront intake claim at \'writing\', so this shopper\'s next '
             . 'checkout is refused as a duplicate for up to 120 seconds -- with or without the coupon');
+
+        $this->app->forgetInstance(CouponRedemptionGuard::class);
+
+        $this->assertSame(1, (int) $this->order($path, $store, $customer, $shippingId, $coupon->coupon_code)->json('status'),
+            'the same basket sent again is an order');
+        $this->assertSame(1, (int) DB::table('orders')->where('store_id', $store->id)->count());
     }
 
     /**
@@ -676,6 +677,41 @@ final class CouponRedemptionCapTest extends SecurityTestCase
         }
 
         return $held;
+    }
+
+    /**
+     * A CHECK THAT BREAKS DOWN ENDS ITS TRANSACTION LIKE ANY OTHER FAILURE OF THE WRITE.
+     *
+     * The check waits for the coupon's row, so with a popular coupon it can wait longer than the
+     * server allows. It stood between `beginTransaction()` and the `try` that ends the transaction: the
+     * goods were then given back INSIDE a transaction nobody finished, and the closing connection took
+     * them away again, together with the release of the intake claim.
+     *
+     * @dataProvider writers
+     */
+    public function test_a_coupon_check_that_breaks_down_leaves_no_transaction_open(string $path): void
+    {
+        [$store, $customer, $shippingId] = $this->checkout();
+        $coupon = $this->coupon($store, ['coupon_limit' => 100, 'coupon_limit_user' => 100]);
+
+        $this->app->instance(CouponRedemptionGuard::class, new class extends CouponRedemptionGuard
+        {
+            public function claim(...$arguments): string
+            {
+                throw new \RuntimeException('Lock wait timeout exceeded');
+            }
+        });
+
+        $open = DB::transactionLevel();
+
+        $this->order($path, $store, $customer, $shippingId, $coupon->coupon_code)->assertStatus(500);
+
+        $this->assertSame($open, DB::transactionLevel(),
+            "`{$path}` answered with its transaction still open, so whatever it gave back is undone when the connection closes");
+        $this->assertSame(0, (int) DB::table('orders')->where('store_id', $store->id)->count());
+        $this->assertSame(50, (int) DB::table('products')->where('store_id', $store->id)->value('product_stock'));
+        $this->assertSame(1, (int) DB::table('carts')->where('customer_id', $customer->id)->count());
+        $this->assertSame([], $this->heldIntakeClaims());
     }
 
     /** @dataProvider writers */

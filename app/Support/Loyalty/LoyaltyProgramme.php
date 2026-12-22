@@ -7,6 +7,9 @@ use App\Models\Customer;
 use App\Models\LoyaltyPointTransaction;
 use App\Models\Setting;
 use App\Scopes\StoreScope;
+use App\Support\Database\RetriedTransaction;
+use App\Support\Orders\FulfilmentStateMachine;
+use App\Support\Referrals\ReferralRewards;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -280,8 +283,11 @@ final class LoyaltyProgramme
      * THE SUM IS TAKEN IN SQL ON AN INDEXED PREDICATE and clamped at zero: a negative total would
      * mean the clamp in {@see self::reverseForOrder()} had failed, and showing a shopper a negative
      * balance is worse than showing them zero while the reconciliation screen shows the rows.
+     *
+     * TO SPEND POINTS OR TAKE THEM BACK, ASK WITH `$toSpend` AND INSIDE A TRANSACTION. Two requests that only read
+     * both see the same points and both use them. The second one then waits for the first.
      */
-    public static function balanceFor(int $storeId, int $customerId): float
+    public static function balanceFor(int $storeId, int $customerId, bool $toSpend = false): float
     {
         if (! self::substrateAvailable() || $storeId <= 0 || $customerId <= 0) {
             return 0.0;
@@ -291,6 +297,7 @@ final class LoyaltyProgramme
             ->where('store_id', $storeId)
             ->where('customer_id', $customerId)
             ->where('source', self::SOURCE)
+            ->when($toSpend, fn ($movements) => $movements->lockForUpdate())
             ->sum('points_delta');
 
         return max(0.0, round($total, 2));
@@ -347,55 +354,80 @@ final class LoyaltyProgramme
                 return 0.0;
             }
 
-            if (self::alreadyEarned($storeId, $orderId)) {
-                return 0.0;
-            }
-
-            $points = $programme->pointsFor($orderTotal);
-
-            if ($points < LoyaltyLedger::EPSILON) {
-                return 0.0;
-            }
-
-            $before = self::balanceFor($storeId, $customerId);
-
-            $movement = LoyaltyLedger::observe(
-                storeId: $storeId,
-                customerId: $customerId,
-                kind: LoyaltyLedger::EARN,
-                delta: $points,
-                balanceBefore: $before,
-                balanceAfter: round($before + $points, 2),
-                source: self::SOURCE,
-                orderId: $orderId,
-                reason: 'Earned on a settled order',
+            return RetriedTransaction::forOrder(
+                $orderId,
+                fn (): float => self::earnOnce($programme, $storeId, $customerId, $orderId, $orderTotal)
             );
-
-            /*
-             * A MOVEMENT THAT WAS NOT WRITTEN IS NOT REPORTED AS POINTS EARNED.
-             *
-             * `observe()` is the ledger's "never throw" door: it swallows a failed write, reports
-             * it and answers `null`. This method used to return `$points` regardless -- and for
-             * THIS programme the ledger IS the balance (`balanceFor()` sums the rows), so a
-             * swallowed write means the shopper earned nothing while the caller was told a figure.
-             * The standing rule for an unreached send applies to an unwritten movement for the same
-             * reason: the unreached state must be honest and visible, not read as done.
-             *
-             * NO CALLER'S BEHAVIOUR CHANGES TODAY -- `OrderObserver` ignores the return, measured --
-             * which is exactly why it was worth fixing before one reads it. A merchant screen
-             * reporting "250 points awarded" for a movement that is not in the table would be a
-             * figure nobody could reconcile.
-             */
-            if ($movement === null) {
-                return 0.0;
-            }
-
-            return $points;
         } catch (\Throwable $e) {
+            RetriedTransaction::rethrowIfLost($e);
             report($e);
 
             return 0.0;
         }
+    }
+
+    private static function earnOnce(self $programme, int $storeId, int $customerId, int $orderId, float $orderTotal): float
+    {
+        if (self::alreadyEarned($storeId, $orderId)) {
+            return 0.0;
+        }
+
+        /*
+         * AND ONLY WHAT IS STORED NOW COUNTS. A cancellation that was saved first found no points to take back,
+         * so points given after it would stay for ever. The same goes for an order that is unpaid again.
+         */
+        $order = DB::table('orders')
+            ->where('store_id', $storeId)
+            ->where('id', $orderId)
+            ->first(['payment_status', 'delivered_status']);
+
+        if ($order !== null && (
+            ! ReferralRewards::paymentHasSettled($order->payment_status)
+            || in_array(FulfilmentStateMachine::stateOf($order->delivered_status), FulfilmentStateMachine::TERMINAL, true)
+        )) {
+            return 0.0;
+        }
+
+        $points = $programme->pointsFor($orderTotal);
+
+        if ($points < LoyaltyLedger::EPSILON) {
+            return 0.0;
+        }
+
+        $before = self::balanceFor($storeId, $customerId);
+
+        $movement = LoyaltyLedger::observe(
+            storeId: $storeId,
+            customerId: $customerId,
+            kind: LoyaltyLedger::EARN,
+            delta: $points,
+            balanceBefore: $before,
+            balanceAfter: round($before + $points, 2),
+            source: self::SOURCE,
+            orderId: $orderId,
+            reason: 'Earned on a settled order',
+        );
+
+        /*
+         * A MOVEMENT THAT WAS NOT WRITTEN IS NOT REPORTED AS POINTS EARNED.
+         *
+         * `observe()` is the ledger's "never throw" door: it swallows a failed write, reports
+         * it and answers `null`. This method used to return `$points` regardless -- and for
+         * THIS programme the ledger IS the balance (`balanceFor()` sums the rows), so a
+         * swallowed write means the shopper earned nothing while the caller was told a figure.
+         * The standing rule for an unreached send applies to an unwritten movement for the same
+         * reason: the unreached state must be honest and visible, not read as done.
+         *
+         * NO CALLER'S BEHAVIOUR CHANGES TODAY -- `OrderObserver` ignores the return, measured --
+         * which is exactly why it was worth fixing before one reads it. A merchant screen
+         * reporting "250 points awarded" for a movement that is not in the table would be a
+         * figure nobody could reconcile.
+         */
+        if ($movement === null) {
+            return 0.0;
+        }
+
+        return $points;
     }
 
     /**
@@ -453,8 +485,12 @@ final class LoyaltyProgramme
              * remainder too small to move -- a second copy of that refusal here would be a guard
              * no test could kill, which is the shape this project's standing rule names.
              */
-            return self::takeBack($storeId, $customerId, $orderId, self::headroomOn($storeId, $orderId), $reason);
+            return RetriedTransaction::forOrder(
+                $orderId,
+                fn (): float => self::takeBack($storeId, $customerId, $orderId, self::headroomOn($storeId, $orderId), $reason)
+            );
         } catch (\Throwable $e) {
+            RetriedTransaction::rethrowIfLost($e);
             report($e);
 
             return 0.0;
@@ -523,6 +559,7 @@ final class LoyaltyProgramme
              */
             return self::reverseForOrder($ownerStoreId, $customerId, $orderId, $reason);
         } catch (\Throwable $e) {
+            RetriedTransaction::rethrowIfLost($e);
             report($e);
 
             return 0.0;
@@ -601,12 +638,6 @@ final class LoyaltyProgramme
 
             [$ownerStoreId, $customerId] = $owner;
 
-            $reason = self::exchangeReason($exchangeId);
-
-            if (self::alreadyReversedForExchange($ownerStoreId, $orderId, $exchangeId)) {
-                return 0.0;
-            }
-
             /*
              * THE RATE IS READ EVEN IF THE PROGRAMME IS NOW OFF, AND THAT IS DELIBERATE. The points
              * being taken back were granted while it was on and are sitting on a balance; a toggle
@@ -630,14 +661,17 @@ final class LoyaltyProgramme
              * {@see self::takeBack()} already refuses an entitlement too small to move. A second
              * copy of a guard that cannot be reached is a guard no test can kill.
              */
-            return self::takeBack(
-                $ownerStoreId,
-                $customerId,
-                $orderId,
-                min($points, self::headroomOn($ownerStoreId, $orderId)),
-                $reason
-            );
+            return RetriedTransaction::forOrder($orderId, fn (): float => self::alreadyReversedForExchange($ownerStoreId, $orderId, $exchangeId)
+                ? 0.0
+                : self::takeBack(
+                    $ownerStoreId,
+                    $customerId,
+                    $orderId,
+                    min($points, self::headroomOn($ownerStoreId, $orderId)),
+                    self::exchangeReason($exchangeId)
+                ));
         } catch (\Throwable $e) {
+            RetriedTransaction::rethrowIfLost($e);
             report($e);
 
             return 0.0;
@@ -820,7 +854,7 @@ final class LoyaltyProgramme
             return 0.0;
         }
 
-        $before = self::balanceFor($storeId, $customerId);
+        $before = self::balanceFor($storeId, $customerId, toSpend: true);
         $take = min($owed, $before);
 
         if ($take < LoyaltyLedger::EPSILON) {
@@ -989,13 +1023,13 @@ final class LoyaltyProgramme
         $value = $quote['value'];
 
         try {
-            return DB::transaction(function () use ($customerId, $points, $value): ?string {
+            return RetriedTransaction::run(function () use ($customerId, $points, $value): ?string {
                 /*
-                 * RE-READ INSIDE THE TRANSACTION. The quote above was taken outside it, and two
-                 * redemption clicks arriving together would otherwise each see the full balance and
-                 * each issue a coupon for it.
+                 * READ AGAIN, AND LOCKED. The quote above is only a quote: two clicks arriving together
+                 * both see the full balance. Reading it again without the lock was not enough either --
+                 * measured on MariaDB, eight clicks at once turned 20 balances into 58 coupons.
                  */
-                $balance = self::balanceFor($this->storeId, $customerId);
+                $balance = self::balanceFor($this->storeId, $customerId, toSpend: true);
 
                 if (abs($balance - $points) >= LoyaltyLedger::EPSILON) {
                     return null;
@@ -1043,6 +1077,7 @@ final class LoyaltyProgramme
                 return $code;
             });
         } catch (\Throwable $e) {
+            RetriedTransaction::rethrowIfLost($e);
             report($e);
 
             return null;

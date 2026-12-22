@@ -359,8 +359,8 @@ class OrderDocumentRouteResolutionTest extends TestCase
         $reflection = new \ReflectionClass(\App\Http\Middleware\OrderDocumentAccessGuard::class);
         $targets = array_keys($reflection->getConstant('TARGETS'));
 
-        // Methods that render an order. `show` is deliberately NOT here: it is far too common a
-        // name, so it is matched below only on a controller whose name contains "Order".
+        // Methods that render an order. `show` and `detail` are deliberately NOT here: they are far
+        // too common a name, so they are matched below only on a controller whose name contains "Order".
         $documentMethods = [
             'shippinglabel', 'printinglabel', 'invoice_preview', 'order_view', 'order_receipt',
             'customerorder', 'order_refund', 'orderdetails', 'orderDetails', 'customerpayment',
@@ -388,8 +388,9 @@ class OrderDocumentRouteResolutionTest extends TestCase
             'order-detail' => 'api group, DashboardController@orderDetail -- LEAKS, escalated as S12',
             '{slug}/order-detail' => 'api group, ApiController@order_detail -- LEAKS, escalated as S12',
 
-            // PHASE 07 (Amendment 04, Stream A). api/v1/{slug}/orders/detail -> the SAME
-            // ApiController@order_detail, but reached only behind v1.store + custom.auth +
+            // PHASE 07 (Amendment 04, Stream A). api/v1/{slug}/orders/detail -> V1\OrderController@detail,
+            // which returns ApiController@order_detail's answer and adds the order's plain figures only
+            // when that answer is the document itself; reached only behind v1.store + custom.auth +
             // v1.customer. VERIFIED by reading the handler, not its group: order_detail now calls
             // resolveViewableOrder($request->order_id, $store) FIRST (the S12(a) fix) and returns
             // its "Order not found." envelope unless the order belongs to the authenticated
@@ -399,7 +400,7 @@ class OrderDocumentRouteResolutionTest extends TestCase
             // route param) could not gate it anyway -- the handler is the control, and it holds.
             // This is the post-fix door, NOT the pre-fix legacy {slug}/order-detail above, whose
             // S12 reason predates the resolveViewableOrder clause.
-            'orders/detail' => 'api/v1, ApiController@order_detail self-scopes via resolveViewableOrder (S12(a) fix); v1.customer guarantees a Customer principal',
+            'orders/detail' => 'api/v1, V1\\OrderController@detail answers through ApiController@order_detail, which self-scopes via resolveViewableOrder (S12(a) fix); v1.customer guarantees a Customer principal',
 
             // ANONYMOUS BY DESIGN, and the one target this package will not decide alone.
             // PartialPayments' payment page is reached by a customer from a payment link; gating
@@ -452,7 +453,7 @@ class OrderDocumentRouteResolutionTest extends TestCase
 
                 // Route::verb('uri', [Controller::class, 'method'])
                 if (preg_match_all(
-                    '/Route::(?:get|any|match|post|put|patch|delete)\s*\(\s*(?:\[[^\]]*\]\s*,\s*)?[\'"]([^\'"]*)[\'"]\s*,\s*\[\s*([A-Za-z_\\\\]+)::class\s*,\s*[\'"]([A-Za-z_]+)[\'"]/',
+                    '/Route::(?:get|any|match|post|put|patch|delete)\s*\(\s*(?:\[[^\]]*\]\s*,\s*)?[\'"]([^\'"]*)[\'"]\s*,\s*\[\s*([\w\\\\]+)::class\s*,\s*[\'"](\w+)[\'"]/',
                     $line,
                     $m,
                     PREG_SET_ORDER
@@ -462,7 +463,7 @@ class OrderDocumentRouteResolutionTest extends TestCase
                         $short = (string) (explode('\\', $controller)[count(explode('\\', $controller)) - 1] ?? '');
 
                         if (in_array($method, $documentMethods, true)
-                            || ($method === 'show' && str_contains($short, 'Order'))) {
+                            || (in_array($method, ['show', 'detail'], true) && str_contains($short, 'Order'))) {
                             $found[ltrim($uri, '/')] = $relative . ':' . ($lineNo + 1)
                                 . '  ' . $short . '@' . $method;
                         }
@@ -473,7 +474,7 @@ class OrderDocumentRouteResolutionTest extends TestCase
                 // route is `name/{name_with_dashes_as_underscores}`, which is how Laravel names
                 // the parameter and is NOT what a naive singularisation would produce.
                 if (preg_match_all(
-                    '/Route::resource\s*\(\s*[\'"]([^\'"]+)[\'"]\s*,\s*([A-Za-z_\\\\]+)::class/',
+                    '/Route::resource\s*\(\s*[\'"]([^\'"]+)[\'"]\s*,\s*([\w\\\\]+)::class/',
                     $line,
                     $rm,
                     PREG_SET_ORDER
