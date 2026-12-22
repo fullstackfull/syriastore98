@@ -1,0 +1,21 @@
+# The merchant generator hashes the template's text files and edits them at
+# fixed anchors; both assume LF. Check text out with LF on every platform.
+* text=auto eol=lf
+# Upstream licence texts are kept exactly as published (CRLF).
+assets/licenses/*.txt -text
+# Binary assets.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.gif binary
+*.ttf binary
+*.otf binary
+*.mp3 binary
+*.wav binary
+*.ogg binary
+*.jar binary
+*.so binary
+*.pdf binary
+*.zip binary
+*.ico binary

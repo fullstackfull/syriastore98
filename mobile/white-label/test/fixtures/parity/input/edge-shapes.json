@@ -1,0 +1,34 @@
+{
+  "zz_last": "sorted after everything else",
+  "nested": {
+    "b": [
+      1,
+      "two",
+      {
+        "inner_b": true,
+        "inner_a": null
+      }
+    ],
+    "a": {}
+  },
+  "empty_list": [],
+  "empty_map": {},
+  "empty_string": "",
+  "unicode_raw": "متجر أكمي — Acme / DEL    ",
+  "control_chars": "\b\t\n\f\r\u0001\u001f",
+  "quote_and_backslash": "he said \"x\" \\ y",
+  "integers": [
+    0,
+    -1,
+    9007199254740992,
+    -9007199254740992
+  ],
+  "booleans": [
+    true,
+    false
+  ],
+  "null_value": null,
+  "ARABIC_KEY_متجر": "a non-ASCII key sorts by code unit",
+  "Aa": "upper case sorts before lower case: A < a",
+  "aa": "and so \"Aa\" comes before \"aa\""
+}

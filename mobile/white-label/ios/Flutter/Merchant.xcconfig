@@ -1,0 +1,10 @@
+// Merchant.xcconfig: the merchant layer of the iOS build settings.
+//
+// The template generator overwrites this file whole for one merchant
+// (docs/architecture/TEMPLATE-CONTRACT.md, section 5), after Template.xcconfig
+// in the include chain, so anything defined here wins. In the master template
+// it holds comments only and is committed on purpose: the chain includes it
+// unconditionally and an export must carry the file the generator replaces.
+//
+// Do not add a merchant value to the master template by hand. The variables a
+// merchant may set, and their neutral defaults, are listed in Template.xcconfig.

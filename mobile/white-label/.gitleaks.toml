@@ -1,0 +1,37 @@
+# gitleaks configuration for app-unlock (gitleaks 8.30.x).
+#   gitleaks dir . --redact=100 --no-banner
+#   gitleaks git . --redact=100 --no-banner
+# Always scan with --redact so a real finding is never echoed into logs.
+# The allowlist paths below are anchored (^...$) and gitleaks reports a path as
+# it was spelled on the command line, so scan from the repository root with
+# "." exactly as above (tool/scan_secrets.sh does); an absolute path such as
+# "gitleaks dir /work/app-unlock" would stop the allowlists matching.
+title = "app-unlock"
+
+[extend]
+useDefault = true
+
+# The master template carries no Firebase client configuration (owner
+# directive D-023): google-services.json and GoogleService-Info.plist are
+# written into a merchant's generated export only, and lib/firebase_options.dart
+# reads build defines. A Firebase client key found in this repository is
+# therefore a finding, not an allowlisted identifier.
+
+# A translation sentence ("100% authenticity guarantee ...") matched the
+# generic entropy rule.
+[[allowlists]]
+description = "Marketing/legal text in translation files"
+targetRules = ["generic-api-key"]
+paths = ['''^assets/language/[a-z]{2}\.json$''']
+
+# Generated build output is git-ignored but sits on disk after a build and
+# contains compiled copies of the Firebase client keys (build/test_cache/*.dill).
+# Anchored to the repository root (and Android's own build folders) so a
+# directory that merely happens to be called build/ elsewhere is still scanned.
+[[allowlists]]
+description = "Generated, git-ignored build output"
+paths = [
+  '''^build/''',
+  '''^android/(app/)?build/''',
+  '''^\.dart_tool/''',
+]

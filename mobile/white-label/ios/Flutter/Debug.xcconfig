@@ -1,0 +1,5 @@
+#include? "Pods/Target Support Files/Pods-Runner/Pods-Runner.debug.xcconfig"
+#include "Generated.xcconfig"
+#include "Template.xcconfig"
+#include "Merchant.xcconfig"
+BUILD_LIBRARY_FOR_DISTRIBUTION = NO

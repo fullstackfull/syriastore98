@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Template for `xcodebuild -exportArchive -exportOptionsPlist`. Not used by the
+  build as it stands: copy it, replace the three double-underscore placeholders below with the
+  merchant's own values on the machine that signs, and keep the result out of
+  the repository.
+
+    __APPLE_TEAM_ID__              the merchant's Apple Team ID (10 characters)
+    __IOS_BUNDLE_ID__              the merchant's bundle identifier
+    __PROVISIONING_PROFILE_NAME__  the NAME of the merchant's App Store
+                                   provisioning profile (not the profile file)
+
+  The merchant signs with their own Apple Developer account. No Apple ID
+  password is ever needed or asked for; the certificate and profile live in the
+  signing machine's keychain / secret store, never in this repository.
+
+  UNVERIFIED here (no macOS in this project's cloud environment): the
+  `app-store-connect` method name applies to Xcode 15.3 and later (older Xcode
+  versions call it `app-store`). `destination` is `export`: this template does
+  not upload anything.
+-->
+<plist version="1.0">
+<dict>
+  <key>method</key>
+  <string>app-store-connect</string>
+  <key>destination</key>
+  <string>export</string>
+  <key>teamID</key>
+  <string>__APPLE_TEAM_ID__</string>
+  <key>signingStyle</key>
+  <string>manual</string>
+  <key>signingCertificate</key>
+  <string>Apple Distribution</string>
+  <key>provisioningProfiles</key>
+  <dict>
+    <key>__IOS_BUNDLE_ID__</key>
+    <string>__PROVISIONING_PROFILE_NAME__</string>
+  </dict>
+  <key>uploadSymbols</key>
+  <true/>
+  <key>manageAppVersionAndBuildNumber</key>
+  <false/>
+</dict>
+</plist>

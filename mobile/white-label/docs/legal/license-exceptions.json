@@ -1,0 +1,70 @@
+{
+  "comment": "Packages in the runtime closure that are not plainly permissive. An entry holds only while the package keeps exactly this licence and stays in the closure; remove it when the package goes (the check fails otherwise). See tool/licenses/license_inventory.py.",
+  "packages": {
+    "dbus": {
+      "licence": "MPL-2.0",
+      "reason": "Weak (file-level) copyleft; transitive of a direct dependency, desktop/Linux plugin code (dbus/nm/geoclue/gsettings come in through file_picker, connectivity_plus, wakelock_plus, geolocator_linux and flutter_local_notifications_linux). Whether any of it survives AOT tree-shaking in an Android/iOS binary is unverified (no release build here); no change to the package's source is made, so the MPL source-availability duty does not extend to the app. Review per release.",
+      "tracked_by": "OI-040"
+    },
+    "geoclue": {
+      "licence": "MPL-2.0",
+      "reason": "Weak (file-level) copyleft; transitive of a direct dependency, desktop/Linux plugin code (dbus/nm/geoclue/gsettings come in through file_picker, connectivity_plus, wakelock_plus, geolocator_linux and flutter_local_notifications_linux). Whether any of it survives AOT tree-shaking in an Android/iOS binary is unverified (no release build here); no change to the package's source is made, so the MPL source-availability duty does not extend to the app. Review per release.",
+      "tracked_by": "OI-040"
+    },
+    "gsettings": {
+      "licence": "MPL-2.0",
+      "reason": "Weak (file-level) copyleft; transitive of a direct dependency, desktop/Linux plugin code (dbus/nm/geoclue/gsettings come in through file_picker, connectivity_plus, wakelock_plus, geolocator_linux and flutter_local_notifications_linux). Whether any of it survives AOT tree-shaking in an Android/iOS binary is unverified (no release build here); no change to the package's source is made, so the MPL source-availability duty does not extend to the app. Review per release.",
+      "tracked_by": "OI-040"
+    },
+    "nm": {
+      "licence": "MPL-2.0",
+      "reason": "Weak (file-level) copyleft; transitive of a direct dependency, desktop/Linux plugin code (dbus/nm/geoclue/gsettings come in through file_picker, connectivity_plus, wakelock_plus, geolocator_linux and flutter_local_notifications_linux). Whether any of it survives AOT tree-shaking in an Android/iOS binary is unverified (no release build here); no change to the package's source is made, so the MPL source-availability duty does not extend to the app. Review per release.",
+      "tracked_by": "OI-040"
+    },
+    "syncfusion_flutter_core": {
+      "licence": "Syncfusion/commercial",
+      "reason": "Commercial/Community licence with revenue and developer caps (D-021: not free to redistribute in every merchant's app). Used only by the digital-product PDF preview (lib/features/product_details/widgets/pdf_preview_flutter.dart). Kept until a device-verified replacement exists (LIC-3/LIC-7; owner rule: replace only when equivalence is verified). Until then every generated app that ships it carries this obligation.",
+      "tracked_by": "LIC-3/LIC-7"
+    },
+    "syncfusion_flutter_pdf": {
+      "licence": "Syncfusion/commercial",
+      "reason": "Commercial/Community licence with revenue and developer caps (D-021: not free to redistribute in every merchant's app). Used only by the digital-product PDF preview (lib/features/product_details/widgets/pdf_preview_flutter.dart). Kept until a device-verified replacement exists (LIC-3/LIC-7; owner rule: replace only when equivalence is verified). Until then every generated app that ships it carries this obligation.",
+      "tracked_by": "LIC-3/LIC-7"
+    },
+    "syncfusion_flutter_pdfviewer": {
+      "licence": "Syncfusion/commercial",
+      "reason": "Commercial/Community licence with revenue and developer caps (D-021: not free to redistribute in every merchant's app). Used only by the digital-product PDF preview (lib/features/product_details/widgets/pdf_preview_flutter.dart). Kept until a device-verified replacement exists (LIC-3/LIC-7; owner rule: replace only when equivalence is verified). Until then every generated app that ships it carries this obligation.",
+      "tracked_by": "LIC-3/LIC-7"
+    },
+    "syncfusion_flutter_signaturepad": {
+      "licence": "Syncfusion/commercial",
+      "reason": "Commercial/Community licence with revenue and developer caps (D-021: not free to redistribute in every merchant's app). Used only by the digital-product PDF preview (lib/features/product_details/widgets/pdf_preview_flutter.dart). Kept until a device-verified replacement exists (LIC-3/LIC-7; owner rule: replace only when equivalence is verified). Until then every generated app that ships it carries this obligation.",
+      "tracked_by": "LIC-3/LIC-7"
+    },
+    "syncfusion_pdfviewer_linux": {
+      "licence": "Syncfusion/commercial",
+      "reason": "Commercial/Community licence with revenue and developer caps (D-021: not free to redistribute in every merchant's app). Used only by the digital-product PDF preview (lib/features/product_details/widgets/pdf_preview_flutter.dart). Kept until a device-verified replacement exists (LIC-3/LIC-7; owner rule: replace only when equivalence is verified). Until then every generated app that ships it carries this obligation.",
+      "tracked_by": "LIC-3/LIC-7"
+    },
+    "syncfusion_pdfviewer_macos": {
+      "licence": "Syncfusion/commercial",
+      "reason": "Commercial/Community licence with revenue and developer caps (D-021: not free to redistribute in every merchant's app). Used only by the digital-product PDF preview (lib/features/product_details/widgets/pdf_preview_flutter.dart). Kept until a device-verified replacement exists (LIC-3/LIC-7; owner rule: replace only when equivalence is verified). Until then every generated app that ships it carries this obligation.",
+      "tracked_by": "LIC-3/LIC-7"
+    },
+    "syncfusion_pdfviewer_platform_interface": {
+      "licence": "Syncfusion/commercial",
+      "reason": "Commercial/Community licence with revenue and developer caps (D-021: not free to redistribute in every merchant's app). Used only by the digital-product PDF preview (lib/features/product_details/widgets/pdf_preview_flutter.dart). Kept until a device-verified replacement exists (LIC-3/LIC-7; owner rule: replace only when equivalence is verified). Until then every generated app that ships it carries this obligation.",
+      "tracked_by": "LIC-3/LIC-7"
+    },
+    "syncfusion_pdfviewer_web": {
+      "licence": "Syncfusion/commercial",
+      "reason": "Commercial/Community licence with revenue and developer caps (D-021: not free to redistribute in every merchant's app). Used only by the digital-product PDF preview (lib/features/product_details/widgets/pdf_preview_flutter.dart). Kept until a device-verified replacement exists (LIC-3/LIC-7; owner rule: replace only when equivalence is verified). Until then every generated app that ships it carries this obligation.",
+      "tracked_by": "LIC-3/LIC-7"
+    },
+    "syncfusion_pdfviewer_windows": {
+      "licence": "Syncfusion/commercial",
+      "reason": "Commercial/Community licence with revenue and developer caps (D-021: not free to redistribute in every merchant's app). Used only by the digital-product PDF preview (lib/features/product_details/widgets/pdf_preview_flutter.dart). Kept until a device-verified replacement exists (LIC-3/LIC-7; owner rule: replace only when equivalence is verified). Until then every generated app that ships it carries this obligation.",
+      "tracked_by": "LIC-3/LIC-7"
+    }
+  }
+}

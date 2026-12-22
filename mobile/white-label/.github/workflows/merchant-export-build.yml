@@ -1,0 +1,142 @@
+name: merchant-export-build
+
+# Generates a merchant's own source package from the committed fixtures,
+# verifies it, scans it and BUILDS it (OI-058, P3-4).
+#
+# This is the job that proves the product claim: that the deterministic
+# generator produces a source tree a merchant can actually build, with that
+# merchant's application id, Firebase file and artwork — not just a template
+# that compiles. Everything it needs is committed:
+#   * the manifest  test/fixtures/manifests/acme.manifest.json (fictional)
+#   * the Firebase client fixtures test/fixtures/firebase/ (fictional)
+#   * the artwork   written by tool/generate_sample_bundle.dart (flat colours,
+#                   exact platform sizes, no identity)
+#
+# No secrets, no signing material, no release build, nothing about a device.
+# The ubuntu-latest image ships an Android SDK; this workflow installs nothing
+# a runner does not already have except Flutter itself.
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+# The job only reads the repository; do not rely on the repository default.
+permissions:
+  contents: read
+
+concurrency:
+  group: merchant-export-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  generate-and-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # Evidence from the first real build of this project (2026-10-28): Gradle's
+    # parallel artifact downloads drew `429 Too Many Requests` from
+    # repo.maven.apache.org while a single request for the same file returned
+    # 200, which fails dependency resolution and reads like a project defect.
+    # Let Gradle retry with a backoff of its own, kept short so a genuine
+    # failure is still reported in seconds rather than minutes.
+    env:
+      # The bundle has non-ASCII asset names; Gradle reads them through the
+      # OS locale, so a runner without one fails. The root build refuses such
+      # a machine on purpose — give it a locale rather than meet the guard.
+      LANG: C.UTF-8
+      GRADLE_OPTS: >-
+        -Dorg.gradle.internal.repository.max.tentatives=4
+        -Dorg.gradle.internal.repository.initial.backoff=1000
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: '3.47.7'
+          channel: stable
+          cache: true
+
+      # `android/` compiles against Java 21 (`sourceCompatibility`,
+      # `jvmTarget`), and Gradle cannot target a release newer than the JDK
+      # running it. A runner image installs several JDKs and chooses one for
+      # JAVA_HOME; select the one the build asks for instead of hoping the
+      # image default matches. `test/ci_supply_chain_test.dart` keeps this in
+      # step with the Gradle files.
+      - name: Select the JDK the Android build compiles against
+        run: |
+          test -n "${JAVA_HOME_21_X64:-}" || { echo "no JDK 21 on this runner"; exit 1; }
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+
+      - name: Android SDK on this runner
+        run: |
+          echo "ANDROID_HOME=${ANDROID_HOME:-unset}"
+          test -n "${ANDROID_HOME:-}" || { echo "no Android SDK on the runner"; exit 1; }
+          java -version
+
+      - name: Resolve dependencies from the committed lockfile
+        run: flutter pub get --enforce-lockfile
+
+      # The merchant's artwork: generated, not committed as binaries.
+      - name: Synthetic merchant asset bundle
+        run: |
+          dart run tool/generate_sample_bundle.dart --out "$RUNNER_TEMP/bundle"
+          find "$RUNNER_TEMP/bundle" -type f | wc -l
+
+      - name: Generate the merchant source package
+        run: |
+          dart run tool/generate_merchant_source.dart \
+            --manifest test/fixtures/manifests/acme.manifest.json \
+            --bundle "$RUNNER_TEMP/bundle" \
+            --out "$RUNNER_TEMP/export" \
+            --zip "$RUNNER_TEMP/export.zip" \
+            --report-json "$RUNNER_TEMP/report.json"
+          python3 -c "import json,sys; d=json.load(open('$RUNNER_TEMP/report.json')); sys.exit(0 if d.get('ok') else 1)"
+
+      - name: The export matches its own metadata
+        run: dart run tool/verify_merchant_export.dart "$RUNNER_TEMP/export"
+
+      - name: No former merchant's identity in the export
+        run: dart run tool/scan_legacy_identity.dart --root "$RUNNER_TEMP/export"
+
+      # The generated tree is a self-contained Flutter app: build it where it
+      # stands, with its own lockfile.
+      - name: Build the merchant's debug APK
+        working-directory: ${{ runner.temp }}/export
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter build apk --debug
+
+      # The artefact must carry the MERCHANT's identity, not the template's.
+      - name: The APK carries the merchant identity
+        run: |
+          set -eu
+          apk="$RUNNER_TEMP/export/build/app/outputs/flutter-apk/app-debug.apk"
+          ls -l "$apk"
+          aapt="$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort | tail -1)"
+          "$aapt" dump badging "$apk" | tee "$RUNNER_TEMP/badging.txt" | head -5
+          # The application id of the fixture merchant (android/merchant.properties
+          # of the generated tree), never the template's com.example.whitelabel.
+          grep -q "package: name='com.acme.shop'" "$RUNNER_TEMP/badging.txt"
+          ! grep -q "package: name='com.example.whitelabel'" "$RUNNER_TEMP/badging.txt"
+
+      # No artefact upload: that would need a third-party action whose commit
+      # SHA cannot be verified from the development environment, and the
+      # supply-chain rules (test/ci_supply_chain_test.dart) only allow pins
+      # this project has checked. The log carries what a reviewer needs.
+      - name: Record what was built
+        if: always()
+        run: |
+          set -eu
+          apk="$RUNNER_TEMP/export/build/app/outputs/flutter-apk/app-debug.apk"
+          if [ -f "$apk" ]; then
+            echo "size: $(stat -c %s "$apk") bytes"
+            echo "sha256: $(sha256sum "$apk" | cut -d' ' -f1)"
+          else
+            echo "no APK was produced"
+          fi
+          echo "--- generation report"
+          cat "$RUNNER_TEMP/report.json" || true

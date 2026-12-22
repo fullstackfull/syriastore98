@@ -1,0 +1,49 @@
+{
+  "$comment": "Example MerchantRuntimeConfig document (schema 1). PROPOSED wire format for the future Store Syria per-store configuration endpoint; nothing in the app fetches it yet. Contains no secrets by design.",
+  "schema_version": 1,
+  "store": {
+    "key": "st_01HZX4EXAMPLE",
+    "slug": "example-store",
+    "display_name": "Example Store",
+    "display_names": { "ar": "متجر تجريبي", "en": "Example Store" }
+  },
+  "api": {
+    "base_url": "https://example-store.storesyria.test",
+    "min_app_version": "2.1.0"
+  },
+  "branding": {
+    "primary_color": "#1A0940",
+    "secondary_color": "#9D50BB",
+    "logo_url": "https://example-store.storesyria.test/uploads/logo.png",
+    "dark_logo_url": null,
+    "theme_mode": "system"
+  },
+  "locales": {
+    "default": "ar",
+    "supported": [
+      { "code": "ar", "name": "العربية", "country": "SY", "rtl": true },
+      { "code": "en", "name": "English", "country": "US", "rtl": false }
+    ]
+  },
+  "currencies": {
+    "default": "SYP",
+    "supported": [
+      { "code": "SYP", "symbol": "ل.س", "decimals": 0, "position": "after" },
+      { "code": "USD", "symbol": "$", "decimals": 2, "position": "before" }
+    ]
+  },
+  "contact": {
+    "email": "support@example-store.test",
+    "phone": "+963000000000",
+    "whatsapp": "+963000000000",
+    "address": "Damascus"
+  },
+  "social_links": {
+    "facebook": "https://facebook.com/example-store",
+    "instagram": "https://instagram.com/example-store"
+  },
+  "features": {
+    "multi_vendor": false
+  },
+  "revision": "2026-10-20T00:00:00Z"
+}

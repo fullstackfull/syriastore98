@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>API_KEY</key>
+	<string>AIzaSyBRAVOBRAVOBRAVOBRAVOBRAVOBRAVOBRA</string>
+	<key>GCM_SENDER_ID</key>
+	<string>590173824461</string>
+	<key>PLIST_VERSION</key>
+	<string>1</string>
+	<key>BUNDLE_ID</key>
+	<string>com.bravo.mart</string>
+	<key>PROJECT_ID</key>
+	<string>bravo-mart-7c8d9</string>
+	<key>STORAGE_BUCKET</key>
+	<string>bravo-mart-7c8d9.firebasestorage.app</string>
+	<key>IS_ADS_ENABLED</key>
+	<false/>
+	<key>IS_ANALYTICS_ENABLED</key>
+	<false/>
+	<key>IS_APPINVITE_ENABLED</key>
+	<true/>
+	<key>IS_GCM_ENABLED</key>
+	<true/>
+	<key>IS_SIGNIN_ENABLED</key>
+	<true/>
+	<key>GOOGLE_APP_ID</key>
+	<string>1:590173824461:ios:3c4d5e6f70819a2b</string>
+	<key>CLIENT_ID</key>
+	<string>590173824461-iosbravoclient.apps.googleusercontent.com</string>
+	<key>REVERSED_CLIENT_ID</key>
+	<string>com.googleusercontent.apps.590173824461-iosbravoclient</string>
+</dict>
+</plist>

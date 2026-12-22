@@ -1,0 +1,17 @@
+{
+  "$comment": "Fictional publishing identity of the fictional merchant 'Acme Shop'. Non-secret identifiers only; secrets are referenced by name and live in the build runner's secret store, never in this file.",
+  "schema": 1,
+  "android": {
+    "application_id": "com.acme.shop",
+    "upload_key_alias": "acme-upload",
+    "upload_certificate_sha256": "5A:1C:9E:03:B7:44:D2:F8:6B:90:0E:71:A5:3D:C4:18:E2:7F:59:AB:06:D3:8C:21:F4:6E:B8:12:9D:07:35:CA",
+    "upload_keystore_ref": "secret:acme/android-upload-keystore"
+  },
+  "ios": {
+    "bundle_id": "com.acme.shop",
+    "team_id": "K3M9P2Q7ZX",
+    "provisioning_profile_name": "Acme Shop App Store",
+    "push_environment": "production",
+    "signing_ref": "secret:acme/ios-distribution"
+  }
+}

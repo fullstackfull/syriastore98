@@ -1,0 +1,107 @@
+{
+ "cases": [
+  {
+   "bytes": 2070,
+   "encrypted": false,
+   "expected": "all three engines render page 1 immediately; no password prompt",
+   "file": "standard-1page.pdf",
+   "has_text_layer": true,
+   "name": "standard-1page",
+   "pages": 1,
+   "purpose": "a standard, single-page, text-layer document",
+   "serves": "DEVICE-SMOKE-TEST check 11 (all three engines open it)",
+   "sha256": "5de410c680de9d9ddf25d82401424dd66bdccf52e65d083cc61dbb5093e24d2f"
+  },
+  {
+   "bytes": 9588,
+   "encrypted": false,
+   "expected": "page count 12 in every engine; the page indicator follows the scroll",
+   "file": "multipage-12.pdf",
+   "has_text_layer": true,
+   "name": "multipage-12",
+   "pages": 12,
+   "purpose": "multipage navigation and page-change reporting",
+   "serves": "DEVICE-SMOKE-TEST check 11 (page count, jump to last page and back)",
+   "sha256": "9e2deaf445b91f901bdd83e8114cd56661a6db3ce6ef955c2a01ec3434538b7f"
+  },
+  {
+   "bytes": 93032,
+   "encrypted": false,
+   "expected": "letters joined, lines right-aligned, page 1 before page 2; no text selection (the pages are images)",
+   "file": "arabic-rtl.pdf",
+   "has_text_layer": false,
+   "name": "arabic-rtl",
+   "pages": 2,
+   "purpose": "Arabic / right-to-left content, shaped and ordered correctly",
+   "serves": "DEVICE-SMOKE-TEST check 11 and the RTL half of check 3",
+   "sha256": "463b9ab8e6301bb305895b6a4ea2faa3f0a95d3134fa6c1c3d8f9e05a13831f2"
+  },
+  {
+   "bytes": 138892,
+   "encrypted": false,
+   "expected": "renders as images in all three engines; search and selection find nothing",
+   "file": "scanned-3page.pdf",
+   "has_text_layer": false,
+   "name": "scanned-3page",
+   "pages": 3,
+   "purpose": "an image-only document, as a scan arrives (no text layer)",
+   "serves": "DEVICE-SMOKE-TEST check 11 (scanned documents)",
+   "sha256": "c5b7c0188f2217aa8612b0d6a720c0fc6b07364f6fb4b8deaf30d72ab5db20df"
+  },
+  {
+   "bytes": 3408,
+   "encrypted": true,
+   "expected": "Syncfusion prompts and opens with the fixture password; the platform (pdfx) engine fails to open it on Android and iOS",
+   "file": "password-user.pdf",
+   "has_text_layer": true,
+   "name": "password-user",
+   "pages": 2,
+   "password_opens": true,
+   "purpose": "a user-password-protected document (the known platform-engine limit)",
+   "serves": "DEVICE-SMOKE-TEST check 11 and OI-047 / D-039",
+   "sha256": "65e0c34127bb25709db7a36e1d32ad20e0e5ad67ee4cdfe24fd79569609b42da"
+  },
+  {
+   "bytes": 59563,
+   "encrypted": false,
+   "expected": "fast paging, no crash, no unbounded memory growth while paging",
+   "file": "large-80page.pdf",
+   "has_text_layer": true,
+   "name": "large-80page",
+   "pages": 80,
+   "purpose": "a long document, for scrolling and memory behaviour",
+   "serves": "DEVICE-SMOKE-TEST check 11 (performance observations)",
+   "sha256": "34daa770d683571748df496942a51d39c26d4b11e2ccbdaa6dde9b021b9d835c"
+  },
+  {
+   "bytes": 4618,
+   "encrypted": false,
+   "expected": "each page is framed to its own edge from the first draw; the platform (pdfx) engine is expected to lay pages out at page 1's size and correct them as they scroll into view, which is visible as a reflow",
+   "file": "mixed-pages-6.pdf",
+   "has_text_layer": true,
+   "name": "mixed-pages-6",
+   "pages": 6,
+   "purpose": "six pages of six different sizes, portrait and landscape",
+   "serves": "DEVICE-SMOKE-TEST check 11 (page sizing and reflow while scrolling)",
+   "sha256": "b30572da45e240f8976cdcbefbd1bc9fe622b8e1c1ab2acd1bc0664394216fc3"
+  },
+  {
+   "bytes": 1138,
+   "encrypted": null,
+   "expected": "the shell's error state with a retry button; no crash, no blank screen",
+   "file": "corrupt-truncated.pdf",
+   "has_text_layer": null,
+   "name": "corrupt-truncated",
+   "pages": null,
+   "purpose": "a document cut mid-object: the failure state",
+   "serves": "DEVICE-SMOKE-TEST check 11 (error and retry state)",
+   "sha256": "d9a0def5599a6c73dbeff6502ed7941cf251ab70ed7729e88afb27fd8e7fce8c",
+   "unreadable": "PdfStreamError"
+  }
+ ],
+ "fixture_password": "fixture-password",
+ "fixture_password_note": "a test-only password for password-user.pdf; it protects nothing and is not a credential",
+ "generator": "tool/generate_pdf_fixtures.py",
+ "provenance": "generated in this repository from code and from the OFL IBM Plex Sans Arabic font already in assets/fonts/; no third-party document and no merchant data",
+ "purpose": "inputs for the on-device comparison of the three PDF preview engines"
+}

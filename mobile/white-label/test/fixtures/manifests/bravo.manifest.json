@@ -1,0 +1,131 @@
+{
+    "schema_version": 1,
+    "meta": {
+        "id": "mf_bravo_0007",
+        "revision": 1
+    },
+    "store": {
+        "key": "st_01HZBRAVO0002"
+    },
+    "app": {
+        "name": "Bravo Mart",
+        "slogan": "Fresh every day",
+        "description": "The Bravo Mart customer app.",
+        "version": "1.4.2",
+        "build_number": 9
+    },
+    "android": {
+        "application_id": "com.bravo.mart",
+        "maps_api_key": "AIzaSyBRAVOMAPSBRAVOMAPSBRAVOMAPSBRAVOM1",
+        "permission_groups": [
+            "notifications",
+            "location"
+        ]
+    },
+    "ios": {
+        "bundle_id": "com.bravo.mart",
+        "push_environment": "production",
+        "maps_api_key": "AIzaSyBRAVOMAPSBRAVOMAPSBRAVOMAPSBRAVOM1"
+    },
+    "api": {
+        "base_url": "https://api.bravo-mart.test"
+    },
+    "links": {
+        "url_scheme": "bravomart",
+        "deep_link_hosts": [
+            "www.bravo-mart.test",
+            "m.bravo-mart.test"
+        ]
+    },
+    "firebase": {
+        "android_client_file": "firebase/google-services.json",
+        "ios_client_file": "firebase/GoogleService-Info.plist"
+    },
+    "sign_in": {
+        "google": {
+            "server_client_id": "590173824461-webbravoclient.apps.googleusercontent.com"
+        }
+    },
+    "notifications": {
+        "broadcast_topic": "bravo_mart",
+        "default_channel": {
+            "id": "bravo_default",
+            "name": "Bravo Mart"
+        },
+        "accent_color": "#2E7D32"
+    },
+    "branding": {
+        "launch_background": "#0B3D2E",
+        "assets": {
+            "app_logo": "branding/logo.png",
+            "app_logo_white": "branding/logo_white.png",
+            "launch_mark": "branding/launch_mark.svg",
+            "launcher_icon_android": "branding/launcher",
+            "notification_icon_android": "branding/notification",
+            "app_icon_ios": "branding/ios_icon",
+            "splash_android": "branding/splash_android",
+            "splash_ios": "branding/splash_ios"
+        }
+    },
+    "runtime": {
+        "schema_version": 1,
+        "store": {
+            "key": "st_01HZBRAVO0002",
+            "slug": "bravo-mart",
+            "display_name": "Bravo Mart"
+        },
+        "api": {
+            "base_url": "https://api.bravo-mart.test"
+        },
+        "branding": {
+            "primary_color": "#2E7D32",
+            "secondary_color": "#F9A825",
+            "font_family": "Tajawal"
+        },
+        "locales": {
+            "default": "en",
+            "supported": [
+                {
+                    "code": "en",
+                    "name": "English",
+                    "country": "GB",
+                    "rtl": false
+                }
+            ]
+        },
+        "currencies": {
+            "default": "GBP",
+            "supported": [
+                {
+                    "code": "GBP",
+                    "symbol": "£",
+                    "decimals": 2,
+                    "position": "before"
+                }
+            ]
+        },
+        "contact": {
+            "email": "help@bravo-mart.test",
+            "phone": "+10000000002"
+        },
+        "features": {
+            "blog": false
+        }
+    },
+    "publishing": {
+        "schema": 1,
+        "android": {
+            "application_id": "com.bravo.mart",
+            "upload_key_alias": "bravo-upload",
+            "upload_certificate_sha256": "0B:7D:21:E4:98:5C:AF:36:12:D0:73:4E:B9:C6:8A:5F:E1:2D:90:47:3B:A8:F6:1C:64:D5:09:7E:B2:CA:83:31",
+            "upload_keystore_ref": "secret:bravo/android-upload-keystore"
+        },
+        "ios": {
+            "bundle_id": "com.bravo.mart",
+            "team_id": "W4N8R2T6YD",
+            "provisioning_profile_name": "Bravo Mart App Store",
+            "push_environment": "production",
+            "signing_ref": "secret:bravo/ios-distribution"
+        }
+    }
+}

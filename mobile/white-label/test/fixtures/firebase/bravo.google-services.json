@@ -1,0 +1,42 @@
+{
+  "project_info": {
+    "project_number": "590173824461",
+    "project_id": "bravo-mart-7c8d9",
+    "storage_bucket": "bravo-mart-7c8d9.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:590173824461:android:b7c8d9e0f1a2b3c4",
+        "android_client_info": {
+          "package_name": "com.bravo.mart"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "590173824461-androidbravoclient.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.bravo.mart",
+            "certificate_hash": "0000000000000000000000000000000000000000"
+          }
+        },
+        {
+          "client_id": "590173824461-webbravoclient.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBRAVOBRAVOBRAVOBRAVOBRAVOBRAVOBRA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

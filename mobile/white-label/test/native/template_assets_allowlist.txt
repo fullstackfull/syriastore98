@@ -1,0 +1,47 @@
+# Files under assets/ and android/app/src/main/res that no source names by path
+# or by resource name, and that stay anyway. One entry per line: a glob
+# (* within a directory, ** across directories), then "# reason".
+#
+# The check in template_assets_test.dart fails for a file that is neither
+# referenced nor listed here, and for a listed pattern that matches nothing.
+# Nothing is listed to hide a former merchant's artwork: that is deleted.
+
+# --- loaded by a computed path ------------------------------------------------
+assets/language/*.json  # lib/localization/app_localization.dart builds assets/language/<languageCode>.json
+
+# --- documentation shipped next to the data it explains ------------------------
+assets/config/README.md  # explains the generated merchant.json this directory receives; no code reads it
+
+# --- fonts: undeclared weights and an undeclared family (owner decision pending) -
+assets/fonts/IBM_Plex_Sans_Arabic/IBMPlexSansArabic-ExtraLight.ttf  # OFL family file, weight not declared; see docs/legal/ASSET-PROVENANCE.md
+assets/fonts/IBM_Plex_Sans_Arabic/IBMPlexSansArabic-Regular.ttf  # same
+assets/fonts/IBM_Plex_Sans_Arabic/IBMPlexSansArabic-Thin.ttf  # same
+assets/fonts/ubuntu/*.ttf  # not declared, not shipped; Ubuntu Font Licence text absent; owner decides (ASSET-PROVENANCE)
+
+# --- generic template art with no Images constant (not merchant artwork) ------
+assets/images/billing_to.png  # unreferenced generic icon of the inherited marketplace template
+assets/images/cancelled.png  # same
+assets/images/delivery_to.png  # same
+assets/images/filter.svg  # same
+assets/images/fire.png  # same
+assets/images/loyalty_point.png  # same
+assets/images/message.png  # same
+assets/images/placeholder.jpg  # same
+assets/images/placeholder.png  # same
+assets/images/search_icon.png  # same
+assets/images/shopping.png  # same
+assets/images/theme_icon.png  # same
+assets/svg/canceled_icon_timeline.svg  # same
+assets/svg/support_message_icon.svg  # same
+
+
+# --- Lottie animations: untouched by this work, provenance UNKNOWN -------------
+assets/lottie/bg-1.json  # not referenced; owner confirms the source (ASSET-PROVENANCE)
+assets/lottie/bg-2.json  # same
+assets/lottie/bg-3.json  # same
+assets/lottie/empty.json  # same
+assets/lottie/getnotification.json  # same
+assets/lottie/page1.json  # same
+assets/lottie/page2.json  # same
+assets/lottie/page3.json  # same
+assets/lottie/succes.json  # same

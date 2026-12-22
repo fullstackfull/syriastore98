@@ -1,0 +1,520 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.invalid/store-syria/merchant-manifest-1.json",
+  "$comment": "JSON Schema of merchant manifest schema_version 1 (see docs/architecture/MERCHANT-MANIFEST.md). It is the contract a producer (the Store Syria platform, written in PHP) validates against BEFORE it hands a manifest to the generator. The Dart parser tool/merchant_generator/manifest.dart is authoritative and stricter (cross-field and release rules such as Firebase consistency, publishing identity and template-identity refusal run in the generator); test/generator/manifest_schema_test.dart keeps the two in step. No field holds a secret: key material, passwords and tokens are refused by name and by value.",
+  "title": "Merchant manifest (schema 1)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "meta",
+    "store",
+    "app",
+    "android",
+    "ios",
+    "api",
+    "links",
+    "firebase",
+    "branding",
+    "publishing"
+  ],
+  "properties": {
+    "$comment": {
+      "type": "string"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "meta": {
+      "description": "Identity and revision of this manifest. A new revision is a new export.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "revision"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.:-]{1,80}$"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "store": {
+      "description": "Opaque, stable key of the merchant's store; never a numeric id or a slug.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key"
+      ],
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{3,63}$"
+        }
+      }
+    },
+    "app": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "version",
+        "build_number"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30,
+          "pattern": "^(?![\\s\\S]*\\$[({])"
+        },
+        "slogan": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^(?![\\s\\S]*\\$[({])"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 400,
+          "pattern": "^(?![\\s\\S]*\\$[({])"
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9]{1,9}\\.[0-9]{1,9}\\.[0-9]{1,9}$"
+        },
+        "build_number": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2100000000
+        },
+        "launch_wordmark": {
+          "type": "string",
+          "maxLength": 30,
+          "pattern": "^(?![\\s\\S]*\\$[({])"
+        }
+      }
+    },
+    "android": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "application_id"
+      ],
+      "properties": {
+        "application_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$"
+        },
+        "maps_api_key": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^(?![\\s\\S]*\\$[({])"
+        },
+        "permission_groups": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
+            "enum": [
+              "notifications",
+              "exact_alarms",
+              "location",
+              "storage",
+              "media_audio",
+              "bluetooth"
+            ]
+          }
+        }
+      }
+    },
+    "ios": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "bundle_id"
+      ],
+      "properties": {
+        "bundle_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9.-]+$"
+        },
+        "push_environment": {
+          "enum": [
+            "production",
+            "development"
+          ]
+        },
+        "maps_api_key": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^(?![\\s\\S]*\\$[({])"
+        },
+        "display_name": {
+          "type": "string",
+          "maxLength": 30,
+          "pattern": "^(?![\\s\\S]*\\$[({])"
+        },
+        "tracking_usage_description": {
+          "type": "string",
+          "maxLength": 200,
+          "pattern": "^(?![\\s\\S]*\\$[({])"
+        },
+        "usage_descriptions": {
+          "description": "Permission purpose strings. A slot the merchant leaves out keeps the template's own sentence. A value is one sentence for every language, or an object of locale -> sentence; the sentence Info.plist carries is the one of runtime.locales.default when the slot has it, else of the alphabetically first locale, and every locale also gets ios/Runner/<locale>.lproj/InfoPlist.strings.",
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "bluetooth": {
+              "$ref": "#/$defs/usageDescription"
+            },
+            "calendars": {
+              "$ref": "#/$defs/usageDescription"
+            },
+            "camera": {
+              "$ref": "#/$defs/usageDescription"
+            },
+            "contacts": {
+              "$ref": "#/$defs/usageDescription"
+            },
+            "face_id": {
+              "$ref": "#/$defs/usageDescription"
+            },
+            "location_always": {
+              "$ref": "#/$defs/usageDescription"
+            },
+            "location_when_in_use": {
+              "$ref": "#/$defs/usageDescription"
+            },
+            "microphone": {
+              "$ref": "#/$defs/usageDescription"
+            },
+            "photo_library": {
+              "$ref": "#/$defs/usageDescription"
+            },
+            "photo_library_add": {
+              "$ref": "#/$defs/usageDescription"
+            }
+          }
+        }
+      }
+    },
+    "api": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "base_url"
+      ],
+      "properties": {
+        "base_url": {
+          "type": "string",
+          "pattern": "^(?!.*\\$[({])https://[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*(:[0-9]{1,5})?(/[^\\u0000-\\u0020\\u007f-\\u009f\\\\#?]*)?$",
+          "maxLength": 300,
+          "description": "The API root the endpoint paths are appended to: an absolute https URL with an ASCII host name (IDN hosts in punycode), an optional port and path, no user name or password, no query, no fragment, no whitespace or backslash. The generator also checks the port range."
+        }
+      }
+    },
+    "links": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "url_scheme"
+      ],
+      "properties": {
+        "url_scheme": {
+          "type": "string",
+          "pattern": "^(?!(?:http|https|file|content|tel|mailto|sms|smsto|mms|mmsto|geo|market|intent|javascript|data|blob|ftp|ws|wss|about|sip|voicemail)$)(?!fb[0-9]+$)(?!com\\.googleusercontent\\.apps\\.)[a-z][a-z0-9+.-]*$",
+          "description": "A custom scheme of the app's own: not a system or web scheme (http, https, tel, mailto, ...), not fb<digits> (Facebook login) and not the Google reversed client id."
+        },
+        "deep_link_hosts": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "type": "string",
+            "pattern": "^([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)+([a-z]{2,}|xn--[a-z0-9-]{1,59})$"
+          },
+          "uniqueItems": true
+        },
+        "path_prefixes": {
+          "type": "array",
+          "maxItems": 30,
+          "items": {
+            "type": "string",
+            "pattern": "^(?!.*\\$[({])/[A-Za-z0-9._~%!$&'()+,;=:@/-]*$",
+            "description": "A literal path prefix as android:pathPrefix reads it: ASCII letters, digits and ._~%!$&'()+,;=:@/- only (no space, control character, backslash, quote, '*', '?' or '#'), no '..', and no '$(' or '${' (build tools would expand them)."
+          }
+        }
+      }
+    },
+    "firebase": {
+      "description": "Bundle-relative paths of the merchant's OWN Firebase client files (public client configuration, not Admin credentials).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "android_client_file",
+        "ios_client_file"
+      ],
+      "properties": {
+        "android_client_file": {
+          "$ref": "#/$defs/bundlePath"
+        },
+        "ios_client_file": {
+          "$ref": "#/$defs/bundlePath"
+        }
+      }
+    },
+    "sign_in": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "google": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "server_client_id": {
+              "type": "string",
+              "pattern": "^[0-9]{6,}-[a-z0-9]+\\.apps\\.googleusercontent\\.com$"
+            }
+          }
+        },
+        "facebook": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "app_id"
+          ],
+          "properties": {
+            "app_id": {
+              "type": "string",
+              "pattern": "^[0-9]{5,20}$"
+            },
+            "client_token": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^(?![\\s\\S]*\\$[({])"
+            },
+            "auto_init": {
+              "type": "boolean"
+            },
+            "auto_log_app_events": {
+              "type": "boolean"
+            },
+            "advertiser_id_collection": {
+              "type": "boolean"
+            }
+          }
+        },
+        "apple": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    },
+    "notifications": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "broadcast_topic": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9\\-_.~%]{1,200}$"
+        },
+        "default_channel": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "name"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^(?!(?:[tT][rR][uU][eE]|[fF][aA][lL][sS][eE]|[nN][uU][lL][lL]|[nN][aA][nN]|[iI][nN][fF]|[iI][nN][fF][iI][nN][iI][tT][yY])$)[A-Za-z][A-Za-z0-9_.-]{0,63}$",
+              "description": "Starts with a letter and is not true/false/null/nan/inf/infinity in any case: a value written into the manifest as android:value would otherwise be typed as a number or boolean."
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40,
+              "pattern": "^(?![\\s\\S]*\\$[({])"
+            }
+          }
+        },
+        "accent_color": {
+          "$ref": "#/$defs/hexColor"
+        }
+      }
+    },
+    "branding": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "launch_background": {
+          "$ref": "#/$defs/hexColor"
+        },
+        "adaptive_icon_background": {
+          "$comment": "The flat colour behind the adaptive launcher icon. Defaults to launch_background when the merchant supplies adaptive layers and names no colour of its own (P3-6).",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "assets": {
+          "description": "Asset slot -> bundle-relative path: a file for app_logo, app_logo_white, launch_mark (an SVG) and onboarding_*, a directory laid out as described in tool/merchant_generator/asset_slots.dart for the others. All but onboarding_* are required: an export must not keep the template's neutral art in the launcher, splash, launch animation or logo.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "app_logo": {
+              "$ref": "#/$defs/bundlePath"
+            },
+            "app_logo_white": {
+              "$ref": "#/$defs/bundlePath"
+            },
+            "launch_mark": {
+              "$ref": "#/$defs/bundlePath"
+            },
+            "launcher_icon_android": {
+              "$ref": "#/$defs/bundlePath"
+            },
+            "adaptive_icon_android": {
+              "$comment": "OPTIONAL. A directory of transparent adaptive-icon foregrounds (mipmap-<density>/ic_launcher_foreground.png at the 108dp canvas). Omit it and the export has the adaptive icon removed, so Android uses this merchant’s legacy bitmaps (P3-6).",
+              "$ref": "#/$defs/bundlePath"
+            },
+            "notification_icon_android": {
+              "$ref": "#/$defs/bundlePath"
+            },
+            "app_icon_ios": {
+              "$ref": "#/$defs/bundlePath"
+            },
+            "splash_android": {
+              "$ref": "#/$defs/bundlePath"
+            },
+            "splash_ios": {
+              "$ref": "#/$defs/bundlePath"
+            },
+            "onboarding_1": {
+              "$ref": "#/$defs/bundlePath"
+            },
+            "onboarding_2": {
+              "$ref": "#/$defs/bundlePath"
+            },
+            "onboarding_3": {
+              "$ref": "#/$defs/bundlePath"
+            }
+          },
+          "required": [
+            "app_logo",
+            "app_logo_white",
+            "launch_mark",
+            "launcher_icon_android",
+            "notification_icon_android",
+            "app_icon_ios",
+            "splash_android",
+            "splash_ios"
+          ]
+        }
+      },
+      "required": [
+        "assets"
+      ]
+    },
+    "integrations": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "vendor_portal": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "registration_url": {
+              "type": "string",
+              "maxLength": 300,
+              "pattern": "^(?!.*\\$[({])https://[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*(:[0-9]{1,5})?([/?][^\\u0000-\\u0020\\u007f-\\u009f\\\\#]*)?$",
+              "description": "An absolute https URL with an ASCII host name, an optional port, path and query; no user name or password, no fragment, no whitespace or backslash, and no credential in the query (token, secret, password, api_key, ...: the generator refuses those)."
+            },
+            "android_package": {
+              "type": "string",
+              "maxLength": 150,
+              "description": "The vendor app's own Android package name: letters of either case, digits and underscores, each segment starting with a letter, at least two segments (package names are case-sensitive; the app's own android.application_id stays lower-case).",
+              "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$"
+            },
+            "app_scheme": {
+              "type": "string",
+              "maxLength": 60,
+              "pattern": "^(?!(?:http|https|file|content|tel|mailto|sms|smsto|mms|mmsto|geo|market|intent|javascript|data|blob|ftp|ws|wss|about|sip|voicemail)$)(?!fb[0-9]+$)(?!com\\.googleusercontent\\.apps\\.)[a-z][a-z0-9+.-]*$"
+            }
+          }
+        },
+        "health_news_feed_url": {
+          "type": "string",
+          "maxLength": 300,
+          "deprecated": true,
+          "description": "RETIRED by D-044: the health tools are not part of the product. The key is still accepted, with no grammar, so a manifest written before the retirement keeps validating; its value reaches nothing and the generator reports field_retired. Do not put it in a new manifest."
+        }
+      }
+    },
+    "runtime": {
+      "description": "Optional embedded runtime document in the MerchantRuntimeConfig wire format (locales, currencies, contact, social links, feature flags, published branding). Validated by the generator against lib/core/config/merchant_runtime_config.dart rules; omitted, the generator derives a minimal one.",
+      "type": "object"
+    },
+    "publishing": {
+      "description": "The merchant's publishing identity: identifiers and secret REFERENCES only (docs/architecture/MERCHANT-SIGNING-AND-PUBLISHING.md). Validated by lib/core/config/publishing_identity.dart.",
+      "type": "object",
+      "properties": {
+        "schema": {
+          "const": 1
+        },
+        "android": {
+          "type": "object"
+        },
+        "ios": {
+          "type": "object"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "usageDescriptionText": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^(?![\\s\\S]*\\$[({])[^\\u0000-\\u001f\\u007f]+$"
+    },
+    "usageDescriptionLocalized": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 12,
+      "propertyNames": {
+        "pattern": "^[a-z]{2}(-[A-Z]{2})?$"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/usageDescriptionText"
+      }
+    },
+    "usageDescription": {
+      "description": "One sentence for every language, or one sentence per locale.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/usageDescriptionText"
+        },
+        {
+          "$ref": "#/$defs/usageDescriptionLocalized"
+        }
+      ]
+    },
+    "hexColor": {
+      "type": "string",
+      "pattern": "^#[0-9A-Fa-f]{6}$"
+    },
+    "bundlePath": {
+      "type": "string",
+      "pattern": "^(?!(?:.*/)?\\.\\.(?:/|$))[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*$"
+    }
+  }
+}

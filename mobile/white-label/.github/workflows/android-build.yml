@@ -1,0 +1,103 @@
+name: android-build
+
+# The first real Android build of the template (P3-4, ENV-1).
+#
+# The cloud container this project is developed in cannot install the Android
+# SDK (dl.google.com and maven.google.com are refused by its network policy),
+# so no Gradle/AGP build has ever been executed for this app. GitHub's
+# ubuntu-latest image ships an Android SDK, which makes a debug build possible
+# here and nowhere else in this project today.
+#
+# What it proves: that the AGP/Kotlin/Gradle graph resolves and the template
+# compiles and packages with the inert development defines (an unreachable API
+# host, Firebase unconfigured). What it does NOT prove: anything about a
+# merchant's export, signing, or behaviour on a device. No secrets, no signing
+# material, and no release build.
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+# The job only reads the repository; do not rely on the repository default.
+permissions:
+  contents: read
+
+concurrency:
+  group: android-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  debug-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # Evidence from the first real build of this project (2026-10-28): Gradle's
+    # parallel artifact downloads drew `429 Too Many Requests` from
+    # repo.maven.apache.org while a single request for the same file returned
+    # 200, which fails dependency resolution and reads like a project defect.
+    # Let Gradle retry with a backoff of its own, kept short so a genuine
+    # failure is still reported in seconds rather than minutes.
+    env:
+      # The bundle has non-ASCII asset names; Gradle reads them through the
+      # OS locale, so a runner without one fails. The root build refuses such
+      # a machine on purpose — give it a locale rather than meet the guard.
+      LANG: C.UTF-8
+      GRADLE_OPTS: >-
+        -Dorg.gradle.internal.repository.max.tentatives=4
+        -Dorg.gradle.internal.repository.initial.backoff=1000
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: '3.47.7'
+          channel: stable
+          cache: true
+
+      # `android/` compiles against Java 21 (`sourceCompatibility`,
+      # `jvmTarget`), and Gradle cannot target a release newer than the JDK
+      # running it. A runner image installs several JDKs and chooses one for
+      # JAVA_HOME; select the one the build asks for instead of hoping the
+      # image default matches. `test/ci_supply_chain_test.dart` keeps this in
+      # step with the Gradle files.
+      - name: Select the JDK the Android build compiles against
+        run: |
+          test -n "${JAVA_HOME_21_X64:-}" || { echo "no JDK 21 on this runner"; exit 1; }
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+
+      # What the runner actually gives us, in the log, so a failure is
+      # diagnosable without guessing which SDK pieces were present.
+      - name: Android SDK on this runner
+        run: |
+          echo "ANDROID_HOME=${ANDROID_HOME:-unset}"
+          echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-unset}"
+          test -n "${ANDROID_HOME:-}" || { echo "no Android SDK on the runner"; exit 1; }
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --list_installed || true
+          java -version
+          flutter doctor -v || true
+
+      - name: Resolve dependencies from the committed lockfile
+        run: flutter pub get --enforce-lockfile
+
+      # The template's own development configuration: an unreachable API host,
+      # Firebase unconfigured, the neutral template identity.
+      - name: Build the template debug APK
+        run: flutter build apk --debug --dart-define-from-file=white_label/dev.json
+
+      # Identity check on the artefact itself: the package name must be the
+      # template's, never a merchant's (D-023).
+      - name: The APK carries the template identity
+        run: |
+          set -eu
+          apk=build/app/outputs/flutter-apk/app-debug.apk
+          ls -l "$apk"
+          aapt="$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort | tail -1)"
+          "$aapt" dump badging "$apk" | tee badging.txt | head -5
+          # The template's applicationId (android/merchant.properties); a
+          # merchant's export carries its own, which this job never builds.
+          grep -q "package: name='com.example.whitelabel'" badging.txt
+          ! grep -qi 'google-services' badging.txt

@@ -1,0 +1,160 @@
+name: ios-verify
+
+# The first real Xcode verification of the template and of a generated
+# merchant export (P3-4, ENV-2).
+#
+# Nothing in the development container can do this: it is Linux, and Xcode
+# exists only on macOS. A macOS runner can, with no signing material at all —
+# `--no-codesign` builds the app and stops before signing, and a simulator
+# build does not sign either. That is exactly the part of the iOS
+# configuration this project has only ever verified as text: the generated
+# `Info.plist`, the `Merchant.xcconfig` variables, the entitlement variables,
+# the `InfoPlist.strings` variant group written for the merchant's purpose
+# strings (P3-3) and the build phase that copies the merchant's Firebase file.
+#
+# How it starts. `workflow_dispatch` is the way the owner starts it from the
+# Actions tab — but GitHub only offers that for a workflow that is on the
+# DEFAULT branch, and this project may neither push to `main` nor merge its
+# pull request to make a workflow visible. So there is also a push trigger
+# scoped to the development branch: that is the one route that starts this job
+# without touching `main`. Drop the push trigger once the pull request has
+# merged and the Actions tab can dispatch this workflow.
+#
+# What it costs. Standard GitHub-hosted runners, macOS included, are free for
+# PUBLIC repositories; on a private one, macOS minutes are billed at a multiple
+# of Linux minutes against the owner's quota. D-023 decided both repositories
+# are public, but the GitHub API still reports this one as private (OI-060, on
+# 2026-10-28) — so the job guards itself and a push cannot start it while that
+# is true. A manual run is the owner's own decision to spend and always runs.
+#
+# It cannot run while OI-060 lasts: no GitHub-hosted runner of any OS starts
+# for this repository today — every job of every workflow fails in about two
+# seconds with no log at all. That is an owner-side account condition, not
+# something this workflow can work around; when it clears, this job runs on
+# the next push by itself.
+#
+# No secrets, no certificates, no provisioning profiles, no publishing. It
+# proves the project compiles and links on Apple's toolchain; it proves
+# nothing about a device, push delivery or the App Store.
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'What to build: the template, or a generated merchant export'
+        required: true
+        default: template
+        type: choice
+        options:
+          - template
+          - merchant-export
+  push:
+    branches:
+      - claude/nice-babbage-5zey5s
+    paths:
+      - 'ios/**'
+      - 'lib/**'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
+      - 'tool/**'
+      - 'test/fixtures/manifests/**'
+      - 'white_label/**'
+      - '.github/workflows/ios-verify.yml'
+
+# The job only reads the repository; do not rely on the repository default.
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  no-codesign:
+    # Never start a billed runner by itself. The decision (D-023) is that both
+    # repositories are public, and standard GitHub-hosted runners — macOS
+    # included — are free for public repositories. The current state is not
+    # that: the GitHub API still reports this repository as private (OI-060, on
+    # 2026-10-28), and on a private repository macOS minutes are billed at a
+    # multiple of Linux minutes against the owner's quota. This project may not
+    # create paid resources, so a push starts this job only while the
+    # repository is public. The owner starting it by hand IS their decision to
+    # spend, so `workflow_dispatch` always runs. A job skipped this way
+    # allocates no runner and costs nothing.
+    if: >-
+      ${{ github.event_name == 'workflow_dispatch'
+      || github.event.repository.private == false }}
+    runs-on: macos-latest
+    timeout-minutes: 90
+    # A push carries no inputs, so the branch trigger builds the template; a
+    # manual run builds whichever target the owner picked.
+    env:
+      TARGET: ${{ inputs.target || 'template' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: '3.47.7'
+          channel: stable
+          cache: true
+
+      - name: What this runner gives us
+        run: |
+          sw_vers
+          xcodebuild -version
+          flutter --version
+
+      - name: Resolve dependencies from the committed lockfile
+        run: flutter pub get --enforce-lockfile
+
+      # The merchant path generates the tree first, from committed fixtures.
+      - name: Generate a merchant source package
+        if: ${{ env.TARGET == 'merchant-export' }}
+        run: |
+          dart run tool/generate_sample_bundle.dart --out "$RUNNER_TEMP/bundle"
+          dart run tool/generate_merchant_source.dart \
+            --manifest test/fixtures/manifests/acme.manifest.json \
+            --bundle "$RUNNER_TEMP/bundle" \
+            --out "$RUNNER_TEMP/export"
+          dart run tool/verify_merchant_export.dart "$RUNNER_TEMP/export"
+
+      - name: Pick the directory to build
+        id: pick
+        run: |
+          if [ "$TARGET" = "merchant-export" ]; then
+            echo "dir=$RUNNER_TEMP/export" >> "$GITHUB_OUTPUT"
+          else
+            echo "dir=$GITHUB_WORKSPACE" >> "$GITHUB_OUTPUT"
+          fi
+
+      # The template ships no Firebase client file on purpose (D-023): the
+      # build must succeed with Firebase in its unconfigured state, and a
+      # merchant export must succeed with its own file in place.
+      - name: Build for iOS without signing
+        working-directory: ${{ steps.pick.outputs.dir }}
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter build ios --debug --no-codesign \
+            ${{ env.TARGET == 'template' && '--dart-define-from-file=white_label/dev.json' || '' }}
+
+      - name: What the build produced
+        if: always()
+        working-directory: ${{ steps.pick.outputs.dir }}
+        run: |
+          set -eu
+          app="build/ios/iphoneos/Runner.app"
+          if [ -d "$app" ]; then
+            du -sh "$app"
+            /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist" || true
+            /usr/libexec/PlistBuddy -c 'Print :CFBundleName' "$app/Info.plist" || true
+            # The purpose strings a merchant configured (P3-3), and the
+            # localizations its export registered.
+            /usr/libexec/PlistBuddy -c 'Print :NSCameraUsageDescription' "$app/Info.plist" || true
+            /usr/libexec/PlistBuddy -c 'Print :CFBundleLocalizations' "$app/Info.plist" || true
+            ls "$app" | head -20
+          else
+            echo "no Runner.app was produced"
+          fi
