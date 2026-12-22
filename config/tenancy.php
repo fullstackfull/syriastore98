@@ -140,6 +140,13 @@ return [
 
     'scoped_models' => [
 
+        // AppStudioProject (Phase 07 App Builder, Amendment 04) -- one app project per store. The
+        // model uses BelongsToStore; it is scoped so a bare AppStudioProject::find() cannot reach
+        // another tenant's project. AppStudioProjectService ALSO asserts ownership with a 403, because
+        // null_tenant => 'open' adds no predicate when no tenant resolves (§4.6). The drafts/revisions/
+        // assets/exports it owns are reached through it, not scoped by their own id.
+        App\Models\AppStudioProject::class,
+
         // Menu -- app/Helper/helper.php:2319 `Menu::with('store')->find($menuId)`,
         // app/Http/Controllers/MenuItemsController.php:19,46,105,132,159 `Menu::find($menu_id)`
         // and app/Http/Controllers/MenuController.php:111 `Menu::findOrFail($id)->delete()` all

@@ -1161,3 +1161,365 @@ memory (`memory.usage_in_bytes` vs `limit_in_bytes`), not `free`; scratchpad is 
 for commit messages). Do not stop after each slice to ask — continue the next unblocked one.
 
 `PROJECT-STATE.md`'s NEXT EXECUTABLE ACTION should point here as the active queue.
+
+---
+
+# PHASE 07 — STORE SYRIA APP BUILDER & CUSTOMER MOBILE COMMERCE (Amendment 04, 2026-12-21)
+
+Owner-authorized **additive** extension (منشئ تطبيقات المتجر). Scope, components, requirement IDs
+(`AB-REQ-*`) and boundaries: `docs/development/master-plan/AMENDMENT-04-PHASE-07-APP-BUILDER.md`.
+**This section is reported on its own ledger and is NOT folded into the 394 baseline figures.**
+Three repos: A `syriastore98` (Laravel, hosts the App Builder service), B `StoreSyria_app98` (merchant
+admin Flutter, kept separate), C `app-unlock` (White-Label customer template + generator).
+
+**Two tracks, reported separately, never equated:** A = generation service (config→validate→generate→
+verified source package); B = customer commerce integration (generated app talks to current Store Syria
+via contract-tested APIs). A generated ZIP is source, not a production app.
+
+Each row: `WAVE | status | objective | deps | repo | acceptance`.
+
+```
+AB-01 | DONE (this session) | register amendment + roadmap; reconcile baseline; verify D-044; feature branches | none | A | amendment+roadmap committed, baseline untouched, D-044 retired-key verified in app-unlock source
+AB-02 | DONE (2026-12-21) | verify generator contract end-to-end; two-merchant generator-level isolation + 0 legacy-identity findings | AB-01 | C | EVIDENCE: app-unlock HEAD 88d7123d — test/generator + test/native all pass (1,462 + the git-history provenance census passes once the clone is de-shallowed; the single failure on a --depth 1 clone is an environment artifact, not a generator defect); scan_legacy_identity 0 hard / 322 soft over 1,610 files; generator's own two-synthetic-merchant isolation+determinism+non-mutation tests green; android/ios/asset transforms wired in allTransforms
+AB-03 | DONE (2026-12-21) | Laravel App Builder persistence + tenant authorization + private storage | AB-01 | A | slices 1/2a/2b/2c-i/2c-ii: projects+drafts, immutable revisions (I-1), content-addressed assets + private disk (§4.3/§4.4 Firebase-secret refusal, D-019), template-version registry (I-6) + checks, export request/result machine (I-3 dedupe, I-4 once-only). Ownership enforced by explicit 403 (scope never sole check); 6 new tenancy test files all green; each slice tenant-authz-reviewed CLEAN. Residuals recorded (D-019 TOCTOU, double-finish/export concurrency — real-MySQL concerns; HTTP-door abort translation)
+AB-04 | PARTIAL (doors + workspace v1..v5; rest owner-gated; 2026-12-21) | premium bilingual merchant App Builder workspace (identity/branding/capabilities/Firebase/export) | AB-03 | A | DONE: slice 1 admin-API doors (show/project/draft, tenant-authz CLEAN) + the Flutter workspace v1 in StoreSyria_app98 (`claude/focused-shannon-23zfkl` @ 071bd60) — repository/model/controller/screen consuming the doors, bilingual AR/EN RTL/LTR, create + save-config with optimistic-lock conflict handling, no store id sent, refusals 200-not-401. `app_studio_write_test` 6 + `app_studio_screen_test` 4 passed; registered in screen-state/semantics censuses + endpoint contract (150->153); analyze clean on flutter 3.47.7. v2 (2026-12-21, Laravel 463b57e57 + Flutter b6d5449): the show door now returns the decoded secret-free `data.draft.form` (echoed through the store-authorised projectPayload — no cross-tenant/secret surface, saveDraft stores exactly the posted config) so the editor PREFILLS, and the Flutter editor gained a short-description and a brand-colour (hex) field that round-trip (prefill proven in app_studio_screen_test; 10 Flutter tests + 7 Laravel door tests green). v3 (2026-12-21, Laravel d5f6f5edf + Flutter 184bdd3): the merchant ASSET UPLOAD surface — GET/POST `api/admin/app-studio/assets` wiring AppStudioAssetService (image byte-sniffed, Firebase file refused if it carries server creds + summarised without its key, D-019 cross-store collision, all refusals 200 status:0 with data.code), and the Flutter workspace assets section with an image picker + a Firebase file picker (.json/.plist) and the uploaded-file list. 12 Laravel door tests + 9 Flutter controller + 4 screen tests green; tenant-authz CLEAN (no-path-from-filename, secret-refusal-before-store, cross-tenant isolation); contract endpoints 153→154. v4 (2026-12-21): the SIMULATED VALIDATION PREVIEW — GET `api/admin/app-studio/validate` runs a platform-side `AppStudioDraftValidator` over the store's saved draft form + asset kinds (NO generator, persists nothing) and answers `{simulated:true, ok, issues}`, each issue carrying code/field/severity only (no form value, no asset bytes); rules = app_name_required/primary_color_invalid (error), short_description_long/no_app_icon (warning), firebase_one_platform (info). The Flutter workspace gained a "Preview check" card with a run button and a bilingual issue list coloured by severity (localised per `app_studio_issue_<code>`, raw-code fallback). 8 validator unit + 15 Laravel door tests + 12 Flutter controller + 5 screen tests green; tenant-authz CLEAN (store from principal, withoutGlobalScopes+explicit store predicate, secret-free result, operator cross-tenant by-design-only); contract endpoints 154→155; declared in the translation dynamic-key census (15→16) and the fixed-header shape census (map-built Column, harmless). v5 (2026-12-21): CAPABILITY TOGGLES — an additive `capabilities` column on the PLATFORM template-version registry (operator-declared `{key,default,locked,label_en,label_ar}`, no capability invented here), a read door GET `api/admin/app-studio/capabilities` composing the menu with the merchant's saved choices (`AppStudioCapabilitySchema`, store from principal, locked pinned to default, secret-free), and the Flutter workspace "Features" card with a bilingual switch per capability saved through the EXISTING draft-save door (`form.capabilities`, merged to preserve identity). 8 composer unit + 6 door tests (28 door-file total) + 3 Flutter controller + 1 screen test green; tenant-authz CLEAN; Unit/Ci+Governance 554 green; contract endpoints 155→156; shape census second map-built Column (same file, still one entry). REMAINING (next slices, non-redistribution): none independent — the EXPORT/DOWNLOAD UI and commercial activation stay owner-gated (Wave 10). Cross-repo manifest sync (vendored flutter-endpoints.json) is an AB-10 step. No Health Tools (D-044)
+AB-05 | DONE (service; 2026-12-21) | isolated generation worker + jobs + verified private exports | AB-03 | A | ExportVerifier (§5.5 independent recompute + secret scan), AppStudioExportRunner (argument-array invoke no shell; verify-before-store; scratch cleanup), app-studio:run-exports drain (fairness + lease recovery), app-studio:prune-exports retention. All tenant-authz-reviewed (one prod config-key defect caught+fixed). OWNER-GATED, not built: merchant export request/download doors (handing source to a merchant = source redistribution, disabled pending owner rights) — behind the AB-06 activation gate (OFF). Real Dart invocation + §5.5 byte-parity shared fixture (GAP-160) are infra/cross-repo follow-ups
+AB-06 | PARTIAL (ops done; gate owner-gated; 2026-12-21) | Super Admin App Builder ops + SaaS activation gate | AB-03,AB-05 | A | OPERATOR OPS VISIBILITY DONE: `GET api/admin/app-studio/operator/overview` (operator-only via UserPolicy::isOperator, operator-first; refuses merchant/customer/driver 200-not-401; platform-wide cross-tenant read by role; secret-free ids/store_key/state/counts) + operatorOverview() service + AppStudioOperatorDoorTest 4 passed (operator sees cross-tenant overview; merchant/customer/driver each refused 200-not-401), route censuses green, tenant-authz-reviewed CLEAN (only a real super-admin reaches the cross-tenant data; secret-free payload; no route shadowing; driver case added per the review's one LOW note). ACTIVATION GATE owner-gated (Wave 10): it guards the merchant export/download doors which are source redistribution, disabled pending owner rights, so building it now has no non-gated consumer and would be speculative commercial plumbing. No new commercial permission invented
+AB-07 | DONE (2026-12-21) | two-merchant end-to-end generation + cross-tenant isolation tests | AB-05 | A+C | `AppStudioTwoMerchantE2ETest` 3 passed: two synthetic merchants run the full pipeline (project→asset→draft→freeze→request→drain→succeeded) via the real services + fake generator; distinct per-project archive dirs + distinct tree hashes; B cannot read A's export (403)/revision(403)/assets(403), cross-project export id 404; idempotency (same revision→same export, I-3); platform-failure retry → fresh export. Generator process faked (no Dart); every Laravel tenancy boundary real. Expired-download-link test deferred with the owner-gated download door
+AB-08 | DONE (2026-12-21; impl authorized by owner, superseding the measured-only gate; built the additive versioned api/v1 customer API reusing existing Laravel engines + the config-selected app-unlock adapters — scope reconciled to the AB-09 approved journeys, not all 171 legacy 6amMart calls; see B-FINAL block below) | customer commerce API compatibility matrix + essential adapters | AB-01 | A+C | MEASUREMENT DONE (`docs/development/master-plan/AB-08-CUSTOMER-API-COMPATIBILITY-MATRIX.md`): the app-unlock customer template calls a 6amMart-style `/api/v1/…` API — 171 distinct endpoints across ~30 domains, 0 served by syriastore98 main (0%). The plan's "adapters behind existing interfaces (no parallel engines)" premise is refuted — there is no Store Syria customer API to adapt to. IMPLEMENTATION owner-gated: building it introduces new order/cart/checkout/payment/wallet financial semantics + a public `/api/v1/` contract + an architecture choice (build a customer API vs re-platform the app's data layer) — all escalation-required per Phase-02 rules. Track B reported separately from Track A; blocked on owner decision. **SERVER SIDE DONE (Stream A, 2026-12-21):** architecture chosen = build a thin additive versioned `api/v1/{slug}/…` FACADE over the existing engines (not all 171 legacy calls — scope = the AB-09 approved journeys). Delivered + tested (`tests/Feature/Api/V1`, 51 passed / 239 assertions): A0 foundation (shared StorefrontCustomerResolver single-sourced with the legacy resolver; v1.store + v1.customer middlewares; store-from-route, customer-from-principal; refusals 200-not-401), A1 config, A2 auth (store-scoped register/login — closes the legacy global-email match — logout, reused forgot-password), A3 profile+addresses (per-customer ownership), A4 catalogue (store-scoped; detail-by-id where(store_id)+where(id)), A5 wishlist+reviews. Money path (A6 cart, A7 coupon, A8 shipping/payment, A9 checkout COD, A10 orders, A11 loyalty) DELEGATES to the existing hardened handlers behind custom.auth+v1.store+v1.customer — no competing engine, no new financial semantics, no live payment. Commits 48d661e1b→4de934236. Negative tests bite-checked; tenant-authz-reviewer clean on A0/A2/A3. REMAINING: the app-unlock Flutter client (Stream B, AB-09) consumes this; cross-repo re-verification (AB-10/Stream E)
+AB-09 | DONE (COD journey, 2026-12-21; impl authorized by owner; both halves built and tested — see B-FINAL block below; live digital payment stays owner-gated) | complete approved customer mobile commerce journeys | AB-08 | C | discovery→auth→profile→catalogue→search→cart→checkout→COD→orders→coupons→loyalty→notifications; config-selected app-unlock adapters (B01..B11) against the api/v1 contract; no amounts sent (server-authoritative totals), no new financial semantics, no live financial txns (digital-payment adapters sandbox/fake)
+AB-10 | DONE (2026-12-21; full integrated verification across all three repos after Stream A/B implementation — prior DONE-partial superseded; see B-FINAL block below) | integrated automated verification across all three repos | AB-07,AB-09 | A+B+C | each repo gates green; cross-repo contract tests; tenant isolation + security. EVIDENCE (@ Laravel 89bdefa96 on `claude/phase07-app-builder`): **A (syriastore98)** — Unit green; Contract 326 passed (3298 assertions, exit 0); authoritative **Feature 23373 passed (335039 assertions, 5100s) WITH a real summary line + markers** (not an OOM-truncated run), then the known-outcome manifest gate exit 0 — observed outcome set matches the manifest EXACTLY (0 declared failures, 0 declared skips, 0 errors, nothing undeclared). **B (StoreSyria_app98 @ 0737693)** — flutter 3.47.7 analyze 0 errors / 0 warnings / 247 infos + 3582 passed. **C (app-unlock)** — 3383 passed. **Cross-repo contract** — 6/6 shared admin-API endpoints agree against the vendored `flutter-endpoints.json` manifest. **INTEGRATION-GAP SWEEP (the point of AB-10):** running the FULL Feature suite surfaced 13 red census assertions across 6 files — App Builder code added in AB-03..AB-06 while `tests/Feature/Tenancy` and `tests/Feature/Security` sat in no per-slice test set (the drift CLAUDE.md §3 records for those paths). Every one verified against source as a legitimate inventory extension, NOT a cross-tenant/unscoped-money defect: 6 files EXTENDED with measured evidence (model partition 124→131; DB:: raw entry points 598→601 with 3 parent-confined/store-named sites; builder-raw projection 162→163 operator-gated; storefront BelongsToStore carriers 17→18; courier-door routes 270→278, order-writer set unmoved; admin-API verdict coverage 62→69 with each app-studio path redirecting to its door test's 3 principals) — never relaxed, never added to the manifest. 68 passed / 1691 assertions; committed 89bdefa96. **BLOCKED LEG (Wave 10, owner-gated):** the C customer-commerce-API cross-repo verification depends on AB-08/AB-09 (new financial semantics + public customer API), which are not built and stay owner-gated; nothing merged to main
+AB-11 | DONE (2026-12-21) | final engineering handoff + deferred commercial-release checklist | AB-10 | A | DELIVERABLE: `docs/development/master-plan/AB-11-PHASE-07-ENGINEERING-HANDOFF.md` — the three-track readiness report (A source-generation engineering-complete for built scope; B customer-commerce measured + impl owner-gated; C commercial-release deferred to owner in full), wave dispositions AB-01..AB-11, the AB-10 gate evidence (A Contract 326 / Feature 23373 + manifest gate exit 0; B flutter 3.47.7 analyze 0/0/247 + 3582; C generator 3383; cross-repo 6/6) with the 6-file integration-gap sweep table, and the 11-item DEFERRED COMMERCIAL-RELEASE CHECKLIST (commercial rights/redistribution, SaaS activation gate OFF, AB-08/AB-09 build authorization, H1 security + H2 financial reviews, incident #120, APP_KEY rotation, production migrations, live-provider verification, human visual/linguistic acceptance, signing-secret custody). Branch state recorded: A `claude/phase07-app-builder`, B `claude/focused-shannon-23zfkl`, C `app-unlock main` (AB-02 read-only); nothing merged to main; clearly namespaced to avoid the three-"Phase 7" collision (CLAUDE.md §4). No commercial/acceptance/deploy decision made or implied
+```
+
+**PHASE 07 CONTINUATION POINT (owner full-engineering authorization, 2026-12-21).** The owner authorized completing AB-04/06/08/09/10. Progress:
+- **DONE + pushed (syriastore98 `claude/phase07-app-builder`, heads up to `e3d12c4ad`):** the ENTIRE Laravel `api/v1` customer commerce API (Stream A). A0 foundation (`StorefrontCustomerResolver` shared with the legacy resolver; `v1.store`/`v1.customer` middlewares; store-from-route, customer-from-principal; refusals 200-not-401), A1 config, A2 auth (store-scoped register/login/logout + reused OTP recovery), A3 profile+addresses, A4 catalogue, A5 wishlist+reviews, A6 cart, A7 coupon, A8 shipping/payment, A9 checkout (COD), A10 orders, A11 loyalty. Money path DELEGATES to existing hardened handlers. `tests/Feature/Api/V1` 51 passed / 239 assertions; `tests/Contract/CustomerApiV1ContractTest` 4 / 78 (contract pinned). tenant-authz-reviewer clean on foundation/auth/profile and the whole money-path wiring. No new financial semantics; no merge to main.
+- **NEXT — Stream B (app-unlock, branch `claude/phase07-customer-commerce` already created off main @ 88d7123).** MUST FOLLOW THAT REPO'S OWN GOVERNANCE (its CLAUDE.md + `.claude/rules/backend-integration.md`), discovered 2026-12-21 — do NOT shortcut it: (1) run its session-start protocol (read `docs/project/PROJECT-STATE.md`, `SESSION-HANDOFF.md`; Store Syria drift check); (2) record the new `api/v1` endpoints in `docs/integration/API-CONTRACT-MATRIX.md` as EXISTS_COMPATIBLE at the recorded syriastore98 commit (`e3d12c4ad`, branch `claude/phase07-app-builder`) WITH the contract-test reference (`tests/Contract/CustomerApiV1ContractTest`) — the rule forbids hard-coding Store Syria endpoint shapes until the matrix marks them compatible with a contract test; (3) build the client as a CONFIG-SELECTED ADAPTER behind the existing per-feature repository/service INTERFACES (separate impls, not edits to the legacy 6amMart repos; legacy `LegacyEndpoints` + its golden `test/goldens/legacy_endpoints.txt` stay untouched); (4) prefer the opaque store key (`MerchantRuntimeConfig.storeKey`) over slug where possible — note the api/v1 contract is slug-based, record that in the matrix/`BACKEND-GAP-REGISTER.md`; (5) then the approved AB-09 journeys; (6) update that repo's PROJECT-STATE/SESSION-HANDOFF/CHANGELOG/OPEN-ISSUES and push. Seam: `lib/core/config/merchant_runtime_config.dart` carries `storeSlug`+`apiBaseUrl`. Toolchain: Flutter 3.47.7 at `/opt/flutter-sdk/flutter/bin` (installed this session; `flutter pub get --enforce-lockfile` already run, exit 0). Contract spec = `CustomerApiV1ContractTest` + the `v1/{slug}` route group. (A premature hard-coded client drafted this session was REMOVED for violating rule (3)/(2); start from the matrix entry.) **IN PROGRESS (app-unlock `claude/phase07-customer-commerce`, head `99f137e`):** rule (2) done (api/v1 recorded EXISTS_COMPATIBLE in `API-CONTRACT-MATRIX.md` at syriastore98 `claude/phase07-app-builder` with the contract-test ref); rule (3) foundation = `lib/core/store_syria_v1/` config-selected adapters behind the existing per-feature interfaces, selected only when the merchant manifest `api.backend == "store_syria_v1"`, legacy 6amMart adapters stay registered + default, no hard-coded host/slug (`StoreSyriaV1Client` reads `MerchantRuntimeConfig`). Delivered + tested: auth (register/login/logout/recovery, 5 tests) and profile (read + UPDATE via `PUT api/v1/profile`, 5 tests) — 10 adapter tests pass, analyze clean on 3.47.7. Backend gaps recorded in that repo's `BACKEND-GAP-REGISTER.md` §14 (GAP-V1-01 profile image upload, GAP-V1-02 signed-in password change, GAP-V1-03 address geo lookups — v1 carries numeric ids, no name/picker lookups; write half of addresses deferred on GAP-V1-03). NEXT: catalogue adapter (keystone — unblocks wishlist/cart/checkout which all parse `Product.fromJson`), then wishlist+reviews, cart+coupon, shipping+payment, checkout(COD), orders, loyalty. **UPDATE 2026-12-21 (owner authorised the financial engineering; B01–B11 schedule registered):** the full B01–B11 schedule is in the task queue. **B01 (backend) DONE on this branch `254a51ff2`:** additive api/v1 reads `GET products/by-slug/{slug}` (GAP-V1-05) + `geo/{countries,states,cities}` (GAP-V1-03), contract-tested, no census moved, not merged. **Stream B (app-unlock `claude/phase07-customer-commerce`, head `e160e3b`) — the full COD purchase journey is CONNECTED:** catalogue browse, search, wishlist, reviews, cart (money keystone, WorkDo→CartModel mapping, mutation-verified), coupon (server-authoritative), shipping, address read, checkout+COD — all config-selected, 49 adapter tests green, NO amounts sent (server-authoritative totals), no new financial semantics. Remaining Stream B: B08 payment-methods list, B09 orders+tracking, B10 loyalty+referrals, B11 reconcile + product-detail (now unblocked by `254a51ff2`), then B-FINAL (reopen AB-10 full gate across the three repos). 9 backend gaps recorded in app-unlock BACKEND-GAP-REGISTER §14 (GAP-V1-01..09; V1-03/05 backend-closed by B01).
+- **DONE + merged (Stream C, AB-04 finish):** Laravel generation-request + job-progress + export-detail/checksum + INTERNAL download doors (synthetic fixtures; redistribution stays OFF) and the merchant workspace UI. Integrated into `claude/phase07-app-builder` via merge `9b98c8b55`.
+- **DONE + merged (Stream D, AB-06 finish):** super-admin ops (template versions/worker/queue/job history/failure diagnostics/artifact lifecycle/audit) + a SERVER-SIDE enforceable commercial-activation gate, OFF by default (no invented pricing/quotas). Integrated into `claude/phase07-app-builder` via merge `9b98c8b55`.
+- **DONE (Stream E, AB-10 re-run), head `3385d0fe1`:** full integrated gate GREEN on the merged tree (A0 Stream A api/v1 + merged C + D). UNIT 11044 passed / 1 skipped (450502 assertions, 749s, exit 0); CONTRACT 330 passed (3376 assertions, 47s, exit 0); FEATURE 23473 passed (337229 assertions, 5420s, exit 0); known-outcome MANIFEST gate exit 0 — observed outcome set matches `.github/known-test-outcomes.json` EXACTLY (0 declared failures, 0 declared skips, 0 errors, nothing undeclared). The integration-gap sweep (the point of AB-10) surfaced 11 red census assertions across 11 files — api/v1 + App Builder code added while `tests/Feature/Tenancy`, `tests/Feature/Security` and the Unit censuses sat in no per-slice set (the CLAUDE.md §3 drift). Every one verified against source as a legitimate inventory EXTENSION, not a cross-tenant/unscoped-money defect (operator audit-reader gated defense-in-depth, v1 token mints `['storefront']` not `['*']`, v1 review author = authenticated `$c->id`, order_detail self-scopes via resolveViewableOrder, 21 api/v1 i18n keys added en+ar, forgot-password 3→6, relay-channel v1 checkout uri, product-line figures, g1 mutation-harness anchors) — never relaxed, never added to the manifest. tenant-authz-reviewer CLEAN on the two production changes. Commits `5a8781347` + `3385d0fe1`. No merge to main.
+- **B-FINAL — integrated verification COMPLETE across all three repos (2026-12-21). AB-08/09/10 DONE; AB-11 + this roadmap updated with the tested commits. Exact tested heads:**
+  - **A `syriastore98` @ `f98383ffc`** (branch `claude/phase07-app-builder`): UNIT **11,041 passed / 1 skipped**, exit 0; CONTRACT **332 passed (3,420 assertions)**, exit 0 (admin API + the new `api/v1` customer surface, re-measured on this head); FEATURE **23,483 passed (337,394 assertions)** in 5,716s with a real summary line + exit markers (NOT OOM-truncated; worktree held quiet, nothing merging in, single `php artisan test` process); known-outcome MANIFEST gate **exit 0** — 23,483 testcases observed, outcome set matches `.github/known-test-outcomes.json` EXACTLY (0 declared failures, 0 declared skips, 0 errors, nothing undeclared). The two-merchant App Builder generation + cross-tenant isolation (AB-07) and the App Builder journey ride inside this Feature run.
+  - **B `StoreSyria_app98` @ `0737693`** (branch `claude/focused-shannon-23zfkl`): flutter 3.47.7 `analyze` 0 errors / 247 infos; `flutter test` **3,582 passed / ~80 skipped**, exit 0 (AB-10 baseline).
+  - **C `app-unlock` @ `9df6334`** (branch `claude/phase07-customer-commerce`): flutter 3.47.7 `flutter test` **3,447 passed**, exit 0 (incl. the 16 Store Syria v1 adapter MockClient suites + `test/generator` + `test/native`); `analyze` 0 errors (145 info + 70 warning inherited baseline); `dart run tool/scan_legacy_identity.dart` **0 hard findings** (322 soft baseline — template carries no real merchant identity, D-023); CI supply-chain/format gate green (`lib/core/store_syria_v1` in the format path list, `dart format`-clean).
+  - **Cross-repo:** shared admin-API endpoints agree against the vendored `flutter-endpoints.json` manifest; the customer-commerce leg is exercised by the `api/v1` Contract cases (A) against the config-selected adapter MockClient suites (C). The full COD journey is wired end-to-end: config → catalogue → product detail (by-slug) → cart → coupon → shipping → address → checkout → COD → orders → loyalty. Money invariants preserved: no amounts sent (server-authoritative totals/tax/discount/shipping), prices parsed not re-rounded, duplicate order submission server-guarded, coupon/loyalty decided by the Laravel engines. 9 backend gaps recorded (app-unlock `BACKEND-GAP-REGISTER.md` §14, GAP-V1-01..09), none a money-correctness gap.
+  - **Still owner-gated (Track C / AB-11 §5):** live digital payment (only COD wired; digital-payment adapters sandbox/fake), live-provider calls, H1 security + H2 financial reviews, commercial activation + source redistribution, APP_KEY rotation, production migrations, human acceptance. NO merge to main on any repo; all three on feature branches.
+- **Still owner-gated (never self-execute):** commercial activation/redistribution, live payments, H1/H2, incident #120, APP_KEY rotation, production migration/deploy, human acceptance.
+
+**Hard boundaries (Amendment 04 §5):** no merge to main / no deploy; additive reversible dev migrations
+only; reuse existing auth/tenant/RBAC/audit/storage/queue/SaaS; no competing commerce engines; no
+invented commercial/financial semantics; commercial activation + public purchase + source redistribution
+stay DISABLED; never store production signing secrets or Firebase Admin keys; safe argument-array
+process invocation only; D-044 Health Tools stay retired; app-unlock template stays merchant-neutral;
+Store Syria read-only from C's side. Gated/separate: H2, new security reviews, #120, APP_KEY rotation,
+production migrations, human visual/linguistic acceptance, live-provider verification, commercial rights.
+
+**Continuation point (Phase 07, updated 2026-12-21).** TRACK-A GENERATION BACKEND COMPLETE and pushed on
+`claude/phase07-app-builder` (head `b323df691`): AB-01, AB-02, **AB-03** (persistence, 5 slices), **AB-05**
+(service: ExportVerifier + runner + drain + prune), **AB-06 ops** (operator overview), **AB-07** (two-merchant
+isolation E2E), and **AB-04 slice 1** (merchant admin-API doors). Every slice tenant-authz-reviewed CLEAN
+(one real production config-key defect caught + fixed). 161 App Studio + census/config tests green.
+
+NEXT EXECUTABLE (independent, not gated), mostly in OTHER repos/families:
+- **AB-08** (Track B): re-measure the customer-app ↔ Store Syria customer-API compatibility matrix
+  (app-unlock customer template vs current `syriastore98` main), produce a versioned contract-tested matrix.
+- **AB-04 remainder**: the premium bilingual (AR/EN RTL/LTR) merchant App Builder workspace UI consuming
+  the AB-04 doors — the non-redistribution config surface (identity/branding/capabilities/Firebase upload,
+  draft, freeze, check status). The merchant EXPORT/DOWNLOAD UI is owner-gated (below).
+- **AB-09** (after AB-08), **AB-10** (integrated 3-repo verification), **AB-11** (handoff).
+
+OWNER-GATED, NOT self-executed (isolated, Wave 10): the merchant export **request/download** doors and the
+**commercial-activation gate** — handing generated source to a merchant is source redistribution, disabled
+until the owner establishes rights. AB-05's service generates and privately holds source; exposing it to
+merchants is the owner's commercial decision. Also gated: H1/H2 reviews, real-Dart invocation wiring +
+§5.5 byte-parity shared fixture (GAP-160), production migrations, no merge to main.
+
+## PHASE 07 — AB-03 continuation brief (next executable, 2026-12-21)
+
+**Blueprint:** `app-unlock/docs/architecture/STORE-SYRIA-PLATFORM-INTEGRATION-DESIGN.md` §4 (data model)
+gives the full `app_studio_*` schema, columns, constraints, immutability rules (I-1..I-8),
+content-addressed assets (§4.3), Firebase handling (§4.4, refuse admin/private-key material at upload),
+audit via `AuditLog::record` with the `app_studio.` action prefix (§4.5), and tenancy (§4.6).
+
+**Verified live Laravel conventions (2026-12-21, main 1a4bddd1a):**
+- `app/Models/Concerns/BelongsToStore.php` exists; adds `StoreScope`; **does NOT auto-populate
+  `store_id` on create**; controllers MUST still `abort_unless($model->isOwnedByStore($id) && $callerOwns($id), 403)`.
+  `StoreScope::apply()` filters `current_store ∪ {stores whose created_by = creatorId()}` (merchant root).
+- `config/tenancy.php` `scoped_models` is the allow-list; `null_tenant => 'open'` means the scope adds
+  NO predicate when no tenant resolves — never rely on the scope alone (per-controller 403 is mandatory).
+- `AuditLog::record($action, $subject, $old, $new)` exists (`app/Models/AuditLog.php`); old/new carry
+  ids/hashes/field-names only, never secrets/manifest content.
+
+**AB-03 first slice (do this first):** migration `app_studio_projects` + `app_studio_drafts` (additive,
+dev-only, idempotent `Schema::hasTable` guards, no GATE-F names, no money columns); models
+`AppStudioProject` (BelongsToStore; `store_key` = `st_`+ULID, immutable; unique `store_id`; only `state`
++ `template_pin` mutable) and `AppStudioDraft` (unique `project_id`, `row_version` optimistic lock);
+add both to `scoped_models`; a tenant-scoped service with explicit 403 ownership checks; a cross-tenant
+denial Feature test (store A cannot read/mutate store B's project/draft) driving customer+merchant+driver
+principals per CLAUDE.md §1; run via `php artisan test`.
+
+**KNOWN RATCHET COST (CLAUDE.md), handle up front or the build goes red out-of-slice:**
+adding files under `app/Models/` is asserted against `glob('app/Models/*.php')` by
+`tests/Unit/Tenancy/ClaudeMdCachableModelClaimTest` (the "most models Cachable" totals) and the
+scoped-models table by `ClaudeMdScopedModelClaimTest`. Update the CLAUDE.md model-caching paragraph
+totals and the scoped-model table **in the same commit** as the new models (the integrator-approved
+way; do NOT make a new model `Cachable` to dodge the exception list, and do NOT hide it in a
+subdirectory). New App-Builder models are NOT `Cachable` (they are operational/audited like
+`AuditLog`), so they join the exception list. Run `tenant-authz-reviewer` before committing (new
+multi-tenant tables holding merchant Firebase config + export links = exactly the sensitive surface).
+
+**Then:** AB-04 (dashboard), AB-05 (worker/exports), AB-06 (super admin), in Track A; AB-08/AB-09 Track B
+(re-measure the 167-call customer API matrix vs current main, build adapters behind existing interfaces).
+Branch `claude/phase07-app-builder` (Laravel) off main 1a4bddd1a; app-unlock clone de-shallowed at 88d7123d.
+
+**AB-03 slice 1 — DONE + tenant-authz reviewed (2026-12-21).** `app_studio_projects` + `app_studio_drafts`
+migration (additive, hasTable-guarded), `AppStudioProject` (BelongsToStore, on `scoped_models`, store_key
+`st_`+ULID minted once) + `AppStudioDraft` (reached only via its project), `AppStudioProjectService`
+(explicit 403 ownership via `withoutGlobalScopes()`+compare, no request-input ids, optimistic-lock 409),
+`AppStudioProjectTenancyTest` (5 passed). CLAUDE.md model-census updated (124→126 / 46→48 exceptions /
+scoped table +AppStudioProject / ELEVEN→TWELVE); `tests/Unit/Tenancy` 41 passed; config gates green.
+tenant-authz-reviewer: **CLEAN** for cross-tenant/ caller-input/ isolation. Carried residuals:
+(a) `findForStore` returns 404 for absent vs 403 for foreign — a low-severity id existence oracle (public
+identity is the opaque `store_key`, not the sequential id; design §4.6 specifies the explicit 403); the
+controller slice may collapse both to 404 if it prefers. (b) **CONTROLLER FORWARD-DEPENDENCY (AB-04,
+must get its own tenant-authz review):** the whole isolation guarantee rests on the controller passing the
+**authenticated principal's own** store id as `$callerStoreId`/`$storeId` — NEVER `$request->store_id` or
+a query value (the guard-class trap, CLAUDE.md §1); derive it via the resolved session/owned-store check,
+carry the full guard stack, and a tenancy denial must be **403 not 401** (401 force-logs-out the Flutter
+app). (c) `base_revision_id` kept out of `AppStudioDraft::$fillable`; the revision slice sets it by
+property after validating same-project/store ownership.
+
+**AB-04 slice 1 — App Studio admin-API doors (2026-12-21, tenant-authz review CLEAN).**
+`app/Http/Controllers/Api/AppStudioApiController.php` (GET `app-studio` show, POST `app-studio/project`
+create idempotent, POST `app-studio/draft` save), three routes in the `api/admin` group
+(`custom.auth`+`AdminApiLog`). Store resolved from the authenticated principal via
+`AdminApiStore::forPrincipal` (never request input); non-User token refused 200 `status:0` (never 401);
+no approved fine-grained permission invented (gate = User principal + owned store, operators pass);
+payload is secret-free (ids/store_key/state/versions). `AppStudioApiDoorTest` 7 passed (merchant
+journey + idempotent create + optimistic-lock 409 conflict + cross-tenant isolation + caller-supplied
+foreign `?store_id` refused via `AdminApiStore` limb 1 + customer/driver refused 200-not-401 +
+operator-no-store). Route censuses 90+ passed; Contract+routing green. The reviewer's two
+non-blocking hardening items were applied: dead `refuse()` params trimmed, and the explicit
+foreign-`store_id` limb-1 case added. The Flutter client half (the mobile App Builder screen consuming
+these doors) is the AB-04 remainder, with the full premium bilingual dashboard UI; the
+revisions/assets/exports tables are AB-03 slice 2.
+
+**AB-03 slice 2a — immutable revisions (freeze layer, 2026-12-21).** `app_studio_revisions` migration
+(additive, hasTable-guarded, NO `updated_at` per I-1, no money/GATE-F names), `AppStudioRevision` model
+(NOT Cachable; `booted` guard throws on update/delete — §4.2 I-1 append-only; `$timestamps=false`;
+`$guarded=['*']` — immutable, no caller-fillable field), `App\Support\AppStudio\CanonicalManifest` (the
+canonical manifest text + SHA-256 the revision identity is taken over — I-7; byte-equality with the Dart
+generator is GAP-160, deferred to the export-integrity slice), and three service methods on
+`AppStudioProjectService`: `freezeRevisionForStore` (authorise project → decode draft → canonicalise →
+allocate per-project `revision_no` with the previous as `parent_revision_id` → set draft
+`base_revision_id` by property on the owned draft, the slice-1 residual (c); refuses an empty draft 422),
+`revisionForStore` (403 for a foreign/cross-project revision id), `revisionsForStore`. Tests:
+`AppStudioRevisionTenancyTest` 5 passed (freeze+chain, empty-draft 422, cross-tenant 403 freeze/read/list,
+cross-project revision-id 404, I-1 mutation+deletion refused), `CanonicalManifestTest` 4 passed (sorted
+keys / 2-space / trailing-newline / order-independent digest). CLAUDE.md model-census 126→127 / 48→49
+exceptions / +`AppStudioRevision`; `tests/Unit/Tenancy` 41 passed, `ClaudeConfiguration` 78 passed,
+CLAUDE.md 308 lines. tenant-authz-reviewer: **CLEAN** (cross-tenant isolation, revision confinement,
+`base_revision_id` property-write, I-1 immutability, no request-input, CanonicalManifest all verified);
+one LOW id-existence-oracle note applied — `revisionForStore` now scopes the lookup to the authorised
+project so a cross-project revision id is a single 404 (no platform-wide existence oracle), test updated.
+Next: AB-03 slice 2b (content-addressed
+`app_studio_assets` + `app_studio_revision_assets` binding + private disk), then slice 2c
+(`app_studio_exports` + `app_studio_export_events` + `app_studio_template_versions` + `app_studio_checks`).
+
+**AB-03 slice 2b — content-addressed assets + private disk (2026-12-21).** `app_studio_assets` +
+`app_studio_revision_assets` migration (additive, hasTable-guarded, no money/GATE-F names; assets unique
+per project on `(project_id, sha256, kind)`, §4.3 per-project addressing; revision_assets binding table
+`unique(revision_id, slot)` — schema only, populated when the draft→slot contract lands with the
+template-contract/UI slice, NOT invented here), `AppStudioAsset` model (NOT Cachable; `booted` guard
+throws on update/delete — §4.2 I-5 immutable; `$timestamps=false`; `$guarded=['*']`), a private
+`app_studio` disk in `config/filesystems.php` (local driver, `visibility=private`, DELIBERATELY no `url`
+key — the `kyc` pattern), and `AppStudioAssetService`: `recordImageAsset` (PNG/WebP sniffed from BYTES
+not extension, 2 MiB cap, content-addressed upsert — same bytes return the same asset, one blob),
+`recordFirebaseAsset` (§4.4: refuses server-credential material BEFORE storing anything —
+`firebase_admin_credentials_present`, bytes discarded; `meta` keeps only the non-secret summary, NEVER
+the client API key; D-019 cross-store `client_app_id` collision refused 409
+`firebase_app_already_registered` without naming the other store), `assetsForStore`. Storage path is
+`app-studio/{project_id}/assets/{sha[0:2]}/{sha}` — built from project id + digest only; `original_name`
+is sanitised display text and never part of a path. Every method authorises the project first (slice-1
+403); no id from request input. Tests: `AppStudioAssetTenancyTest` 7 passed (content-address + dedupe,
+non-image byte-sniff refusal, Firebase summary without API key, server-credential refusal with nothing
+stored, D-019 cross-store 409, cross-tenant 403 record/list, I-5 mutation+deletion refused). CLAUDE.md
+model-census 127→128 / 49→50 exceptions / +`AppStudioAsset`; census + config ratchets green, CLAUDE.md
+308 lines. tenant-authz-reviewer: **CLEAN** (isolation, Firebase secret-refusal-before-persist,
+no-API-key-in-meta allowlist, path safety, I-5 immutability, private disk all verified). Two LOW
+hardening notes recorded as residuals, NEITHER a tenant/secret defect: (i) **D-019 is a TOCTOU check,
+not a constraint** — `client_app_id` has a plain index, not a global unique, so two stores could race
+past `->exists()` and both register the same Firebase app; unexercisable on SQLite; any enforcement
+wants a real-MySQL harness and a locking read on the indexed side (CLAUDE.md §1 warns a lock before a
+plain count can be *worse* than none under InnoDB REPEATABLE READ), deferred to the worker/export slice
+or an owner decision. (ii) a malformed Firebase file parses `client_app_id = null`, so D-019 does not
+engage for it (nothing to collide) — acceptable, noted. Next: AB-03 slice 2c (exports + export_events +
+template_versions + checks).
+
+**AB-03 slice 2c-i — template-version registry + draft `--check` results (2026-12-21).**
+`app_studio_template_versions` (platform registry, unique `template_id+version`, additive) +
+`app_studio_checks` (project-scoped `--check` result, index `project_id+draft_sha256`) migration
+(hasTable-guarded, no money/GATE-F names). `AppStudioTemplateVersion` model (NOT Cachable; `booted`
+guard enforces forward-only status `draft`→`supported`→`deprecated`→`withdrawn` and freezes
+`tree_sha256`/`generator_version`/`image_ref` once supported — §4.2 I-6, reproducibility; a draft is
+still editable; platform-level, no store, no merchant write). `AppStudioCheck` model (NOT Cachable;
+immutable once `finished_at` set; `project_id`/`requested_by` not fillable). `AppStudioBuildService`:
+`openCheck`/`finishCheck`/`latestCheckForStore`/`checksForStore` (all authorise the project first via the
+slice-1 403; `finishCheck` scopes the lookup to the authorised project so a cross-project check id is a
+404; issues sanitised to code/field/severity only, §4.5 — extra free text dropped) and
+`usableTemplateVersion` (platform read, serves only supported/deprecated). Tests:
+`AppStudioCheckTenancyTest` 4 passed (open→finish+sanitise, immutable-once-finished, cross-tenant 403
+open/finish/list, cross-project check-id 404), `AppStudioTemplateVersionTest` 4 passed (forward-only,
+frozen-once-supported, draft editable, registry serves only usable). CLAUDE.md model-census 128→130 /
+50→52 exceptions / +`AppStudioCheck`,`AppStudioTemplateVersion`; census + config ratchets green,
+CLAUDE.md 308 lines. tenant-authz-reviewer: **CLEAN** on all six points (check cross-tenant isolation,
+finishCheck project-scoped lookup → cross-project 404, issue key-shape sanitisation, check
+immutable-once-finished + non-fillable identity, template forward-only/frozen-once-supported, no
+request-input). One LOW note applied — `finishCheck` now validates `$state` against the enum (422),
+closing an inconsistent-verdict + MySQL-truncation gap (`AppStudioCheckTenancyTest` +1 = 5 passed). Three
+notes deferred to the 2c-ii HTTP door as residuals (NONE a tenant/secret defect): RuntimeException guards
+want an `abort()` translation at the controller; double-finish has no DB-level concurrency control
+(`lockForUpdate` is a SQLite no-op — real-MySQL concern); `app_studio_checks.project_id` has an index but
+no FK (service always constrains by authorised project, so no isolation impact). Next: AB-03 slice 2c-ii
+(`app_studio_exports` + `app_studio_export_events` — the generation request/result machine with I-3 dedupe
+idempotency and I-4 once-only result writes), which completes AB-03 persistence and unblocks AB-05 (the
+isolated worker).
+
+**AB-03 slice 2c-ii — export request/result machine (2026-12-21, COMPLETES AB-03 persistence).**
+`app_studio_exports` + `app_studio_export_events` migration (additive, hasTable-guarded, no money/GATE-F
+names; `dedupe_key` nullable unique, pending-scan index `(state,deliver_after,id)` + `(project_id,id)`;
+export_events a plain append table). `AppStudioExport` model (NOT Cachable; `booted` guard makes identity
+`project_id`/`revision_id`/`template_version`/`generator_version` immutable (I-3) and the four result
+hashes write-once (I-4); `$guarded=['*']`; `dedupeKey()` helper). `AppStudioBuildService` export methods:
+`requestExport` (authorises BOTH the project AND the revision via `revisionForStore` — an export can never
+be minted against another tenant's revision; idempotent — a live export with the same
+`(revision,template,generator)` dedupe_key is returned, a failed/expired one carries NULL dedupe_key and
+never blocks a retry), `exportForStore`/`exportsForStore` (project-scoped, cross-project export id → 404),
+and the worker transitions `claimExport`/`startExport`/`succeedExport`/`failExport`/`expireExport`
+(platform-queue ops by export id — the worker is trusted infra, NOT reachable from a merchant door; each
+enforces the allowed state machine and appends an event (I-8); fail/expire clear dedupe_key (I-3); succeed
+writes result hashes once (I-4)). No secret is ever stored — hashes/sizes/private path/state only.
+Tests: `AppStudioExportTenancyTest` 7 passed (idempotent-while-live, failed-releases-dedupe-key→fresh
+retry, result-hash write-once, identity immutable, invalid-transition refused, cross-tenant 403
+request/read/list + cross-project revision 404, cross-project export-id 404). CLAUDE.md model-census
+130→131 / 52→53 exceptions / +`AppStudioExport`; census + config ratchets green, CLAUDE.md 308 lines.
+tenant-authz-reviewer: **CLEAN** — the two novel surfaces verified safe: the GLOBAL `dedupe_key` lookup
+cannot cross tenants because the key is computed only AFTER `revisionForStore` authorises the revision to
+the caller and `revision_id` (single-tenant, globally unique) dominates the key, so a store can only ever
+compute/match its OWN export's key; and the untenanted worker transitions are unreachable from any
+merchant method and gated by the state machine. Two LOW hardening notes recorded as AB-05 forward
+requirements (neither a defect now, neither SQLite-exercisable): (i) bind/validate
+`template_version`/`generator_version` (or resolve via `usableTemplateVersion()`) at the worker/HTTP door
+to avoid MySQL 16-char truncation, mirroring `finishCheck`'s state check; (ii) the dedupe read-then-insert
+has no row lock — catch the duplicate-key violation and re-read when concurrent requests become reachable.
+**AND A STANDING REQUIREMENT FOR AB-05: the worker transitions have no ownership predicate by design, so
+when a worker route lands it must sit behind worker/platform auth and take the export id from the trusted
+queue claim, NEVER from a merchant request body** — a merchant reaching `claimExport`/`succeedExport`/
+`failExport` with an attacker-chosen id would be a cross-tenant state-machine write. **AB-03 (Laravel App Builder persistence + tenant authorization
++ private storage) is now COMPLETE across slices 1, 2a, 2b, 2c-i, 2c-ii.** Next on the critical path:
+AB-05 (isolated generation worker + jobs + verified private exports) which consumes this machine, and the
+AB-04 remainder (Flutter client + premium bilingual dashboard UI) in parallel.
+
+**AB-05a — independent archive verifier (§5.5, 2026-12-21).** `App\Services\AppStudio\ExportVerifier`
+(+`ExportVerification` value object) — the pure-PHP "no success before artifact verification" keystone.
+Given a generated ZIP and the expected identity it: refuses an unreadable/empty/oversized archive or one
+over 20,000 entries (platform_error); refuses an unsafe entry path (`..`/absolute/backslash — archive
+injection); parses `merchant-export.json` and checks `template.{id,version,tree_sha256}`,
+`manifest.sha256` (I-7) and `generator.version` against the registry/revision; RECOMPUTES
+`source_tree_sha256` independently from the entries with the generator's published rule (SHA-256 over
+sorted `path \0 (x|-) \0 sha256hex(content) \n`, excluding `merchant-export.json`, exec bit from the ZIP
+external attributes) and requires it to equal the archive's claim and any recorded prior-generation hash
+(§5.4 reproducibility); refuses a platform secret (PEM private-key block, `service_account`/`private_key`
+JSON, `key.properties`, keystore magic `FE ED FE ED`, `.jks/.keystore/.p12/.pfx/.bcfks`) or a template
+`never_export` match. Returns a failure_class (`integrity_mismatch`/`platform_error`) + short code only —
+never archive content, a secret or a stack trace (§5.7). Streams entry hashing so a large file is not
+held whole. Tests: `ExportVerifierTest` 13 passed on crafted real ZIPs built with the SAME rule (valid
+pass + recomputed-hash return, tampered-file hash mismatch, missing required file, unsafe path, key.properties,
+PEM content, keystore magic, manifest/registry mismatch, non-reproducible rebuild, never_export, missing
+archive, executable-bit-affects-identity). No model/census change; no tenancy or request-input surface
+(handed an archive path by the orchestrator). Byte-equality with the Dart generator is GAP-160, to be
+nailed by a shared-fixture test in AB-05b alongside the orchestration job (which claims exports and WILL
+get the tenant-authz review). Next: AB-05b (generation job + safe argument-array invoker, faked in tests,
++ drain command + cleanup, consuming the 2c-ii machine and this verifier).
+
+**AB-05b-i — export generation runner + safe invoker (2026-12-21).** `Generator\GeneratorInvoker`
+(interface — the orchestrator/generator boundary, so OQ-2 web-host-vs-worker stays open and the whole
+runner is testable without Dart), `GeneratorRequest`/`GeneratorRunResult` (carry only exit code, timeout,
+and a truncated code-only stderr digest — never message text, §5.7), `ProcessGeneratorInvoker` (production
+invocation: Symfony `Process` with an ARGUMENT ARRAY — no shell, so untrusted scratch paths can't be
+word-split/globbed; minimal allow-list env (PATH + config), NOT inherited, so no secret leaks to the
+child; wall-clock timeout → platform_error; base command + cwd from config, inert by default), and
+`AppStudioExportRunner` — drives a CLAIMED export: start→running, materialise `in/merchant.manifest.json`
+(the revision's canonical text) + `in/bundle/` (bound assets, `isSafeRelative`-guarded against path
+escape) + empty `out/`, invoke, map the outcome (§5.3: timeout/exit≠0/missing output → platform_error;
+exit 1 → input_invalid; exit 0 → verify), VERIFY with `ExportVerifier` before accepting anything, store
+the archive + `merchant-export.json` on the private disk at `app-studio/{project_id}/exports/{export_id}/`
+(path from immutable ints only, never merchant text), succeed with the result hashes (I-4) — and clean up
+the scratch dir in `finally` on every path. On any exception it fails `platform_error`/`runner_exception`
+with no message leaked (§5.7). `config/app-studio.php` (non-secret, inert defaults) + `tests/Support/
+AppStudio/FakeGeneratorInvoker`. Tests: `AppStudioExportRunnerTest` 6 passed (verified success stores the
+archive privately + file_count; input error→input_invalid + dedupe released; timeout→platform_error;
+missing output→platform_error; verification fail→integrity_mismatch with NOTHING stored; missing template
+version→platform_error) + a premise test asserting the config file resolves under the `app_studio` key
+(reads keys `setUp` does not override; verified red when mis-named). No model/census change.
+tenant-authz-reviewer: six of seven surfaces CLEAN (no command injection — argument array, no shell; no
+env inheritance; no bundle-path escape; archive path from immutable ints only; private disk; verify
+strictly before store; scratch cleanup in `finally`; worker transitions unreachable from any merchant
+door — no route added). One MEDIUM defect FIXED: the config file was committed as `config/app-studio.php`
+(hyphen) while every read uses `config('app_studio.*')`, so in production the slice was inert
+(template_unavailable for every export) and the test couldn't catch it (it set the keys in-process) —
+renamed to `config/app_studio.php` and added the premise assertion above. One LOW hardening note recorded
+as a residual: `ProcessGeneratorInvoker::digest()` extracts the first lowercase token per stderr line
+(code-only in practice; the char class already excludes uppercase/leading-digit/punctuation), so a bare
+all-lowercase token could pass — tighten to a known-code allow-list when the generator's `--report-json`
+lands; not a live leak (no secret takes that shape, and the exception path stores only `runner_exception`).
+Next: AB-05b-ii (drain command `app-studio:run-exports` with
+fairness + `withoutOverlapping`, lease-expiry requeue, retention prune, and the signed download door — the
+one merchant-facing surface, which gets its own review), then the AB-04 Flutter/dashboard remainder.
+
+**AB-05b-ii-A — drain command + fairness + lease requeue (2026-12-21).** `AppStudioBuildService`:
+`claimNext(workerId)` (the shared claim routine — oldest queued whose `deliver_after` has arrived and
+whose project has NO claimed/running export, then `claimExport`; one running export per project, §5.1
+fairness; true atomicity is a MySQL concern, `lockForUpdate` a SQLite no-op), `requeueExpiredLeases()`
+(a stuck claimed/running export past its lease returns to `queued` with a backoff `deliver_after` while
+`attempts < 3`, else fails `platform_error`/`lease_exhausted`), and a new `RUNNING→QUEUED` transition for
+lease recovery (identity and result hashes untouched; dedupe_key kept — a requeued export stays live).
+`app/Console/Commands/RunAppStudioExports.php` (`app-studio:run-exports`, scheduled `everyMinute()`
+`withoutOverlapping()` in routes/console.php, the `zid:process-events` precedent): requeue expired leases,
+then claim+run up to `--max` via `AppStudioExportRunner`, each to a terminal state. `AppServiceProvider`
+binds `GeneratorInvoker → ProcessGeneratorInvoker` (a test binds the fake over it). Tests:
+`AppStudioExportDrainTest` 4 passed (command drains two tenants' exports to succeeded + archive stored;
+claimNext skips an in-flight project; expired lease requeued with attempts preserved + dedupe kept;
+attempt-ceiling fails `lease_exhausted` releasing dedupe). No model/census change; platform-worker code,
+no HTTP route, no merchant-reachable path. tenant-authz-reviewer: **CLEAN** (drain/claim/requeue reachable
+only from the command + runner + schedule + tests, confirmed by repo-wide grep; `RUNNING→QUEUED` driven
+only by `requeueExpiredLeases` actor `system`, never merchant-reachable, and identity/result-hash
+immutability is enforced at the model layer regardless; a stale re-claimed runner's `succeedExport` is
+refused by the state machine; attempt ceiling bounded 1→2→3→fail; no request input). Non-blocking note:
+the schedule needs `schedule:run` in the server crontab (same caveat as the sibling scheduled commands).
+Next: AB-05b-ii-B.
+
+**AB-05b-ii-B — export-archive retention prune (§6.2, 2026-12-21).** `AppStudioBuildService::
+pruneExpiredExports($keepPerProject=2)` — succeeded exports past `expires_at` have their archive bytes
+deleted (the export row, with its ids/hashes/history, is KEPT as `expired` via the reviewed
+`expireExport`), EXCEPT the latest N successful per project, which are always kept; `deleteArchive`
+removes only the export's own `exports/{id}/` directory on the private disk (path from immutable ints).
+`app/Console/Commands/PruneAppStudioExports.php` (`app-studio:prune-exports`, scheduled `daily()`
+`withoutOverlapping()`). Platform/retention operation, not merchant-reachable, no new state transition.
+Tests: `AppStudioExportPruneTest` 2 passed (prunes a stale non-latest-two archive, keeps fresh + the
+latest two + a project's sole export). No model/census change. Reuses the already-CLEAN `expireExport`;
+deletion is scoped to the export's own directory and the design treats archives as reproducible from
+their revision.
+
+**AB-05 Track-A generation SERVICE is now complete and authorised-engineering-done: verifier (AB-05a),
+runner + safe invoker (AB-05b-i), drain + fairness + lease recovery (AB-05b-ii-A), retention prune
+(AB-05b-ii-B).** **OWNER-GATED, NOT BUILT (Wave 10 / behind the commercial-activation gate): the
+merchant-facing export REQUEST and DOWNLOAD doors.** Handing a generated source ZIP to a merchant is
+*source redistribution*, which Amendment 04 keeps DISABLED until the owner establishes rights; the
+platform may generate and privately hold source (done), but exposing request/download to merchants is a
+commercial-activation decision. These doors belong behind the AB-06 activation gate (default OFF,
+refusing) and are recorded here as gated rather than self-executed. Next executable (independent, not
+gated): AB-07 (two-merchant end-to-end generation via the service + cross-tenant isolation across
+manifest/assets/exports/storage), and AB-06's activation-gate MECHANISM in its OFF default. The AB-04
+Flutter/dashboard remainder (the merchant workspace reads/draft UI — the non-redistribution parts) runs
+in parallel.

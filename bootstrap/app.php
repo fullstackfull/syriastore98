@@ -21,6 +21,12 @@ return Application::configure(basePath: dirname(__DIR__))
             'xss' => \App\Http\Middleware\XSS::class,
             'activeTheme' => \App\Http\Middleware\ActiveTheme::class,
             'custom.auth' => \App\Http\Middleware\CustomAuth::class,
+            // Phase 07 (Amendment 04) — api/v1 customer-commerce API. `v1.store`
+            // resolves the store from the route slug (never request input);
+            // `v1.customer` requires an authenticated customer of that store and
+            // runs AFTER custom.auth (authN) as the authZ control.
+            'v1.store' => \App\Http\Middleware\V1StoreContext::class,
+            'v1.customer' => \App\Http\Middleware\V1CustomerAuth::class,
             'PlanModuleCheck' => \App\Http\Middleware\PlanModuleCheck::class,
             'verified' => \App\Http\Middleware\EmailIsVerified::class,
             'guest' => \App\Http\Middleware\RedirectIfAuthenticated::class,

@@ -9686,21 +9686,13 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
      */
     private function resolveStoreCustomer($store): ?Customer
     {
-        $customer = auth('customers')->user();
-
-        if (! $customer instanceof Customer) {
-            return null;
-        }
-
-        if (empty($store)) {
-            return null;
-        }
-
-        if ($customer->store_id !== null && (int) $customer->store_id !== (int) $store->id) {
-            return null;
-        }
-
-        return $customer;
+        // Phase 07 (Amendment 04): the predicate now lives in
+        // App\Support\Api\StorefrontCustomerResolver so the new api/v1 customer
+        // API and this legacy storefront API share ONE implementation and cannot
+        // drift. Behaviour is byte-for-byte what this method carried before;
+        // StorefrontCustomerResolverParityTest pins the equivalence in both
+        // directions.
+        return \App\Support\Api\StorefrontCustomerResolver::resolve($store);
     }
 
     /**

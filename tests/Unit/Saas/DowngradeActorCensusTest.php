@@ -186,6 +186,24 @@ final class DowngradeActorCensusTest extends TestCase
          */
         'marketing:send-due-campaigns' => 'SendDueMarketingCampaigns: sends campaigns the merchant scheduled, removing nothing',
         'marketing:release-recovery-nudges' => 'ReleaseRecoveryNudges: sends queued recovery nudges for stores whose merchant enabled automation, removing nothing',
+        /*
+         * ADDED 2026-12-21 (Phase 07 App Builder, AB-05), read against EX-011 and SAAS-006 before
+         * declaring, as this case's failure message instructs. NEITHER COMMAND CLASS REMOVES A ROW —
+         * measured below: `delete`, `forceDelete`, `truncate`, `destroy`, `detach`, `dissociate` occur
+         * ZERO times in `RunAppStudioExports` and `PruneAppStudioExports` (both delegate to
+         * `AppStudioBuildService`). `run-exports` drains the App Builder export-generation queue and
+         * removes nothing. `prune-exports` DOES cause a removal, in the SERVICE not the command:
+         * `AppStudioBuildService::pruneExpiredExports()` deletes export ARTEFACT rows past their
+         * retention window (design §6.2), keeping the latest two per project. That removal is keyed on
+         * RETENTION AGE and the export's own lifecycle — it reads no plan, limit, entitlement or
+         * subscription state, and touches only `app_studio_exports`/`app_studio_export_events`, never
+         * merchant content (products, stores, orders, users). So it cannot be a downgrade actor: a plan
+         * change neither triggers it nor changes what it prunes. This census reads the COMMAND class
+         * (clean); the service's own removal is bounded by `AppStudioExport`'s write-once identity
+         * guard (I-3/I-4) and covered by the AB-05 retention tests.
+         */
+        'app-studio:run-exports' => 'RunAppStudioExports: drains the App Builder export-generation queue, removing nothing',
+        'app-studio:prune-exports' => 'PruneAppStudioExports: prunes expired export artefacts by retention age (§6.2) via AppStudioBuildService, unrelated to subscription state',
     ];
 
     /** @var array<string, string> command name => class file */
@@ -197,6 +215,8 @@ final class DowngradeActorCensusTest extends TestCase
         'kyc:expire' => 'app/Console/Commands/ExpireKycVerifications.php',
         'marketing:send-due-campaigns' => 'app/Console/Commands/SendDueMarketingCampaigns.php',
         'marketing:release-recovery-nudges' => 'app/Console/Commands/ReleaseRecoveryNudges.php',
+        'app-studio:run-exports' => 'app/Console/Commands/RunAppStudioExports.php',
+        'app-studio:prune-exports' => 'app/Console/Commands/PruneAppStudioExports.php',
     ];
 
     /**

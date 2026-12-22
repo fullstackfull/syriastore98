@@ -241,6 +241,7 @@ final class Gap335ReviewAuthorTenancyTest extends SecurityTestCase
 
         $this->assertSame(
             [
+                '$c->id',                 // Api\V1\WishlistReviewController::addReview() -> customers.id, AUTH (Phase 07)
                 '$customer->id',          // Api\ApiController::product_rating()  -> customers.id
                 '$customer->id',          // Api\ApiController::add_review()      -> customers.id
                 '$request->user_id',      // Api\DashboardController::AddReview()    -> users.id, GUARDED
@@ -255,8 +256,12 @@ final class Gap335ReviewAuthorTenancyTest extends SecurityTestCase
             . 'its migration default of 1, the PLATFORM OPERATOR, which the storefront reader then '
             . 'published as `user_email` with no attack at all. It now derives the column from the '
             . 'authenticated panel principal, so it is a writer that takes it from AUTH and the '
-            . 'input count is still two. A new spelling here is a writer whose per-writer decision '
-            . 'nobody has taken. Seen: ' . json_encode($assignments)
+            . 'input count is still two. The sixth entry (`$c->id`) arrived with Phase 07 '
+            . '(Amendment 04, Stream A): the api/v1 White-Label review writer, '
+            . 'Api\\V1\\WishlistReviewController::addReview(), takes its author from the '
+            . '`v1.customer`-resolved Customer principal (`$c = $this->customer($request)`), NEVER from '
+            . 'request input, so the REQUEST-INPUT count is still exactly two. A new spelling here '
+            . 'is a writer whose per-writer decision nobody has taken. Seen: ' . json_encode($assignments)
         );
     }
 

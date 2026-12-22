@@ -388,6 +388,19 @@ class OrderDocumentRouteResolutionTest extends TestCase
             'order-detail' => 'api group, DashboardController@orderDetail -- LEAKS, escalated as S12',
             '{slug}/order-detail' => 'api group, ApiController@order_detail -- LEAKS, escalated as S12',
 
+            // PHASE 07 (Amendment 04, Stream A). api/v1/{slug}/orders/detail -> the SAME
+            // ApiController@order_detail, but reached only behind v1.store + custom.auth +
+            // v1.customer. VERIFIED by reading the handler, not its group: order_detail now calls
+            // resolveViewableOrder($request->order_id, $store) FIRST (the S12(a) fix) and returns
+            // its "Order not found." envelope unless the order belongs to the authenticated
+            // principal; under v1.customer the principal is ALWAYS a Customer, so it reaches the
+            // `$order->customer_id === customer->id` branch and self-scopes. It takes order_id from
+            // the POST body, not a route {id} param, so OrderDocumentAccessGuard (which keys on a
+            // route param) could not gate it anyway -- the handler is the control, and it holds.
+            // This is the post-fix door, NOT the pre-fix legacy {slug}/order-detail above, whose
+            // S12 reason predates the resolveViewableOrder clause.
+            'orders/detail' => 'api/v1, ApiController@order_detail self-scopes via resolveViewableOrder (S12(a) fix); v1.customer guarantees a Customer principal',
+
             // ANONYMOUS BY DESIGN, and the one target this package will not decide alone.
             // PartialPayments' payment page is reached by a customer from a payment link; gating
             // it on a signed-in owning shopper would break paying by link. It DOES leak another

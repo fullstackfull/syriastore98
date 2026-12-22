@@ -486,6 +486,11 @@ class StorefrontContextTenantResolutionTest extends SecurityTestCase
      * the sentence above it read "TEN models are now really scoped", which cannot both be true),
      * so the numbers are now ASSERTED rather than described. A stale comment on a security
      * control is how a reader is misled about what is enforced.
+     *
+     * The method name is historical: the live figures are 18 carriers, 12 enforced, 6 not, moved
+     * by Phase 07's AppStudioProject (2026-12-21). The name is kept rather than renamed, for the
+     * same reason the sibling TenantModelClassificationTest keeps `_fifty_eight` while asserting
+     * 86 -- the asserted integer below is the control, not the method name.
      */
     public function test_the_enforcement_inventory_is_seventeen_carriers_eleven_enforced_six_not(): void
     {
@@ -505,11 +510,16 @@ class StorefrontContextTenantResolutionTest extends SecurityTestCase
         $allowlisted = StoreScope::allowlistedModels();
         sort($allowlisted);
 
-        $this->assertCount(17, $carriers,
+        // 17 -> 18 [2026-12-21, PHASE 07 APP BUILDER, AB-03]: `AppStudioProject` carries
+        // `BelongsToStore` AND is allowlisted in `tenancy.scoped_models`, so it joins both the
+        // carrier count here (+1) and the enforced set below (+1); `$unenforced` is unchanged at
+        // six, which is the figure a reader scans for and the one a mistake would move.
+        $this->assertCount(18, $carriers,
             'The BelongsToStore carrier count changed. Every carrier is one config line away '
             . 'from enforcement, so the set must be reviewed, not grown by accident.');
 
         $this->assertSame([
+            \App\Models\AppStudioProject::class,   // Phase 07 App Builder (AB-03): tenant root of the App Builder aggregate; enforced + 403 ownership check in AppStudioProjectService
             \App\Models\Cart::class,               // batch 3 (re-enabled)
             \App\Models\Customer::class,           // batch 3 (re-enabled)
             \App\Models\DeliveryBoy::class,        // batch 4 -- P1-PLT-08, the auth provider

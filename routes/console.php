@@ -151,3 +151,21 @@ Schedule::command('marketing:send-due-campaigns')->everyFiveMinutes()->withoutOv
  * This flag only keeps a slow pass from stacking.
  */
 Schedule::command('marketing:release-recovery-nudges')->everyFiveMinutes()->withoutOverlapping();
+
+/*
+ * Phase 07 App Builder (AB-05) — drain the App Studio source-generation queue (design §5.1).
+ *
+ * EVERY MINUTE with `withoutOverlapping()`, the `zid:process-events` precedent. The claim routine is
+ * conditional (one running export per project, oldest first) so a tick that overlaps the previous one
+ * competes cleanly rather than double-running; the flag only stops a slow drain from stacking. The
+ * design depends on the scheduler, not on a queue worker being configured (an open operator question),
+ * and a future `ShouldQueue` job would call the same `claimNext()` routine.
+ */
+Schedule::command('app-studio:run-exports')->everyMinute()->withoutOverlapping();
+
+/*
+ * Phase 07 App Builder (AB-05) — delete expired export archives, keeping the latest per project
+ * (design §6.2). Daily; the archive is large and reproducible from its revision, so only the bytes
+ * are removed — the export row (hashes, history) stays.
+ */
+Schedule::command('app-studio:prune-exports')->daily()->withoutOverlapping();

@@ -76,6 +76,132 @@ Route::post(
     [DeliverySyriaOrderController::class, 'updateStatus']
 );
 
+/*
+|--------------------------------------------------------------------------
+| Phase 07 (Amendment 04) — api/v1 customer-commerce API (additive)
+|--------------------------------------------------------------------------
+|
+| The versioned customer API the White-Label Flutter app (app-unlock) consumes.
+| It is a thin FACADE over Store Syria's existing commerce engines — no new
+| financial semantics, no competing engine (Amendment 04 §5). The store is taken
+| from the route slug by `v1.store` (never request input); customer-scoped routes
+| additionally carry `custom.auth` (authN) then `v1.customer` (authZ: a customer
+| of THIS store — a merchant/driver token or a cross-store customer is refused).
+|
+| `v1` is a literal first path segment, like `admin`, so these two-plus-segment
+| routes cannot collide with the one-segment `{slug}/…` storefront routes below;
+| reads use GET, which the POST storefront routes also cannot shadow. Routes for
+| later slices (auth, catalogue, cart, checkout, orders) are appended to this
+| group as each Stream-A slice lands.
+*/
+Route::prefix('v1/{slug}')->group(function () {
+    // Public bootstrap — a guest must boot the app before signing in. Secret-free.
+    Route::get('config', [\App\Http\Controllers\Api\V1\BootstrapController::class, 'config'])
+        ->middleware(['v1.store', 'APILog']);
+
+    // Authenticated shopper session probe.
+    Route::get('session', [\App\Http\Controllers\Api\V1\BootstrapController::class, 'session'])
+        ->middleware(['custom.auth', 'v1.store', 'v1.customer', 'APILog']);
+
+    // --- A2: customer identity ---------------------------------------------
+    // register + login are store-scoped (the account is resolved only within the
+    // route store); logout ends only the presented shopper's own v1 tokens.
+    Route::post('auth/register', [\App\Http\Controllers\Api\V1\CustomerAuthController::class, 'register'])
+        ->middleware(['v1.store', 'APILog', 'throttle:auth']);
+    Route::post('auth/login', [\App\Http\Controllers\Api\V1\CustomerAuthController::class, 'login'])
+        ->middleware(['v1.store', 'APILog', 'throttle:auth']);
+    Route::post('auth/logout', [\App\Http\Controllers\Api\V1\CustomerAuthController::class, 'logout'])
+        ->middleware(['custom.auth', 'v1.store', 'v1.customer', 'APILog']);
+
+    // Password recovery reuses the existing, already store-scoped + throttled
+    // Api\AuthController handlers (single OTP implementation). The route {slug}
+    // maps to their $slug parameter.
+    Route::post('auth/forgot-password/send-otp', [AuthController::class, 'forgot_password_send_otp'])
+        ->middleware(['v1.store', 'APILog', 'throttle:auth']);
+    Route::post('auth/forgot-password/verify-otp', [AuthController::class, 'forgot_password_verify_otp'])
+        ->middleware(['v1.store', 'APILog', 'throttle:auth']);
+    Route::post('auth/forgot-password/reset', [AuthController::class, 'forgot_password_save'])
+        ->middleware(['v1.store', 'APILog', 'throttle:auth']);
+
+    // --- A3: profile + delivery addresses (all keyed to the authenticated shopper) ---
+    // throttle:120,1 is the abuse limit for authenticated shopper endpoints (the
+    // directive asks for rate limiting); it bounds address-creation spam etc.
+    Route::middleware(['custom.auth', 'v1.store', 'v1.customer', 'APILog', 'throttle:120,1'])->group(function () {
+        Route::get('profile', [\App\Http\Controllers\Api\V1\ProfileController::class, 'show']);
+        Route::put('profile', [\App\Http\Controllers\Api\V1\ProfileController::class, 'update']);
+        Route::get('addresses', [\App\Http\Controllers\Api\V1\ProfileController::class, 'addresses']);
+        Route::post('addresses', [\App\Http\Controllers\Api\V1\ProfileController::class, 'storeAddress']);
+        Route::put('addresses/{addressId}', [\App\Http\Controllers\Api\V1\ProfileController::class, 'updateAddress']);
+        Route::delete('addresses/{addressId}', [\App\Http\Controllers\Api\V1\ProfileController::class, 'deleteAddress']);
+    });
+
+    // --- A4: catalogue reads (public; every query is explicitly store-scoped) ---
+    Route::middleware(['v1.store', 'APILog', 'throttle:120,1'])->group(function () {
+        Route::get('categories', [\App\Http\Controllers\Api\V1\CatalogueController::class, 'categories']);
+        Route::get('products', [\App\Http\Controllers\Api\V1\CatalogueController::class, 'products']);
+        Route::get('search', [\App\Http\Controllers\Api\V1\CatalogueController::class, 'search']);
+        // GAP-V1-05: product detail by SLUG (literal "by-slug" segment keeps it
+        // unambiguous against products/{productId}); same body as show().
+        Route::get('products/by-slug/{productSlug}', [\App\Http\Controllers\Api\V1\CatalogueController::class, 'showBySlug']);
+        Route::get('products/{productId}', [\App\Http\Controllers\Api\V1\CatalogueController::class, 'show']);
+        // Public: approved reviews for a product.
+        Route::get('products/{productId}/reviews', [\App\Http\Controllers\Api\V1\WishlistReviewController::class, 'reviews']);
+
+        // GAP-V1-03: address-form geo lookups (global reference tables; public).
+        Route::get('geo/countries', [\App\Http\Controllers\Api\V1\GeoController::class, 'countries']);
+        Route::get('geo/states', [\App\Http\Controllers\Api\V1\GeoController::class, 'states']);
+        Route::get('geo/cities', [\App\Http\Controllers\Api\V1\GeoController::class, 'cities']);
+    });
+
+    // --- A5: wishlist + review create (authenticated shopper, own rows only) ---
+    Route::middleware(['custom.auth', 'v1.store', 'v1.customer', 'APILog', 'throttle:120,1'])->group(function () {
+        Route::get('wishlist', [\App\Http\Controllers\Api\V1\WishlistReviewController::class, 'wishlist']);
+        Route::post('wishlist', [\App\Http\Controllers\Api\V1\WishlistReviewController::class, 'add']);
+        Route::delete('wishlist/{productId}', [\App\Http\Controllers\Api\V1\WishlistReviewController::class, 'remove']);
+        Route::post('products/{productId}/reviews', [\App\Http\Controllers\Api\V1\WishlistReviewController::class, 'addReview']);
+    });
+
+    // --- A6: cart (money path — DELEGATES to the existing, hardened cart engine) ---
+    // The storefront handlers already enforce: product-in-store, ProductVariant
+    // tenancy, qty>=1 (no negative-line charge bypass), server-set price and stock.
+    // Reused rather than reimplemented so there is no competing cart engine and no
+    // duplicated financial logic (Amendment 04 §5). {slug} maps to their $slug.
+    Route::middleware(['custom.auth', 'v1.store', 'v1.customer', 'APILog', 'throttle:120,1'])->group(function () {
+        Route::get('cart', [ApiController::class, 'cart_list']);
+        Route::post('cart', [ApiController::class, 'addtocart']);
+        Route::post('cart/qty', [ApiController::class, 'cart_qty']);
+        Route::post('cart/check', [ApiController::class, 'cart_check']);
+
+        // --- A7: coupons / discounts (existing coupon engine; server-authoritative) ---
+        Route::post('cart/apply-coupon', [ApiController::class, 'apply_coupon']);
+
+        // --- A8: shipping methods + payment methods (existing engines) ---
+        Route::get('shipping-methods', [ApiController::class, 'delivery_list']);
+        Route::post('shipping-charge', [ApiController::class, 'delivery_charge']);
+        Route::get('payment-methods', [ApiController::class, 'payment_list']);
+
+        // --- A10: orders (history/detail/returns/cancel — existing ownership-guarded engine) ---
+        // order_list is customer+store scoped; order_detail uses resolveViewableOrder (generic
+        // not-found, never 401); orderCancel is ownership-guarded in DashboardController.
+        Route::get('orders', [ApiController::class, 'order_list']);
+        Route::get('orders/returns', [ApiController::class, 'return_order_list']);
+        Route::post('orders/detail', [ApiController::class, 'order_detail']);
+        Route::post('orders/cancel', [DashboardController::class, 'orderCancel']);
+
+        // --- A11: loyalty read (existing engine). Returns are orders/returns above.
+        // No customer-facing notification/messaging endpoint exists to reuse, so that
+        // clause is not wired here ("where approved" — none present).
+        Route::get('loyalty', [ApiController::class, 'loyality_program_json']);
+        Route::post('loyalty/reward', [ApiController::class, 'loyality_reward']);
+    });
+
+    // --- A9: checkout / place order (COD) — the existing order engine, unchanged ---
+    // Server-authoritative for totals/stock/eligibility/order state; carries the same
+    // LapsedSubscriptionSellingGuard the storefront place-order route carries.
+    Route::post('checkout', [ApiController::class, 'place_order'])
+        ->middleware(['custom.auth', 'v1.store', 'v1.customer', 'APILog', \App\Http\Middleware\LapsedSubscriptionSellingGuard::class, 'throttle:120,1']);
+});
+
 
 
 
@@ -1348,6 +1474,79 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
         ->middleware(['custom.auth', 'AdminApiLog']);
     Route::post('backorder-policy/products/{product}/promise', [\App\Http\Controllers\Api\BackorderPolicyApiController::class, 'promise'])
         ->whereNumber('product')
+        ->middleware(['custom.auth', 'AdminApiLog']);
+
+    /*
+     * Phase 07 App Builder (Amendment 04, AB-04) — the merchant's App Studio project doors. The store
+     * is resolved from the authenticated principal (`AdminApiStore::forPrincipal`), never from request
+     * input; a non-User token is refused 200 `status:0` (never 401). `app-studio`, `app-studio/project`
+     * and `app-studio/draft` each share method+URI with no other admin route.
+     */
+    Route::get('app-studio', [\App\Http\Controllers\Api\AppStudioApiController::class, 'show'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    Route::post('app-studio/project', [\App\Http\Controllers\Api\AppStudioApiController::class, 'storeProject'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    Route::post('app-studio/draft', [\App\Http\Controllers\Api\AppStudioApiController::class, 'saveDraft'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    // AB-06 — operator-only platform-wide App Studio ops overview (refuses every merchant principal).
+    Route::get('app-studio/operator/overview', [\App\Http\Controllers\Api\AppStudioApiController::class, 'operatorOverview'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    /*
+     * AB-06 — the SUPER ADMIN App Builder operations doors (operator-only, platform-wide). Each gates on
+     * `UserPolicy::isOperator()` FIRST inside the handler (CLAUDE.md §1: `isAbleTo()` alone refuses the
+     * operator); a merchant/customer/driver token passes `custom.auth` but is refused 200 `status:0`,
+     * never 401. Template-version management, generator/queue health, job history + diagnostics, artifact
+     * retention, audit history, and the server-side commercial-activation gate (OFF by default).
+     */
+    Route::get('app-studio/operator/template-versions', [\App\Http\Controllers\Api\AppStudioOperatorController::class, 'templateVersions'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    Route::post('app-studio/operator/template-versions/{templateVersion}', [\App\Http\Controllers\Api\AppStudioOperatorController::class, 'setTemplateVersionStatus'])
+        ->whereNumber('templateVersion')
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    Route::get('app-studio/operator/health', [\App\Http\Controllers\Api\AppStudioOperatorController::class, 'health'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    Route::get('app-studio/operator/jobs', [\App\Http\Controllers\Api\AppStudioOperatorController::class, 'jobs'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    Route::get('app-studio/operator/artifacts', [\App\Http\Controllers\Api\AppStudioOperatorController::class, 'artifacts'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    Route::get('app-studio/operator/audit', [\App\Http\Controllers\Api\AppStudioOperatorController::class, 'audit'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    // The commercial-activation gate: a READ of the state, and an ATTEMPT refused server-side while OFF.
+    Route::get('app-studio/operator/commercial-activation', [\App\Http\Controllers\Api\AppStudioOperatorController::class, 'commercialStatus'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    Route::post('app-studio/operator/commercial-activation', [\App\Http\Controllers\Api\AppStudioOperatorController::class, 'commercialActivate'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    // AB-04 v3 — the store's App Studio assets: list, and upload one (image or Firebase client file).
+    // The file rides the multipart body; the store is resolved from the principal. No source/export here.
+    Route::get('app-studio/assets', [\App\Http\Controllers\Api\AppStudioApiController::class, 'assets'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    Route::post('app-studio/assets', [\App\Http\Controllers\Api\AppStudioApiController::class, 'uploadAsset'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    // AB-04 v4 — a SIMULATED validation preview of the saved draft (no generator, persists nothing).
+    Route::get('app-studio/validate', [\App\Http\Controllers\Api\AppStudioApiController::class, 'validateDraft'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    // AB-04 v5 — the capability MENU (operator/template-defined features) merged with the merchant's
+    // saved choices; READ ONLY (choices are saved through the draft-save door). No generator.
+    Route::get('app-studio/capabilities', [\App\Http\Controllers\Api\AppStudioApiController::class, 'capabilities'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    /*
+     * AB-04 v6 — the merchant generation workspace: ENQUEUE a build, read build history + one build's
+     * state/events/checksums, and an INTERNAL authorized download of a verified artifact. The store is
+     * resolved from the principal; the export id is a numeric ROUTE parameter authorised through the
+     * caller's own project (a foreign id is a 200 `status:0` `not_found`, never 401). `generate` only
+     * enqueues (a worker runs it); download is gated behind `app_studio.internal_download_enabled`
+     * (DEFAULT OFF — source redistribution / commercial activation stay disabled) and re-verifies the
+     * archive before streaming. No new financial semantics; no shell execution; no secret on any door.
+     */
+    Route::post('app-studio/generate', [\App\Http\Controllers\Api\AppStudioApiController::class, 'generate'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    Route::get('app-studio/exports', [\App\Http\Controllers\Api\AppStudioApiController::class, 'exports'])
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    Route::get('app-studio/exports/{export}/download', [\App\Http\Controllers\Api\AppStudioApiController::class, 'download'])
+        ->whereNumber('export')
+        ->middleware(['custom.auth', 'AdminApiLog']);
+    Route::get('app-studio/exports/{export}', [\App\Http\Controllers\Api\AppStudioApiController::class, 'exportShow'])
+        ->whereNumber('export')
         ->middleware(['custom.auth', 'AdminApiLog']);
 
     /*

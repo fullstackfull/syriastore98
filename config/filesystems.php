@@ -94,6 +94,23 @@ return [
             'throw' => false,
         ],
 
+        /*
+         * Phase 07 App Builder (AB-03) — private store for merchant App Studio assets (icons, onboarding
+         * images, Firebase client files) and generated export archives (design §6.1). Like `kyc`:
+         * `local` driver, `visibility => private`, and DELIBERATELY NO `url` key, so
+         * `Storage::disk('app_studio')->url()` throws rather than minting a public address for a
+         * merchant's branding or Firebase config. Content-addressed blobs live at
+         * `app-studio/{project_id}/assets/{sha[0:2]}/{sha}`; the original file name is display text only
+         * and never part of a path. NOT the `theme`/`public` disks (those are URL-served) and NOT the
+         * `upload_theme_image`/`Utility::upload_file` helpers (they hand back `url(...)` addresses).
+         */
+        'app_studio' => [
+            'driver' => 'local',
+            'root' => env('APP_STUDIO_DISK_ROOT', storage_path('app/private/app-studio')),
+            'visibility' => 'private',
+            'throw' => false,
+        ],
+
     ],
 
     /*
