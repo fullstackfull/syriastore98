@@ -329,6 +329,8 @@ void main() {
         'firebase.json',
         'flutter_launcher_icons.yaml',
         'skills-lock.json',
+        // Which template this is, for the platform; the buyer's tree records its own.
+        'template-identity.json',
       };
       final unknown = <String>{};
       for (final p in tracked) {

@@ -1,5 +1,6 @@
 # Every path of the purchased source at commit 9b4206c of fullstackfull/app-unlock: mode, git blob, path.
 # Frozen. This repository holds a snapshot without that history, so the definition of "inherited" is kept here.
+# One path is masked (`former-merchant`): it named the previous merchant, and no file is there now.
 100644	9fb2bdd57703ee1b6b6717cac237488fc9a64439	.gitignore
 100644	df13aa7fa1d23d013e51d277518fb98a3baabec2	.metadata
 100644	271c4ec38317279e1db11c783fa1e5562bc0cf4d	ANIMATION_SYSTEM_GUIDE.md
@@ -10,7 +11,7 @@
 100644	9579e65b2b1ba2c79514855fc597a84c361c1aec	android/app/google-services.json
 100644	f880684a6a9c736103c1f90e4457dee11fb1d819	android/app/src/debug/AndroidManifest.xml
 100644	d70e541ae57341cc5314ba3f05aac9b2cab7adc9	android/app/src/main/AndroidManifest.xml
-100644	e5c32498896a9cf5435b864ab4ad317ccacacde5	android/app/src/main/kotlin/com/pharmacyeg/app/MainActivity.kt
+100644	e5c32498896a9cf5435b864ab4ad317ccacacde5	android/app/src/main/kotlin/com/former-merchant/app/MainActivity.kt
 100644	606535e34718b9d004ba541e729b025b02fc802d	android/app/src/main/res/drawable-hdpi/launch_icon.png
 100644	8621224228550d29b2dbfef77922945724b32c61	android/app/src/main/res/drawable-hdpi/launch_logo.png
 100644	3e9b09c71a005d71d872da34f1a1291f84813a7e	android/app/src/main/res/drawable-mdpi/launch_icon.png
