@@ -654,6 +654,46 @@
             "commented": false
         },
         {
+            "field": "appStudioUrl",
+            "path": "/app-studio",
+            "commented": false
+        },
+        {
+            "field": "appStudioProjectUrl",
+            "path": "/app-studio/project",
+            "commented": false
+        },
+        {
+            "field": "appStudioDraftUrl",
+            "path": "/app-studio/draft",
+            "commented": false
+        },
+        {
+            "field": "appStudioAssetsUrl",
+            "path": "/app-studio/assets",
+            "commented": false
+        },
+        {
+            "field": "appStudioValidateUrl",
+            "path": "/app-studio/validate",
+            "commented": false
+        },
+        {
+            "field": "appStudioCapabilitiesUrl",
+            "path": "/app-studio/capabilities",
+            "commented": false
+        },
+        {
+            "field": "appStudioGenerateUrl",
+            "path": "/app-studio/generate",
+            "commented": false
+        },
+        {
+            "field": "appStudioExportsUrl",
+            "path": "/app-studio/exports",
+            "commented": false
+        },
+        {
             "field": "priceListsUrl",
             "path": "/price-lists",
             "commented": false

@@ -80,6 +80,8 @@ class OrderDetailsController with ChangeNotifier {
         OrderDetailsModel orderDetailsModel = OrderDetailsModel.fromJson(order);
         _orderDetails!.add(orderDetailsModel);
       });
+    } else {
+      ApiChecker.checkApi(apiResponse);
     }
     // A loop that existed only to print every order id and price of the
     // signed-in customer, in every build, into logcat (D-013).

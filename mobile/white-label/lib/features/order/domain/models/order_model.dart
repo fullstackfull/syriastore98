@@ -79,6 +79,20 @@ class Orders {
   double? editDueAmount;
   double? editReturnAmount;
 
+  /// The number the shop prints on the order, when it differs from [id].
+  String? orderNumber;
+
+  /// The backend's own payable total. When present the app shows it instead of
+  /// adding the lines up again.
+  double? serverTotal;
+
+  /// What the shop's backend can do with this order. Absent means yes.
+  bool canCancel = true;
+  bool canReorder = true;
+  bool hasInvoice = true;
+
+  String get displayNumber => orderNumber ?? '$id';
+
   Orders(
       {this.id,
       this.customerId,
@@ -138,6 +152,11 @@ class Orders {
 
   Orders.fromJson(Map<String, dynamic> json) {
     id = json['id'];
+    orderNumber = json['order_number']?.toString();
+    serverTotal = double.tryParse('${json['server_total']}');
+    canCancel = json['can_cancel'] != false;
+    canReorder = json['can_reorder'] != false;
+    hasInvoice = json['has_invoice'] != false;
     customerId = json['customer_id'];
     // The backend casts is_guest to bool; older payloads sent 0/1.
     final dynamic guestFlag = json['is_guest'];

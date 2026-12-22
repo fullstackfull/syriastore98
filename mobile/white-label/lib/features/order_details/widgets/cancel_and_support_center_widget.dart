@@ -95,6 +95,7 @@ class CancelAndSupportWidget extends StatelessWidget {
                             int.parse(Provider.of<ProfileController>(context, listen: false)
                                 .userID)) &&
                         (orderModel!.orderStatus == 'pending') &&
+                        orderModel!.canCancel &&
                         (orderModel!.orderType != "POS"))
                     ? CustomButton(
                         textColor: Theme.of(context).colorScheme.error,
@@ -120,6 +121,7 @@ class CancelAndSupportWidget extends StatelessWidget {
                                 int.parse(Provider.of<ProfileController>(context, listen: false)
                                     .userID) &&
                             orderModel!.orderStatus == 'delivered' &&
+                            orderModel!.canReorder &&
                             orderModel!.orderType != "POS")
                         ? CustomButton(
                             textColor: Theme.of(context)

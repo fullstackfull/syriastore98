@@ -137,6 +137,13 @@ class _OrderDetailsWidgetState extends State<OrderDetailsWidget> {
                           Expanded(
                               child: InkWell(
                             onTap: () {
+                              // The product page opens by slug; a product since
+                              // removed from the shop has none.
+                              if (widget
+                                      .orderDetailsModel.productDetails?.slug ==
+                                  null) {
+                                return;
+                              }
                               RouterHelper.getProductDetailsRoute(
                                   action: RouteAction.push,
                                   productId: widget

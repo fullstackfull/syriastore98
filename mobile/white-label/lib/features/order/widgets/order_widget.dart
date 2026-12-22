@@ -145,7 +145,7 @@ class _OrderWidgetState extends State<OrderWidget> {
                         mainAxisAlignment: MainAxisAlignment.start,
                         children: [
                           Text(
-                            '${getTranslated('order', context)!} #${widget.orderModel!.id}',
+                            '${getTranslated('order', context)!} #${widget.orderModel!.displayNumber}',
                             style: textBold.copyWith(
                               fontSize: Dimensions.fontSizeSmall,
                               color:

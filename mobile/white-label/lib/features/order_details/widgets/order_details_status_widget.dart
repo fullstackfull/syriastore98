@@ -41,7 +41,7 @@ class OrderDetailsStatusWidget extends StatelessWidget {
                       ),
                       children: [
                         TextSpan(
-                          text: orderProvider.orders?.id.toString(),
+                          text: orderProvider.orders?.displayNumber,
                           style: textBold.copyWith(
                             color: Theme.of(context).textTheme.bodyLarge?.color,
                             fontSize: Dimensions.fontSizeLarge,
@@ -133,6 +133,10 @@ class OrderDetailsStatusWidget extends StatelessWidget {
                 ConfigModel? configModel =
                     Provider.of<SplashController>(context, listen: false)
                         .configModel;
+
+                if (orderProvider.orders?.hasInvoice == false) {
+                  return const SizedBox();
+                }
 
                 return (orderProvider.orders?.orderStatus != 'delivered' ||
                         (orderProvider.orders!.orderType == 'POS' &&

@@ -81,7 +81,7 @@ class _CancelOrderDialogWidgetState extends State<CancelOrderDialogWidget> {
                           orderController
                               .cancelOrder(context, widget.orderId)
                               .then((value) {
-                            if (value.response!.statusCode == 200) {
+                            if (value.response?.statusCode == 200) {
                               orderController.getOrderList(
                                   1, orderController.selectedType);
                               if (context.mounted) {

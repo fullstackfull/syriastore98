@@ -439,7 +439,9 @@ class J21CourierReturnDoorCensusTest extends SecurityTestCase
         'api/v1/{slug}/checkout' => 'v1.customer: birth `delivered_status = 0` via place_order; a '
             . 'courier (DeliveryBoy) is refused by v1.customer before the handler',
         'api/v1/{slug}/orders/cancel' => 'v1.customer: cancel (writes 2, Pending-only) via '
-            . 'orderCancel; a courier is refused by v1.customer before the handler',
+            . 'order_status_change with the word fixed; a courier is refused by v1.customer first',
+        'api/v1/{slug}/orders/detail' => 'not a write: the needle matched the COMPARISON '
+            . '`(int) $order->delivered_status === 0` behind `can_cancel`; the door reads one order',
         'api/v1/{slug}/orders/returns' => 'v1.customer + read: return_order_list, the same wider '
             . 'settled test as api/{slug}/return-order-list; a courier is refused by v1.customer',
 

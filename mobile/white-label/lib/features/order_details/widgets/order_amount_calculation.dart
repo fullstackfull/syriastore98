@@ -143,13 +143,14 @@ class OrderAmountCalculation extends StatelessWidget {
                           '${getTranslated('total_payable', context)} ${orderProvider.orders!.taxModel == 'include' ? getTranslated('inc_vat_tax', context) : ''}',
                       amount: PriceConverter.convertPrice(
                           context,
-                          (itemTotalAmount +
-                              shippingCost -
-                              referAndEarnDiscount -
-                              eeDiscount! -
-                              orderProvider.orders!.discountAmount! -
-                              discount +
-                              tax)),
+                          orderProvider.orders!.serverTotal ??
+                              (itemTotalAmount +
+                                  shippingCost -
+                                  referAndEarnDiscount -
+                                  eeDiscount! -
+                                  orderProvider.orders!.discountAmount! -
+                                  discount +
+                                  tax)),
                     ),
 
                     if ((orderProvider.orderDetails?[0].latestEditHistory

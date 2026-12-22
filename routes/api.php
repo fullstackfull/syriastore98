@@ -180,13 +180,13 @@ Route::prefix('v1/{slug}')->group(function () {
         Route::post('shipping-charge', [ApiController::class, 'delivery_charge']);
         Route::get('payment-methods', [ApiController::class, 'payment_list']);
 
-        // --- A10: orders (history/detail/returns/cancel — existing ownership-guarded engine) ---
-        // order_list is customer+store scoped; order_detail uses resolveViewableOrder (generic
-        // not-found, never 401); orderCancel is ownership-guarded in DashboardController.
-        Route::get('orders', [ApiController::class, 'order_list']);
+        // --- A10: orders (history/detail/returns/cancel). detail and cancel delegate to the storefront
+        // doors (resolveViewableOrder / resolveMutableOrder: generic not-found, never 401); a shopper
+        // cannot cancel through DashboardController::orderCancel, which knows no customer.
+        Route::get('orders', [\App\Http\Controllers\Api\V1\OrderController::class, 'index']);
         Route::get('orders/returns', [ApiController::class, 'return_order_list']);
-        Route::post('orders/detail', [ApiController::class, 'order_detail']);
-        Route::post('orders/cancel', [DashboardController::class, 'orderCancel']);
+        Route::post('orders/detail', [\App\Http\Controllers\Api\V1\OrderController::class, 'detail']);
+        Route::post('orders/cancel', [\App\Http\Controllers\Api\V1\OrderController::class, 'cancel']);
 
         // --- A11: loyalty read (existing engine). Returns are orders/returns above.
         // No customer-facing notification/messaging endpoint exists to reuse, so that

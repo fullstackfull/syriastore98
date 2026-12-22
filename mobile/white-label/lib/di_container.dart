@@ -23,6 +23,7 @@ import 'package:syriapharmacy/core/store_syria_v1/store_syria_catalogue_reposito
 import 'package:syriapharmacy/core/store_syria_v1/store_syria_checkout_repository.dart';
 import 'package:syriapharmacy/core/store_syria_v1/store_syria_coupon_repository.dart';
 import 'package:syriapharmacy/core/store_syria_v1/store_syria_loyalty_repository.dart';
+import 'package:syriapharmacy/core/store_syria_v1/store_syria_order_details_repository.dart';
 import 'package:syriapharmacy/core/store_syria_v1/store_syria_order_repository.dart';
 import 'package:syriapharmacy/core/store_syria_v1/store_syria_product_details_repository.dart';
 import 'package:syriapharmacy/core/store_syria_v1/store_syria_profile_repository.dart';
@@ -330,8 +331,8 @@ Future<void> init() async {
   sl.registerLazySingleton(() => NotificationRepository(dioClient: sl()));
   // Phase 07 (Amendment 04): config-selected. Store Syria api/v1 profile adapter
   // only when the merchant document selects it; legacy adapter is the default.
-  sl.registerLazySingleton<ProfileRepository>(() =>
-      sl<MerchantRuntimeConfig>().useStoreSyriaV1
+  sl.registerLazySingleton<ProfileRepository>(
+      () => sl<MerchantRuntimeConfig>().useStoreSyriaV1
           ? StoreSyriaProfileRepository.build(
               dioClient: sl(),
               sharedPreferences: sl(),
@@ -621,7 +622,14 @@ Future<void> init() async {
   sl.registerLazySingleton(() => orderServiceInterface);
 
   OrderDetailsRepositoryInterface orderDetailsRepositoryInterface =
-      OrderDetailsRepository(dioClient: sl());
+      sl<MerchantRuntimeConfig>().useStoreSyriaV1
+          ? StoreSyriaOrderDetailsRepository.build(
+              dioClient: sl(),
+              sharedPreferences: sl(),
+              apiBaseUrl: sl<MerchantRuntimeConfig>().apiBaseUrl,
+              storeSlug: sl<MerchantRuntimeConfig>().storeSlug,
+            )
+          : OrderDetailsRepository(dioClient: sl());
   sl.registerLazySingleton(() => orderDetailsRepositoryInterface);
   OrderDetailsServiceInterface orderDetailsServiceInterface =
       OrderDetailsService(orderDetailsRepositoryInterface: sl());
