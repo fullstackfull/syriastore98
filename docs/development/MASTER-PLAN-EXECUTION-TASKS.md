@@ -1170,7 +1170,8 @@ Owner-authorized **additive** extension (منشئ تطبيقات المتجر). 
 (`AB-REQ-*`) and boundaries: `docs/development/master-plan/AMENDMENT-04-PHASE-07-APP-BUILDER.md`.
 **This section is reported on its own ledger and is NOT folded into the 394 baseline figures.**
 Three repos: A `syriastore98` (Laravel, hosts the App Builder service), B `StoreSyria_app98` (merchant
-admin Flutter, kept separate), C `app-unlock` (White-Label customer template + generator).
+admin Flutter, kept separate), C `app-unlock` (White-Label customer template + generator; since
+2026-12-22 that template lives in A under `mobile/white-label/`, and C is its backup and history).
 
 **Two tracks, reported separately, never equated:** A = generation service (config→validate→generate→
 verified source package); B = customer commerce integration (generated app talks to current Store Syria
@@ -1555,8 +1556,8 @@ R03 | adversarial security | DONE (agent, independent): api/v1 + App Studio + Ly
 R04 | financial/commerce | DONE (agent + verify): money paths hardened; POS clamp H2-deferred (in-code); ordersave parity owed (observability).
 R05 | feature/journey review | PARTIAL: covered by R03/R04/R08 + prior MP sweep (storefront/INV-006/campaigns/analytics green). Full per-journey UX pass = Wave-10 human acceptance.
 R06 | premium UI/UX | NOT STARTED this session (browser/Flutter visual pass; APP_DEBUG off) — continuation point; human visual acceptance is Wave-10.
-R07 | import white-label into syriastore98 (mobile/white-label/) + rewire App Builder | NOT STARTED — largest remaining engineering; app-unlock = 1,644 files/29MB; requires template-out-of-web-root + service/path/registry rewire + generation re-verify. Continuation point.
-R08 | cross-system compatibility | DONE (agent + verify): COD-500 FIXED; customer order-cancel = GAP-V1-10 (owed backend fix); 3 cosmetic recorded.
+R07 | import white-label into syriastore98 (mobile/white-label/) + rewire App Builder | DONE 2026-12-22: imported byte-identical, refused at the web root, App Builder compiles the merchant's form into the generator's manifest and builds from the bundled template; a real build from the real generator is proven by `tests/Support/AppStudio/RealGenerationProof.php`; CI workflow `white-label.yml`; order history, order page, tracking and cancel run on api/v1. app-unlock stays as backup and history.
+R08 | cross-system compatibility and simultaneous requests | DONE for what was found: COD-500, customer cancel (GAP-V1-10), store currency in the app, and the races in orders, refunds, rewards, checkout, coupons, plans, currency, drivers and plan limits. List, owner questions and H2 items: `R-FINAL-REVIEW-2026-12-22.md`, second round.
 R09 | server/hosting compatibility | NOT STARTED — deployment manifests/env templates/worker config. Continuation point.
 R10 | integrated testing | IN PROGRESS: governance+appstudio+tenancy+money+v1 slices green on the merged tree; full Unit/Contract/Feature gate = next.
 R11 | main-branch integration | Phase07↔MP merged (8505fd0e0); map above; main merge human-gated (PR #144). 

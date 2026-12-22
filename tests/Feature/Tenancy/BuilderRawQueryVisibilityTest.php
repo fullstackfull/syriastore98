@@ -968,7 +968,7 @@ class BuilderRawQueryVisibilityTest extends TestCase
             /* 591 -> 592 on 2026-12-17 [GAP-1143]: the payout guard's `transaction_orders` read.
                This premise mirrors RawQueryTenancyInventoryTest's app total by construction, so it
                moves with it; a disagreement between the two means the instruments have drifted. */
-            ['app' => 619, 'packages' => 45], // 602 -> 619 [2026-12-22, R07/R08]: mirrors RawQueryTenancyInventoryTest's total, where the new sites are named. PRIOR: 601 -> 602 [2026-12-21, PHASE 07 AB-04 v6]: mirrors RawQueryTenancyInventoryTest's reconciled total; the one new DB::table('app_studio_export_events') read (AppStudioBuildService::exportEventsForStore, the AB-04 job-progress door) was FOUND and verified parent-export-confined there. PRIOR: 598 -> 601 [2026-12-21, PHASE 07 APP BUILDER]: mirrors RawQueryTenancyInventoryTest's reconciled DB:: entry-point total; the three new DB::table('app_studio_*') sites were FOUND and verified parent-confined or store-named there. PRIOR: 592 -> 598 [2026-12-19, P05-19]: the six new sites were FOUND (not matched blindly) and verified store-safe there
+            ['app' => 620, 'packages' => 45], // 619 -> 620 [2026-12-22, P1-SEC-103]: `InstallerDoorGuard`. PRIOR: 602 -> 619 [2026-12-22, R07/R08]: mirrors RawQueryTenancyInventoryTest's total, where the new sites are named. PRIOR: 601 -> 602 [2026-12-21, PHASE 07 AB-04 v6]: mirrors RawQueryTenancyInventoryTest's reconciled total; the one new DB::table('app_studio_export_events') read (AppStudioBuildService::exportEventsForStore, the AB-04 job-progress door) was FOUND and verified parent-export-confined there. PRIOR: 598 -> 601 [2026-12-21, PHASE 07 APP BUILDER]: mirrors RawQueryTenancyInventoryTest's reconciled DB:: entry-point total; the three new DB::table('app_studio_*') sites were FOUND and verified parent-confined or store-named there. PRIOR: 592 -> 598 [2026-12-19, P05-19]: the six new sites were FOUND (not matched blindly) and verified store-safe there
             ['app' => $census['app']['visible'], 'packages' => $census['packages']['visible']],
             'This file counts `DB::` entry points with the same pattern and the same enumeration as '
             . 'RawQueryTenancyInventoryTest::test_the_raw_entry_point_totals_are_the_measured_one_hundred_and_sixty_eight. '
@@ -1312,7 +1312,7 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    spelling-agnostic, so all 54 were already classified -- the blindness was in the
                    COUNT, in the same file as the classification that could see them. `app DB::raw`
                    is unmoved at 30, measured: no line holds both spellings. */
-                'app builder-raw' => 163, // 162 -> 163 [2026-12-21, PHASE 07 APP BUILDER]: `AppStudioProjectService::operatorOverview()` adds one builder-raw `selectRaw('state, count(*) as c')`, classified a projection below. PRIOR: 161 -> 162 [2026-12-19, P05-19]: `OrderStatusAnalytics::countsFor()` adds one builder-raw `selectRaw('delivered_status, COUNT(*) as aggregate')`, classified a projection below
+                'app builder-raw' => 141, // 145 -> 141 [2026-12-22, R08]: four more of the same, in the gateway returns that now look a coupon up through the trait. PRIOR: 163 -> 145 [2026-12-22, R08]: the plan-coupon lookups of the free-plan doors and of the bank transfer, one `whereRaw('BINARY `code` = ?')` each, now go through `GuardsPlanActivation::findPlanCouponExact()`, which runs on SQLite too. PRIOR: 162 -> 163 [2026-12-21, PHASE 07 APP BUILDER]: `AppStudioProjectService::operatorOverview()` adds one builder-raw `selectRaw('state, count(*) as c')`, classified a projection below. PRIOR: 161 -> 162 [2026-12-19, P05-19]: `OrderStatusAnalytics::countsFor()` adds one builder-raw `selectRaw('delivered_status, COUNT(*) as aggregate')`, classified a projection below
                 'app DB::raw' => 30,
                 'packages builder-raw' => 17,
                 'packages DB::raw' => 4,
@@ -1431,7 +1431,8 @@ class BuilderRawQueryVisibilityTest extends TestCase
             /* 213 -> 214 [2026-12-21, PHASE 07 APP BUILDER]: = 163 app builder-raw + 30 + 17 + 4,
                the one new `AppStudioProjectService::operatorOverview()` projection above; DERIVED,
                moved with its bucket and must never be reconciled on its own. */
-            214,
+            /* 214 -> 192 [2026-12-22, R08]: = 141 app builder-raw + 30 + 17 + 4, the twenty-two coupon lookups above. */
+            192,
             $blind,
             'the blind spot total. ' . $visible . ' sites are visible, so the inventory reaches '
             . 'about ' . (int) round(100 * $visible / ($visible + $blind)) . '% of the raw SQL in '
@@ -2218,7 +2219,8 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    `store_id` predicate, so it can only narrow). `can widen` HOLDS AT 2 -- the one
                    figure whose movement would be a finding -- and `refusal` is unmoved, both
                    measured on the same run. RE-MEASURED on the merged tree, not summed. */
-                'conjunctive filter' => 90,
+                /* 90 -> 68 on 2026-12-22 [R08]: the same twenty-two coupon lookups as the `app builder-raw` figure. */
+                'conjunctive filter' => 68,
                 'can widen' => 2,
             ],
             $counts,

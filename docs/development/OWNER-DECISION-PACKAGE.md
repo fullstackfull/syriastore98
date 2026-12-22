@@ -919,6 +919,7 @@ conservative half and the remaining half was a rule rather than a fix.
 | **The class is wider than the cart, and the first report of it was wrong about why** | The footer's `Quick Links` and `Customer Service` are not hardcoded Blade literals, as first reported — they are `footer_menu_repeater` in each theme's `default_data/settings.php`, a JSON blob of merchant-editable titles shipped with English defaults. **Same mechanism, one layer out.** So this is one decision about how theme settings relate to languages, not a list of views to patch. Measured before recording, because the view-literal reading would have pointed the fix at the wrong place. |
 | **The choice** | (a) **Per-language theme settings** — the only option that satisfies both halves: a merchant renames a button *per language*, and an unset language falls back to the `__()` that is already translated. The largest change, and it touches the theme editor, the settings schema and the defaults of three themes. (b) **Drop the shadow on these thirteen** and let the translations through: one-line view edits, and merchants lose renaming on exactly these labels. (c) **Keep it and accept it**, on the basis that a merchant can type Arabic into the field — which only works for a single-language shop. |
 | **Recommendation** | **(a)** as the answer, **(b) as a staged first step** if (a) is not scheduled soon. (c) is the one option that leaves a self-contradicting page shipping, and the defaults are English, so it is not neutral — it is "English unless every merchant notices and retypes thirteen fields". |
+| **Much smaller since 2026-12-22, and what is left to choose** | A fourth way took nothing from anyone: a text that is still, letter for letter, the one the theme shipped now goes through the translator, and a text the merchant wrote is shown as written (`App\Support\Theme\ShippedThemeText`, storefront views only; the editor and the stored settings are untouched). The Arabic shopper no longer reads English buttons on a store whose merchant changed nothing, and renaming still works. **Left open is only the merchant who does rename a button on a shop with two languages:** their words show in both. That is option (a), and it is now a wish for more rather than a page that contradicts itself. Demonstration texts (slogans, team members, sample policies) stay in English until the merchant writes their own. |
 | **What is NOT blocked** | Nothing. The harness ships and pins the present rendering, so whichever way this goes it shows up as a diff rather than as a silent change. The adjacent half — three attributes hardcoded with no `__()` at all, which no key census could see, including an `alt` that announced every basket line as "Artisan Sourdough Bread" to a screen reader — needed no decision and is **already fixed**. |
 
 ### H4 — May PENDING be a status the two integer doors can write? The cancel refusal is still one request from irrelevant for five states (GAP-255)
@@ -1842,7 +1843,8 @@ the prediction that a stale `Cachable` instance would show it sequentially was t
 so that defect is stated as an argument about atomicity rather than as a measurement.
 
 **STILL OPEN:** `J310` above (the negative-balance policy), `GAP-961` (no unique key on
-`(store_id, order_id)`, so idempotence is a predicate and not a constraint) and `GAP-962` (money in an
+`(store_id, order_id)`, so idempotence is a predicate and not a constraint; since 2026-12-22 a row
+lock closes the window inside the application) and `GAP-962` (money in an
 `integer` column, which **this suite structurally cannot see** — SQLite stores `2.5` in an `INTEGER`
 column, measured, which is how `P01-SEC-13` survived). **`GAP-962` IS NO LONGER UNMEASURED, AND THE
 FIGURES CHANGE THE WEIGHT OF THE DECISION — 2026-12-04, on 10.11.14-MariaDB:** the engine rounds, so
@@ -4925,7 +4927,7 @@ taking a replay claim. On 2026-12-01 a measurement showed there is a **second** 
 it has never been assessed against this criterion:
 
 - `plan_orders` is a table of SUBSCRIPTION purchases — a merchant buying a plan from the platform.
-- **64 methods write one.** 23 of them are protected by the fail-closed `plan_activation` map; the rest are not
+- **65 methods write one** (64 until 2026-12-22). 23 of them are protected by the fail-closed `plan_activation` map; the rest are not
   covered by that map, which is the only plan-side control the storefront census mentions.
 - **Five of them admit a replay**: one paid plan return, re-presented, writes a second `plan_orders` row and calls
   `User::assignPlan()` again. The rails are Tap, CinetPay, Flutterwave, Khalti and Xendit (`GAP-440`; Tap alone was

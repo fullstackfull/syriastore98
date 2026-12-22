@@ -39,8 +39,8 @@ server-derived gateway charge amount, dup-submit guards. Findings:
   clamping "changes what the till accepts at the counter" and defers it to the independent financial
   review. Clamping is an owner/H2 decision; recorded, not changed.
 - **F2 — `ordersave()` lacks the `warnIfInconsistent` reconciler self-check `place_order()` has**
-  (observability parity, warn-only). **Disposition: recorded; low value, no wrong output.** Owed as
-  a parity follow-up.
+  (observability parity, warn-only). **Disposition: closed, nothing to add.** `ordersave()` works the
+  product price out FROM the total (`OrderPriceComponents`), so the check could only repeat it.
 
 ### R02 — dead code / duplicate logic / hard-coded assumptions
 - **Stripe 3-decimal minor-unit ×100 undercharge** → **FIXED** (see below).
@@ -56,12 +56,9 @@ server-derived gateway charge amount, dup-submit guards. Findings:
 ### R08 — api/v1 ↔ app-unlock adapter compatibility
 - **#1 — COD checkout 500** (`place_order` read missing billing keys unconditionally) → **FIXED**
   (see below).
-- **#2 — customer order-cancel can never succeed**: the v1 `orders/cancel` route →
-  `DashboardController::orderCancel` → `resolveChangeableOrder` has no customer-ownership limb (only
-  delivery-boy / operator / merchant), so a customer cancelling their own pending order always gets
-  "Order not found." **Disposition: confirmed broken approved-scope feature (AB-09 cancel); recorded
-  as GAP-V1-10, backend fix owed** (add a customer-ownership limb for the v1 route, with a
-  tenant-authz review + test). Not yet fixed.
+- **#2 — customer order-cancel could never succeed**: the v1 `orders/cancel` route reached the merchant's
+  handler, which knows only a driver, the operator and the merchant, so every customer was told "Order not
+  found." **Fixed** (GAP-V1-10): the door cancels the token's own pending order and puts the goods back.
 - #3 phone-login UX, #4 coupon `code` vs `coupon_code` key (adapter falls back; cosmetic), #5
   `company_phone` → "null" string (cosmetic): recorded, not changed.
 
@@ -71,14 +68,110 @@ server-derived gateway charge amount, dup-submit guards. Findings:
 |---|---|---|---|---|
 | 1 | Lynomia kill switch did not inert the merchant proxy path for a stale link | fail-closed guard in `ProxiesToLynomia::proxy()` | `LynomiaCampaignInertWhileDisabledTest` 3/9 bite-checked; tenant-authz CLEAN; Feature/{Lynomia,Marketing} 1,853/0 | `06bc22237` |
 | 2 | Stripe 3-decimal currencies undercharged 10× (×100 not ×1000) | `StripeMinorUnits` helper, line-neutral call-site edits | `StripeMinorUnitsTest` 6/21 bite-checked; Governance+Money 252 passed | `582cb9bbd` |
-| 3 | `place_order` 500 + orphan order on a partial v1 billing_info | defensive `?? ''` on 8 billing reads (mirrors `ordersave`) | v1 suite + storefront place_order test 83/0 non-regression; partial-billing e2e test owed | `8acb6723f` |
+| 3 | `place_order` 500 + orphan order on a partial v1 billing_info | defensive `?? ''` on 8 billing reads (mirrors `ordersave`) | v1 suite + storefront place_order test 83/0 non-regression; `CheckoutWithIncompleteBillingTest`, which also found the next line | `8acb6723f` |
+| 4 | The last piece of a product marked "notify customer" could not be bought without an e-mail in the address: error 500 | one copy of the address with the optional fields filled in, used by the whole handler | `CheckoutWithIncompleteBillingTest`, 3 of 3 fail on the old code | this branch |
 
-All three are first-party, introduce no new financial semantics, and are line-neutral where they
+All four are first-party, introduce no new financial semantics, and are line-neutral where they
 touch heavily-cited files. Financial-adjacent changes (2, and the money surface generally) remain
 subject to the H2 human review before any release.
 
 ## Recorded, owner/human-gated or deferred (NOT self-executed)
-POS discount clamp (H2); customer order-cancel limb GAP-V1-10 (owed backend fix); `ordersave`
-reconciler parity (owed); timezone global-set (tracked separate change); null-`store_id` customer
+POS discount clamp (H2); timezone global-set (tracked separate change); null-`store_id` customer
 (import-path watch); APP_KEY rotation / incident #120 / live payments / commercial activation /
 #144→main merge — all remain the owner's.
+
+## Second round, same day: what several requests at once, and real files, still broke
+
+Every defect below was reproduced first: on SQLite with the other request staged at the moment that
+matters, and for the races also on MariaDB 10.11 with real parallel requests. Each fix has a test that
+fails on the old code. The scripts are `verify-order-move-concurrency-`, `verify-reward-concurrency-`,
+`verify-checkout-basket-once-`, `verify-transaction-aware-cache-` and
+`verify-merchant-double-click-on-mysql.php`; the places that must stay locked are broken one by one by
+`mutate-r08-lost-transactions-and-locks.py` and `mutate-r08-merchant-double-click.py`.
+
+**Everything in this table touches money or stock and is on the list for the financial review (H2).**
+
+| Area | What happened | What happens now |
+|---|---|---|
+| Orders | Two cancels at once put the goods back twice; a slower request undid a cancel; a deadlock was logged and the rest of the work went on without its transaction, so goods, commissions or points were lost | One change of an order at a time, decided on the stored row; a lost transaction is run again as a whole |
+| Orders | A shopper could cancel a sale made at the till; a driver could cancel an order already given to somebody else | Both are refused |
+| Manual and channel orders | A cancel returned nothing, because these lines spell the quantity differently | The goods go back |
+| Refunds | Goods went back twice after a long wait; a guest's refund never put goods back at all; two payouts of one request were possible; a payout that could not be recorded invited a second one | Asked again inside the transaction; one payout at a time per order; a paid but unrecorded refund says so and is logged as critical |
+| Rewards | Two orders of one shopper marked as paid at once paid two commissions; a commission was taken back twice; points were spent twice, and given for a cancelled order | One reward at a time per shopper |
+| Checkout | The same basket became two orders with two payment methods; a failed checkout lost the basket; a refusal kept the stock | One order per basket, and everything is given back on a refusal |
+| Coupons | The last use of a coupon went to several shoppers (web, WhatsApp, Telegram); a refused coupon was still named on the order and counted | The last use goes to one order; a refused coupon leaves no trace |
+| Plans | Free or 100 % discounted plans did not count the coupon; twelve gateways always failed on a 100 % coupon; a used-up coupon silently charged the full price; Midtrans gave the plan before the payment; PayFast trusted a posted price; a payment could start while its return was switched off | One shared way to give a plan without a payment; the coupon is refused before anybody pays; what was already paid is still honoured |
+| Plans | eSewa and Sofort gave a plan to anybody who opened the return address; Sofort asked for a hundredth of the price; a coupon was counted when the page opened, or not at all, or for another person's purchase; a transfer that was already rejected could be approved | Both are switched off until an operator turns them on and are checked like the others; a coupon counts once, when the purchase is complete; only a waiting transfer is approved |
+| Plan requests and bank transfers | Accepted twice gave two periods and two paid orders; approved and rejected at once left a rejected order with a plan | Decided once |
+| Store currency | A double click converted the prices and the wallet twice (100 USD became 16.9 billion SYP) | Converted once, together with the settings |
+| Drivers | Assigning a driver twice wrote the commission twice, or replaced one already paid | One commission per order |
+| Plan limits | Simultaneous requests went past the limit of stores, products and staff; a refused product kept its pictures and their bill | Counted while the account's row is held |
+| Page cache | About one in ten simultaneous checkouts failed on the cache table, and 70 cache rows were locked by every one of them; now and then a request ended in an error 500 while its request limit was counted | The cache is cleared after the commit; 512 checkouts in 10 s instead of 179, none failed. A cache statement that loses a deadlock is sent again |
+
+App Builder (no money): forged picture sizes, unreadable or foreign Firebase files, unlimited archives,
+builds and uploads, lost pictures and leftovers of killed workers are refused, limited or repaired. The
+customer template now lives in `mobile/white-label` and App Builder builds from it.
+
+## Open doors of the server itself
+
+No money moves here, but these are the first things to look at on the live site. Whether it is exposed today was
+**not** tested from here, on purpose. The branch closes them; a server gets that only with the next update.
+
+| Door | What was measured on a copy | On the branch |
+|---|---|---|
+| `/update/database` (P1-SEC-103) | One visit without signing in ran the migrations and the seeder and emptied the cache, which holds the claims that keep a payment from being counted twice. Without an operator account it made one with the password `1234` | Only the signed-in operator, and only from the button on the page |
+| `/install` (P1-SEC-103) | On a server without the file `storage/installed`, a visitor could rewrite `.env` | Closed as soon as there are accounts |
+| The web root | It is the repository itself, so `docs/` with the security notes, `CLAUDE.md`, `.env.<name>`, the test scripts and `deployment/` could be read, and some scripts run | Deny rules for Apache and nginx, checked on both with 82 requests |
+
+Until then the web server should refuse `/update`, `/install` and the addresses in
+`docs/security/p1-sec-40-nginx-deny.conf` (or `-apache-`). `deployment/check-server.sh` says what is still open.
+
+`deployment/` was tried from an empty machine: installation, nightly backup, update, an update that breaks halfway
+(the site stays in maintenance and the same command goes on), and a backup read back into an empty database.
+
+## Screens (R06)
+
+Every screen in the menus was opened by script and looked at: merchant 59, operator 34, and the shop pages of the three
+themes, in Arabic and English, on a phone and on a computer, the shops and the merchant dashboard also dark.
+
+| What was wrong | Now |
+|---|---|
+| **Saving the translation page lost words.** It sends more than 8,000 fields, PHP reads the first `max_input_vars` of them, and the file was replaced by what arrived | Only changed words are sent, and they are added to the file (`TranslationsAreNotLostOnSaveTest`; 4 of 5 cases fail on the old code) |
+| **Dark mode hid the titles of the shops.** The title of every page, the slides of two home pages, header icons and logos were light on light or dark on dark. `auto` is the default, so this was every shopper whose phone is set to dark | Words on a picture keep the ink the picture was chosen for (`StorefrontDarkModeLayerTest`) |
+| Texts that a theme brings with it were shown in English in an Arabic shop | Shown in the shopper's language, unless the merchant changed them (`ShippedThemeTextIsInTheShoppersLanguageTest`) |
+| Tables had two sets of controls; many icon buttons had no name for a screen reader; about 40 Arabic words were wrong | Fixed |
+
+The slogans of the demo content stay English on purpose: a merchant replaces them.
+
+## Decisions only the owner can take
+
+1. **Points after a partial return.** Loyalty points stay on the balance when a shopper returns one item,
+   although two pages say they are taken back. All points, the item's share, or leave it?
+2. **Products added by staff** do not count against the plan (measured: 4 products on a plan for 1).
+   Products added in the app never count against storage.
+3. **Exchange rates are typed by the merchant.** Changing the currency there and back at another rate
+   changes every price and the wallet (100 USD became 100,000 USD). Should the platform own the rates?
+4. **A cancelled till sale** never returns its goods to stock, on any screen. Should it?
+5. **Orders placed as a guest** become visible to whoever first registers that e-mail address, before it is
+   confirmed. Only after confirmation instead?
+6. **Store addresses.** Two accounts opening a store of the same name in the same instant can get one
+   address. Only a unique index on `stores.slug` closes it, which is a production migration.
+7. **Sofort.** Stripe has retired this payment method. Is it still wanted?
+8. **A rejected bank transfer** does not give the merchant their coupon use back. Should it?
+9. **A refused return still looks like a return** (`GAP-204`). When a merchant refuses a return, the order keeps the
+   whole amount under "Return Price" and stands in the shopper's list of returned orders. Read in the code, not
+   measured: such an order also counts as settled, so a later cash payment is not credited to the merchant. The fix is
+   one condition; it is yours because it changes what merchants see.
+10. **Google Analytics.** The merchant dashboard loads a fixed measurement ID (`resources/views/dashboard.blade.php`).
+   Is that account yours? If not, it has to go.
+11. **Buttons and slogans typed by a merchant** exist in one language only, also in a bilingual shop (`GAP-259`, H5).
+
+## For the financial review, not changed
+
+- Stripe plan payments cut the cents of a price instead of rounding.
+- Two refund requests on one partly returned order can each be paid the full value of the returned goods.
+- PayPal, Paynow, Powertranz and CinetPay take the plan from the return address and compare the payment with its
+  price, but keep no record of which plan was started.
+- `Utility::GetValueByName()` reads the settings of every store when no store is known; a test pins this.
+- The vendored bundles for auctions, digital products and the spreadsheet import check the plan limit
+  without holding the account's row.

@@ -59,6 +59,8 @@ REPLACEMENT = 'app/Services/OrderReplacement.php'
 REFUNDS = 'app/Http/Controllers/OrderRefundController.php'
 COUPON = 'app/Services/CouponRedemptionGuard.php'
 COUPON_USE = 'app/Services/CouponRedemptionRecorder.php'
+CURRENCY = 'app/Services/StoreCurrencyChange.php'
+ENTITLEMENTS = 'app/Support/Saas/PlanEntitlements.php'
 API = 'app/Http/Controllers/Api/ApiController.php'
 
 
@@ -107,7 +109,7 @@ MUTATIONS = list(starmap(Mutation, [
     kept_quiet(OBSERVER, 'updated', SAME_END),
     kept_quiet(BADGE, 'reassessForOrder', SAME_END),
     kept_quiet(BADGE, 'reassessForOrderId', SAME_END),
-    kept_quiet(REFERRALS, 'grantFor', SAME_END),
+    kept_quiet(REFERRALS, 'grantFor', STEP),
     kept_quiet(REFERRALS, 'reverseFor', SAME_END),
     kept_quiet(REFERRALS, 'reverseForOrderId', SAME_END),
     kept_quiet(LEDGER, 'observe', SAME_END),
@@ -168,6 +170,9 @@ MUTATIONS = list(starmap(Mutation, [
     unlocked(COUPON, 'userUses', 1),
     unlocked(COUPON_USE, 'record', 0),
     unlocked(COUPON_USE, 'record', 1),
+    unlocked(CURRENCY, 'apply'),
+    unlocked(CURRENCY, 'currentCurrency'),
+    unlocked(ENTITLEMENTS, 'saveOneMore'),
 ]))
 
 PART, OF = 0, 1

@@ -307,3 +307,21 @@ That is why `Api\DashboardController` wrapping `writeSettings()` in its own tran
 And `RefreshDatabase` never returns the transaction level to `0`, so **no `afterCommit` callback
 runs anywhere in the suite**. Cache-invalidation evidence has to be taken across two processes
 against a real store — `tests/Support/Security/bin/verify-theme-cache-flush-after-commit-on-mysql.php`.
+
+## 11. The default store changed on 2026-12-22
+
+The `database` cache store is now `App\Support\Cache\TransactionAwareDatabaseStore`. Inside a transaction a
+model is read from its own table and not stored, and the emptying that a save asks for is done once, right
+after the commit. Two things in this document read differently because of that:
+
+- **§10's failure does not happen on a `database` store any more**, isolated or not: nothing read inside a
+  transaction is stored. It still happens with `model_cache_file`, which this change does not cover.
+- **The reason to activate is smaller.** About one in ten simultaneous checkouts used to fail on the cache
+  table; none does now, and 512 checkouts took 10 seconds instead of 179. Isolation still keeps the
+  application's own entries from being thrown away with every save.
+
+The keys `user_{id}`, `user_by_store_{owner}` and `super_admin_details` hold a whole `User`, the plan
+included, for an hour, and are only thrown away by such an emptying. Once the model cache has a store of its
+own nothing empties them, so clear them where a plan is given before activating.
+
+Compare the two on a real server with `verify-transaction-aware-cache-on-mysql.php`.

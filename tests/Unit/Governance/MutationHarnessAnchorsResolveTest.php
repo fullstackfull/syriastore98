@@ -16,9 +16,9 @@ use PHPUnit\Framework\TestCase;
  * ways a mutation run lies, and its fifth says the quiet part: nothing ever runs the harnesses, so
  * it becomes permanent and silent.
  *
- * Re-measured 2026-12-22 over both harness directories — 301 scripts, 3,594 arms resolved:
+ * Re-measured 2026-12-22 over both harness directories — 302 scripts, 3,616 arms resolved:
  *
- *     242  every arm this instrument can resolve lands exactly once
+ *     243  every arm this instrument can resolve lands exactly once
  *      37  carry at least one arm that does not land (66 arms in all)
  *      23  this instrument cannot read, or not whole (see UNREADABLE below); one is among the 37 too
  *

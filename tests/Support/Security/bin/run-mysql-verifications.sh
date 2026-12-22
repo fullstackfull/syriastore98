@@ -2344,6 +2344,11 @@ run_one verify-checkout-basket-once-on-mysql \
   "CHECKOUT_MYSQL_SOCKET=${SOCK}" "CHECKOUT_MYSQL_HOST=${HOST}" "CHECKOUT_MYSQL_PORT=${PORT}" \
   "CHECKOUT_MYSQL_USERNAME=${USER_NAME}" "CHECKOUT_MYSQL_PASSWORD=${PASS}"
 
+# A click that arrives twice does its work once, and one place that is left goes to one of those who want it.
+run_one verify-merchant-double-click-on-mysql \
+  "DOUBLECLICK_MYSQL_SOCKET=${SOCK}" "DOUBLECLICK_MYSQL_HOST=${HOST}" "DOUBLECLICK_MYSQL_PORT=${PORT}" \
+  "DOUBLECLICK_MYSQL_USERNAME=${USER_NAME}" "DOUBLECLICK_MYSQL_PASSWORD=${PASS}"
+
 # The cache table is not emptied from inside a transaction, where two of them blocked each other, and an
 # old row is not put back into it while one runs.
 run_one verify-transaction-aware-cache-on-mysql \

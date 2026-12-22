@@ -1,5 +1,16 @@
 # Store Syria — canonical project state
 
+> ## FINAL REVIEW, 2026-12-22 (READ FIRST)
+> The owner's final engineering review ran on `claude/focused-shannon-23zfkl`, which carries everything before it.
+> What was found, what was fixed, what only the owner can decide and what the two human reviews must look at is in
+> **`docs/development/R-FINAL-REVIEW-2026-12-22.md`**. In short:
+> - Several requests at once broke stock, refunds, rewards, coupons, plans and currency changes. Fixed, each with a test that fails on the old code and with races on a real MariaDB. **All of it is on the list for the financial review (H2).**
+> - Two doors of the server were open to anybody: `/update/database` and, on a server without its marker file, `/install` (`P1-SEC-103`). Closed on the branch. **The live server gets that only with an update; block both there now.**
+> - The white-label customer app and its generator live in `mobile/white-label/`, and App Builder builds from there. `app-unlock` is the backup.
+> - `deployment/` holds the server package: `SERVER-SETUP.md`, backup, check, deploy and rollback, tried on an empty machine.
+> - Requirements: the review promoted none, because what is left needs people. The counts stay those of `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md`.
+> **Next:** the human security review (H1) and financial review (H2), the owner's answers in the review document, then the merge to `main`. No assistant may do or record either review.
+>
 > ## MASTER-PLAN CONTINUATION — VERIFY-FIRST SWEEP, 2026-12-21 (READ FIRST; no code changed)
 > A session asked to "continue the Master Plan" after Phase 07 B-FINAL ran a verify-first sweep of the
 > roadmap's remaining executable rows on the integration head **`e6c1ae744`** (`claude/focused-shannon-23zfkl`
@@ -2884,7 +2895,8 @@ rolled-back value while the raw table was already `NULL`, because `ThemeCustomiz
 The fourth time this phase a theme test read the cache and thought it was reading the table. A
 consequence for **D-28a**: both opt-in model-cache stores would keep that phantom value after a
 rollback, and no flush repairs it, so `F194-MODEL-CACHE-ISOLATION-RUNBOOK.md` §10 now carries it
-with an added post-activation check.
+with an added post-activation check. (**Since 2026-12-22** the `database` and `model_cache`
+stores do not keep a row that is read inside a transaction, `TransactionAwareDatabaseStore`; `model_cache_file` still does.)
 
 *Recorded, not fixed, and corrected after measuring:*
 `ProductCompare/.../pages/compare.blade.php:9` indexes `$themeSettings['compare_banner_status']`
