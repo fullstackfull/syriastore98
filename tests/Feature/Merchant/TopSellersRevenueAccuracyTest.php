@@ -1146,7 +1146,7 @@ class TopSellersRevenueAccuracyTest extends SecurityTestCase
      *
      * Census, 2026-12-01, every `*.php` under `app/` and `packages/workdo/`, tokenised, counting
      * each place a quoted literal equal to the key is followed by `=>` (the writer position, so
-     * comments do not count): `product_id` = 229, `price` = 87, `final_price` = 66,
+     * comments do not count): `product_id` = 229, `price` = 85, `final_price` = 65,
      *
      * (`P05-04`, 2026-12-06: `final_price` 60 -> 61 and nothing else moved. The one new site is
      * `CustomerOrderValue::forOrders()`'s `'final_price' => $amount`, the argument shape

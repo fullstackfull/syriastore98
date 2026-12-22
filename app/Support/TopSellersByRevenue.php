@@ -67,10 +67,10 @@ use Illuminate\Support\Facades\DB;
  * quoted literal equal to the key is followed by `=>` — the WRITER position, comments excluded
  * because the tokenizer sees them as comments:
  *
- *     `product_id` = 229, `price` = 85, `final_price` = 66, `variant_id` = 111,
+ *     `product_id` = 229, `price` = 85, `final_price` = 65, `variant_id` = 111,
  *     **`quantity` = 75 and `qty` = 53**, in 39 and 24 distinct files respectively.
  *
- * (Re-measured 2026-12-22: `price` 84 -> 85, in 54 files. It read 87 for a day, until the free plans of
+ * (Re-measured 2026-12-22: `price` is 85 in 54 files, `final_price` 65 in 38. `price` read 87 for a day, until the free plans of
  * three gateways were given in one shared place instead of three.)
  *
  * (RE-MEASURED 2026-12-18 -- THE EIGHTH TIME, THE SAME TWO KEYS AGAIN. `product_id` 222 -> 228 in
