@@ -9,7 +9,8 @@
 > - The white-label customer app and its generator live in `mobile/white-label/`, and App Builder builds from there. `app-unlock` is the backup.
 > - `deployment/` holds the server package: `SERVER-SETUP.md`, backup, check, deploy and rollback, tried on an empty machine.
 > - Requirements: the review promoted none, because what is left needs people. The counts stay those of `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md`.
-> **Next:** the human security review (H1) and financial review (H2), the owner's answers in the review document, then the merge to `main`. No assistant may do or record either review.
+> - **`main` already holds Phases 01 to 06 up to 2026-12-20:** the owner merged #144 and #153 on 2026-12-15 and #154 on 2026-12-20, and `StoreSyria_app98` #13. Read with GitHub on 2026-12-22. Sentences below that call #144 waiting are history. What is not in `main` is Phase 07 and this review.
+> **Next:** the human security review (H1) and financial review (H2), the owner's answers in the review document, then the merge of this branch to `main`. No assistant may do or record either review.
 >
 > ## MASTER-PLAN CONTINUATION — VERIFY-FIRST SWEEP, 2026-12-21 (READ FIRST; no code changed)
 > A session asked to "continue the Master Plan" after Phase 07 B-FINAL ran a verify-first sweep of the

@@ -142,7 +142,7 @@ class FlutterwaveController extends Controller
          * needs documentation this environment cannot reach, and requirement 8 forbids guessing
          * it. Zero-price plans are unaffected; impact is in the trait's header.
          */
-        $flutterwaveDeferred = $this->refuseDeferredGatewayPaidActivation('Flutterwave', $plan, $request->coupon, $pay_id);
+        $flutterwaveDeferred = $this->refuseDeferredGatewayPaidActivation('Flutterwave', $plan, $pay_id);
 
         if ($flutterwaveDeferred !== null) {
             return $flutterwaveDeferred;

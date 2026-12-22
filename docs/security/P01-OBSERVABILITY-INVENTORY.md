@@ -473,6 +473,9 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | Plan activation refused: this provider reference has already activated a plan. |
 | `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | Plan activation refused: provider is disabled pending verification. |
 | `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | Plan activation not re-run: the period this payment bought has already ended. |
+| `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | Plan purchase refused: the purchase intent could not be recorded. |
+| `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | Plan activation refused: the payment does not match a recorded purchase intent. |
+| `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | Plan payment return could not be finished. |
 | `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | A plan coupon redemption was recorded without its serialising lock |
 | `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | A plan coupon was redeemed beyond its limit |
 | `app/Support/Delivery/DeliverySyriaEndpoint.php` | Delivery Syria parcel request is going to the hardcoded tunnel |

@@ -55,6 +55,11 @@ class PlanCouponAtTheReturnTest extends PlanPaymentTestCase
         $coupon->is_active = 0;
         $coupon->save();
 
+        if ($door === 'Khalti') {
+            // It names the coupon on the way back only, so the start has to remember it: `PlanIsTheOneThatWasPaidForTest`.
+            $this->withSession(['started_plan_coupon' => [$this->plan->id => 'HALF']]);
+        }
+
         $this->comeBack($door);
 
         $this->assertPaid($door);

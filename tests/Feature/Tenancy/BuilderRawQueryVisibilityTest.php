@@ -1312,7 +1312,7 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    spelling-agnostic, so all 54 were already classified -- the blindness was in the
                    COUNT, in the same file as the classification that could see them. `app DB::raw`
                    is unmoved at 30, measured: no line holds both spellings. */
-                'app builder-raw' => 141, // 145 -> 141 [2026-12-22, R08]: four more of the same, in the gateway returns that now look a coupon up through the trait. PRIOR: 163 -> 145 [2026-12-22, R08]: the plan-coupon lookups of the free-plan doors and of the bank transfer, one `whereRaw('BINARY `code` = ?')` each, now go through `GuardsPlanActivation::findPlanCouponExact()`, which runs on SQLite too. PRIOR: 162 -> 163 [2026-12-21, PHASE 07 APP BUILDER]: `AppStudioProjectService::operatorOverview()` adds one builder-raw `selectRaw('state, count(*) as c')`, classified a projection below. PRIOR: 161 -> 162 [2026-12-19, P05-19]: `OrderStatusAnalytics::countsFor()` adds one builder-raw `selectRaw('delivered_status, COUNT(*) as aggregate')`, classified a projection below
+                'app builder-raw' => 136, // 141 -> 136 [2026-12-22, R08]: the coupon lookups of PayPal, Paynow (start and return) and CinetPay (start and return). PRIOR:  145 -> 141 [2026-12-22, R08]: four more of the same, in the gateway returns that now look a coupon up through the trait. PRIOR: 163 -> 145 [2026-12-22, R08]: the plan-coupon lookups of the free-plan doors and of the bank transfer, one `whereRaw('BINARY `code` = ?')` each, now go through `GuardsPlanActivation::findPlanCouponExact()`, which runs on SQLite too. PRIOR: 162 -> 163 [2026-12-21, PHASE 07 APP BUILDER]: `AppStudioProjectService::operatorOverview()` adds one builder-raw `selectRaw('state, count(*) as c')`, classified a projection below. PRIOR: 161 -> 162 [2026-12-19, P05-19]: `OrderStatusAnalytics::countsFor()` adds one builder-raw `selectRaw('delivered_status, COUNT(*) as aggregate')`, classified a projection below
                 'app DB::raw' => 30,
                 'packages builder-raw' => 17,
                 'packages DB::raw' => 4,
@@ -1431,8 +1431,8 @@ class BuilderRawQueryVisibilityTest extends TestCase
             /* 213 -> 214 [2026-12-21, PHASE 07 APP BUILDER]: = 163 app builder-raw + 30 + 17 + 4,
                the one new `AppStudioProjectService::operatorOverview()` projection above; DERIVED,
                moved with its bucket and must never be reconciled on its own. */
-            /* 214 -> 192 [2026-12-22, R08]: = 141 app builder-raw + 30 + 17 + 4, the twenty-two coupon lookups above. */
-            192,
+            /* 214 -> 187 [2026-12-22, R08]: = 136 app builder-raw + 30 + 17 + 4, the twenty-seven coupon lookups above. */
+            187,
             $blind,
             'the blind spot total. ' . $visible . ' sites are visible, so the inventory reaches '
             . 'about ' . (int) round(100 * $visible / ($visible + $blind)) . '% of the raw SQL in '
@@ -2220,7 +2220,8 @@ class BuilderRawQueryVisibilityTest extends TestCase
                    figure whose movement would be a finding -- and `refusal` is unmoved, both
                    measured on the same run. RE-MEASURED on the merged tree, not summed. */
                 /* 90 -> 68 on 2026-12-22 [R08]: the same twenty-two coupon lookups as the `app builder-raw` figure. */
-                'conjunctive filter' => 68,
+                /* 68 -> 63 the same day: five more of them, PayPal, Paynow and CinetPay. */
+                'conjunctive filter' => 63,
                 'can widen' => 2,
             ],
             $counts,

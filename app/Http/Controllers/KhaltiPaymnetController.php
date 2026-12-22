@@ -146,7 +146,7 @@ class KhaltiPaymnetController extends Controller
 
                     return $price;
                 }
-                $secret = !empty($payment_setting['khalti_secret_key'])?$payment_setting['khalti_secret_key']:'';
+                $this->rememberStartedPlanCoupon($plan, $coupons ?? null); $secret = !empty($payment_setting['khalti_secret_key'])?$payment_setting['khalti_secret_key']:'';
 
 
                 $amount = $price;
@@ -184,7 +184,7 @@ class KhaltiPaymnetController extends Controller
          */
 
         // The shopper was already asked for the discounted price: a coupon used up since then still counts.
-        $price = $this->serverOwnedPlanPrice($plan, $request->coupon_code);
+        $price = $this->serverOwnedPlanPrice($plan, $couponCode = $this->planCouponOnTheWayBack($plan, $request->coupon_code));
         $user = \Auth::user();
 
         /*
@@ -285,7 +285,8 @@ class KhaltiPaymnetController extends Controller
             $order->save();
             $type = 'Subscription';
 
-            $this->recordPlanCouponRedemption($this->planCouponForPricing($request->coupon_code), $user, $order->order_id);
+            $this->recordPlanCouponRedemption($this->planCouponForPricing($couponCode), $user, $order->order_id);
+            $this->forgetStartedPlanCoupon($plan);
             $assignPlan = $user->assignPlan($plan->id);
             if ($assignPlan['is_success'])
             {

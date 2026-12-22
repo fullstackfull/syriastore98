@@ -6310,7 +6310,7 @@ private function webhook(
 
         $currency = \App\Models\Utility::GetValueByName('CURRENCY_NAME', $store->id);
 
-        $orderId = $request->customer_id . date('YmdHis');
+        $orderId = $request->customer_id . date('YmdHis') . strtoupper(bin2hex(random_bytes(4))); // unique: the way back compares it
 
         $cartlist_final_price = $request->cartlist_final_price;
 
@@ -6358,7 +6358,7 @@ private function webhook(
 
             $MyFatoorahSession = [
                 'slug' => $slug,
-                'store_id' => $store->id,
+                'store_id' => $store->id, 'order_id' => $orderId,
             ];
             $request->session()->put('MyFatoorahSession', $MyFatoorahSession);
 

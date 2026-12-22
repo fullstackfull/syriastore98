@@ -78,7 +78,7 @@ subject to the H2 human review before any release.
 ## Recorded, owner/human-gated or deferred (NOT self-executed)
 POS discount clamp (H2); timezone global-set (tracked separate change); null-`store_id` customer
 (import-path watch); APP_KEY rotation / incident #120 / live payments / commercial activation /
-#144→main merge — all remain the owner's.
+merge of this branch to `main` (#144, #153 and #154 are in it since 2026-12-20) — all remain the owner's.
 
 ## Second round, same day: what several requests at once, and real files, still broke
 
@@ -102,11 +102,18 @@ fails on the old code. The scripts are `verify-order-move-concurrency-`, `verify
 | Coupons | The last use of a coupon went to several shoppers (web, WhatsApp, Telegram); a refused coupon was still named on the order and counted | The last use goes to one order; a refused coupon leaves no trace |
 | Plans | Free or 100 % discounted plans did not count the coupon; twelve gateways always failed on a 100 % coupon; a used-up coupon silently charged the full price; Midtrans gave the plan before the payment; PayFast trusted a posted price; a payment could start while its return was switched off | One shared way to give a plan without a payment; the coupon is refused before anybody pays; what was already paid is still honoured |
 | Plans | eSewa and Sofort gave a plan to anybody who opened the return address; Sofort asked for a hundredth of the price; a coupon was counted when the page opened, or not at all, or for another person's purchase; a transfer that was already rejected could be approved | Both are switched off until an operator turns them on and are checked like the others; a coupon counts once, when the purchase is complete; only a waiting transfer is approved |
+| Plans | With PayPal, Paynow, PowerTranz and CinetPay a merchant paid for the cheap plan and came back with the address of the dear one; with MyFatoorah one payment did that again and again. A coupon in the address opened two gateways that are switched off, and a used-up coupon still gave its discount on Paystack and Khalti. Stripe cut the cents and asked too much or too little in currencies without two decimals | The plan and the coupon are the ones written down before paying, for that buyer, once (`PlanIsTheOneThatWasPaidForTest`) |
+| Plan requests and bank transfers | A page elsewhere could open the operator's "approve" link in their name | Only from the panel itself (P1-SEC-104) |
 | Plan requests and bank transfers | Accepted twice gave two periods and two paid orders; approved and rejected at once left a rejected order with a plan | Decided once |
 | Store currency | A double click converted the prices and the wallet twice (100 USD became 16.9 billion SYP) | Converted once, together with the settings |
 | Drivers | Assigning a driver twice wrote the commission twice, or replaced one already paid | One commission per order |
 | Plan limits | Simultaneous requests went past the limit of stores, products and staff; a refused product kept its pictures and their bill | Counted while the account's row is held |
 | Page cache | About one in ten simultaneous checkouts failed on the cache table, and 70 cache rows were locked by every one of them; now and then a request ended in an error 500 while its request limit was counted | The cache is cleared after the commit; 512 checkouts in 10 s instead of 179, none failed. A cache statement that loses a deadlock is sent again |
+
+**Before the update goes live:** the table `plan_purchase_intents` must exist, because five more gateways now refuse to
+start without it. `deployment/deploy.sh` creates it with the other migrations. A payment that is started before the update
+and finished after it gives no plan by itself; it is in the log as "does not match a recorded purchase intent" with the
+provider's reference, and PayPal takes no money for it.
 
 App Builder (no money): forged picture sizes, unreadable or foreign Firebase files, unlimited archives,
 builds and uploads, lost pictures and leftovers of killed workers are refused, limited or repaired. The
@@ -164,14 +171,20 @@ The slogans of the demo content stay English on purpose: a merchant replaces the
    one condition; it is yours because it changes what merchants see.
 10. **Google Analytics.** The merchant dashboard loads a fixed measurement ID (`resources/views/dashboard.blade.php`).
    Is that account yours? If not, it has to go.
-11. **Buttons and slogans typed by a merchant** exist in one language only, also in a bilingual shop (`GAP-259`, H5).
+11. **Links that decide about money.** Approving or rejecting a transfer, refunding, accepting a plan request, the trial,
+   and giving a plan are links, not forms. They now work only when opened from the panel (P1-SEC-104). Turning them
+   into forms is safer still. Should it be done?
+12. **Buttons and slogans typed by a merchant** exist in one language only, also in a bilingual shop (`GAP-259`, H5).
 
 ## For the financial review, not changed
 
-- Stripe plan payments cut the cents of a price instead of rounding.
 - Two refund requests on one partly returned order can each be paid the full value of the returned goods.
-- PayPal, Paynow, Powertranz and CinetPay take the plan from the return address and compare the payment with its
-  price, but keep no record of which plan was started.
+- Xendit is not told the currency of a plan. CyberSource reads a currency setting that is spelled wrong and always calls
+  the test address. PowerTranz sends the name of its test server in a header, also in production.
+- PayPal, Paynow, Powertranz, CinetPay and MyFatoorah are still opened with an amount of 0 for a 100 % coupon; they
+  refuse it, so nothing is lost and no plan is given.
+- The order of a plan shows the price of the plan at the return. If the operator changes the price while somebody is
+  paying, the order shows the new one.
 - `Utility::GetValueByName()` reads the settings of every store when no store is known; a test pins this.
 - The vendored bundles for auctions, digital products and the spreadsheet import check the plan limit
   without holding the account's row.

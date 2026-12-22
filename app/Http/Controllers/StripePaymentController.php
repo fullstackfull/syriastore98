@@ -4,7 +4,6 @@ namespace App\Http\Controllers;
 
 use App\Models\Plan;
 use App\Models\PlanOrder;
-use App\Models\PlanUserCoupon;
 use App\Payments\RetiredGateways;
 use App\Http\Controllers\Concerns\GuardsPlanActivation;
 use Stripe;
@@ -165,7 +164,7 @@ class StripePaymentController extends Controller
                 Stripe\Stripe::setApiKey($admin_payment_setting['stripe_secret_key']);
                 $data = Stripe\Charge::create(
                     [
-                    "amount" => (int)($price * 100),
+                    "amount" => (int) round((float) \App\Support\Money\StripeMinorUnits::amount($price, $currency)),
                         "currency" => $currency,
                         "source" => $request->stripeToken,
                         "description" => " Plan - " . $plan->name,
@@ -196,19 +195,8 @@ class StripePaymentController extends Controller
                         ]
                     );
 
-                    if (!empty($request->coupon)) {
-                        $userCoupon         = new PlanUserCoupon();
-                        $userCoupon->user_id   = $objUser->id;
-                        $userCoupon->coupon_id = $coupons->id;
-                        $userCoupon->order  = $orderID;
-                        $userCoupon->save();
+                    $this->recordPlanCouponRedemption($coupons ?? null, $objUser, $orderID);
 
-                        $usedCoupun = $coupons->used_coupon();
-                        if ($coupons->limit <= $usedCoupun) {
-                            $coupons->is_active = 0;
-                            $coupons->save();
-                        }
-                    }
                     if ($data['status'] == 'succeeded') {
                         $assignPlan = $objUser->assignPlan($plan->id);
                         if ($assignPlan['is_success']) {

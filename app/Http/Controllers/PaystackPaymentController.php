@@ -7,7 +7,6 @@ use App\Models\Order;
 use App\Models\Plan;
 use App\Models\Utility;
 use App\Models\PlanOrder;
-use App\Models\PlanUserCoupon;
 use App\Models\PlanCoupon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Http\Request;
@@ -240,6 +239,7 @@ class PaystackPaymentController extends Controller
                 return redirect()->route('plan.index')->with('error', __($assignPlan['error']));
             }
 
+            $this->rememberStartedPlanCoupon($plan, $coupons ?? null);
             $res_data['email']       = \Auth::user()->email;
             $res_data['total_price'] = $price;
             $res_data['currency']    = $currency;
@@ -425,7 +425,7 @@ class PaystackPaymentController extends Controller
                          * introduced, and `serverOwnedPlanPrice()` applies the same
                          * `price - (price/100)*discount` formula the initiator used at :111-112.
                          */
-                        $paystackCouponCode = optional(PlanCoupon::find($request->coupon_id))->code;
+                        $paystackCouponCode = $this->planCouponOnTheWayBack($plan, optional(PlanCoupon::find($request->coupon_id))->code);
                         $paystackServerPrice = $this->serverOwnedPlanPrice($plan, $paystackCouponCode);
                         $paystackServerMinor = (int) round($paystackServerPrice * 100);
                         $paystackCapturedMinor = (int) round((float) ($paystackPayload['amount'] ?? 0));
@@ -453,25 +453,6 @@ class PaystackPaymentController extends Controller
                             return redirect()->route('plan.index')->with('error', __('Transaction Unsuccesfull'));
                         }
 
-                        if($request->has('coupon_id') && $request->coupon_id != '')
-                        {
-                            $coupons = PlanCoupon::find($request->coupon_id);
-                            if(!empty($coupons))
-                            {
-                                $userCoupon         = new PlanUserCoupon();
-                                $userCoupon->user_id   = $user->id;
-                                $userCoupon->coupon_id = $coupons->id;
-                                $userCoupon->order  = $orderID;
-                                $userCoupon->save();
-                                $usedCoupun = $coupons->used_coupon();
-                                if($coupons->limit <= $usedCoupun)
-                                {
-                                    $coupons->is_active = 0;
-                                    $coupons->save();
-                            }
-                        }
-                    }
-
                     $order                 = new PlanOrder();
                     $order->order_id       = $orderID;
                     $order->name           = $user->name;
@@ -490,22 +471,9 @@ class PaystackPaymentController extends Controller
                     $order->user_id        = $user->id;
                     $order->save();
 
-                    if(!empty($request->coupon))
-                    {
-                        $userCoupon         = new PlanUserCoupon();
-                        $userCoupon->user   = $user->id;
-                        $userCoupon->coupon = $coupons->id;
-                        $userCoupon->order  = $orderID;
-                        $userCoupon->save();
+                    $this->recordPlanCouponRedemption($this->planCouponForPricing($paystackCouponCode), $user, $orderID);
+                    $this->forgetStartedPlanCoupon($plan);
 
-                        $usedCoupun = $coupons->used_coupon();
-                        if($coupons->limit <= $usedCoupun)
-                        {
-                            $coupons->is_active = 0;
-                            $coupons->save();
-                        }
-
-                    }
                     $assignPlan = $user->assignPlan($plan->id);
                     if($assignPlan['is_success'])
                     {

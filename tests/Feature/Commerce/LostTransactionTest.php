@@ -1043,8 +1043,8 @@ final class LostTransactionTest extends SecurityTestCase
                     unset($row->updated_at); // goods that left the shelf and came back are the same goods
                 }
 
-                // Different every time: the name of an uploaded file, the salt of a password.
-                unset($row->cover_image_path, $row->cover_image_url, $row->image_path, $row->image_url, $row->password);
+                // Different every time: the name of an uploaded file, the salt of a password, a clock that is read past the frozen one.
+                unset($row->email_verified_at, $row->cover_image_path, $row->cover_image_url, $row->image_path, $row->image_url, $row->password);
 
                 return json_encode($row);
             })->all();

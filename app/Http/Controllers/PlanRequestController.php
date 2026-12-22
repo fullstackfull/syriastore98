@@ -96,17 +96,29 @@ class PlanRequestController extends Controller
             $plan = Plan::find($planID);
 
             if (!empty($planID) && $plan !== null && $this->periodIsBillable($plan)) {
-                PlanRequest::create([
-                    'user_id' => $objUser->id,
-                    'plan_id' => $planID,
-                    'duration' => $plan->duration,
+                // One request at a time, asked again on the locked row: a double click left two of them waiting, and
+                // each could be accepted.
+                $sent = RetriedTransaction::run(function () use ($objUser, $planID, $plan): bool {
+                    $locked = User::disableCache()->whereKey($objUser->id)->lockForUpdate()->first();
 
-                ]);
+                    if (! $locked || $locked->requested_plan != 0) {
+                        return false;
+                    }
 
-                // Update User Table
-                //$objUser->update(['requested_plan' => $planID]);
-                $objUser['requested_plan'] = $planID;
-                $objUser->update();
+                    PlanRequest::create([
+                        'user_id' => $locked->id,
+                        'plan_id' => $planID,
+                        'duration' => $plan->duration,
+                    ]);
+
+                    $locked->requested_plan = $planID;
+
+                    return $locked->save();
+                });
+
+                if (! $sent) {
+                    return redirect()->back()->with('error', __('You already send request to another plan.'));
+                }
 
                 return redirect()->back()->with('success', __('Request Send Successfully.'));
             }

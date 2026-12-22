@@ -5,6 +5,7 @@ namespace Tests\Feature\Security;
 use App\Khalti\Khalti;
 use App\Models\PlanOrder;
 use App\Services\CinetPayTransactionVerifier;
+use App\Services\PlanPurchaseIntent;
 use App\Support\Saas\SubscriptionLifecycle;
 use App\Xendit\ApiRequestor as XenditApiRequestor;
 use App\Xendit\Exceptions\ApiException as XenditApiException;
@@ -388,6 +389,15 @@ class PlanActivationRailguardTest extends PlanPaymentTestCase
 
     private function recordSpentReference(string $paymentType, string $reference, int $planId, int $userId): PlanOrder
     {
+        if ($paymentType === 'CinetPay') {
+            // It takes the plan from the purchase that was written down, and a spent payment has a spent purchase.
+            PlanPurchaseIntent::create([
+                'provider' => 'CinetPay', 'reference' => $reference, 'user_id' => $userId, 'plan_id' => $planId,
+                'expected_amount' => '499', 'currency' => 'USD',
+            ]);
+            PlanPurchaseIntent::consumeForPlanBinding('CinetPay', $reference, $userId, $reference);
+        }
+
         return PlanOrder::create([
             'order_id' => 'SPENT-' . uniqid(),
             'name' => 'Earlier buyer',
@@ -444,6 +454,15 @@ class PlanActivationRailguardTest extends PlanPaymentTestCase
             (int) DB::table('plan_orders')->count(),
             $provider . ': a replayed provider reference wrote a second plan order.'
         );
+
+        $this->assertNotSame($dear->id, (int) $merchant->fresh()->plan_id, $provider . ': the dear plan was given for the price of the cheap one.');
+
+        if ($provider === 'CinetPay') {
+            // It does not read the plan in the address any more, so this is the ordinary reload of the cheap purchase.
+            $this->assertSame($cheap->id, (int) $merchant->fresh()->plan_id);
+
+            return;
+        }
 
         $this->assertTheGuardRefused($provider);
     }

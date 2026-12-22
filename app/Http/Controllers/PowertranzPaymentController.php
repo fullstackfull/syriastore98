@@ -10,7 +10,6 @@ use Illuminate\Routing\Controller;
 use App\Models\PlanCoupon;
 use App\Models\PlanOrder;
 use Illuminate\Support\Facades\Auth;
-use App\Models\PlanUserCoupon;
 
 use App\Http\Controllers\Concerns\GuardsPlanActivation;
 
@@ -177,6 +176,11 @@ class PowertranzPaymentController extends Controller
                     ]
                 ];
 
+                if (! $this->planPurchaseIsWrittenDown('PowerTranz', $orderID, $user, $plan, $coupons ?? null, $price,
+                    isset($payment_setting['CURRENCY_NAME']) ? $payment_setting['CURRENCY_NAME'] : 'USD')) {
+                    return redirect()->route('plan.index')->with('error', __('Transaction Unsuccesfull'));
+                }
+
                 $ch = curl_init();
                 curl_setopt($ch, CURLOPT_URL, $url);
                 curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
@@ -240,6 +244,20 @@ class PowertranzPaymentController extends Controller
                 $response_data = $response->json();
                 if (isset($response_data['Approved']) && $response_data['Approved'] == true && isset($response_data['IsoResponseCode']) && $response_data['IsoResponseCode'] == "00") {
 
+                    // The plan is the one the paid order was opened for, not the one in the address.
+                    $paidOrder = $response_data['OrderIdentifier'] ?? null;
+                    $purchase = $this->planPurchaseWrittenDown('PowerTranz', $paidOrder);
+                    $plan = Plan::find($purchase->plan_id ?? null);
+
+                    $refusal = $this->refusePlanActivationReplay('PowerTranz', $paidOrder, $plan, $user)
+                        ?? $this->refuseUnknownPlanPurchase('PowerTranz', $paidOrder, $purchase, $plan, $user)
+                        ?? $this->refuseUnderpaidPlanPurchase('PowerTranz', $purchase, $response_data['TotalAmount'] ?? null, $user)
+                        ?? $this->refuseSpentPlanPurchase('PowerTranz', $purchase, $user, $paidOrder);
+
+                    if ($refusal !== null) {
+                        return $refusal;
+                    }
+
                     $order = new PlanOrder();
                     $order->order_id = $response_data['OrderIdentifier'];
                     $order->name = $user->name;
@@ -256,35 +274,22 @@ class PowertranzPaymentController extends Controller
                     // $response_data['IsoResponseCode'] == '00' (above), which is a real
                     // provider check, so it is NOT on the config/payments.php map. Only the
                     // RECORDED price changes.
-                    $order->price = $this->serverOwnedPlanPrice($plan, $request->coupon_code);
+                    $order->price = $this->serverOwnedPlanPrice($plan, $purchase->coupon_code);
                     $order->price_currency = $currency;
-                    $order->txn_id = time();
                     $order->payment_type = 'PowerTranz';
                     $order->payment_status = 'Succeeded';
-                    $order->txn_id = '';
+                    $order->txn_id = (string) $paidOrder;
                     $order->receipt = '';
                     $order->user_id = $user->id;
                     $order->save();
 
-                    if ($request->coupon_code) {
-                        $coupons = PlanCoupon::where('code', $request->coupon_code)->where('is_active', '1')->first();
-                        if (!empty($coupons)) {
-                            $userCoupon = new PlanUserCoupon();
-                            $userCoupon->user_id = $user->id;
-                            $userCoupon->coupon_id = $coupons->id;
-                            $userCoupon->order = $order->order_id;
-                            $userCoupon->save();
-                            $usedCoupun = $coupons->used_coupon();
-                            if ($coupons->limit <= $usedCoupun) {
-                                $coupons->is_active = 0;
-                                $coupons->save();
-                            }
-                        }
-                    }
+                    $this->recordPlanCouponRedemption($this->planCouponForPricing($purchase->coupon_code), $user, $order->order_id);
 
                     $assignPlan = $user->assignPlan($plan->id);
 
                     if ($assignPlan['is_success']) {
+                        \App\Services\PlanPurchaseIntent::attachOrder('PowerTranz', $purchase->reference, $order->id);
+
                         return redirect()->route('plan.index')->with('success', __('Plan activated Successfully.'));
                     } else {
                         return redirect()->route('plan.index')->with('error', __($assignPlan['error']));
@@ -295,6 +300,8 @@ class PowertranzPaymentController extends Controller
                 }
 
             } catch (\Exception $e) {
+                $this->planReturnFailed('PowerTranz', $paidOrder ?? null, $user, $e);
+
                 return redirect()->route('plan.index')->with('error', __('Oops something went wrong.'));
             }
 

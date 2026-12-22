@@ -7,10 +7,8 @@ use Exception;
 use \Paynow\Payments\Paynow;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
-use App\Models\PlanCoupon;
 use App\Models\PlanOrder;
 use Illuminate\Support\Facades\Auth;
-use App\Models\PlanUserCoupon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Session;
 
@@ -20,18 +18,29 @@ class PaynowController extends Controller
 {
     use GuardsPlanActivation;
 
-    public static function paynowgetstatus($pay)
+    /** @param  string|null  $paidOrder  set to the order the payment was made for, in Paynow's own words */
+    public static function paynowgetstatus($pay, &$paidOrder = null)
     {
-        $paynow = new Paynow($pay['integration_id'], $pay['integration_key'], $pay['success_url'], $pay['faild_url']);
+        $paynow = self::paynow($pay);
         $pollUrl = Session::get('pollUrl');
         Session::forget('pollUrl');
         $status = $paynow->pollTransaction($pollUrl);
         $result = $status->paid();
+        $paidOrder = (string) $status->reference();
         return $result;
     }
+
+    private static function paynow($pay): Paynow
+    {
+        return app(Paynow::class, [
+            'id' => $pay['integration_id'], 'key' => $pay['integration_key'],
+            'returnUrl' => $pay['success_url'], 'resultUrl' => $pay['faild_url'],
+        ]);
+    }
+
     public static function paynowPayment($pay)
     {
-        $paynow = new Paynow($pay['integration_id'], $pay['integration_key'], $pay['success_url'], $pay['faild_url']);
+        $paynow = self::paynow($pay);
         $payment = $paynow->createPayment($pay['order_id'], $pay['email']);
         $payment->add($pay['item'], $pay['amount']);
         $response = $paynow->send($payment);
@@ -61,7 +70,7 @@ class PaynowController extends Controller
             try {
                 $price = $plan->price;
                 if (!empty($request->coupon)) {
-                    $coupons = PlanCoupon::whereRaw('BINARY `code` = ?', [$request->coupon])->where('is_active', '1')->first();
+                    $coupons = $this->planCouponForRecording($request->coupon);
                     if ($coupons) {
                         $coupon_code = $coupons->code;
                         $usedCoupun = $coupons->used_coupon();
@@ -115,6 +124,10 @@ class PaynowController extends Controller
                     'amount' => $price,
                 ];
 
+                if (! $this->planPurchaseIsWrittenDown('Paynow', $orderID, $user, $plan, $coupons ?? null, $price, $currency)) {
+                    return redirect()->route('plan.index')->with('error', __('Transaction Unsuccesfull'));
+                }
+
                 $response = $this->paynowPayment($pay);
                 return new RedirectResponse($response->getTargetUrl());
             } catch (\Exception $e) {
@@ -166,12 +179,24 @@ class PaynowController extends Controller
                     'order_id' => $request->order_id,
                 ];
 
-                $result = $this->paynowgetstatus($pay);
+                $result = $this->paynowgetstatus($pay, $paidOrder);
 
                 if ($result) {
 
+                    // The plan is the one the paid order was opened for, not the one in the address.
+                    $purchase = $this->planPurchaseWrittenDown('Paynow', $paidOrder);
+                    $plan = Plan::find($purchase->plan_id ?? null);
+
+                    $refusal = $this->refusePlanActivationReplay('Paynow', $paidOrder, $plan, $user)
+                        ?? $this->refuseUnknownPlanPurchase('Paynow', $paidOrder, $purchase, $plan, $user)
+                        ?? $this->refuseSpentPlanPurchase('Paynow', $purchase, $user, $paidOrder);
+
+                    if ($refusal !== null) {
+                        return $refusal;
+                    }
+
                     $order = new PlanOrder();
-                    $order->order_id = $request->order_id;
+                    $order->order_id = $paidOrder;
                     $order->name = $user->name;
                     $order->card_number = '';
                     $order->card_exp_month = '';
@@ -181,35 +206,22 @@ class PaynowController extends Controller
                     // Server-owned: was `!empty($request->amount) ? $request->amount : 0`.
                     // Paynow IS verified on this path ($this->paynowgetstatus(), above), so only
                     // the RECORDED price changes; see GuardsPlanActivation.
-                    $order->price = $this->serverOwnedPlanPrice($plan, $request->coupon_code);
+                    $order->price = $this->serverOwnedPlanPrice($plan, $purchase->coupon_code);
                     $order->price_currency = $currency;
-                    $order->txn_id = time();
                     $order->payment_type = 'Paynow';
                     $order->payment_status = 'Succeeded';
-                    $order->txn_id = '';
+                    $order->txn_id = (string) $paidOrder;
                     $order->receipt = '';
                     $order->user_id = $user->id;
                     $order->save();
 
-                    if ($request->coupon_code) {
-                        $coupons = PlanCoupon::whereRaw('BINARY `code` = ?', [$request->coupon_code])->where('is_active', '1')->first();
-                        if (!empty($coupons)) {
-                            $userCoupon = new PlanUserCoupon();
-                            $userCoupon->user_id = $user->id;
-                            $userCoupon->coupon_id = $coupons->id;
-                            $userCoupon->order = $order->order_id;
-                            $userCoupon->save();
-                            $usedCoupun = $coupons->used_coupon();
-                            if ($coupons->limit <= $usedCoupun) {
-                                $coupons->is_active = 0;
-                                $coupons->save();
-                            }
-                        }
-                    }
+                    $this->recordPlanCouponRedemption($this->planCouponForPricing($purchase->coupon_code), $user, $order->order_id);
 
                     $assignPlan = $user->assignPlan($plan->id);
 
                     if ($assignPlan['is_success']) {
+                        \App\Services\PlanPurchaseIntent::attachOrder('Paynow', $purchase->reference, $order->id);
+
                         return redirect()->route('plan.index')->with('success', __('Plan activated Successfully.'));
                     } else {
                         return redirect()->route('plan.index')->with('error', __($assignPlan['error']));
@@ -218,6 +230,8 @@ class PaynowController extends Controller
                     return redirect()->route('plan.index')->with('error', __('Transaction has been failed.'));
                 }
             } catch (\Exception $e) {
+                $this->planReturnFailed('Paynow', $paidOrder ?? null, $user, $e);
+
                 return redirect()->route('plan.index')->with('error', __('Oops something went wrong.'));
             }
         } else {

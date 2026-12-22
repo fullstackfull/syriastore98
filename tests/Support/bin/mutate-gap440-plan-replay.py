@@ -109,7 +109,7 @@ MUTATIONS = [
     (
         'GAP-440: Flutterwave loses its D-33 refusal, so the refutation stops holding',
         'app/Http/Controllers/FlutterwaveController.php',
-        "$flutterwaveDeferred = $this->refuseDeferredGatewayPaidActivation('Flutterwave', $plan, $request->coupon, $pay_id);",
+        "$flutterwaveDeferred = $this->refuseDeferredGatewayPaidActivation('Flutterwave', $plan, $pay_id);",
         '$flutterwaveDeferred = null;',
         CENSUS,
     ),

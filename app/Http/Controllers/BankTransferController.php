@@ -257,6 +257,11 @@ class BankTransferController extends Controller
                 return redirect()->back()->with('error', __('This order has already been rejected.'));
             }
 
+            // What a gateway settled is paid, whatever word it wrote; only a waiting transfer can be turned down.
+            if ($order->payment_status !== 'Pending') {
+                return redirect()->back()->with('error', __('Something is wrong'));
+            }
+
             $previousStatus = $order->payment_status;
 
             $order->payment_status = 'Rejected';

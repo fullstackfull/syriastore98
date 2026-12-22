@@ -295,7 +295,7 @@ class BenefitPaymentController extends Controller
          * Zero-price plans are unaffected. Compatibility and business impact are set out in the
          * trait's header, as D-33 requires.
          */
-        $benefitDeferred = $this->refuseDeferredGatewayPaidActivation('Benefit', $plan, $request->coupon, $benefitReference);
+        $benefitDeferred = $this->refuseDeferredGatewayPaidActivation('Benefit', $plan, $benefitReference);
 
         if ($benefitDeferred !== null) {
             return $benefitDeferred;

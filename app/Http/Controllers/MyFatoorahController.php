@@ -5,13 +5,15 @@ namespace App\Http\Controllers;
 use App\Models\Plan;
 use App\Models\PlanCoupon;
 use App\Models\PlanOrder;
-use App\Models\PlanUserCoupon;
 use Illuminate\Http\Request;
 use MyFatoorah\Library\API\Payment\MyFatoorahPayment;
 use MyFatoorah\Library\API\Payment\MyFatoorahPaymentStatus;
 use Exception;
+use App\Http\Controllers\Concerns\GuardsPlanActivation;
 
 class MyFatoorahController extends Controller {
+
+    use GuardsPlanActivation;
 
     public function planPayWithmyfatoorah(Request $request)
     {
@@ -87,7 +89,11 @@ class MyFatoorahController extends Controller {
                         'SourceInfo' => 'Laravel ' . app()::VERSION . ' - MyFatoorah Package ' . MYFATOORAH_LARAVEL_PACKAGE_VERSION
                     ];
 
-                    $mfObj = new MyFatoorahPayment($mfConfig);
+                    if (! $this->planPurchaseIsWrittenDown('MyFatoorah', $orderId, $user, $plan, $coupons ?? null, $price, $currency)) {
+                        return redirect()->route('plan.index')->with('error', __('Transaction Unsuccesfull'));
+                    }
+
+                    $mfObj = app(MyFatoorahPayment::class, ['config' => $mfConfig]);
                     $payment = $mfObj->getInvoiceURL($curlData, $paymentId, $orderId, $sessionId);
 
                     $MyFatoorahSession = [
@@ -139,51 +145,55 @@ class MyFatoorahController extends Controller {
         try {
             $paymentId = request('paymentId');
 
-            $mfObj = new MyFatoorahPaymentStatus($mfConfig);
-            $data = $mfObj->getPaymentStatus($paymentId, 'PaymentId');
+            // MyFatoorah answers for any payment of this account. Its own order number says whether it is this one;
+            // without a number to compare, the library compares nothing.
+            if (empty($MyFatoorahSession['plan_id']) && empty($MyFatoorahSession['order_id'])) {
+                return redirect()->back()->with('error', __('Oops something went wrong.'));
+            }
+
+            $mfObj = app(MyFatoorahPaymentStatus::class, ['config' => $mfConfig]);
+            // A shop order must be the one this browser has open. A plan is the one the paid invoice names, whichever tab was paid.
+            $data = $mfObj->getPaymentStatus($paymentId, 'PaymentId', empty($MyFatoorahSession['plan_id']) ? $MyFatoorahSession['order_id'] : null);
             if ($data->InvoiceStatus == 'Paid' && empty($data->InvoiceError)) {
 
                 if(isset($MyFatoorahSession['plan_id']) && !empty($MyFatoorahSession['plan_id'])){
                     $payment_setting = getSuperAdminAllSetting();
                     $currency = isset($payment_setting['CURRENCY_NAME']) ? $payment_setting['CURRENCY_NAME'] : 'USD';
                     $user = \Auth::user();
-                    $plan = Plan::find($MyFatoorahSession['plan_id']);
+                    $purchase = $this->planPurchaseWrittenDown('MyFatoorah', $data->CustomerReference ?? null);
+                    $plan = Plan::find($purchase->plan_id ?? null);
+
+                    $refusal = $this->refusePlanActivationReplay('MyFatoorah', $paymentId, $plan, $user)
+                        ?? $this->refuseUnknownPlanPurchase('MyFatoorah', $data->CustomerReference ?? null, $purchase, $plan, $user)
+                        ?? $this->refuseSpentPlanPurchase('MyFatoorah', $purchase, $user, $paymentId);
+
+                    if ($refusal !== null) {
+                        return $refusal;
+                    }
 
                     $order = new PlanOrder();
-                    $order->order_id = $MyFatoorahSession['order_id'];
+                    $order->order_id = $purchase->reference;
                     $order->name = $user->name;
                     $order->card_number = isset($data->InvoiceTransactions['CardNumber']) ? $data->InvoiceTransactions['CardNumber'] : '';
                     $order->card_exp_month = '';
                     $order->card_exp_year = '';
                     $order->plan_name = $plan->name;
                     $order->plan_id = $plan->id;
-                    $order->price = !empty($MyFatoorahSession['price']) ? $MyFatoorahSession['price'] : 0;
+                    $order->price = $this->serverOwnedPlanPrice($plan, $purchase->coupon_code);
                     $order->price_currency = $currency;
-                    $order->txn_id = time();
+                    $order->txn_id = (string) $paymentId;
                     $order->payment_type = 'MyFatoorah';
                     $order->payment_status = 'Succeeded';
                     $order->receipt = '';
                     $order->user_id = $user->id;
                     $order->save();
 
-                    if ($MyFatoorahSession['coupon']) {
-                        $coupons = PlanCoupon::where('code', $MyFatoorahSession['coupon'])->where('is_active', '1')->first();
-                        if (!empty($coupons)) {
-                            $userCoupon = new PlanUserCoupon();
-                            $userCoupon->user_id = $user->id;
-                            $userCoupon->coupon_id = $coupons->id;
-                            $userCoupon->order = $order->order_id;
-                            $userCoupon->save();
-                            $usedCoupun = $coupons->used_coupon();
-                            if ($coupons->limit <= $usedCoupun) {
-                                $coupons->is_active = 0;
-                                $coupons->save();
-                            }
-                        }
-                    }
+                    $this->recordPlanCouponRedemption($this->planCouponForPricing($purchase->coupon_code), $user, $order->order_id);
 
                     $assignPlan = $user->assignPlan($plan->id);
                     if ($assignPlan['is_success']) {
+                        \App\Services\PlanPurchaseIntent::attachOrder('MyFatoorah', $purchase->reference, $order->id);
+
                         return redirect()->route('plan.index')->with('success', __('Plan activated Successfully!'));
                     } else {
                         return redirect()->route('plan.index')->with('error', __($assignPlan['error']));
@@ -203,6 +213,8 @@ class MyFatoorahController extends Controller {
                 return redirect()->back()->with('error', __('Oops something went wrong.'));
             }
         } catch (Exception $ex) {
+            $this->planReturnFailed('MyFatoorah', $request->input('paymentId'), \Auth::user(), $ex);
+
             return redirect()->back()->with('error', __('Oops something went wrong.'));
         }
     }

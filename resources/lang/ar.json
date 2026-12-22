@@ -6392,6 +6392,7 @@
     "This order does not belong to that user.": "هذا الطلب لا يتبع ذلك المستخدم.",
     "This order has already been approved.": "تمت الموافقة على هذا الطلب بالفعل.",
     "This order has already been refunded.": "تم استرداد قيمة هذا الطلب بالفعل.",
+    "Open this from the panel itself.": "افتح هذا الرابط من لوحة التحكم نفسها.",
     "This order has already been rejected.": "تم رفض هذا الطلب بالفعل.",
     "This payment has already been recorded against an order. No second order was created — please check your order history before paying again.": "تم تسجيل هذه الدفعة على طلب بالفعل. ولم يُنشأ طلب ثانٍ — الرجاء مراجعة سجل طلباتك قبل الدفع مرة أخرى.",
     "This payment method is not available for paid plans. Please choose another method.": "طريقة الدفع هذه غير متاحة للخطط المدفوعة. الرجاء اختيار طريقة أخرى.",

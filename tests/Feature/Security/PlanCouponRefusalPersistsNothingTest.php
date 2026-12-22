@@ -501,9 +501,10 @@ class PlanCouponRefusalPersistsNothingTest extends PlanPaymentTestCase
             }
         }
 
+        /* 24 -> 21 the same day: PayPal, Paynow and CinetPay, driven by `PlanIsTheOneThatWasPaidForTest`. */
         /* 38 until 2026-12-22, when the doors that `PlanThatCostsNothingTest` and `PlanCouponAtTheReturnTest` drive and the bank transfer were converted. */
         $this->assertGreaterThanOrEqual(
-            24,
+            21,
             count($binaryForm),
             'The MySQL-only `BINARY `code`` coupon lookup has largely disappeared from '
             . 'app/Http/Controllers. If it was replaced with a portable form, these initiators '

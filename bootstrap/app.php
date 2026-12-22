@@ -176,6 +176,8 @@ return Application::configure(basePath: dirname(__DIR__))
         // P1-SEC-103. `/update/database` migrated and seeded for any visitor, and `/install` opened on a server that had
         // lost `storage/installed`. The routes are a package's. Inert on every other route.
         $middleware->appendToGroup('web', \App\Http\Middleware\InstallerDoorGuard::class);
+        // P1-SEC-104. Links that give money or a plan away answer only when they are opened from the panel itself.
+        $middleware->appendToGroup('web', \App\Http\Middleware\MoneyLinkGuard::class);
         // P1-SEC-17 F1. Two vendored modules (Donation, LotteryPrizes) return `https://api.telegram.org/
         // bot<TOKEN>/sendMessage` -- the merchant's bot token -- to an anonymous caller from their own
         // `getWhatsappUrl()`. Closed here for the same reasons as the guards above; see the class.

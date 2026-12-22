@@ -7,6 +7,7 @@ use App\Models\PlanCoupon;
 use App\Models\PlanOrder;
 use App\Models\PlanUserCoupon;
 use App\Models\User;
+use App\Services\PlanPurchaseIntent;
 use App\Support\Database\RetriedTransaction;
 use App\Support\Saas\PaidPeriod;
 use App\Support\Saas\SubscriptionLifecycle;
@@ -1184,4 +1185,131 @@ trait GuardsPlanActivation
      * measures it as a MEASUREMENT rather than an endorsement, so the next reader meets the fact
      * instead of the prose.
      */
+
+    /**
+     * Write down who buys which plan, before the provider is contacted.
+     *
+     * The way back carries the plan in its address, and the provider only says that a payment was made. Without this
+     * row nothing says which plan it was made for, so the price of the cheapest plan bought the dearest one.
+     *
+     * @param  string  $reference  the name the provider will use for this payment in its own answer
+     * @return bool    false: it could not be written down, so the payment must not start
+     */
+    protected function planPurchaseIsWrittenDown(string $provider, $reference, $user, Plan $plan, ?PlanCoupon $coupon, $price, string $currency): bool
+    {
+        if (is_string($reference) && trim($reference) !== '' && PlanPurchaseIntent::create([
+            'provider' => $provider,
+            'reference' => $reference,
+            'user_id' => $user->id ?? null,
+            'plan_id' => $plan->id,
+            'coupon_id' => $coupon?->id,
+            'coupon_code' => $coupon?->code,
+            'expected_amount' => (string) $price,
+            'currency' => $currency,
+        ]) !== null) {
+            return true;
+        }
+
+        Log::warning('Plan purchase refused: the purchase intent could not be recorded.', [
+            'provider' => $provider,
+            'plan_id' => $plan->id,
+            'user_id' => $user->id ?? null,
+        ]);
+
+        return false;
+    }
+
+    /** What was written down for this payment, or null. The reference is the provider's word, never the caller's. */
+    protected function planPurchaseWrittenDown(string $provider, $reference): ?object
+    {
+        return is_string($reference) && trim($reference) !== '' ? PlanPurchaseIntent::find($provider, $reference) : null;
+    }
+
+    /** Null when this buyer may finish this purchase; otherwise the refusal to send back. */
+    protected function refuseUnknownPlanPurchase(string $provider, $reference, ?object $purchase, $plan, $user)
+    {
+        if ($purchase !== null
+            && $plan instanceof Plan
+            && (int) $purchase->user_id === (int) ($user->id ?? 0)
+            && $purchase->status === PlanPurchaseIntent::PENDING) {
+            return null;
+        }
+
+        if ($purchase !== null && ! $plan instanceof Plan) {
+            PlanPurchaseIntent::recordRefusal($provider, $purchase->reference, 'the plan of this purchase is gone', null, $user->id ?? null);
+        }
+
+        return $this->planPurchaseRefused($provider, $reference, $user, 'no open purchase of this buyer carries this reference');
+    }
+
+    /** For a provider that names the amount in its answer. One that does not is not refused for it. */
+    protected function refuseUnderpaidPlanPurchase(string $provider, object $purchase, $paid, $user)
+    {
+        if (! is_numeric($paid) || (float) $paid + 0.01 > (float) $purchase->expected_amount) {
+            return null;
+        }
+
+        PlanPurchaseIntent::recordRefusal($provider, $purchase->reference, 'less was paid than the plan costs', null, $user->id ?? null);
+
+        return $this->planPurchaseRefused($provider, $purchase->reference, $user, 'less was paid than the plan costs');
+    }
+
+    /**
+     * Null when the purchase is spent now, by this request alone; otherwise the refusal to send back. It is asked
+     * after the provider confirmed the payment, so an outage there leaves the purchase open for another try.
+     */
+    protected function refuseSpentPlanPurchase(string $provider, object $purchase, $user, $providerTxnId = null)
+    {
+        [$state, , $reason] = PlanPurchaseIntent::consumeForPlanBinding($provider, $purchase->reference, $user->id ?? null, $providerTxnId);
+
+        return $state === PlanPurchaseIntent::VERIFIED ? null : $this->planPurchaseRefused($provider, $purchase->reference, $user, $reason);
+    }
+
+    private function planPurchaseRefused(string $provider, $reference, $user, string $reason)
+    {
+        Log::warning('Plan activation refused: the payment does not match a recorded purchase intent.', [
+            'provider' => $provider,
+            'reference' => is_scalar($reference) ? mb_substr((string) $reference, 0, 191) : null,
+            'reason' => $reason,
+            'user_id' => $user->id ?? null,
+        ]);
+
+        return redirect()->route('plan.index')->with('error', __('Transaction Unsuccesfull'));
+    }
+
+    /** The discount was for one purchase. Kept, a coupon that is used up went on giving it for as long as the login lasted. */
+    protected function forgetStartedPlanCoupon(Plan $plan): void
+    {
+        session()->forget('started_plan_coupon.' . $plan->id);
+    }
+
+    /** Somebody may have paid, and this return could not be read to its end. What a person needs to look it up is kept. */
+    protected function planReturnFailed(string $provider, $reference, $user, \Throwable $failure): void
+    {
+        Log::warning('Plan payment return could not be finished.', [
+            'provider' => $provider,
+            'reference' => is_scalar($reference) ? mb_substr((string) $reference, 0, 191) : null,
+            'reason' => $failure->getMessage(),
+            'user_id' => $user->id ?? null,
+        ]);
+    }
+
+    /**
+     * For the two gateways that charge inside the merchant's own page and tell us the coupon only afterwards: the
+     * coupon this browser was allowed to start with. Anything else must still be usable when it comes back, or a
+     * used-up coupon goes on giving its discount to whoever still knows its name.
+     */
+    protected function rememberStartedPlanCoupon(Plan $plan, ?PlanCoupon $coupon): void
+    {
+        session()->put('started_plan_coupon.' . $plan->id, $coupon?->code);
+    }
+
+    protected function planCouponOnTheWayBack(Plan $plan, $code): ?string
+    {
+        $code = is_string($code) && $code !== '' ? $code : null;
+
+        return $code !== null && ($code === session('started_plan_coupon.' . $plan->id) || $this->planCouponRefusal($code) === null)
+            ? $code
+            : null;
+    }
 }
