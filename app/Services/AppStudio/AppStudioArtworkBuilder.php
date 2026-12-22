@@ -3,6 +3,7 @@
 namespace App\Services\AppStudio;
 
 use App\Models\AppStudioAsset;
+use App\Support\Images\UploadedImageDecoder;
 use GdImage;
 
 /**
@@ -17,12 +18,15 @@ use GdImage;
  */
 final class AppStudioArtworkBuilder
 {
-    /** Decoding cost is width x height whatever the file size; above this an upload is refused, not decoded. */
+    /** Pixels cost width x height to decode whatever the file size; a larger upload is refused, not decoded. */
     private const MAX_SIDE = 2048;
 
     private const MIN_ICON = 512;
     private const GOOD_ICON = 1024;
     private const MIN_LOGO = 256;
+
+    /** A logo whose sample has more outline points than this is grain, not a shape: a coarser sample is used. */
+    private const MAX_OUTLINE_POINTS = 60000;
 
     private const DENSITIES = ['mdpi' => 1.0, 'hdpi' => 1.5, 'xhdpi' => 2.0, 'xxhdpi' => 3.0, 'xxxhdpi' => 4.0];
 
@@ -122,6 +126,9 @@ final class AppStudioArtworkBuilder
                 $add('logo_needs_transparency', $slot);
             } elseif (max($width, $height) < self::MIN_LOGO) {
                 $add('image_too_small', $slot);
+            } elseif ($slot === 'app_logo' && $this->trace($this->trimmed($image)) === null) {
+                // Hairlines, specks or a faint wash: the launch screen would open on nothing.
+                $add('logo_no_shape', $slot);
             }
         }
 
@@ -165,7 +172,7 @@ final class AppStudioArtworkBuilder
         $png('app_logo', '', $this->scaledTo($logo, $long));
         $png('app_logo_white', '', $this->scaledTo($white, max(512, min(1024, max(imagesx($white), imagesy($white))))));
 
-        $svg = $this->trace($logo);
+        $svg = $this->trace($logo) ?? throw new \RuntimeException('logo_no_shape');
         $files[] = ['slot' => 'launch_mark', 'path' => self::PATHS['launch_mark'], 'bytes' => $svg,
             'media_type' => 'image/svg+xml', 'width' => null, 'height' => null];
 
@@ -233,8 +240,8 @@ final class AppStudioArtworkBuilder
         if ($size === false || $size[0] < 1 || $size[1] < 1 || max($size[0], $size[1]) > self::MAX_SIDE) {
             return null;
         }
-        $image = @imagecreatefromstring($bytes);
-        if ($image === false) {
+        $image = UploadedImageDecoder::decode($bytes);
+        if ($image === null) {
             return null;
         }
         imagepalettetotruecolor($image);
@@ -341,22 +348,25 @@ final class AppStudioArtworkBuilder
         return [$copy, $scale];
     }
 
-    /** Is there a shape on a transparent ground: some of it see-through, some of it not? */
+    /**
+     * Is there a shape on a transparent ground: some of it see-through, some of it drawn? How much is
+     * drawn is an average, so thin strokes still count after the picture has been made small.
+     */
     private function isCutOut(GdImage $image): bool
     {
         [$sample] = $this->sample($image, 64);
         $total = imagesx($sample) * imagesy($sample);
-        [$clear, $solid] = [0, 0];
+        [$clear, $drawn] = [0, 0];
         for ($y = 0; $y < imagesy($sample); $y++) {
             for ($x = 0; $x < imagesx($sample); $x++) {
                 $alpha = (imagecolorat($sample, $x, $y) >> 24) & 0x7F;
                 $clear += $alpha > 100 ? 1 : 0;
-                $solid += $alpha < 64 ? 1 : 0;
+                $drawn += 127 - $alpha;
             }
         }
 
         // Rounded corners alone are about 5% of a square; that is an icon, not a cut-out logo.
-        return $clear >= $total * 0.08 && $solid >= $total * 0.005;
+        return $clear >= $total * 0.08 && $drawn >= $total * 127 * 0.005;
     }
 
     private function isMostlyWhite(GdImage $image): bool
@@ -403,8 +413,11 @@ final class AppStudioArtworkBuilder
         return 1.05 / ($luminance + 0.05) >= ($luminance + 0.05) / 0.05;
     }
 
-    /** The logo's outline as one white even-odd path: the launch animation needs a vector. */
-    private function trace(GdImage $image): string
+    /**
+     * The logo's outline as one white even-odd path: the launch animation needs a vector. Null when no
+     * sample gives a shape that can be drawn.
+     */
+    private function trace(GdImage $image): ?string
     {
         foreach ([[384, 0.8], [256, 0.9], [128, 1.0], [64, 1.0]] as [$side, $tolerance]) {
             [$sample] = $this->sample($image, $side);
@@ -414,7 +427,7 @@ final class AppStudioArtworkBuilder
 
             // Directed edges around every solid cell, solid on the right; each closed walk is a contour.
             $next = [];
-            for ($y = 0; $y < $h; $y++) {
+            for ($y = 0; $y < $h && count($next) <= self::MAX_OUTLINE_POINTS; $y++) {
                 for ($x = 0; $x < $w; $x++) {
                     if (! $inside($x, $y)) {
                         continue;
@@ -433,35 +446,40 @@ final class AppStudioArtworkBuilder
                     }
                 }
             }
+            // Never true of the coarsest sample: 64 x 64 cells do not have that many corners.
+            if (count($next) > self::MAX_OUTLINE_POINTS) {
+                continue;
+            }
 
             $path = '';
-            while ($next !== []) {
-                $start = array_key_first($next);
-                $key = $start;
-                $points = [];
-                do {
-                    $points[] = array_map('intval', explode(',', $key));
-                    $to = array_pop($next[$key]);
-                    if ($next[$key] === []) {
-                        unset($next[$key]);
-                    }
-                    $key = "{$to[0]},{$to[1]}";
-                } while ($key !== $start);
+            foreach (array_keys($next) as $start) {
+                while (isset($next[$start])) {
+                    $key = $start;
+                    $points = [];
+                    do {
+                        $points[] = array_map('intval', explode(',', $key));
+                        $to = array_pop($next[$key]);
+                        if ($next[$key] === []) {
+                            unset($next[$key]);
+                        }
+                        $key = "{$to[0]},{$to[1]}";
+                    } while ($key !== $start);
 
-                $points = $this->simplified($points, $tolerance);
-                if (count($points) > 2) {
-                    $path .= 'M' . implode('L', array_map(static fn ($p) => "{$p[0]} {$p[1]}", $points)) . 'Z';
+                    $points = $this->simplified($points, $tolerance);
+                    if (count($points) > 2) {
+                        $path .= 'M' . implode('L', array_map(static fn ($p) => "{$p[0]} {$p[1]}", $points)) . 'Z';
+                    }
                 }
             }
 
             $svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {$w} {$h}\">"
                 . "<path fill=\"#FFFFFF\" fill-rule=\"evenodd\" d=\"{$path}\"/></svg>\n";
-            if (strlen($svg) <= 128 * 1024) {
-                break;
+            if ($path !== '' && strlen($svg) <= 128 * 1024) {
+                return $svg;
             }
         }
 
-        return $svg;
+        return null;
     }
 
     /**

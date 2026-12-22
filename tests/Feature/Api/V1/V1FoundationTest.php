@@ -125,6 +125,18 @@ final class V1FoundationTest extends SecurityTestCase
         $this->assertSame('KWD', \App\Models\Utility::GetValByName('CURRENCY_NAME', $this->storeAId));
         $save('CURRENCY', 'SAR');
         $this->assertSame('SAR', \App\Models\Utility::GetValByName('CURRENCY', $this->storeAId));
+
+        // A store that never chose a currency has the platform's, not the first store's: store 1 is the
+        // one a guest was answered from.
+        $this->assertSame(1, $this->storeAId, 'PREMISE: the store with the dinar is store 1.');
+        $default = \App\Support\Money\OrderCurrencyStamp::DEFAULT_CODE;
+        $this->assertSame($default, $this->getJson($this->configUrl($this->storeBSlug))->json('data.currency.code'));
+        $this->assertNotSame('SAR', \App\Models\Utility::GetValByName('CURRENCY', $this->storeBId));
+
+        // And with no store at all, not some merchant's setting: every store's row used to match.
+        \App\Models\Setting::create(['name' => 'only_store_b_has', 'value' => 'b', 'store_id' => $this->storeBId, 'created_by' => 1]);
+        $this->assertSame('b', \App\Models\Utility::GetValByName('only_store_b_has', $this->storeBId));
+        $this->assertSame('', \App\Models\Utility::GetValByName('only_store_b_has'));
     }
 
     public function test_an_unknown_slug_fails_closed_without_a_401(): void

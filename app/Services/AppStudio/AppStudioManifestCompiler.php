@@ -4,8 +4,8 @@ namespace App\Services\AppStudio;
 
 use App\Models\AppStudioAsset;
 use App\Models\AppStudioProject;
+use App\Models\Setting;
 use App\Models\Store;
-use App\Models\Utility;
 use App\Support\Money\CurrencyDecimals;
 use App\Support\Money\CurrencySymbol;
 use App\Support\Money\OrderCurrencyStamp;
@@ -53,6 +53,10 @@ final class AppStudioManifestCompiler
     /** The merchant's own artwork slots, in the form's `assets` map. */
     private const IMAGE_SLOTS = ['app_icon', 'app_logo', 'app_logo_white', 'onboarding_1', 'onboarding_2', 'onboarding_3'];
 
+    public function __construct(private readonly FirebaseAppRegistry $registry = new FirebaseAppRegistry())
+    {
+    }
+
     /**
      * @param  array<string,mixed>  $form  the saved dashboard model
      * @param  iterable<AppStudioAsset>  $assets  the PROJECT'S OWN uploads, oldest first
@@ -67,22 +71,29 @@ final class AppStudioManifestCompiler
         };
         $store = Store::find((int) $project->store_id);
 
-        $name = $this->text($form, 'app_name');
+        $name = self::text($form, 'app_name');
         if ($name === '') {
             $error('app_name_required', 'app_name');
-        } elseif (mb_strlen($name) > 30) {
+        } elseif (self::length($name) > 30) {
             $error('app_name_long', 'app_name');
+        } elseif (self::isBuildSyntax($name) || str_contains($name, '//')) {
+            // `//` starts a comment in the iOS build settings the name is written into.
+            $error('app_name_invalid', 'app_name');
         }
-        $slogan = $this->text($form, 'slogan');
-        if (mb_strlen($slogan) > 80) {
+        $slogan = self::text($form, 'slogan');
+        if (self::length($slogan) > 80) {
             $error('slogan_long', 'slogan');
+        } elseif (self::isBuildSyntax($slogan)) {
+            $error('slogan_invalid', 'slogan');
         }
-        $description = $this->text($form, 'short_description');
-        if (mb_strlen($description) > 400) {
+        $description = self::text($form, 'short_description');
+        if (self::length($description) > 400) {
             $error('short_description_too_long', 'short_description');
+        } elseif (self::isBuildSyntax($description)) {
+            $error('short_description_invalid', 'short_description');
         }
 
-        $version = $this->text($form, 'version') ?: '1.0.0';
+        $version = self::text($form, 'version') ?: '1.0.0';
         if (preg_match('/^\d{1,9}\.\d{1,9}\.\d{1,9}$/D', $version) !== 1) {
             $error('version_invalid', 'version');
         }
@@ -94,17 +105,17 @@ final class AppStudioManifestCompiler
             $build = $revisionNo;
         }
 
-        $androidId = $this->text($form, 'android_application_id');
+        $androidId = self::text($form, 'android_application_id');
         if ($androidId === '') {
             $error('android_application_id_required', 'android_application_id');
         } elseif (preg_match(self::APPLICATION_ID, $androidId) !== 1 || $this->isPlaceholderId($androidId)) {
             $error('android_application_id_invalid', 'android_application_id');
         }
-        $iosId = $this->text($form, 'ios_bundle_id') ?: $androidId;
+        $iosId = self::text($form, 'ios_bundle_id') ?: $androidId;
         if ($iosId !== '' && (preg_match(self::BUNDLE_ID, $iosId) !== 1 || $this->isPlaceholderId($iosId))) {
             $error('ios_bundle_id_invalid', 'ios_bundle_id');
         }
-        $scheme = $this->text($form, 'url_scheme') ?: strtolower(str_replace(['_', '.'], '', $androidId));
+        $scheme = self::text($form, 'url_scheme') ?: strtolower(str_replace(['_', '.'], '', $androidId));
         if ($scheme !== '' && (preg_match('/^[a-z][a-z0-9+.-]{1,59}$/D', $scheme) !== 1
             || in_array($scheme, self::RESERVED_SCHEMES, true)
             || preg_match('/^fb\d+$/', $scheme) === 1
@@ -116,7 +127,7 @@ final class AppStudioManifestCompiler
         $secondary = $this->colour($form, 'secondary_color', $error);
 
         $publishing = $this->publishing($form, $androidId, $iosId, $error);
-        $sources = $this->sources($form, $assets, $androidId, $iosId, $error);
+        $sources = $this->sources($form, $assets, (int) $project->store_id, $androidId, $iosId, $error);
 
         $baseUrl = self::apiOrigin();
         if ($baseUrl === null) {
@@ -185,8 +196,11 @@ final class AppStudioManifestCompiler
     /** @return array<string,mixed> the document the app reads at start (`merchant_runtime_config.dart`) */
     private function runtime(?Store $store, AppStudioProject $project, string $name, string $primary, ?string $secondary, string $baseUrl, array $form, array $capabilityMenu): array
     {
+        // Every value is the PROJECT'S store's own row or the platform default. The shared readers fall
+        // back to the store of whoever is signed in, which would build one store's settings into another's app.
         $storeId = (int) $project->store_id;
-        $code = OrderCurrencyStamp::codeFor($storeId);
+        $code = OrderCurrencyStamp::configuredCodeFor($storeId) ?: OrderCurrencyStamp::DEFAULT_CODE;
+        $symbol = OrderCurrencyStamp::configuredSymbolFor($storeId) ?? OrderCurrencyStamp::DEFAULT_SYMBOL;
         $chosen = is_array($form['capabilities'] ?? null) ? $form['capabilities'] : [];
 
         $features = [];
@@ -207,7 +221,7 @@ final class AppStudioManifestCompiler
             'api' => ['base_url' => $baseUrl, 'backend' => self::API_BACKEND],
             'branding' => array_filter(['primary_color' => $primary, 'secondary_color' => $secondary, 'theme_mode' => 'system']),
             'locales' => [
-                'default' => Utility::GetValueByName('defult_language', $storeId) === 'en' ? 'en' : 'ar',
+                'default' => $this->setting($storeId, 'defult_language') === 'en' ? 'en' : 'ar',
                 'supported' => [
                     ['code' => 'ar', 'name' => 'العربية', 'country' => 'SY', 'rtl' => true],
                     ['code' => 'en', 'name' => 'English', 'country' => 'US', 'rtl' => false],
@@ -218,9 +232,9 @@ final class AppStudioManifestCompiler
                 'default' => $code,
                 'supported' => [[
                     'code' => $code,
-                    'symbol' => CurrencySymbol::clean(OrderCurrencyStamp::symbolFor($storeId)) ?: $code,
-                    'decimals' => CurrencyDecimals::of(Utility::GetValueByName(CurrencyDecimals::SETTING, $storeId)),
-                    'position' => Utility::GetValueByName('site_currency_symbol_position', $storeId) === 'post' ? 'after' : 'before',
+                    'symbol' => CurrencySymbol::clean($symbol) ?: $code,
+                    'decimals' => CurrencyDecimals::of($this->setting($storeId, CurrencyDecimals::SETTING)),
+                    'position' => $this->setting($storeId, 'site_currency_symbol_position') === 'post' ? 'after' : 'before',
                 ]],
             ],
             'features' => $features,
@@ -230,30 +244,31 @@ final class AppStudioManifestCompiler
     /** @return array<string,mixed> the merchant's PUBLIC publishing identity; never a key or a password */
     private function publishing(array $form, string $androidId, string $iosId, callable $error): array
     {
-        $alias = $this->text($form, 'upload_key_alias');
+        $alias = self::text($form, 'upload_key_alias');
         if ($alias === '') {
             $error('upload_key_alias_required', 'upload_key_alias');
         } elseif (preg_match('/^[A-Za-z0-9._-]{1,64}$/D', $alias) !== 1) {
             $error('upload_key_alias_invalid', 'upload_key_alias');
         }
 
-        $fingerprint = $this->text($form, 'upload_certificate_sha256');
+        $fingerprint = self::text($form, 'upload_certificate_sha256');
         $hex = strtoupper(preg_replace('/[\s:-]/', '', $fingerprint) ?? '');
         if ($fingerprint !== '' && (preg_match('/^[0-9A-F]{64}$/D', $hex) !== 1 || trim($hex, '0') === '')) {
             $error('upload_certificate_invalid', 'upload_certificate_sha256');
+            $hex = '';
         }
 
-        $team = strtoupper($this->text($form, 'ios_team_id'));
+        $team = strtoupper(self::text($form, 'ios_team_id'));
         if ($team === '') {
             $error('ios_team_id_required', 'ios_team_id');
         } elseif (preg_match('/^[A-Z0-9]{10}$/D', $team) !== 1 || preg_match('/^(.)\1+$/D', $team) === 1) {
             $error('ios_team_id_invalid', 'ios_team_id');
         }
 
-        $profile = $this->text($form, 'provisioning_profile_name');
+        $profile = self::text($form, 'provisioning_profile_name');
         if ($profile === '') {
             $error('provisioning_profile_required', 'provisioning_profile_name');
-        } elseif (preg_match('/^[^<>&"\x00-\x1F]{1,100}$/D', $profile) !== 1) {
+        } elseif (preg_match('/^[^<>&"\x00-\x1F]{1,100}$/D', $profile) !== 1 || self::isBuildSyntax($profile) || str_contains($profile, '//')) {
             $error('provisioning_profile_invalid', 'provisioning_profile_name');
         }
 
@@ -279,7 +294,7 @@ final class AppStudioManifestCompiler
      *
      * @return array<string,AppStudioAsset>
      */
-    private function sources(array $form, iterable $assets, string $androidId, string $iosId, callable $error): array
+    private function sources(array $form, iterable $assets, int $storeId, string $androidId, string $iosId, callable $error): array
     {
         $byId = [];
         $newest = [];
@@ -319,11 +334,15 @@ final class AppStudioManifestCompiler
                 }
                 continue;
             }
+            if ($applicationId === '') {
+                continue;
+            }
             // The file must have been issued for THIS app, or push would silently not arrive.
-            $meta = (array) $sources[$slot]->meta;
-            $issuedFor = $meta['application_ids'] ?? [$meta['application_id'] ?? null];
-            if ($applicationId !== '' && ! in_array($applicationId, $issuedFor, true)) {
+            $appId = FirebaseAppRegistry::appId($sources[$slot], $applicationId);
+            if ($appId === null) {
                 $error('firebase_app_mismatch', $slot);
+            } elseif ($this->registry->heldByAnotherStore($appId, $storeId)) {
+                $error('firebase_app_already_registered', $slot);
             }
         }
 
@@ -338,7 +357,7 @@ final class AppStudioManifestCompiler
     /** `#RRGGBB`, null when not given. */
     private function colour(array $form, string $key, callable $error): ?string
     {
-        $value = ltrim($this->text($form, $key), '#');
+        $value = ltrim(self::text($form, $key), '#');
         if ($value === '') {
             return null;
         }
@@ -351,11 +370,40 @@ final class AppStudioManifestCompiler
         return '#' . strtoupper($value);
     }
 
-    /** One line of text: trimmed, control characters collapsed to a space. */
-    private function text(array $form, string $key): string
+    /** The newest value of one setting of ONE store, or null. */
+    private function setting(int $storeId, string $name): ?string
+    {
+        $value = Setting::where('store_id', $storeId)->where('name', $name)->orderByDesc('id')->value('value');
+
+        return $value === null ? null : (string) $value;
+    }
+
+    /**
+     * One field of the saved form as one line of text: trimmed, characters no app file can hold collapsed
+     * to a space. Anything that is not text is no text; a form is whatever the request sent.
+     */
+    public static function text(array $form, string $key): string
     {
         $value = $form[$key] ?? '';
 
-        return is_scalar($value) ? trim(preg_replace('/[\x00-\x1F\x7F]+/u', ' ', (string) $value) ?? '') : '';
+        return is_scalar($value) ? self::trimmed(preg_replace('/[\x00-\x1F\x7F\x{FFFE}\x{FFFF}]+/u', ' ', (string) $value) ?? '') : '';
+    }
+
+    /** Without white space at its ends as the generator sees it: also a non-breaking space pasted from a document. */
+    public static function trimmed(string $text): string
+    {
+        return preg_replace('/^[\s\x{FEFF}]+|(?<![\s\x{FEFF}])[\s\x{FEFF}]+$/Du', '', $text) ?? '';
+    }
+
+    /** Length as the generator counts it: in UTF-16 units, so an emoji is two. */
+    private static function length(string $text): int
+    {
+        return intdiv(strlen((string) mb_convert_encoding($text, 'UTF-16LE', 'UTF-8')), 2);
+    }
+
+    /** A build tool would replace `$(...)` or `${...}` with a setting of its own; the generator refuses both. */
+    private static function isBuildSyntax(string $text): bool
+    {
+        return str_contains($text, '$(') || str_contains($text, '${');
     }
 }

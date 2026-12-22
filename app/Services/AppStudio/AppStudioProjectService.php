@@ -4,10 +4,12 @@ namespace App\Services\AppStudio;
 
 use App\Models\AppStudioAsset;
 use App\Models\AppStudioDraft;
+use App\Models\AppStudioExport;
 use App\Models\AppStudioProject;
 use App\Models\AppStudioRevision;
 use App\Support\AppStudio\CanonicalManifest;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -27,6 +29,9 @@ class AppStudioProjectService
 {
     /** The binding slot of an UPLOAD a revision was made from; the generated files have their own slots. */
     private const SOURCE_SLOT = 'source/';
+
+    /** A saved form is one page of short fields. Not a rule about them: it stops one request storing megabytes. */
+    private const MAX_FORM_BYTES = 64 * 1024;
 
     public function __construct(
         private readonly AppStudioManifestCompiler $compiler = new AppStudioManifestCompiler(),
@@ -56,7 +61,13 @@ class AppStudioProjectService
             $project->owner_user_id = $ownerUserId;
             $project->store_key = AppStudioProject::newStoreKey();
             $project->state = AppStudioProject::STATE_ACTIVE;
-            $project->save();
+            try {
+                $project->save();
+            } catch (UniqueConstraintViolationException) {
+                // Two first requests at once: the other one created it. A locking read, because a plain one
+                // would still see the time before that.
+                return AppStudioProject::withoutGlobalScopes()->where('store_id', $storeId)->sharedLock()->firstOrFail();
+            }
 
             return $project;
         });
@@ -80,7 +91,8 @@ class AppStudioProjectService
     /**
      * Upsert the one draft of a caller-owned project with an optimistic-concurrency check. The project
      * is authorised first (403 on cross-tenant), then its draft is reached through the relationship —
-     * never bound by a draft id from request input.
+     * never bound by a draft id from request input. A form that is too large, or that cannot be written
+     * as JSON, is refused (422) and the saved draft stays as it was.
      *
      * @param  array<string,mixed>  $form  the secret-free dashboard model
      */
@@ -92,8 +104,12 @@ class AppStudioProjectService
         ?int $userId = null
     ): AppStudioDraft {
         $project = $this->findForStore($projectId, $callerStoreId);
+        $json = json_encode($form, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        abort_if($json === false || strlen($json) > self::MAX_FORM_BYTES, 422, 'form_too_long');
 
-        return DB::transaction(function () use ($project, $form, $expectedRowVersion, $userId) {
+        return DB::transaction(function () use ($project, $json, $expectedRowVersion, $userId) {
+            // One save at a time: two at once would both find the version they expect.
+            AppStudioProject::withoutGlobalScopes()->whereKey($project->id)->lockForUpdate()->value('id');
             $draft = AppStudioDraft::where('project_id', $project->id)->first();
 
             if ($draft === null) {
@@ -111,7 +127,7 @@ class AppStudioProjectService
                 $draft->row_version = (int) $draft->row_version + 1;
             }
 
-            $draft->form_json = json_encode($form, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            $draft->form_json = $json;
             $draft->form_schema_version = 1;
             $draft->updated_by = $userId;
             $draft->save();
@@ -169,12 +185,13 @@ class AppStudioProjectService
 
         $compiled = $this->compile($project, 1, $capabilityMenu);
         $issues = array_merge($compiled['issues'], $this->artwork->inspect($compiled['sources']));
-        if (in_array('error', array_column($issues, 'severity'), true)) {
+        if ($this->blocks($issues)) {
             throw new AppStudioConfigurationIncomplete($issues);
         }
 
         // The slow part, before the transaction: it depends on the uploads and the launch colour only.
         $files = $this->artwork->build($compiled['sources'], $compiled['manifest']['branding']['launch_background']);
+        $this->blobs->assertRoomFor((int) $project->id, array_column($files, 'bytes'));
 
         return DB::transaction(function () use ($project, $userId, $note, $capabilityMenu, $compiled, $files) {
             // Allocate the next per-project revision number and find the current latest as the parent.
@@ -254,8 +271,10 @@ class AppStudioProjectService
      * revision's own number gives that revision's exact manifest, from the same uploads, that revision is
      * reused; otherwise the draft is frozen into a NEW immutable revision (I-1). Reusing the identical
      * revision is what lets a double-press of "generate" fold into one export through the downstream
-     * dedupe key (which is keyed on the revision). The project is authorised first (403 on cross-tenant);
-     * nothing is reached by an id from request input. An empty or incomplete draft is refused 422.
+     * dedupe key (which is keyed on the revision). A revision that lost one of its files is not reused:
+     * freezing again is what makes the lost picture again. A changed form is refused (409 `busy`) while an
+     * earlier build waits or runs. The project is authorised first (403 on cross-tenant); nothing is
+     * reached by an id from request input. An empty or incomplete draft is refused 422.
      *
      * @param  array<int,mixed>  $capabilityMenu  the template version's operator-declared menu
      */
@@ -267,11 +286,16 @@ class AppStudioProjectService
         $latest = $this->latestRevision($project);
         if ($latest !== null) {
             $compiled = $this->compile($project, (int) $latest->revision_no, $capabilityMenu);
-            if (hash_equals((string) $latest->manifest_sha256, CanonicalManifest::sha256($compiled['manifest']))
-                && $this->sourceIds($compiled['sources']) === $this->boundSourceIds($latest)) {
+            $files = $this->boundFiles($latest);
+            // Nothing frozen can match a form that may not be frozen; freezing below names what is wrong.
+            if (! $this->blocks($compiled['issues'])
+                && hash_equals((string) $latest->manifest_sha256, CanonicalManifest::sha256($compiled['manifest']))
+                && $this->sourceIds($compiled['sources']) === $this->boundSourceIds($files)
+                && $files->every(fn (object $file) => $this->blobs->read((string) $file->storage_path, (string) $file->sha256) !== null)) {
                 return $latest;
             }
         }
+        abort_if(AppStudioExport::inFlight((int) $project->id), 409, 'busy');
 
         return $this->freezeRevisionForStore($projectId, $callerStoreId, $userId, $note, $capabilityMenu);
     }
@@ -285,6 +309,12 @@ class AppStudioProjectService
             ->get();
 
         return $this->compiler->compile($this->form($project), $project, $uploads, $revisionNo, $capabilityMenu);
+    }
+
+    /** @param array<int,array{code:string,field:string,severity:string}> $issues */
+    private function blocks(array $issues): bool
+    {
+        return in_array('error', array_column($issues, 'severity'), true);
     }
 
     /** @return array<string,mixed> the owned project's saved form, or [] */
@@ -310,11 +340,20 @@ class AppStudioProjectService
         return $ids;
     }
 
-    /** @return array<string,int> the same map, as an authorised project's own revision recorded it */
-    private function boundSourceIds(AppStudioRevision $revision): array
+    /** Every file an authorised project's own revision was frozen with. */
+    private function boundFiles(AppStudioRevision $revision): Collection
+    {
+        return DB::table('app_studio_revision_assets')
+            ->join('app_studio_assets', 'app_studio_revision_assets.asset_id', '=', 'app_studio_assets.id')
+            ->where('app_studio_revision_assets.revision_id', $revision->id)
+            ->get(['slot', 'asset_id', 'bundle_path', 'storage_path', 'sha256']);
+    }
+
+    /** @return array<string,int> the same map, as the revision recorded it */
+    private function boundSourceIds(Collection $files): array
     {
         $ids = [];
-        foreach (DB::table('app_studio_revision_assets')->where('revision_id', $revision->id)->whereNull('bundle_path')->get(['slot', 'asset_id']) as $row) {
+        foreach ($files->whereNull('bundle_path') as $row) {
             $ids[substr((string) $row->slot, strlen(self::SOURCE_SLOT))] = (int) $row->asset_id;
         }
         ksort($ids);

@@ -1543,10 +1543,10 @@ Route::post('/wallet/add-balance', [\App\Http\Controllers\StoreFinanceController
     Route::get('app-studio/exports', [\App\Http\Controllers\Api\AppStudioApiController::class, 'exports'])
         ->middleware(['custom.auth', 'AdminApiLog']);
     Route::get('app-studio/exports/{export}/download', [\App\Http\Controllers\Api\AppStudioApiController::class, 'download'])
-        ->whereNumber('export')
+        ->where('export', '[0-9]{1,18}')
         ->middleware(['custom.auth', 'AdminApiLog']);
     Route::get('app-studio/exports/{export}', [\App\Http\Controllers\Api\AppStudioApiController::class, 'exportShow'])
-        ->whereNumber('export')
+        ->where('export', '[0-9]{1,18}')
         ->middleware(['custom.auth', 'AdminApiLog']);
 
     /*

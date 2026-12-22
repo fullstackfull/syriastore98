@@ -45,6 +45,7 @@ class RunAppStudioExports extends Command
             // (it maps every failure to a failure class); a defensive guard keeps the drain going.
             try {
                 $export = $runner->run((int) $claimed->id);
+                $build->pruneProject((int) $export->project_id);
                 $this->line("Export {$claimed->id}: {$export->state}" . ($export->failure_class ? " ({$export->failure_class})" : ''));
             } catch (\Throwable $e) {
                 $this->error("Export {$claimed->id}: runner aborted");

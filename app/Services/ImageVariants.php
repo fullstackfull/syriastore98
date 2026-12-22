@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Support\Images\UploadedImageDecoder;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -135,7 +136,7 @@ final class ImageVariants
     /** The raster types `gd` can decode here, and the function that does it. SVG and ICO are absent on purpose: an SVG is already resolution-independent (and carries script), and an icon is not a storefront photograph. */
     private const DECODERS = [
         IMAGETYPE_JPEG => 'imagecreatefromjpeg',
-        IMAGETYPE_PNG => 'imagecreatefrompng',
+        IMAGETYPE_PNG => [UploadedImageDecoder::class, 'decodeFile'],
         IMAGETYPE_GIF => 'imagecreatefromgif',
         IMAGETYPE_WEBP => 'imagecreatefromwebp',
         IMAGETYPE_BMP => 'imagecreatefrombmp',

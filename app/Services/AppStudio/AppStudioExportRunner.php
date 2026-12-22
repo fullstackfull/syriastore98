@@ -10,6 +10,7 @@ use App\Services\AppStudio\Generator\GeneratorRequest;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
+use League\Flysystem\FilesystemException;
 use Illuminate\Support\Str;
 use Throwable;
 use ZipArchive;
@@ -120,7 +121,9 @@ class AppStudioExportRunner
 
             // Store the archive and its metadata on the PRIVATE disk only after verification passed.
             $archiveRel = "app-studio/{$export->project_id}/exports/{$exportId}/source.zip";
-            $this->storeArchive($zipPath, $archiveRel);
+            if (! $this->storeArchive($zipPath, $archiveRel)) {
+                return $this->fail($exportId, AppStudioExport::STATE_FAILED, 'platform_error', 'archive_not_stored');
+            }
 
             return $this->build->succeedExport($exportId, [
                 'manifest_sha256' => (string) $revision->manifest_sha256,
@@ -173,12 +176,22 @@ class AppStudioExportRunner
         return true;
     }
 
-    private function storeArchive(string $zipPath, string $archiveRel): void
+    /** False when the disk did not take the archive: a build must not be called ready without its file. */
+    private function storeArchive(string $zipPath, string $archiveRel): bool
     {
         $stream = fopen($zipPath, 'r');
-        Storage::disk('app_studio')->writeStream($archiveRel, $stream);
+        try {
+            $stored = Storage::disk('app_studio')->writeStream($archiveRel, $stream);
+        } catch (FilesystemException) {
+            $stored = false;
+        }
         if (is_resource($stream)) {
             fclose($stream);
+        }
+        if (! $stored) {
+            Storage::disk('app_studio')->deleteDirectory(dirname($archiveRel)); // whatever part of it was written
+
+            return false;
         }
 
         // A copy of merchant-export.json alongside the archive (§6.1), for offline verification.
@@ -190,6 +203,8 @@ class AppStudioExportRunner
                 Storage::disk('app_studio')->put(dirname($archiveRel) . '/merchant-export.json', $meta);
             }
         }
+
+        return true;
     }
 
     private function countEntries(string $zipPath): int
@@ -207,6 +222,18 @@ class AppStudioExportRunner
     private function fail(int $exportId, string $_terminal, string $failureClass, string $code): AppStudioExport
     {
         return $this->build->failExport($exportId, $failureClass, $code);
+    }
+
+    /** Remove the working folders of runs that were killed: each holds a whole app. Returns how many. */
+    public function sweepScratch(): int
+    {
+        $base = $this->scratchBase();
+        $left = array_filter(
+            is_dir($base) ? File::directories($base) : [],
+            static fn (string $folder) => filemtime($folder) < now()->subDay()->getTimestamp()
+        );
+
+        return count(array_filter($left, File::deleteDirectory(...)));
     }
 
     private function scratchBase(): string

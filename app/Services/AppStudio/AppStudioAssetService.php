@@ -3,7 +3,6 @@
 namespace App\Services\AppStudio;
 
 use App\Models\AppStudioAsset;
-use Illuminate\Support\Facades\DB;
 
 /**
  * Phase 07 App Builder (Amendment 04, AB-03 slice 2b) — content-addressed asset intake for a project
@@ -23,7 +22,9 @@ use Illuminate\Support\Facades\DB;
  * and its bytes are discarded. `meta` keeps only the parsed non-secret summary (project id/number,
  * application id, bucket) — never the API key inside the file. The same Firebase mobile app registered
  * by a different store is refused generically (`firebase_app_already_registered`) without naming the
- * other store.
+ * other store ({@see FirebaseAppRegistry}).
+ *
+ * A refusal's message is a stable CODE, not a sentence: the door says it in words.
  */
 class AppStudioAssetService
 {
@@ -36,6 +37,7 @@ class AppStudioAssetService
     public function __construct(
         private readonly AppStudioProjectService $projects,
         private readonly AppStudioAssetBlobs $blobs = new AppStudioAssetBlobs(),
+        private readonly FirebaseAppRegistry $registry = new FirebaseAppRegistry(),
     ) {
     }
 
@@ -48,11 +50,11 @@ class AppStudioAssetService
     {
         $project = $this->projects->findForStore($projectId, $callerStoreId);
 
-        abort_if($bytes === '', 422, 'The uploaded image is empty.');
-        abort_if(strlen($bytes) > self::MAX_IMAGE_BYTES, 422, 'The image is larger than 2 MiB.');
+        abort_if($bytes === '', 422, 'file_empty');
+        abort_if(strlen($bytes) > self::MAX_IMAGE_BYTES, 422, 'image_file_too_big');
 
         $mediaType = $this->sniffImageType($bytes);
-        abort_if($mediaType === null, 422, 'Only PNG or WebP images are accepted.');
+        abort_if($mediaType === null, 422, 'image_type_unsupported');
 
         [$width, $height] = $this->imageDimensions($bytes);
 
@@ -79,27 +81,26 @@ class AppStudioAssetService
         abort_unless(
             in_array($kind, [AppStudioAsset::KIND_FIREBASE_ANDROID, AppStudioAsset::KIND_FIREBASE_IOS], true),
             422,
-            'Unknown Firebase file kind.'
+            'unknown_kind'
         );
-        abort_if($bytes === '', 422, 'The uploaded file is empty.');
-        abort_if(strlen($bytes) > self::MAX_FIREBASE_BYTES, 422, 'The Firebase file is larger than 256 KiB.');
+        abort_if($bytes === '', 422, 'file_empty');
+        abort_if(strlen($bytes) > self::MAX_FIREBASE_BYTES, 422, 'firebase_file_too_big');
 
         // REFUSE server-side credentials BEFORE storing anything; the message never echoes the content.
         abort_if($this->looksLikeServerCredential($bytes), 422, 'firebase_admin_credentials_present');
 
-        $summary = $this->firebaseSummary($kind, $bytes);
-        $clientAppId = $summary['client_app_id'] ?? null;
+        $summary = $this->firebaseSummary($kind, $bytes, $this->registry->applicationId((int) $project->id, $kind));
+        abort_if($summary === null, 422, 'firebase_file_unreadable');
+        $clientAppId = $summary['client_app_id'];
 
         // D-019: the same Firebase mobile app must not be registered by two stores. Refuse generically,
-        // without naming the other store, when another store's project already holds this app id.
-        if ($clientAppId !== null) {
-            $collision = DB::table('app_studio_assets')
-                ->join('app_studio_projects', 'app_studio_assets.project_id', '=', 'app_studio_projects.id')
-                ->where('app_studio_assets.client_app_id', $clientAppId)
-                ->where('app_studio_projects.store_id', '!=', (int) $project->store_id)
-                ->exists();
-            abort_if($collision, 409, 'firebase_app_already_registered');
-        }
+        // without naming the other store. Asked again when a build is prepared, because the file may
+        // hold several apps and the merchant may name this one only later.
+        abort_if(
+            $clientAppId !== null && $this->registry->heldByAnotherStore($clientAppId, (int) $project->store_id),
+            409,
+            'firebase_app_already_registered'
+        );
 
         return $this->blobs->put((int) $project->id, $kind, $bytes, [
             'media_type' => $kind === AppStudioAsset::KIND_FIREBASE_IOS ? 'application/x-plist' : 'application/json',
@@ -107,7 +108,7 @@ class AppStudioAssetService
             'height' => null,
             'original_name' => $this->sanitiseName($originalName),
             'client_app_id' => $clientAppId,
-            'meta' => $summary['meta'] ?? null,
+            'meta' => $summary['meta'],
             'created_by' => $userId,
         ]);
     }
@@ -175,79 +176,122 @@ class AppStudioAssetService
     }
 
     /**
-     * The NON-SECRET summary of a Firebase client file (§4.4). Never copies the API key. Tolerant of a
-     * malformed file: returns an empty summary rather than throwing (the generator's own `--check`
-     * makes the authoritative validation; this is for the dashboard).
+     * The NON-SECRET summary of a Firebase client file (§4.4), or null when the file cannot be read as one.
+     * Never copies the API key. A readable file that lacks something is summarised as far as it goes: the
+     * generator's own `--check` makes the authoritative validation.
      *
-     * @return array{client_app_id:?string, meta:?array<string,mixed>}
+     * It must read the same app out of a file as the generator does (`firebase_client_config.dart`), or a
+     * store could build with an app that the check for another store's app never saw.
+     *
+     * `client_app_id` is the app this file is for: the entry for the project's own application id, or the
+     * only entry. A file of several apps that names none of them as this one has no `client_app_id` yet.
+     *
+     * @return array{client_app_id:?string, meta:array<string,mixed>}|null
      */
-    private function firebaseSummary(string $kind, string $bytes): array
+    private function firebaseSummary(string $kind, string $bytes, string $applicationId): ?array
     {
+        if (! mb_check_encoding($bytes, 'UTF-8') || str_contains($bytes, "\0")) {
+            return null;
+        }
+
         if ($kind === AppStudioAsset::KIND_FIREBASE_ANDROID) {
             $decoded = json_decode($bytes, true);
-            if (! is_array($decoded)) {
-                return ['client_app_id' => null, 'meta' => null];
+            if (! is_array($decoded) || ! str_starts_with(ltrim($bytes), '{')) {
+                return null;
             }
 
             $info = is_array($decoded['project_info'] ?? null) ? $decoded['project_info'] : [];
-            $firstClient = is_array($decoded['client'][0] ?? null) ? $decoded['client'][0] : [];
-            $clientInfo = is_array($firstClient['client_info'] ?? null) ? $firstClient['client_info'] : [];
-            $appId = $this->stringOrNull($clientInfo['mobilesdk_app_id'] ?? null);
-            $packageName = null;
-            if (isset($clientInfo['android_client_info']['package_name'])) {
-                $packageName = $this->stringOrNull($clientInfo['android_client_info']['package_name']);
-            }
+            $appIds = $this->androidAppIds($decoded);
+            $packageName = array_key_exists($applicationId, $appIds) ? $applicationId : array_key_first($appIds);
 
             return [
-                'client_app_id' => $appId,
+                'client_app_id' => isset($appIds[$applicationId]) || count($appIds) === 1 ? $appIds[$packageName] : null,
                 'meta' => [
                     'project_id' => $this->stringOrNull($info['project_id'] ?? null),
                     'project_number' => $this->stringOrNull($info['project_number'] ?? null),
                     'storage_bucket' => $this->stringOrNull($info['storage_bucket'] ?? null),
                     'application_id' => $packageName,
-                    // One file may serve several apps of the same Firebase project.
-                    'application_ids' => $this->packageNames($decoded),
+                    'app_ids' => $appIds,
                 ],
             ];
         }
 
-        // iOS plist — a light scan for the public keys only; never the API key value.
-        $appId = $this->plistString($bytes, 'GOOGLE_APP_ID');
+        $values = $this->plistValues($bytes);
+        if ($values === null) {
+            return null;
+        }
+        $appId = $this->appId($this->stringOrNull($values['GOOGLE_APP_ID'] ?? null));
+        $bundleId = $this->stringOrNull($values['BUNDLE_ID'] ?? null);
 
         return [
             'client_app_id' => $appId,
             'meta' => [
-                'project_id' => $this->plistString($bytes, 'PROJECT_ID'),
-                'project_number' => $this->plistString($bytes, 'GCM_SENDER_ID'),
-                'storage_bucket' => $this->plistString($bytes, 'STORAGE_BUCKET'),
-                'application_id' => $this->plistString($bytes, 'BUNDLE_ID'),
+                'project_id' => $this->stringOrNull($values['PROJECT_ID'] ?? null),
+                'project_number' => $this->stringOrNull($values['GCM_SENDER_ID'] ?? null),
+                'storage_bucket' => $this->stringOrNull($values['STORAGE_BUCKET'] ?? null),
+                'application_id' => $bundleId,
+                'app_ids' => $appId === null || $bundleId === null ? [] : [$bundleId => $appId],
             ],
         ];
     }
 
-    /** @return array<int,string> */
-    private function packageNames(array $decoded): array
+    /**
+     * Every Android app in the file: package name => Firebase app id. One Firebase project may hold
+     * several apps (about 30 at most), and its file lists them all. A package listed with two different
+     * ids has none here: which of the two ends up in the app is up to who reads the file.
+     *
+     * @return array<string,string>
+     */
+    private function androidAppIds(array $decoded): array
     {
-        $names = [];
+        $ids = [];
         foreach (is_array($decoded['client'] ?? null) ? $decoded['client'] : [] as $client) {
             $name = $this->stringOrNull(data_get($client, 'client_info.android_client_info.package_name'));
-            if ($name !== null && count($names) < 20) {
-                $names[] = $name;
+            $appId = $this->appId($this->stringOrNull(data_get($client, 'client_info.mobilesdk_app_id')));
+            if ($name !== null && $appId !== null) {
+                $ids[$name][$appId] = $appId;
             }
         }
+        $ids = array_filter($ids, static fn (array $of) => count($of) === 1);
 
-        return array_values(array_unique($names));
+        return array_map('current', array_slice($ids, 0, 50, true));
     }
 
-    /** Read one `<key>NAME</key><string>VALUE</string>` pair from a plist, or null. */
-    private function plistString(string $plist, string $key): ?string
+    private function appId(?string $value): ?string
     {
-        $pattern = '/<key>\s*' . preg_quote($key, '/') . '\s*<\/key>\s*<string>(.*?)<\/string>/s';
-        if (preg_match($pattern, $plist, $m) === 1) {
-            return $this->stringOrNull(trim($m[1]));
+        return $value !== null && preg_match(FirebaseAppRegistry::APP_ID, $value) === 1 ? $value : null;
+    }
+
+    /**
+     * The texts of a property list's top dictionary, or null when the file is not a property list. A key
+     * that stands there twice is left out: readers disagree about which of the two counts.
+     *
+     * @return array<string,string>|null
+     */
+    private function plistValues(string $bytes): ?array
+    {
+        // Read as UTF-8 whatever its first line says, as the generator reads it. No such file defines entities.
+        $xml = (string) preg_replace('/^(?:\xEF\xBB\xBF)?\s*<\?xml.*?\?>/s', '', $bytes);
+        $document = new \DOMDocument();
+        $before = libxml_use_internal_errors(true);
+        $readable = $xml !== '' && ! str_contains($xml, '<!ENTITY') && $document->loadXML($xml, LIBXML_NONET);
+        libxml_clear_errors();
+        libxml_use_internal_errors($before);
+        $dict = $readable && $document->documentElement->nodeName === 'plist' ? $document->documentElement->firstElementChild : null;
+        if ($dict?->nodeName !== 'dict') {
+            return null;
         }
 
-        return null;
+        $values = [];
+        $key = null;
+        for ($element = $dict->firstElementChild; $element !== null; $element = $element->nextElementSibling) {
+            if ($element->nodeName === 'string' && $key !== null) {
+                $values[$key][] = $element->textContent;
+            }
+            $key = $element->nodeName === 'key' ? AppStudioManifestCompiler::trimmed($element->textContent) : null;
+        }
+
+        return array_map('current', array_filter($values, static fn (array $of) => count($of) === 1));
     }
 
     private function stringOrNull(mixed $value): ?string
@@ -255,9 +299,10 @@ class AppStudioAssetService
         if (! is_scalar($value)) {
             return null;
         }
-        $value = trim((string) $value);
+        $value = AppStudioManifestCompiler::trimmed((string) $value);
 
-        return $value === '' ? null : $value;
+        // No id or name in these files is longer than the column that holds it, or has a control character in it.
+        return $value === '' || strlen($value) > 191 || preg_match('/[\x00-\x1F\x7F]/', $value) === 1 ? null : $value;
     }
 
     /** Display text only; stripped of any path characters so it can never become part of a path. */

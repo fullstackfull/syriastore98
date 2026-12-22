@@ -57,6 +57,23 @@ return [
     /* Private disk for assets and export archives (defined in config/filesystems.php). */
     'disk' => 'app_studio',
 
+    /*
+     * The most one app project may keep on that disk: every upload and every generated picture stays for
+     * the project's history, so without a limit one account could fill the host. A technical limit, not a
+     * plan quota (what counts toward a plan is an open owner decision, OQ-4). One full set of artwork is
+     * one to three megabytes.
+     */
+    'max_project_asset_bytes' => (int) env('APP_STUDIO_MAX_PROJECT_ASSET_MB', 256) * 1024 * 1024,
+
+    /* The same limit in files, because a file takes room of its own however small it is. */
+    'max_project_assets' => (int) env('APP_STUDIO_MAX_PROJECT_ASSETS', 3000),
+
+    /*
+     * The most finished archives one app project keeps, whatever their age. An archive is up to 25 MiB and
+     * can be made again from its revision, so an older one is removed as soon as a newer one is ready.
+     */
+    'max_project_archives' => (int) env('APP_STUDIO_MAX_PROJECT_ARCHIVES', 10),
+
     /* Export archive retention, days (§6.2); enforced by a prune command (later slice). */
     'export_retention_days' => (int) env('APP_STUDIO_EXPORT_RETENTION_DAYS', 30),
 

@@ -16,8 +16,11 @@ use App\Services\AppStudio\AppStudioProjectService;
 use App\Services\AppStudio\ExportVerifier;
 use App\Support\Api\AdminApiStore;
 use App\Traits\ApiResponser;
+use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\HttpException;
@@ -49,6 +52,7 @@ class AppStudioApiController extends Controller
     private const OUTCOME_NOT_AUTHORISED = 'not_authorised';
     private const OUTCOME_NO_STORE = 'no_store';
     private const OUTCOME_SAVED = 'saved';
+    private const OUTCOME_SAVE_REJECTED = 'save_rejected';
     private const OUTCOME_CONFLICT = 'conflict';
     private const OUTCOME_UPLOAD_REJECTED = 'upload_rejected';
     private const OUTCOME_QUEUED = 'queued';
@@ -60,13 +64,32 @@ class AppStudioApiController extends Controller
     private const REFUSED_NOT_AUTHORISED = 'This app builder is for store accounts.';
     private const REFUSED_NO_STORE = 'Choose a store first.';
     private const REFUSED_CONFLICT = 'The draft changed since you loaded it; reload and try again.';
-    private const REFUSED_NO_FILE = 'Choose a file to upload.';
+    private const REFUSED_BUSY = 'This app is already being prepared. Wait a moment and look at your builds.';
     private const REFUSED_NO_TEMPLATE = 'No app template is published yet; generation is unavailable.';
     private const REFUSED_EMPTY_DRAFT = 'Configure the app before requesting a build.';
     private const REFUSED_INCOMPLETE = 'Some app details are missing or not valid yet. Complete them, then request the build again.';
     private const REFUSED_NOT_FOUND = 'That build was not found.';
     private const REFUSED_DOWNLOAD_DISABLED = 'Internal downloads are turned off for this environment.';
     private const REFUSED_NOT_VERIFIED = 'This build is not a verified artifact ready to download.';
+
+    /**
+     * Why a file or a form was not stored, by code. The code travels beside the sentence, so the app can
+     * say it in the merchant's own language.
+     */
+    private const REFUSED_STORING = [
+        'form_too_long' => 'These app details are too long to be saved.',
+        'unknown_kind' => 'Choose what kind of file this is.',
+        'no_file' => 'Choose a file to upload.',
+        'file_empty' => 'The file is empty.',
+        'image_file_too_big' => 'The image is larger than 2 MiB.',
+        'image_type_unsupported' => 'Only PNG or WebP images are accepted.',
+        'firebase_file_too_big' => 'The Firebase file is larger than 256 KiB.',
+        'firebase_file_unreadable' => 'This file could not be read. Upload google-services.json for Android or GoogleService-Info.plist for iOS, as Firebase gave it to you.',
+        'firebase_admin_credentials_present' => 'This file holds a private server key, which must never be inside an app. Upload the file Firebase gives you for the Android or iOS app.',
+        'firebase_app_already_registered' => 'This Firebase app already belongs to another store. Add a separate app for this store in Firebase.',
+        'storage_full' => 'The storage for this app is full. Contact support.',
+        'storage_unavailable' => 'The file could not be stored. Try again in a moment.',
+    ];
 
     /** The asset kinds a merchant may upload through this door. */
     private const UPLOAD_KINDS = [
@@ -134,6 +157,9 @@ class AppStudioApiController extends Controller
             if ($e->getStatusCode() === 409) {
                 return $this->refuse(self::OUTCOME_CONFLICT, self::REFUSED_CONFLICT);
             }
+            if ($e->getStatusCode() === 422) {
+                return $this->refuseStoring(self::OUTCOME_SAVE_REJECTED, $e->getMessage());
+            }
             throw $e;
         }
 
@@ -163,9 +189,9 @@ class AppStudioApiController extends Controller
      * from the multipart body (never a path or URL from input). `kind` selects the service path: an
      * image is byte-sniffed (PNG/WebP) and a Firebase file is REFUSED if it carries server-credential
      * material (the bytes are discarded) and summarised without its API key. Every service refusal
-     * (bad type/size, `firebase_admin_credentials_present`, the D-019 cross-store collision) is mapped
-     * to an HTTP 200 `status:0` refusal with the service's own code, so the Flutter app never sees a
-     * 4xx/401 here. No source or export travels on this door.
+     * (bad type/size, `firebase_admin_credentials_present`, the D-019 cross-store collision, no room or
+     * no disk to store it on) is mapped to an HTTP 200 `status:0` refusal with the service's own code, so
+     * the Flutter app never sees a 4xx/401 here. No source or export travels on this door.
      */
     public function uploadAsset(Request $request): JsonResponse
     {
@@ -174,14 +200,21 @@ class AppStudioApiController extends Controller
             return $refusal;
         }
 
-        $kind = (string) $request->input('kind');
+        $kind = $request->input('kind');
         if (! in_array($kind, self::UPLOAD_KINDS, true)) {
-            return $this->refuse(self::OUTCOME_UPLOAD_REJECTED, 'unknown_kind');
+            return $this->refuseStoring(self::OUTCOME_UPLOAD_REJECTED, 'unknown_kind');
         }
 
         $file = $request->file('file');
-        if ($file === null || ! $file->isValid()) {
-            return $this->refuse(self::OUTCOME_UPLOAD_REJECTED, self::REFUSED_NO_FILE);
+        if (! $file instanceof UploadedFile || ! $file->isValid()) {
+            // Above PHP's own upload limit the file never arrives; "choose a file" would be the wrong answer.
+            $tooBig = $file instanceof UploadedFile && $file->getError() === UPLOAD_ERR_INI_SIZE;
+
+            return $this->refuseStoring(self::OUTCOME_UPLOAD_REJECTED, match (true) {
+                ! $tooBig => 'no_file',
+                $kind === AppStudioAsset::KIND_IMAGE => 'image_file_too_big',
+                default => 'firebase_file_too_big',
+            });
         }
 
         $bytes = (string) file_get_contents($file->getRealPath());
@@ -196,15 +229,10 @@ class AppStudioApiController extends Controller
                 $asset = $this->assets->recordFirebaseAsset((int) $project->id, $storeId, $kind, $bytes, $originalName, (int) $principal->id);
             }
         } catch (HttpException $e) {
-            // 403 (cross-tenant) is not reachable for a merchant's own project; a 422/409 from the
-            // asset service carries the merchant-facing reason as its message (a machine code for the
-            // Firebase-secret and D-019 cases, a sentence for size/type). Surface it as a 200 `status:0`
-            // refusal with the reason in `data.code` so the client can branch, never a 4xx/401.
-            if (in_array($e->getStatusCode(), [409, 422], true)) {
-                return $this->error(
-                    ['outcome' => self::OUTCOME_UPLOAD_REJECTED, 'code' => (string) $e->getMessage()],
-                    (string) $e->getMessage()
-                );
+            // 403 (cross-tenant) is not reachable for a merchant's own project; the others carry the
+            // reason's code as their message. Surface it as a 200 `status:0` refusal, never a 4xx/401.
+            if (in_array($e->getStatusCode(), [409, 422, 503, 507], true)) {
+                return $this->refuseStoring(self::OUTCOME_UPLOAD_REJECTED, $e->getMessage());
             }
             throw $e;
         }
@@ -221,7 +249,8 @@ class AppStudioApiController extends Controller
      * workspace preview. NOT the authoritative generator `--check` (§5.3): it runs no generator and
      * persists nothing, and the response is labelled `simulated: true`. A `pass` here does not promise
      * the real build will accept the configuration. Reads only the caller's own store's draft + asset
-     * kinds (store resolved from the principal); issues carry code/field/severity only.
+     * kinds (store resolved from the principal); issues carry code/field/severity only. It opens every
+     * chosen picture, so it takes turns with a build being prepared (`conflict`/`busy`).
      */
     public function validateDraft(Request $request): JsonResponse
     {
@@ -245,11 +274,17 @@ class AppStudioApiController extends Controller
 
         // The quick sweep, then what the build itself would refuse; the worse verdict wins on a repeat.
         $menu = (array) $this->builds->usableTemplateVersion((string) config('app_studio.template_id'))?->capabilities;
+        $lock = $this->turn((int) $project->id);
+        if (! $lock->get()) {
+            return $this->error(['outcome' => self::OUTCOME_CONFLICT, 'code' => 'busy'], self::REFUSED_BUSY);
+        }
+        try {
+            $found = $this->projects->configurationIssues((int) $project->id, $storeId, $menu);
+        } finally {
+            $lock->release();
+        }
         $issues = [];
-        foreach (array_merge(
-            (new AppStudioDraftValidator())->validate($form, $kinds)['issues'],
-            $this->projects->configurationIssues((int) $project->id, $storeId, $menu)
-        ) as $issue) {
+        foreach (array_merge((new AppStudioDraftValidator())->validate($form, $kinds)['issues'], $found) as $issue) {
             $key = $issue['code'] . '|' . $issue['field'];
             if (! isset($issues[$key]) || $issue['severity'] === 'error') {
                 $issues[$key] = $issue;
@@ -315,7 +350,10 @@ class AppStudioApiController extends Controller
      * secret, no archive and no source. A non-`User` token is refused `not_authorised` (HTTP 200
      * `status:0`, never 401); an empty draft is refused `generate_rejected`/`empty_draft`; a form the
      * generator would refuse is `generate_rejected`/`configuration_incomplete` with its issues; no published
-     * template is refused `generate_rejected`/`no_template`.
+     * template is refused `generate_rejected`/`no_template`; files that cannot be stored are
+     * `generate_rejected` with `storage_unavailable` or `storage_full`. One request per project at a time
+     * (`conflict`/`busy`): preparing the artwork is seconds of work, not to be done twice at once. The
+     * same answer while an earlier build of the project, made from other details, waits or runs.
      */
     public function generate(Request $request): JsonResponse
     {
@@ -331,9 +369,21 @@ class AppStudioApiController extends Controller
         }
 
         $project = $this->projects->createForStore($storeId, (int) $principal->id); // idempotent
+        $lock = $this->turn((int) $project->id);
+        if (! $lock->get()) {
+            return $this->error(['outcome' => self::OUTCOME_CONFLICT, 'code' => 'busy'], self::REFUSED_BUSY);
+        }
 
         try {
             $revision = $this->projects->ensureRevisionForStore((int) $project->id, $storeId, (int) $principal->id, null, (array) $version->capabilities);
+            $export = $this->builds->requestExport(
+                (int) $project->id,
+                $storeId,
+                (int) $revision->id,
+                (string) $version->version,
+                (string) ($version->generator_version ?? ''),
+                (int) $principal->id,
+            );
         } catch (AppStudioConfigurationIncomplete $e) {
             return $this->error([
                 'outcome' => self::OUTCOME_GENERATE_REJECTED,
@@ -342,22 +392,20 @@ class AppStudioApiController extends Controller
             ], self::REFUSED_INCOMPLETE);
         } catch (HttpException $e) {
             if ($e->getStatusCode() === 409) {
-                return $this->refuse(self::OUTCOME_CONFLICT, self::REFUSED_CONFLICT);
+                return $e->getMessage() === 'busy'
+                    ? $this->error(['outcome' => self::OUTCOME_CONFLICT, 'code' => 'busy'], self::REFUSED_BUSY)
+                    : $this->refuse(self::OUTCOME_CONFLICT, self::REFUSED_CONFLICT);
             }
             if ($e->getStatusCode() === 422) {
                 return $this->error(['outcome' => self::OUTCOME_GENERATE_REJECTED, 'code' => 'empty_draft'], self::REFUSED_EMPTY_DRAFT);
             }
+            if (in_array($e->getStatusCode(), [503, 507], true)) {
+                return $this->refuseStoring(self::OUTCOME_GENERATE_REJECTED, $e->getMessage());
+            }
             throw $e;
+        } finally {
+            $lock->release();
         }
-
-        $export = $this->builds->requestExport(
-            (int) $project->id,
-            $storeId,
-            (int) $revision->id,
-            (string) $version->version,
-            (string) ($version->generator_version ?? ''),
-            (int) $principal->id,
-        );
 
         return $this->success(
             $this->exportSummary($export) + ['outcome' => self::OUTCOME_QUEUED],
@@ -672,8 +720,19 @@ class AppStudioApiController extends Controller
         return is_array($decoded) ? $decoded : [];
     }
 
+    /** The one place in the queue for work on a project's pictures. */
+    private function turn(int $projectId): Lock
+    {
+        return Cache::lock('app-studio:generate:' . $projectId, 120);
+    }
+
     private function refuse(string $outcome, string $phrase): JsonResponse
     {
         return $this->error(['outcome' => $outcome], $phrase);
+    }
+
+    private function refuseStoring(string $outcome, string $code): JsonResponse
+    {
+        return $this->error(['outcome' => $outcome, 'code' => $code], self::REFUSED_STORING[$code] ?? $code);
     }
 }

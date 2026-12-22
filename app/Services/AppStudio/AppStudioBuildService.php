@@ -5,6 +5,7 @@ namespace App\Services\AppStudio;
 use App\Models\AppStudioCheck;
 use App\Models\AppStudioExport;
 use App\Models\AppStudioTemplateVersion;
+use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use RuntimeException;
@@ -110,7 +111,9 @@ class AppStudioBuildService
      * caller's project — `revisionForStore` 403s otherwise), so an export can never be minted against
      * another tenant's revision. Idempotent: a live export (`queued`/`claimed`/`running`/`succeeded`)
      * with the same `(revision, template version, generator version)` is returned rather than duplicated;
-     * a prior failed/expired one carries a NULL `dedupe_key` and so never blocks a fresh request.
+     * a prior failed/expired one carries a NULL `dedupe_key` and so never blocks a fresh request, and a
+     * succeeded one whose archive is gone is expired here. Another revision is refused (409 `busy`) while
+     * a build of the project waits or runs.
      */
     public function requestExport(int $projectId, int $callerStoreId, int $revisionId, string $templateVersion, string $generatorVersion, ?int $userId = null): AppStudioExport
     {
@@ -123,8 +126,12 @@ class AppStudioBuildService
         return DB::transaction(function () use ($project, $revision, $templateVersion, $generatorVersion, $userId, $key) {
             $existing = AppStudioExport::where('dedupe_key', $key)->first();
             if ($existing !== null && in_array($existing->state, AppStudioExport::LIVE_STATES, true)) {
-                return $existing;
+                if ($existing->state !== AppStudioExport::STATE_SUCCEEDED || $this->disk()->exists((string) $existing->archive_path)) {
+                    return $existing;
+                }
+                $this->expireExport((int) $existing->id);
             }
+            abort_if(AppStudioExport::inFlight((int) $project->id), 409, 'busy');
 
             $export = new AppStudioExport();
             $export->project_id = (int) $project->id;
@@ -350,40 +357,34 @@ class AppStudioBuildService
      */
     public function pruneExpiredExports(int $keepPerProject = 2): int
     {
-        $pruned = 0;
-
-        $projectIds = AppStudioExport::query()
+        return AppStudioExport::query()
             ->where('state', AppStudioExport::STATE_SUCCEEDED)
             ->distinct()
-            ->pluck('project_id');
+            ->pluck('project_id')
+            ->sum(fn ($projectId) => $this->pruneProject((int) $projectId, $keepPerProject));
+    }
 
-        foreach ($projectIds as $projectId) {
-            // The ids to KEEP: the most recent successful exports for this project.
-            $keepIds = AppStudioExport::query()
-                ->where('project_id', $projectId)
-                ->where('state', AppStudioExport::STATE_SUCCEEDED)
-                ->orderByDesc('id')
-                ->limit($keepPerProject)
-                ->pluck('id')
-                ->all();
+    /**
+     * The same for one project, and also those past its newest `app_studio.max_project_archives` however
+     * young they are: a merchant can ask for a build every few minutes, and each archive is megabytes.
+     */
+    public function pruneProject(int $projectId, int $keepPerProject = 2): int
+    {
+        $most = max($keepPerProject, (int) config('app_studio.max_project_archives'));
+        $stale = AppStudioExport::query()
+            ->where('project_id', $projectId)
+            ->where('state', AppStudioExport::STATE_SUCCEEDED)
+            ->orderByDesc('id')
+            ->get()
+            ->filter(static fn (AppStudioExport $export, int $newer) => $newer >= $most
+                || ($newer >= $keepPerProject && $export->expires_at?->isPast()));
 
-            $stale = AppStudioExport::query()
-                ->where('project_id', $projectId)
-                ->where('state', AppStudioExport::STATE_SUCCEEDED)
-                ->whereNotIn('id', $keepIds)
-                ->whereNotNull('expires_at')
-                ->where('expires_at', '<', now())
-                ->orderBy('id')
-                ->get();
-
-            foreach ($stale as $export) {
-                $this->deleteArchive($export);
-                $this->expireExport((int) $export->id);
-                $pruned++;
-            }
+        foreach ($stale as $export) {
+            $this->deleteArchive($export);
+            $this->expireExport((int) $export->id);
         }
 
-        return $pruned;
+        return $stale->count();
     }
 
     /** Remove an export's stored archive directory from the private disk (idempotent). */
@@ -394,10 +395,14 @@ class AppStudioBuildService
             return;
         }
         $dir = dirname($path);
-        $disk = Storage::disk((string) config('app_studio.disk', 'app_studio'));
-        if ($disk->exists($dir)) {
-            $disk->deleteDirectory($dir);
+        if ($this->disk()->exists($dir)) {
+            $this->disk()->deleteDirectory($dir);
         }
+    }
+
+    private function disk(): Filesystem
+    {
+        return Storage::disk((string) config('app_studio.disk', 'app_studio'));
     }
 
     /**

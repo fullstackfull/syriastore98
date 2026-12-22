@@ -80,7 +80,7 @@ final class AppStudioExportRunnerTest extends SecurityTestCase
     }
 
     /** Write a valid generated archive to $zipPath whose identity matches the given revision/template. */
-    private function writeValidArchive(string $zipPath, string $manifestSha, bool $corruptTree = false): void
+    private function writeValidArchive(string $zipPath, string $manifestSha, bool $corruptTree = false, string $templateVersion = 'v1'): void
     {
         $files = [
             'BUILD-INSTRUCTIONS.md' => "# Build\n",
@@ -95,7 +95,7 @@ final class AppStudioExportRunnerTest extends SecurityTestCase
         $treeHash = $corruptTree ? str_repeat('0', 64) : hash('sha256', $lines);
 
         $meta = [
-            'template' => ['id' => $this->templateId, 'version' => 'v1', 'tree_sha256' => $this->treeSha],
+            'template' => ['id' => $this->templateId, 'version' => $templateVersion, 'tree_sha256' => $this->treeSha],
             'generator' => ['version' => $this->generatorVersion],
             'manifest' => ['sha256' => $manifestSha],
             'source_tree_sha256' => $treeHash,
@@ -161,6 +161,24 @@ final class AppStudioExportRunnerTest extends SecurityTestCase
         Storage::disk('app_studio')->assertExists($done->archive_path);
         Storage::disk('app_studio')->assertExists(dirname($done->archive_path) . '/merchant-export.json');
         $this->assertGreaterThan(0, (int) $done->file_count);
+    }
+
+    public function test_an_archive_the_disk_did_not_take_is_not_called_ready(): void
+    {
+        // The folder cannot be made; the file cannot be written.
+        foreach (['v1' => 'exports', 'v2' => 'exports/%d/source.zip/taken'] as $version => $obstacle) {
+            [$export, $revision] = $this->claimedExport($version);
+            Storage::disk('app_studio')->put(sprintf("app-studio/{$export->project_id}/{$obstacle}", $export->id), 'in the way');
+            $fake = new FakeGeneratorInvoker(0, false, '', function (GeneratorRequest $req) use ($revision, $version) {
+                $this->writeValidArchive($req->zipPath, (string) $revision->manifest_sha256, templateVersion: $version);
+            });
+
+            $done = $this->runner($fake)->run((int) $export->id);
+            $this->assertSame(AppStudioExport::STATE_FAILED, $done->state, $version);
+            $this->assertSame('platform_error', $done->failure_class, $version);
+            $this->assertSame('archive_not_stored', $done->last_error, $version);
+            $this->assertNull($done->archive_path, $version);
+        }
     }
 
     public function test_a_generator_input_error_fails_input_invalid(): void

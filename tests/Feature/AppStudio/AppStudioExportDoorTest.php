@@ -15,6 +15,7 @@ use App\Services\AppStudio\AppStudioProjectService;
 use App\Services\AppStudio\ExportVerifier;
 use App\Services\AppStudio\Generator\GeneratorRequest;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 use Tests\Feature\Security\SecurityTestCase;
 use Tests\Support\AppStudio\ConfiguresAnApp;
@@ -174,6 +175,29 @@ final class AppStudioExportDoorTest extends SecurityTestCase
             $this->assertContains($code, $codes);
         }
         $this->assertSame(0, AppStudioExport::query()->count());
+    }
+
+    public function test_a_second_request_while_the_first_prepares_is_told_to_wait(): void
+    {
+        $this->publishTemplate();
+        $this->saveDraftA();
+        $project = AppStudioProject::where('store_id', $this->storeA)->value('id');
+        $first = Cache::lock("app-studio:generate:{$project}", 120);
+        $this->assertTrue($first->get());
+
+        $this->bearer($this->merchantA)->postJson(self::GENERATE)->assertOk()
+            ->assertJsonPath('status', 0)
+            ->assertJsonPath('data.outcome', 'conflict')
+            ->assertJsonPath('data.code', 'busy');
+        $this->assertSame(0, AppStudioExport::query()->count());
+
+        // Another store is not held up, and is free again after a refusal as after a build.
+        $this->bearer($this->merchantB)->postJson(self::GENERATE)->assertJsonPath('data.code', 'empty_draft');
+        $this->bearer($this->merchantB)->postJson(self::GENERATE)->assertJsonPath('data.code', 'empty_draft');
+
+        $first->release();
+        $this->bearer($this->merchantA)->postJson(self::GENERATE)->assertJsonPath('data.outcome', 'queued');
+        $this->bearer($this->merchantA)->postJson(self::GENERATE)->assertJsonPath('data.outcome', 'queued');
     }
 
     public function test_generate_is_refused_when_the_draft_is_empty(): void

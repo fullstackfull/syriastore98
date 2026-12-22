@@ -15,8 +15,8 @@ use RuntimeException;
  * NOT `Cachable` (operational/audited state, like `AuditLog`; the §1 cached-model census lists it).
  *
  * IMMUTABILITY (§4.2 I-5): assets are never overwritten; a `booted` guard throws on update/delete and
- * the table has no `updated_at`. Deletion is only by retention (§6.2), performed by a purge command, not
- * a mutation here.
+ * the table has no `updated_at`. Deletion is only by retention (§6.2), never a mutation here; no purge of
+ * assets exists yet, and `app_studio.max_project_asset_bytes` bounds what a project can keep.
  *
  * SECRET DISCIPLINE (§4.4): `meta` holds ONLY the parsed non-secret summary of a Firebase client file
  * (project id/number, application id, package/bundle id, bucket) — never the API key inside the file,

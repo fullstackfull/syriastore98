@@ -39,18 +39,16 @@ final class AppStudioDraftValidator
     {
         $issues = [];
 
-        $appName = trim((string) ($form['app_name'] ?? ''));
-        if ($appName === '') {
+        if (AppStudioManifestCompiler::text($form, 'app_name') === '') {
             $issues[] = $this->issue('app_name_required', 'app_name', self::SEVERITY_ERROR);
         }
 
-        $colour = trim((string) ($form['primary_color'] ?? ''));
+        $colour = AppStudioManifestCompiler::text($form, 'primary_color');
         if ($colour !== '' && preg_match('/^#?[0-9A-Fa-f]{6}$/', $colour) !== 1) {
             $issues[] = $this->issue('primary_color_invalid', 'primary_color', self::SEVERITY_ERROR);
         }
 
-        $shortDescription = (string) ($form['short_description'] ?? '');
-        if (mb_strlen($shortDescription) > self::MAX_SHORT_DESCRIPTION) {
+        if (mb_strlen(AppStudioManifestCompiler::text($form, 'short_description')) > self::MAX_SHORT_DESCRIPTION) {
             $issues[] = $this->issue('short_description_long', 'short_description', self::SEVERITY_WARNING);
         }
 

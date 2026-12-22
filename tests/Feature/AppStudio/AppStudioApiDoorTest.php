@@ -108,6 +108,20 @@ final class AppStudioApiDoorTest extends SecurityTestCase
         $this->assertNotSame(401, $stale->status());
     }
 
+    public function test_a_form_that_cannot_be_saved_is_refused_and_the_saved_one_stays(): void
+    {
+        $this->bearer($this->merchantA)->postJson(self::DRAFT, ['form' => ['app_name' => 'Acme']])->assertJsonPath('data.outcome', 'saved');
+
+        foreach (['too long' => str_repeat('a', 70000), 'not text' => "\xB1\x31"] as $what => $name) {
+            $this->bearer($this->merchantA)->post(self::DRAFT, ['form' => ['app_name' => $name], 'row_version' => 1])
+                ->assertOk()->assertJsonPath('status', 0)
+                ->assertJsonPath('data.outcome', 'save_rejected')
+                ->assertJsonPath('data.code', 'form_too_long');
+            $this->bearer($this->merchantA)->getJson(self::SHOW)
+                ->assertJsonPath('data.draft.form.app_name', 'Acme', $what);
+        }
+    }
+
     public function test_a_second_merchant_sees_only_its_own_project(): void
     {
         $a = $this->bearer($this->merchantA)->postJson(self::CREATE)->json('data.store_key');
@@ -248,6 +262,43 @@ final class AppStudioApiDoorTest extends SecurityTestCase
         $this->assertSame([], Storage::disk('app_studio')->allFiles());
     }
 
+    public function test_a_refused_upload_says_why_in_a_code_and_a_sentence(): void
+    {
+        Storage::fake('app_studio');
+        $file = fn (string $bytes) => UploadedFile::fake()->createWithContent('a.png', $bytes);
+
+        foreach ([
+            'unknown_kind' => ['kind' => 'apk', 'file' => $file('x')],
+            'image_type_unsupported' => ['kind' => 'image', 'file' => $file('GIF89a')],
+            'image_file_too_big' => ['kind' => 'image', 'file' => $file(str_repeat('x', 2 * 1024 * 1024 + 1))],
+            'firebase_file_too_big' => ['kind' => 'firebase_android', 'file' => $file(str_repeat('x', 256 * 1024 + 1))],
+            'file_empty' => ['kind' => 'image', 'file' => $file('')],
+            'no_file' => ['kind' => 'image'],
+        ] as $code => $body) {
+            $r = $this->bearer($this->merchantA)->post(self::ASSETS, $body);
+            $r->assertOk()->assertJsonPath('status', 0)->assertJsonPath('data.outcome', 'upload_rejected')->assertJsonPath('data.code', $code);
+            $this->assertStringContainsString(' ', $r->json('message'), $code);
+        }
+    }
+
+    public function test_input_of_the_wrong_shape_is_refused_not_an_error(): void
+    {
+        Storage::fake('app_studio');
+        $post = fn (array $body) => $this->bearer($this->merchantA)->post(self::ASSETS, $body)->assertOk()->assertJsonPath('status', 0);
+
+        $post(['kind' => ['image'], 'file' => $this->png()])->assertJsonPath('data.code', 'unknown_kind');
+        $post(['kind' => 'image', 'file' => 'text'])->assertJsonPath('data.code', 'no_file');
+        $post(['kind' => 'image', 'file' => [$this->png()]])->assertJsonPath('data.code', 'no_file');
+
+        // A form whose fields are lists and objects: saved as it is, read as missing text.
+        $this->bearer($this->merchantA)->postJson(self::DRAFT, ['form' => [
+            'app_name' => ['Acme'], 'primary_color' => ['a' => 1], 'short_description' => [[]], 'assets' => 'x', 'capabilities' => 'x',
+        ]])->assertJsonPath('data.outcome', 'saved');
+        $r = $this->bearer($this->merchantA)->getJson(self::VALIDATE);
+        $r->assertOk()->assertJsonPath('status', 1)->assertJsonPath('data.ok', false);
+        $this->assertContains('app_name_required', array_column($r->json('data.issues'), 'code'));
+    }
+
     public function test_a_non_merchant_cannot_upload_or_list_assets(): void
     {
         Storage::fake('app_studio');
@@ -316,8 +367,14 @@ final class AppStudioApiDoorTest extends SecurityTestCase
             'first_name' => 'Shop', 'last_name' => 'Per', 'email' => 'shopper-validate@example.test',
             'password' => bcrypt('secret'), 'store_id' => $this->storeA,
         ]);
-        $this->bearer($customer)->getJson(self::VALIDATE)
-            ->assertOk()->assertJsonPath('status', 0)->assertJsonPath('data.outcome', 'not_authorised');
+        $driver = DeliveryBoy::create([
+            'name' => 'Driver', 'email' => 'driver-validate@example.test', 'password' => bcrypt('secret'),
+            'type' => 'delivery boy', 'store_id' => $this->storeA, 'created_by' => $this->merchantA->id,
+        ]);
+        foreach ([$customer, $driver] as $other) {
+            $this->bearer($other)->getJson(self::VALIDATE)
+                ->assertOk()->assertJsonPath('status', 0)->assertJsonPath('data.outcome', 'not_authorised');
+        }
     }
 
     /** Publish one supported template version carrying a capability menu, as an operator would. */

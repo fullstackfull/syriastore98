@@ -91,6 +91,14 @@ class AppStudioExport extends Model
         return $this->belongsTo(AppStudioRevision::class, 'revision_id');
     }
 
+    /** Is a build of this project waiting or running? A merchant's builds are made one at a time. */
+    public static function inFlight(int $projectId): bool
+    {
+        return self::where('project_id', $projectId)
+            ->whereIn('state', [self::STATE_QUEUED, self::STATE_CLAIMED, self::STATE_RUNNING])
+            ->exists();
+    }
+
     /** The idempotency key for a live export over (revision, template version, generator version). */
     public static function dedupeKey(int $revisionId, string $templateVersion, string $generatorVersion): string
     {

@@ -29,6 +29,7 @@ class BootstrapController extends V1Controller
         $store = $this->store($request);
 
         $imgBase = explode('themes', get_file('themes'))[0] ?? url('/');
+        $currency = OrderCurrencyStamp::codeFor($store->id) ?: OrderCurrencyStamp::DEFAULT_CODE;
 
         $data = [
             'api_version'   => self::API_VERSION,
@@ -40,9 +41,9 @@ class BootstrapController extends V1Controller
             // The same authority an order is stamped with, so the app shows a price in the currency
             // the shopper is charged. Prices on this API are already in it: nothing is converted.
             'currency' => [
-                'code'     => OrderCurrencyStamp::codeFor($store->id),
-                'name'     => OrderCurrencyStamp::codeFor($store->id),
-                'symbol'   => CurrencySymbol::clean(OrderCurrencyStamp::symbolFor($store->id)),
+                'code'     => $currency,
+                'name'     => $currency,
+                'symbol'   => CurrencySymbol::clean(OrderCurrencyStamp::symbolFor($store->id)) ?: $currency,
                 'decimals' => CurrencyDecimals::of(Utility::GetValueByName(CurrencyDecimals::SETTING, $store->id)),
                 'symbol_position' => Utility::GetValueByName('site_currency_symbol_position', $store->id) === 'post' ? 'after' : 'before',
             ],
