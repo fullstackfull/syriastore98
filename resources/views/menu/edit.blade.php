@@ -267,7 +267,7 @@
                                                 </div>
                                                 <div class="">
                                                     <label for="linktext" class="mb-2">{{ __('Link Text') }}</label>
-                                                    <input type="text" id="linktext" class="form-control" placeholder="e.g.: Home">
+                                                    <input type="text" id="linktext" class="form-control" placeholder="{{ __('e.g.: Home') }}">
                                                 </div>
                                             </div>
                                             @permission('Create Menu')

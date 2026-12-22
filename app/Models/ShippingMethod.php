@@ -37,11 +37,11 @@ class ShippingMethod extends Model
     public static function freeShipping()
     {
         $modules = [
-            '1' => 'N/A',
-            '2' => 'A valid free shipping coupon',
-            '3' => 'A minimum order amount',
-            '4' => 'A minimum order amount OR a coupon',
-            '5' => 'A minimum order amount AND a coupon',
+            '1' => __('N/A'),
+            '2' => __('A valid free shipping coupon'),
+            '3' => __('A minimum order amount'),
+            '4' => __('A minimum order amount OR a coupon'),
+            '5' => __('A minimum order amount AND a coupon'),
         ];
         return $modules;
     }

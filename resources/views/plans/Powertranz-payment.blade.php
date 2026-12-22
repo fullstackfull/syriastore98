@@ -92,7 +92,7 @@
                         <label for="PowerTranz_cardholder_name"
                             class="col-form-label">{{ __('Cardholder Name') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
                         <input class="form-control"
-                            placeholder="Enter Cardholder Name"
+                            placeholder="{{ __('Enter Cardholder Name') }}"
                             id="PowerTranz_cardholder_name" name="PowerTranz_cardholder_name" type="text"
                             value="" required>
                     </div>
@@ -102,7 +102,7 @@
                         <label for="PowerTranz_card_number"
                             class="col-form-label">{{ __('Credit Card Number') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
                         <input class="form-control"
-                            placeholder="Enter Credit Card Number"
+                            placeholder="{{ __('Enter Credit Card Number') }}"
                             id="PowerTranz_card_number" name="PowerTranz_card_number" type="text"
                             value="" required maxlength="16">
                     </div>
@@ -120,7 +120,7 @@
                 <div class="col-md-6 col-12">
                     <div class="form-group">
                         <label for="PowerTranz_cvv_code" class="col-form-label">{{ __('CVV') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
-                        <input class="form-control cvv_code" placeholder="Enter CVV" id="PowerTranz_cvv_code" name="PowerTranz_cvv_code" type="number" required>
+                        <input class="form-control cvv_code" placeholder="{{ __('Enter CVV') }}" id="PowerTranz_cvv_code" name="PowerTranz_cvv_code" type="number" required>
                     </div>
                 </div>
                 <input type="hidden" class="hiden" name="response_data" value= "{{ json_encode($response) }}">

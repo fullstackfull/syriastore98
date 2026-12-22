@@ -98,14 +98,14 @@
                   <div>
                     <label for="first-name" class="block mb-2 font-medium md:text-base text-sm">{{ __('First Name')}} <span
                         class="text-red-500">*</span></label>
-                    <input type="text" id="first-name" placeholder="Enter first name" name="first_name"
+                    <input type="text" id="first-name" placeholder="{{ __('Enter first name') }}" name="first_name"
                       class="w-full rounded-md border border-gray-300 focus:ring-primary focus:border-primary px-3 py-2 outline-none ltr:text-left rtl:text-right"
                       required />
                   </div>
                   <div>
                     <label for="last-name" class="block mb-2 font-medium md:text-base text-sm">{{ __('Last Name')}}<span
                         class="text-red-500">*</span></label>
-                    <input type="text" id="last-name" placeholder="Enter last name" name="last_name"
+                    <input type="text" id="last-name" placeholder="{{ __('Enter last name') }}" name="last_name"
                       class="w-full rounded-md border border-gray-300 focus:ring-primary focus:border-primary px-3 py-2 outline-none ltr:text-left rtl:text-right"
                       required />
                   </div>
@@ -114,13 +114,13 @@
                 <div class="grid grid-cols-1 md:grid-cols-2 md:gap-6 gap-4">
                   <div>
                     <label for="email" class="block mb-2 font-medium md:text-base text-sm">{{ __('Email')}} <span class="text-red-500">*</span></label>
-                    <input type="email" id="email" placeholder="Enter email address" name="email"
+                    <input type="email" id="email" placeholder="{{ __('Enter email address') }}" name="email"
                       class="w-full rounded-md border border-gray-300 focus:ring-primary focus:border-primary px-3 py-2 outline-none ltr:text-left rtl:text-right"
                       required />
                   </div>
                   <div>
                     <label for="phone" class="block mb-2 font-medium md:text-base text-sm">{{ __('Phone Number')}}</label>
-                    <input type="tel" id="phone" placeholder="Enter phone number" name="contact"
+                    <input type="tel" id="phone" placeholder="{{ __('Enter phone number') }}" name="contact"
                       class="w-full rounded-md border border-gray-300 focus:ring-primary focus:border-primary px-3 py-2 outline-none ltr:text-left rtl:text-right" />
                   </div>
                 </div>
@@ -144,7 +144,7 @@
                 <div>
                   <label for="message" class="block mb-2 font-medium md:text-base text-sm">{{ __('Message')}} <span
                       class="text-red-500">*</span></label>
-                  <textarea id="message" rows="5" placeholder="Write your message here..." name="description"
+                  <textarea id="message" rows="5" placeholder="{{ __('Write your message here...') }}" name="description"
                     class="w-full rounded-md border border-gray-300 focus:ring-primary focus:border-primary p-3 outline-none resize-none"
                     required></textarea>
                 </div>

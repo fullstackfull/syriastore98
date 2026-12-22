@@ -199,7 +199,7 @@
                         <p> {{ __('We build modern web tools to help you jump-start your daily business work.')}} </p>
                         <form class="footer-subscribe-form">
                             <div class="input-wrapper">
-                                <input type="email" placeholder="Your email address...">
+                                <input type="email" placeholder="{{ __('Your email address...') }}">
                                 <button type="submit" class="btn-subscibe">{{ __('Join')}}</button>
                             </div>
                         </form>

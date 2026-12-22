@@ -2097,6 +2097,12 @@
 }
 /* end P2.5-WAVE-17a */
 
+/* A file picker is a <label> that looks like a button. `custom.css` gives every label in a pop-up
+   the dark ink of its white sheet, which leaves it dark on a dark blue fill. */
+html[data-ss-theme="dark"] body .modal-content label.bg-primary {
+    color: #ffffff !important;
+}
+
 /* The danger fill composites to a mid mauve, so a LIGHT text clears it where `--ss-danger-fg`
    -- designed for the much darker `--ss-danger-bg` -- would not. */
 [data-ss-theme="dark"] .btn-danger,

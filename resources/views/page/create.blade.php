@@ -53,7 +53,7 @@
     <div class="form-group col-md-12">
         {!! Form::label('page_meta_keywords', __('Meta Keywords'), ['class' => 'form-label']) !!}
         <input class="form-control" id="choices-text-remove-button" name="page_meta_keywords[]" type="text"
-            value="example" placeholder="Enter something" />
+            value="example" placeholder="{{ __('Enter something') }}" />
         <small>{{ __('Choose Existing Attribute') }}</small>
     </div>
     <div class="error-message" id="bouncer-error_page_meta_keywords[]"></div>

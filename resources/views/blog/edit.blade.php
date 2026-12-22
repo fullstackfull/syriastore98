@@ -34,7 +34,7 @@
     </div>
     <div class="form-group  col-md-6">
         {!! Form::label('category_id', __('Category'), ['class' => 'form-label']) !!}
-        {!! Form::select('category_id', $blogCategoryList, null, ['class' => 'form-control select category', 'data-role' => 'tagsinput', 'id' => 'category_id', 'name' =>'category_id','placeholder' => 'Select Option', 'aria-describedby' => 'category_id-help']) !!}
+        {!! Form::select('category_id', $blogCategoryList, null, ['class' => 'form-control select category', 'data-role' => 'tagsinput', 'id' => 'category_id', 'name' =>'category_id','placeholder' => __('Select Option'), 'aria-describedby' => 'category_id-help']) !!}
         <x-ss.field-help for="category_id" />
     </div>
 

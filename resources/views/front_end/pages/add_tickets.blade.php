@@ -2,14 +2,14 @@
     <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>
             {!! Form::label('', __('Title'), ['class' => 'block mb-2 font-medium md:text-base text-sm']) !!}
-            {!! Form::text('title', null, ['class' => 'form-input','placeholder' => 'Enter Ticket Title']) !!}
+            {!! Form::text('title', null, ['class' => 'form-input','placeholder' => __('Enter Ticket Title')]) !!}
         </div>
         @if (isset($order_id) && $order_id != 0)
             <input type="hidden" name="order_id" value="{{ $order_id }}">
         @else
             <div>
                 {{ Form::label('order_id', __('Select Order'),['class'=>'block mb-2 font-medium md:text-base text-sm']) }}
-                {{ Form::select('order_id', $orders,null, array('class' => 'form-input select','required'=>'required','placeholder'=>'Select Order')) }}
+                {{ Form::select('order_id', $orders,null, array('class' => 'form-input select','required'=>'required','placeholder'=>__('Select Order'))) }}
             </div>
             </div>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -17,7 +17,7 @@
         <div>
             <label class="d-block block mb-2 font-medium md:text-base text-sm">{{ __('Attachments') }}:<small>({{__('You can select multiple files')}})</small></label>
             <div class="input-group file-select-set">
-                <input type="hidden" class="form-input p-2 rounded" readonly="" placeholder="Choose file" id="attachments">
+                <input type="hidden" class="form-input p-2 rounded" readonly="" placeholder="{{ __('Choose file here') }}" id="attachments">
                 <input type="file" class="form-input file-opc {{ $errors->has('attachments') ? ' is-invalid' : '' }}" name="attachments[]" id="file" aria-label="{{ __('Upload') }}" multiple=""  data-filename="multiple_file_selection" onchange="document.getElementById('blah').src = window.URL.createObjectURL(this.files[0])">
                 <img loading="lazy" decoding="async" src="" id="blah" width="20%"/>
                 <div class="invalid-feedback">

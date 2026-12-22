@@ -602,7 +602,7 @@
                                     {{ Form::label('store_link', __('Store Link'), ['class' => 'form-label']) }}
                                     <div class="input-group">
                                         <input type="text" value="{{ route('landing_page', $slug) }}" id="myInput"
-                                            class="form-control d-inline-block me-2" aria-label="Recipient's username"
+                                            class="form-control d-inline-block me-2" aria-label="{{ __('Recipient\'s username') }}"
                                             aria-describedby="button-addon2" readonly>
                                         <div class="input-group-append">
                                             <button class="btn btn-outline-primary btn-badge" type="button"
@@ -634,7 +634,7 @@
                                     {{ Form::label('store_link', __('Store Link'), ['class' => 'form-label']) }}
                                     <div class="input-group">
                                         <input type="text" value="{{ route('landing_page', $slug) }}" id="myInput"
-                                            class="form-control d-inline-block" aria-label="Recipient's username"
+                                            class="form-control d-inline-block" aria-label="{{ __('Recipient\'s username') }}"
                                             aria-describedby="button-addon2" readonly>
                                         <div class="input-group-append">
                                             <button class="btn btn-outline-primary btn-badge" type="button"
@@ -821,7 +821,7 @@
                                     <div class="col-md-4">
                                         <div class="form-group">
                                             {{ Form::label('store_address', __('Address'), ['class' => 'form-label']) }}
-                                            {{ Form::text('store_address', null, ['class' => 'form-control', 'placeholder' => 'Address']) }}
+                                            {{ Form::text('store_address', null, ['class' => 'form-control', 'placeholder' => __('Address')]) }}
                                             @error('store_Address')
                                                 <span class="invalid-store_Address" role="alert">
                                                     <strong class="text-danger">{{ $message }}</strong>
@@ -832,7 +832,7 @@
                                     <div class="col-md-4">
                                         <div class="form-group">
                                             {{ Form::label('store_city', __('City'), ['class' => 'form-label']) }}
-                                            {{ Form::text('store_city', null, ['class' => 'form-control', 'placeholder' => 'City']) }}
+                                            {{ Form::text('store_city', null, ['class' => 'form-control', 'placeholder' => __('City')]) }}
                                             @error('store_city')
                                                 <span class="invalid-store_city" role="alert">
                                                     <strong class="text-danger">{{ $message }}</strong>
@@ -843,7 +843,7 @@
                                     <div class="col-md-4">
                                         <div class="form-group">
                                             {{ Form::label('store_state', __('State'), ['class' => 'form-label']) }}
-                                            {{ Form::text('store_state', null, ['class' => 'form-control', 'placeholder' => 'State']) }}
+                                            {{ Form::text('store_state', null, ['class' => 'form-control', 'placeholder' => __('State')]) }}
                                             @error('store_state')
                                                 <span class="invalid-store_state" role="alert">
                                                     <strong class="text-danger">{{ $message }}</strong>
@@ -854,7 +854,7 @@
                                     <div class="col-md-4">
                                         <div class="form-group">
                                             {{ Form::label('store_country', __('Country'), ['class' => 'form-label']) }}
-                                            {{ Form::text('store_country', null, ['class' => 'form-control', 'placeholder' => 'Country']) }}
+                                            {{ Form::text('store_country', null, ['class' => 'form-control', 'placeholder' => __('Country')]) }}
                                             @error('store_country')
                                                 <span class="invalid-store_country" role="alert">
                                                     <strong class="text-danger">{{ $message }}</strong>
@@ -865,7 +865,7 @@
                                     <div class="col-md-4">
                                         <div class="form-group">
                                             {{ Form::label('store_zipcode', __('Zipcode'), ['class' => 'form-label']) }}
-                                            {{ Form::number('store_zipcode', null, ['class' => 'form-control', 'placeholder' => 'Zipcode']) }}
+                                            {{ Form::number('store_zipcode', null, ['class' => 'form-control', 'placeholder' => __('Zipcode')]) }}
                                             @error('store_zipcode')
                                                 <span class="invalid-store_zipcode" role="alert">
                                                     <strong class="text-danger">{{ $message }}</strong>

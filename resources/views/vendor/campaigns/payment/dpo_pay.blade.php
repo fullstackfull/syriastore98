@@ -326,14 +326,14 @@
                     <div class="col-12">
                         <div class="form-group">
                             <label>{{__('Name')}}</label>
-                            <input type="text" class="form-control" placeholder="Name" required="" maxlength="10"
+                            <input type="text" class="form-control" placeholder="{{ __('Name') }}" required="" maxlength="10"
                                 name="name">
                         </div>
                     </div>
                     <div class="col-12">
                         <div class="form-group">
                             <label>{{__('Card number')}}</label>
-                            <input type="text" class="form-control" placeholder="Card Number" required=""
+                            <input type="text" class="form-control" placeholder="{{ __('Card Number') }}" required=""
                                 name="card_number">
                         </div>
                     </div>
@@ -347,14 +347,14 @@
                     <div class="col-lg-6 col-sm-6 col-12">
                         <div class="form-group">
                             <label>{{__('cvv')}}</label>
-                            <input type="number" class="form-control" placeholder="Cvv" pattern="\d{3,4}"
+                            <input type="number" class="form-control" placeholder="{{ __('CVV') }}" pattern="\d{3,4}"
                                 maxlength="3" name="cvv">
                         </div>
                     </div>
                     <div class="col-12">
                         <div class="form-group">
                             <label>{{__('pin code')}}</label>
-                            <input type="number" class="form-control" placeholder="Pin Code" required=""
+                            <input type="number" class="form-control" placeholder="{{ __('Pin Code') }}" required=""
                                 name="pin_code">
                         </div>
                     </div>

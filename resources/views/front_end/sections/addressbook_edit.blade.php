@@ -6,19 +6,19 @@
         <div class="col-md-6 col-12">
             <div class="form-group">
                 <label>{{ __('Title') }} <sup aria-hidden="true">*</sup>:</label>
-                {!! Form::text('title', null, ['class' => 'form-control', 'placeholder' => 'Company']) !!}
+                {!! Form::text('title', null, ['class' => 'form-control', 'placeholder' => __('Company')]) !!}
             </div>
         </div>
         <div class="col-md-6 col-12">
             <div class="form-group">
                 <label>{{ __('Address') }}<sup aria-hidden="true">*</sup>:</label>
-                {!! Form::text('address', null, ['class' => 'form-control', 'placeholder' => 'Addresss', 'required' => true]) !!}
+                {!! Form::text('address', null, ['class' => 'form-control', 'placeholder' => __('Address'), 'required' => true]) !!}
             </div>
         </div>        
         <div class="col-md-6 col-12">
             <div class="form-group list_height_css">
-                <label>{{ __('Contry') }}<sup aria-hidden="true">*</sup>:</label>
-                {!! Form::select('country', $country_option, null, ['class' => 'form-control country_change', 'placeholder' => 'Select Country', 'required' => true]) !!}
+                <label>{{ __('Country') }}<sup aria-hidden="true">*</sup>:</label>
+                {!! Form::select('country', $country_option, null, ['class' => 'form-control country_change', 'placeholder' => __('Select Country'), 'required' => true]) !!}
             </div>
         </div>
         <div class="col-md-6 col-12">
@@ -27,7 +27,7 @@
                 <div class="state">
                     {!! Form::select('state', $state_option ?? [], null, [
                         'class' => 'form-control state_name state_chage',
-                        'placeholder' => 'Select State',
+                        'placeholder' => __('Select State'),
                         'required' => true,
                         'data-select' => $DeliveryAddress->state
                     ]) !!}
@@ -40,7 +40,7 @@
                 <div class="city" >
                     {!! Form::select('city',  $city_option ?? [], null, [
                         'class' => 'form-control city_change',
-                        'placeholder' => 'Select city',
+                        'placeholder' => __('Select City'),
                         'required' => true,
                         'data-select' => $DeliveryAddress->city
                     ]) !!}
@@ -50,7 +50,7 @@
         <div class="col-md-6 col-12">
             <div class="form-group">
                 <label>{{ __('Postcode') }}<sup aria-hidden="true">*</sup>:</label>
-                {!! Form::text('postcode', null, ['class' => 'form-control', 'placeholder' => 'postcode', 'required' => true]) !!}
+                {!! Form::text('postcode', null, ['class' => 'form-control', 'placeholder' => __('Post Code'), 'required' => true]) !!}
             </div>
         </div>
         <div class="col-md-6 col-12">

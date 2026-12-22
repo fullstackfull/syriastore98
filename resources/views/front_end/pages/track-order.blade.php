@@ -33,7 +33,7 @@
                         <div class="md:mb-6 mb-4">
                             <label for="order-number" class="block mb-2 font-medium md:text-base text-sm">{{ $themeSettings['track_form_number'] ?? '' }} <span
                                     class="text-red-500">*</span></label>
-                            <input type="text" name="order_number" id="order-number" placeholder="e.g., FM-12345678" class="form-input"
+                            <input type="text" name="order_number" id="order-number" placeholder="{{ __('e.g., FM-12345678') }}" class="form-input"
                                 required />
                             <p class="text-sm text-gray-500 mt-1">{{ $themeSettings['track_form_number_note'] ?? '' }}</p>
                         </div>
@@ -41,7 +41,7 @@
                         <div class="md:mb-6 mb-4">
                             <label for="email" class="block mb-2 font-medium md:text-base text-sm">{{ $themeSettings['track_form_email'] ?? '' }} <span
                                     class="text-red-500">*</span></label>
-                            <input type="email" name="email" id="email" placeholder="The email address used for the order"
+                            <input type="email" name="email" id="email" placeholder="{{ __('The email address used for the order') }}"
                                 class="form-input" required />
                         </div>
 

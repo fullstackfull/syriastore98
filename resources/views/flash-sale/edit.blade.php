@@ -84,7 +84,7 @@
                                             'class' => 'form-control condition_option',
                                             'id' => 'condition_option_' . $index,
                                             'aria-label' => __('Condition Option'),
-                                            'placeholder' => 'Select option',
+                                            'placeholder' => __('Select Option'),
                                         ],
                                     ) !!}
                                 </div>
@@ -100,7 +100,7 @@
                                                 [
                                                     'class' => 'form-control',
                                                     'aria-label' => __('Condition'),
-                                                    'placeholder' => 'Select option',
+                                                    'placeholder' => __('Select Option'),
                                                 ],
                                             ) !!}
                                         @else
@@ -111,7 +111,7 @@
                                                 [
                                                     'class' => 'form-control',
                                                     'aria-label' => __('Condition'),
-                                                    'placeholder' => 'Select option',
+                                                    'placeholder' => __('Select Option'),
                                                 ],
                                             ) !!}
                                         @endif
@@ -167,7 +167,7 @@
                                 @else
                                     <div class="mr-2 col-xl-4 col-lg-2 col-md-6 col-sm-12 col-12">
                                         <div class="btn-box emp_div">
-                                            {{ Form::select('fields[' . $index . '][conditionlist][]', [], null, ['class' => 'sub form-control select project_select multi-select', 'id' => 'options_id_' . $index, 'multiple' => ' ', 'required' => 'required', 'aria-label' => __('Condition Value'), 'placeholder' => 'Select option']) }}
+                                            {{ Form::select('fields[' . $index . '][conditionlist][]', [], null, ['class' => 'sub form-control select project_select multi-select', 'id' => 'options_id_' . $index, 'multiple' => ' ', 'required' => 'required', 'aria-label' => __('Condition Value'), 'placeholder' => __('Select Option')]) }}
                                         </div>
                                     </div>
                                 @endif
@@ -183,7 +183,7 @@
                             @endif
                             <div class="ml-auto form-group col-md-1 text-end">
                                 <button type="button" class="btn btn-sm btn-danger delete-icon">
-                                    <i class="py-1 text-white ti ti-trash" data-bs-toggle="tooltip" title="Delete"></i>
+                                    <i class="py-1 text-white ti ti-trash" data-bs-toggle="tooltip" title="{{ __('Delete') }}"></i>
                                 </button>
                             </div>
                         </div>
@@ -204,7 +204,7 @@
                                         'class' => 'form-control condition_option',
                                         'id' => 'condition_option_' . $i, // Added unique ID
                                         'aria-label' => __('Condition Option'),
-                                        'placeholder' => 'Select option',
+                                        'placeholder' => __('Select Option'),
                                     ]) !!}
                                 </div>
                             </div>
@@ -213,18 +213,18 @@
                                     {!! Form::select('fields[' . $i . '][condition]', App\Models\FlashSale::$condition, null, [
                                         'class' => 'form-control',
                                         'aria-label' => __('Condition'),
-                                        'placeholder' => 'Select option',
+                                        'placeholder' => __('Select Option'),
                                     ]) !!}
                                 </div>
                             </div>
                             <div class="mr-2 col-xl-4 col-lg-2 col-md-6 col-sm-12 col-12">
                                 <div class="btn-box emp_div">
-                                    {{ Form::select('fields[' . $i . '][conditionlist][]', [], null, ['class' => 'sub form-control select project_select multi-select', 'id' => 'options_id_' . $i, 'multiple' => ' ', 'required' => 'required', 'aria-label' => __('Condition Value'), 'placeholder' => 'Select option']) }}
+                                    {{ Form::select('fields[' . $i . '][conditionlist][]', [], null, ['class' => 'sub form-control select project_select multi-select', 'id' => 'options_id_' . $i, 'multiple' => ' ', 'required' => 'required', 'aria-label' => __('Condition Value'), 'placeholder' => __('Select Option')]) }}
                                 </div>
                             </div>
                             <div class="ml-auto form-group col-md-1 text-end">
                                 <button type="button" class="btn btn-sm btn-danger disabled delete-icon">
-                                    <i class="py-1 text-white ti ti-trash" data-bs-toggle="tooltip" title="Delete"></i>
+                                    <i class="py-1 text-white ti ti-trash" data-bs-toggle="tooltip" title="{{ __('Delete') }}"></i>
                                 </button>
                             </div>
                         </div>

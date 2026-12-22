@@ -94,7 +94,7 @@
                                                     data-url="{{ route('stores.link', encrypt($user->id)) }}" data-size="md"
                                                     data-ajax-popup="true" data-title="{{ __('Store Links') }}">
                                                     <i class="ti ti-unlink py-1" data-bs-toggle="tooltip"
-                                                        title="Store Links"></i>
+                                                        title="{{ __('Store Links') }}"></i>
                                                     <span> {{ __('Store Link') }}</span>
                                                 </a>
 

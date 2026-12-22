@@ -40,7 +40,7 @@
             'data-role' => 'tagsinput',
             'id' => 'category_id',
             'name' => 'category_id',
-            'placeholder' => 'Select Option', 'aria-describedby' => 'category_id-help']) !!}
+            'placeholder' => __('Select Option'), 'aria-describedby' => 'category_id-help']) !!}
         <x-ss.field-help for="category_id" />
     </div>
 

@@ -10,44 +10,44 @@
             <div class="col-md-6 col-12">
                 <div class="form-group">
                     <label>{{ __('Title') }}<sup aria-hidden="true">*</sup>:</label>
-                    {!! Form::text('title', null, ["class"=>"form-control", "placeholder"=>"Company", "required"=>true])
+                    {!! Form::text('title', null, ["class"=>"form-control", "placeholder"=>__('Company'), "required"=>true])
                     !!}
                 </div>
             </div>
             <div class="col-md-6 col-12">
                 <div class="form-group">
                     <label>{{ __('Address') }}<sup aria-hidden="true">*</sup>:</label>
-                    {!! Form::text('address', null, ["class"=>"form-control", "placeholder"=>"Addresss",
+                    {!! Form::text('address', null, ["class"=>"form-control", "placeholder"=>__('Address'),
                     "required"=>true]) !!}
                 </div>
             </div>
             <div class="col-md-6 col-12">
                 <div class="form-group list_height_css">
-                    <label>{{ __('Contry') }}<sup aria-hidden="true">*</sup>:</label>
+                    <label>{{ __('Country') }}<sup aria-hidden="true">*</sup>:</label>
                     {!! Form::select('country', $country_option, null, ["class"=>"form-control country_change",
-                    "placeholder"=>"Select Country", "required"=>true]) !!}
+                    "placeholder"=>__('Select Country'), "required"=>true]) !!}
                 </div>
             </div>
             <div class="col-md-6 col-12">
                 <div class="form-group list_height_css state">
                     <label>{{ __('State') }}<sup aria-hidden="true" class="req">*</sup>:</label>
                     {!! Form::select('state', [], null, ["class"=>"form-control state_name state_chage",
-                    "placeholder"=>"Select State", "required"=>true, 'data-select' => 0]) !!}
+                    "placeholder"=>__('Select State'), "required"=>true, 'data-select' => 0]) !!}
                 </div>
             </div>
             <div class="col-md-6 col-12">
                 <div class="form-group list_height_css city">
                     <label>{{ __('City') }}<sup aria-hidden="true" class="req">*</sup>:</label>
                     <div class="city">
-                        {!! Form::select('city', [], null, ["class"=>"form-control city_change", "placeholder"=>"Select
-                        city", "required"=>true, 'data-select' => 0]) !!}
+                        {!! Form::select('city', [], null, ["class"=>"form-control city_change", "placeholder"=>
+                        __('Select City'), "required"=>true, 'data-select' => 0]) !!}
                     </div>
                 </div>
             </div>
             <div class="col-md-6 col-12">
                 <div class="form-group">
                     <label>{{ __('Postcode') }}<sup aria-hidden="true">*</sup>:</label>
-                    {!! Form::text('postcode', null, ["class"=>"form-control", "placeholder"=>"postcode",
+                    {!! Form::text('postcode', null, ["class"=>"form-control", "placeholder"=>__('Post Code'),
                     "required"=>true]) !!}
                 </div>
             </div>

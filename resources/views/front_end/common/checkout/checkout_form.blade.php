@@ -140,7 +140,7 @@
                                                         !empty(Auth::guard('customers')->user()) ? Auth::guard('customers')->user()->first_name : '',
                                                         [
                                                             'class' => 'form-control',
-                                                            'placeholder' => 'John',
+                                                            'placeholder' => __('John'),
                                                             // 'required' => true,
                                                         ],
                                                     ) !!}
@@ -154,7 +154,7 @@
                                                         !empty(Auth::guard('customers')->user()) ? Auth::guard('customers')->user()->last_name : '',
                                                         [
                                                             'class' => 'form-control',
-                                                            'placeholder' => 'Doe',
+                                                            'placeholder' => __('Doe'),
                                                             // 'required' => true,
                                                         ],
                                                     ) !!}
@@ -233,7 +233,7 @@
                                                                     aria-hidden="true">*</sup>:</label>
                                                             {!! Form::text('billing_info[billing_address]', null, [
                                                                 'class' => 'form-control getvalueforval',
-                                                                'placeholder' => 'address',
+                                                                'placeholder' => __('Address'),
                                                                 'required' => true,
                                                             ]) !!}
                                                         </div>
@@ -254,7 +254,7 @@
                                                                     aria-hidden="true">*</sup>:</label>
                                                             {!! Form::select('billing_info[billing_state]', [], null, [
                                                                 'class' => 'form-control state_name state_chage',
-                                                                'placeholder' => 'Select State',
+                                                                'placeholder' => __('Select State'),
                                                                 'required' => true,
                                                                 'data-select' => 0,
                                                             ]) !!}
@@ -266,7 +266,7 @@
                                                                     aria-hidden="true">*</sup>:</label>
                                                             {!! Form::select('billing_info[billing_city]', [], null, [
                                                                 'class' => 'form-control city_change',
-                                                                'placeholder' => 'Select City',
+                                                                'placeholder' => __('Select City'),
                                                                 'required' => true,
                                                                 'data-select' => 0,
                                                             ]) !!}
@@ -278,7 +278,7 @@
                                                                     aria-hidden="true">*</sup>:</label>
                                                             {!! Form::text('billing_info[billing_postecode]', null, [
                                                                 'class' => 'form-control getvalueforval',
-                                                                'placeholder' => 'post code',
+                                                                'placeholder' => __('Post Code'),
                                                             ]) !!}
                                                         </div>
                                                     </div>
@@ -291,7 +291,7 @@
                                                                     aria-hidden="true">*</sup>:</label>
                                                             {!! Form::text('billing_info[billing_address]', null, [
                                                                 'class' => 'form-control getvalueforval',
-                                                                'placeholder' => 'address',
+                                                                'placeholder' => __('Address'),
                                                                 'required' => true,
                                                             ]) !!}
                                                         </div>
@@ -312,7 +312,7 @@
                                                                     aria-hidden="true">*</sup>:</label>
                                                             {!! Form::select('billing_info[billing_state]', [], null, [
                                                                 'class' => 'form-control state_name state_chage',
-                                                                'placeholder' => 'Select State',
+                                                                'placeholder' => __('Select State'),
                                                                 'required' => true,
                                                                 'data-select' => 0,
                                                             ]) !!}
@@ -324,7 +324,7 @@
                                                                     aria-hidden="true">*</sup>:</label>
                                                             {!! Form::select('billing_info[billing_city]', [], null, [
                                                                 'class' => 'form-control city_change',
-                                                                'placeholder' => 'Select City',
+                                                                'placeholder' => __('Select City'),
                                                                 'required' => true,
                                                                 'data-select' => 0,
                                                             ]) !!}
@@ -336,7 +336,7 @@
                                                                     aria-hidden="true">*</sup>:</label>
                                                             {!! Form::text('billing_info[billing_postecode]', null, [
                                                                 'class' => 'form-control getvalueforval',
-                                                                'placeholder' => 'post code',
+                                                                'placeholder' => __('Post Code'),
                                                             ]) !!}
                                                         </div>
                                                     </div>
@@ -402,7 +402,7 @@
                                                                     aria-hidden="true">*</sup>:</label>
                                                             {!! Form::text('billing_info[delivery_address]', null, [
                                                                 'class' => 'form-control getvalueforval',
-                                                                'placeholder' => 'address',
+                                                                'placeholder' => __('Address'),
                                                                 'required' => true,
                                                             ]) !!}
                                                         </div>
@@ -424,7 +424,7 @@
                                                                     aria-hidden="true">*</sup>:</label>
                                                             {!! Form::select('billing_info[delivery_state]', [], null, [
                                                                 'class' => 'form-control state_name state_chage delivery_list',
-                                                                'placeholder' => 'Select State',
+                                                                'placeholder' => __('Select State'),
                                                                 'required' => true,
                                                                 'data-select' => 0,
                                                                 'id' => 'state_id',
@@ -437,7 +437,7 @@
                                                                     aria-hidden="true">*</sup>:</label>
                                                             {!! Form::select('billing_info[delivery_city]', [], null, [
                                                                 'class' => 'form-control city_change delivery_list',
-                                                                'placeholder' => 'Select City',
+                                                                'placeholder' => __('Select City'),
                                                                 'required' => true,
                                                                 'data-select' => 0,
                                                                 'id' => 'city_id',
@@ -450,7 +450,7 @@
                                                                     aria-hidden="true">*</sup>:</label>
                                                             {!! Form::text('billing_info[delivery_postcode]', null, [
                                                                 'class' => 'form-control getvalueforval',
-                                                                'placeholder' => 'post code',
+                                                                'placeholder' => __('Post Code'),
                                                             ]) !!}
                                                         </div>
                                                     </div>
@@ -463,7 +463,7 @@
                                                                     aria-hidden="true">*</sup>:</label>
                                                             {!! Form::text('billing_info[delivery_address]', null, [
                                                                 'class' => 'form-control getvalueforval',
-                                                                'placeholder' => 'address',
+                                                                'placeholder' => __('Address'),
                                                                 'required' => true,
                                                             ]) !!}
                                                         </div>
@@ -485,7 +485,7 @@
                                                                     aria-hidden="true">*</sup>:</label>
                                                             {!! Form::select('billing_info[delivery_state]', [], null, [
                                                                 'class' => 'form-control state_name state_chage delivery_list',
-                                                                'placeholder' => 'Select State',
+                                                                'placeholder' => __('Select State'),
                                                                 'required' => true,
                                                                 'data-select' => 0,
                                                                 'id' => 'state_id',
@@ -498,7 +498,7 @@
                                                                     aria-hidden="true">*</sup>:</label>
                                                             {!! Form::select('billing_info[delivery_city]', [], null, [
                                                                 'class' => 'form-control city_change delivery_list',
-                                                                'placeholder' => 'Select City',
+                                                                'placeholder' => __('Select City'),
                                                                 'required' => true,
                                                                 'data-select' => 0,
                                                                 'id' => 'city_id',
@@ -511,7 +511,7 @@
                                                                     aria-hidden="true">*</sup>:</label>
                                                             {!! Form::text('billing_info[delivery_postcode]', null, [
                                                                 'class' => 'form-control getvalueforval',
-                                                                'placeholder' => 'post code',
+                                                                'placeholder' => __('Post Code'),
                                                             ]) !!}
                                                         </div>
                                                     </div>

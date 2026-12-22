@@ -68,7 +68,7 @@
                                     'class' => 'form-control condition_option',
                                     'id' => 'condition_option_' . $i,
                                     'aria-label' => __('Condition Option'),
-                                    'placeholder' => 'Select option',
+                                    'placeholder' => __('Select Option'),
                                 ],
                             ) !!}
                         </div>
@@ -82,19 +82,19 @@
                                 [
                                     'class' => 'form-control',
                                     'aria-label' => __('Condition'),
-                                    'placeholder' => 'Select option',
+                                    'placeholder' => __('Select Option'),
                                 ],
                             ) !!}
                         </div>
                     </div>
                     <div class="col-xl-4 col-lg-2 col-md-6 col-sm-12 col-12 mr-2">
                         <div class="btn-box emp_div">
-                            {{ Form::select('fields[' . $i . '][conditionlist][]', [], old('fields.' . $i . '.conditionlist'), ['class' => 'sub form-control select project_select multi-select', 'id' => 'options_id_' . $i, 'multiple' => ' ', 'required' => 'required', 'placeholder' => 'Select option']) }}
+                            {{ Form::select('fields[' . $i . '][conditionlist][]', [], old('fields.' . $i . '.conditionlist'), ['class' => 'sub form-control select project_select multi-select', 'id' => 'options_id_' . $i, 'multiple' => ' ', 'required' => 'required', 'placeholder' => __('Select Option')]) }}
                         </div>
                     </div>
                     <div class="form-group col-md-1 ml-auto text-end">
                         <button type="button" class="btn btn-sm btn-danger  disabled d-none delete-icon">
-                            <i class="ti ti-trash text-white py-1" data-bs-toggle="tooltip" title="Delete"></i>
+                            <i class="ti ti-trash text-white py-1" data-bs-toggle="tooltip" title="{{ __('Delete') }}"></i>
                         </button>
                     </div>
                 </div>

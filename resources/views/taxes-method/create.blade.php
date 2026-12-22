@@ -21,7 +21,7 @@
         <div class="state">
             {!! Form::select('state_id', [], null, [
                 'class' => 'form-control state_name state_chage',
-                'placeholder' => 'Select State',
+                'placeholder' => __('Select State'),
                 'data-select' => 0, 'aria-describedby' => 'state_id-help']) !!}
             <x-ss.field-help for="state_id" />
         </div>
@@ -31,7 +31,7 @@
         <div class="city">
             {!! Form::select('city_id', [], null, [
                 'class' => 'form-control city_name city_chage',
-                'placeholder' => 'Select City',
+                'placeholder' => __('Select City'),
                 'data-select' => 0,
             ]) !!}
         </div>

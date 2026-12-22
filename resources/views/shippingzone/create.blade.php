@@ -15,7 +15,7 @@
     <div class="form-group list_height_css col-md-12">
         <label>{{ __('State') }}</label>
         <div class="state">
-        {!! Form::select('state_id', [], null, ["class"=>"form-control state_name state_chage", "placeholder"=>"Select State",  'data-select' => 0]) !!}
+        {!! Form::select('state_id', [], null, ["class"=>"form-control state_name state_chage", "placeholder"=>__('Select State'),  'data-select' => 0]) !!}
         </div>
     </div>
     <div class="form-group col-md-12">

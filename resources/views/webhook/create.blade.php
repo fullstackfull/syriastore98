@@ -28,7 +28,7 @@
     <div class="col-12">
         <div class="form-group">
             {{ Form::label('webbbook_url', __('Url'), ['class' => 'col-form-label']) }}
-            {{ Form::text('webbbook_url', !empty($setting['webbbook_url']) ? $setting['webbbook_url'] : '', ['class' => 'form-control ', 'placeholder' => 'WebBook Url']) }}
+            {{ Form::text('webbbook_url', !empty($setting['webbbook_url']) ? $setting['webbbook_url'] : '', ['class' => 'form-control ', 'placeholder' => __('Webhook URL')]) }}
         </div>
     </div>
 </div>
