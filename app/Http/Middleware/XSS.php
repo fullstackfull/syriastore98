@@ -96,7 +96,9 @@ class XSS
             }
         }
 
-        $input = $request->all();
+        // `input()`, never `all()`: `all()` also holds the uploaded files, and merging those back below leaves each file
+        // among the text fields as well. Laravel refuses such a request ("failed to upload") since 12.7x.
+        $input = $request->input();
 
         /*
          * P0-PROFILE. A CREDENTIAL IS NEVER REWRITTEN.

@@ -89,10 +89,8 @@ use Symfony\Component\HttpFoundation\Response;
  *     placed on a non-auction product or outside the window. Those rows are never read by the
  *     picker, which filters on both, so this is LATENT; closing it would mean reimplementing
  *     `productAuctionTime()`'s window logic in host middleware.
- *   - `XSS::handle:51-60` does `$request->merge($request->all())`, which would copy `UploadedFile`
- *     objects INTO the input bag. `xss` is a route-level alias and is not on the `web` group, so it
- *     cannot run before this guard today. If it were ever added to this module's routes, the
- *     file-bag check below would need re-examining.
+ *   - `XSS::handle()` writes the cleaned TEXT fields back into the request and leaves the uploaded files
+ *     where they are, so the file-bag check below holds whether or not `xss` ran first.
  *
  * WHY REWRITING INPUT IS THE RIGHT VEHICLE. `packages/workdo/` is vendored and must not be edited,
  * and no Policy, FormRequest or query scope sits between `:1582` and `:1600`. Middleware can

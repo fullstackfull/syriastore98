@@ -168,6 +168,11 @@ On 2026-12-16 notices were published for libraries this project uses, 47 in all 
 requests and write mails. Eleven were raised within their major version (Laravel 12.78). One notice of low
 severity is left, `openai-php/client`; its fix changes how it is used. The old lock is one `git revert` away.
 
+The new Laravel refuses a request that holds one name both as a text field and as a file. The text sanitiser (`XSS` middleware) wrote
+every uploaded file back among the text fields, so identity papers, bank-transfer proofs, themes and add-ons all answered "failed to
+upload". It now writes back text only. `TextSanitiserLeavesUploadsAloneTest` fails on the old line. Anyone updating the libraries
+without this change would lose those uploads.
+
 ## Open doors of the server itself
 
 No money moves here, but these are the first things to look at on the live site. Whether it is exposed today was
