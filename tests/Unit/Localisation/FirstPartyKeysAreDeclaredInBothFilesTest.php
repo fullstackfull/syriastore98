@@ -416,6 +416,10 @@ final class FirstPartyKeysAreDeclaredInBothFilesTest extends TestCase
 
         $found = [];
         foreach ($this->population() as $file) {
+            // Copies of the modules' payment pages: `PaymentDocumentModeTest` keeps them word for word like the original.
+            if (preg_match('#resources/views/vendor/[^/]+/payment/#', $file)) {
+                continue;
+            }
             foreach (str_ends_with($file, '.blade.php') ? self::typedPastTheTranslator((string) file_get_contents($file)) : [] as $words) {
                 $found[] = str_replace(self::root() . '/', '', $file) . ': ' . $words;
             }

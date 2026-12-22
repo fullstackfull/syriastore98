@@ -75,7 +75,7 @@
                                 <div class="form-group mb-3">
                                     <label class="d-block mb-1">{{ __('Owner Name') }} <sup aria-hidden="true"
                                             class="text-danger">*</sup></label>
-                                    <input class="form-control" type="text" placeholder="{{ __('Name') }}"
+                                    <input class="form-control" type="text" placeholder="Name"
                                         value="{{ $req_data['name'] }}" disabled>
                                 </div>
                             </div>
@@ -86,7 +86,7 @@
                                     <div class="input-group">
                                         <span class="input-group-prepend"><span
                                                 class="input-group-text">{{ $payment_setting['CURRENCY_NAME'] ? $payment_setting['CURRENCY_NAME'] : 'USD' }}</span></span>
-                                        <input class="form-control" type="number" placeholder="{{ __('Amount') }}"
+                                        <input class="form-control" type="number" placeholder="Amount"
                                             value="{{ $get_amount }}" disabled>
                                     </div>
                                 </div>
@@ -96,7 +96,7 @@
                                     <label class="d-block mb-1">{{ __('Card Number') }}<sup aria-hidden="true"
                                             class="text-danger">*</sup></label>
                                     <input class="form-control" pattern="\d{16}" type="text"
-                                        placeholder="{{ __('Enter Card Number') }}" name="cardNumber" required>
+                                        placeholder="Enter Card Number" name="cardNumber" required>
                                     <small
                                         class="form-text text-muted">{{ __('Please enter a 16-digit card number.') }}</small>
                                 </div>
@@ -105,7 +105,7 @@
                                 <div class="form-group ">
                                     <label class="d-block mb-1">{{ __('CVV') }}<sup aria-hidden="true"
                                             class="text-danger"> *</sup></label>
-                                    <input class="form-control" type="text" placeholder="{{ __('Enter CVV') }}" name="cvv"
+                                    <input class="form-control" type="text" placeholder="Enter CVV" name="cvv"
                                         maxlength="3" size="3" required>
                                 </div>
                             </div>

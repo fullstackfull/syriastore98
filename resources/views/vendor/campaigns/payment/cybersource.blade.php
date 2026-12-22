@@ -73,7 +73,7 @@
                                 <div class="form-group mb-3">
                                     <label class="d-block mb-1">{{ __('Owner Name') }} <sup aria-hidden="true"
                                             class="text-danger">*</sup></label>
-                                    <input class="form-control" type="text" placeholder="{{ __('Name') }}"
+                                    <input class="form-control" type="text" placeholder="Name"
                                         value="{{ $name }}" disabled>
                                 </div>
                             </div>
@@ -84,7 +84,7 @@
                                     <div class="input-group">
                                         <span class="input-group-prepend"><span
                                                 class="input-group-text">{{ $currency }}</span></span>
-                                        <input class="form-control" type="number" placeholder="{{ __('Amount') }}"
+                                        <input class="form-control" type="number" placeholder="Amount"
                                             value="{{ $price }}" disabled>
                                     </div>
                                 </div>
@@ -93,7 +93,7 @@
                                 <div class="form-group mb-3">
                                     <label class="d-block mb-1">{{ __('Card Number') }}<sup aria-hidden="true"
                                             class="text-danger">*</sup></label>
-                                    <input class="form-control" type="text" placeholder="{{ __('Enter Card Number') }}"
+                                    <input class="form-control" type="text" placeholder="Enter Card Number"
                                         name="cardNumber" required>
                                     <small
                                         class="form-text text-muted">{{ __('Please enter a 16-digit card number.') }}</small>
@@ -103,7 +103,7 @@
                                 <div class="form-group ">
                                     <label class="d-block mb-1">{{ __('CVV') }}<sup aria-hidden="true"
                                             class="text-danger" class="text-danger">*</sup></label>
-                                    <input class="form-control" type="text" placeholder="{{ __('Enter CVV') }}" name="cvv"
+                                    <input class="form-control" type="text" placeholder="Enter CVV" name="cvv"
                                         maxlength="3" size="3" required>
                                 </div>
                             </div>
@@ -122,7 +122,7 @@
                                 <div class="form-group mb-3">
                                     <label class="d-block mb-1">{{ __('First Name') }}<sup aria-hidden="true"
                                             class="text-danger">*</sup></label>
-                                    <input class="form-control" type="text" placeholder="{{ __('Enter First Name') }}"
+                                    <input class="form-control" type="text" placeholder="Enter First Name"
                                         name="first_name" required>
 
                                 </div>
@@ -131,7 +131,7 @@
                                 <div class="form-group mb-3">
                                     <label class="d-block mb-1">{{ __('Last Name') }}<sup aria-hidden="true"
                                             class="text-danger">*</sup></label>
-                                    <input class="form-control" type="text" placeholder="{{ __('Enter Last Name') }}"
+                                    <input class="form-control" type="text" placeholder="Enter Last Name"
                                         name="last_name" required>
 
                                 </div>
@@ -140,7 +140,7 @@
                                 <div class="form-group mb-3">
                                     <label class="d-block mb-1">{{ __('Address') }}<sup aria-hidden="true"
                                             class="text-danger">*</sup></label>
-                                    <input class="form-control" type="text" placeholder="{{ __('Enter Address') }}"
+                                    <input class="form-control" type="text" placeholder="Enter Address"
                                         name="address" required>
                                 </div>
                             </div>
@@ -148,7 +148,7 @@
                                 <div class="form-group mb-3">
                                     <label class="d-block mb-1">{{ __('Locality') }}<sup aria-hidden="true"
                                             class="text-danger">*</sup></label>
-                                    <input class="form-control" type="text" placeholder="{{ __('Enter City') }}"
+                                    <input class="form-control" type="text" placeholder="Enter locality"
                                         name="locality" required>
                                 </div>
                             </div>
@@ -156,7 +156,7 @@
                                 <div class="form-group mb-3">
                                     <label class="d-block mb-1">{{ __('AdministrativeArea') }}<sup aria-hidden="true"
                                             class="text-danger">*</sup></label>
-                                    <input class="form-control" type="text" placeholder="{{ __('Enter State') }}"
+                                    <input class="form-control" type="text" placeholder="Enter AdministrativeArea"
                                         name="administrativearea" required>
                                 </div>
                             </div>
@@ -172,7 +172,7 @@
                                 <div class="form-group mb-3">
                                     <label class="d-block mb-1">{{ __('Country') }}<sup aria-hidden="true"
                                             class="text-danger">*</sup></label>
-                                    <input class="form-control" type="text" placeholder="{{ __('Enter Country') }}"
+                                    <input class="form-control" type="text" placeholder="Enter Country"
                                         name="country" required>
                                 </div>
                             </div>
@@ -180,7 +180,7 @@
                                 <div class="form-group mb-3">
                                     <label class="d-block mb-1">{{ __('Phone No') }}<sup aria-hidden="true"
                                             class="text-danger">*</sup></label>
-                                    <input class="form-control" type="number" placeholder="{{ __('Enter Phone No') }}"
+                                    <input class="form-control" type="number" placeholder="Enter Phone No"
                                         name="phone_no" required>
                                 </div>
                             </div>

@@ -87,7 +87,7 @@
                         <label for="nmi_cardholder_name"
                             class="col-form-label">{{ __('Cardholder Name') }}</label>
                         <input class="form-control"
-                            placeholder="{{ __('Enter Cardholder Name') }}"
+                            placeholder="Enter Cardholder Name"
                             name="nmi_cardholder_name" type="text"
                             value="" required>
                     </div>
@@ -97,7 +97,7 @@
                         <label for="nmi_card_number"
                             class="col-form-label">{{ __('Credit Card Number') }}</label>
                         <input class="form-control"
-                            placeholder="{{ __('Enter Credit Card Number') }}"
+                            placeholder="Enter Credit Card Number"
                             name="nmi_card_number" type="text"
                             value="" required>
                     </div>
@@ -107,7 +107,7 @@
                         <label for="nmi_expiration_date"
                             class="col-form-label">{{ __('Expiration Date') }}</label>
                         <input class="form-control"
-                            placeholder="{{ __('Enter Expiration Date') }}"
+                            placeholder="Enter Expiration Date"
                             name="nmi_expiration_date" type="month"
                             value="" required>
                     </div>
@@ -117,7 +117,7 @@
                         <label for="nmi_cvv_code"
                             class="col-form-label">{{ __('CVV') }}</label>
                         <input class="form-control cvv_code"
-                            placeholder="{{ __('Enter CVV') }}"
+                            placeholder="Enter CVV"
                             name="nmi_cvv_code" type="number" data-mask="1234"
                             value="" required>
                     </div>
