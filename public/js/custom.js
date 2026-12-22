@@ -107,10 +107,37 @@ function ssDataTableLabels() {
     return labels;
 }
 
+/* Both table libraries name their search box by its placeholder only, which goes away with the first letter. And
+   Bootstrap takes the `title` off a control to make a tooltip of it, but gives it back as `aria-label` only to a control
+   with no text at all: the line breaks round our icons count as text, so those controls were left without a name. */
+function ssNameControls() {
+    var search = document.body.getAttribute('data-ss-dt-search');
+    if (search) {
+        $('.dataTable-input, .dataTables_filter input').not('[aria-label]').attr('aria-label', search);
+    }
+    $('a, button').not('[aria-label], [aria-labelledby]').each(function () {
+        if ($.trim($(this).text()) || $(this).find('img[alt!=""]').length) {
+            return;
+        }
+        var titled = $(this).is('[data-bs-original-title], [title]') ? $(this) : $(this).find('[data-bs-original-title], [title]').first();
+        var name = titled.attr('data-bs-original-title') || titled.attr('title');
+        if (name) {
+            $(this).attr('aria-label', name);
+        }
+    });
+}
+$(document).on('init.dt draw.dt shown.bs.modal ajaxComplete', function () {
+    setTimeout(ssNameControls, 0);
+});
+
 $(document).ready(function () {
     comman_function();
     daterange();
-    const tables = $(".dataTable");
+    /* The lists that the server fills are built by DataTables, which adds this same class and has already run by now:
+       they came out with two search boxes, two page-size menus and two pairs of sorting arrows. */
+    const tables = $(".dataTable").filter(function () {
+        return !($.fn.dataTable && $.fn.dataTable.isDataTable(this));
+    });
     if (tables.length > 0) {
         tables.each(function() {
             new simpleDatatables.DataTable(this, { labels: ssDataTableLabels() });
@@ -128,6 +155,7 @@ $(document).ready(function () {
             labels: ssDataTableLabels()
         })
     }
+    ssNameControls();
 });
 
 

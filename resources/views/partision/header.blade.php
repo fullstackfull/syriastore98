@@ -421,7 +421,7 @@ $theme_url = App\Http\Controllers\HomeController::getThemeUrl($store);
 
                     <li class="dropdown dash-h-item drp-language">
                         <a class="dash-head-link dropdown-toggle  arrow-none me-0 h-100" data-bs-toggle="dropdown"
-                            href="#" role="button" aria-haspopup="false" aria-expanded="false">
+                            href="#" role="button" aria-haspopup="false" aria-expanded="false" aria-label="{{ __('Language') }}: {{ Str::upper($currentLanguage) }}">
                             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="ss-appbar__glyph"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>
                             <span>{{ Str::upper($currentLanguage) }}</span>
                             <i class="ti ti-chevron-down drp-arrow nocolor"></i>

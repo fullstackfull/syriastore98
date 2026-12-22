@@ -10,7 +10,7 @@
                     {!! $themeSettings['newsletter_sub_title'] ?? __('Subscribe to our newsletter to get updates on our latest offers and tech news.') !!}
                 </p>
                 <div class="flex flex-col sm:flex-row gap-3">
-                    <input type="email" name="email" placeholder="Your email address" class="form-input" value="{{ old('email') }}">
+                    <input type="email" name="email" aria-label="{{ __('Your email address') }}" placeholder="{{ __('Your email address') }}" class="form-input" value="{{ old('email') }}">
                     <button class="btn-primary">
                         {{ $themeSettings['newsletter_button'] ?? __('Subscribe Now') }}
                     </button>

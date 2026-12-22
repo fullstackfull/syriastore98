@@ -65,6 +65,10 @@ class NoUntrustedCodeExecutionCensusTest extends TestCase
         // `ThemeFieldCatalog::themes()` — "is not a theme this installation ships".
         'app/Services/Theme/ThemePublishingService.php' => 1,
 
+        // The same file again, to know which texts a theme brought with it. The name is one of
+        // `ThemeFieldCatalog::themes()`, the themes this installation ships.
+        'app/Support/Theme/ShippedThemeText.php' => 1,
+
         // The same file again, in `getThemeSetting()`; the path is `base_path('themes/' . $theme
         // . '/default_data/settings.php')` and falls back to `config('theme.active')`.
         'app/Helper/helper.php' => 1,

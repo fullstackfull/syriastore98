@@ -138,7 +138,7 @@
                                                     </a>
                                                 </div>
                                                 <div title="{{ __('Add More Add-ons') }}" data-bs-toggle="tooltip" class="text-end d-flex all-button-box justify-content-md-end justify-content-center">
-                                                    <a href="{{ route('module.add') }}" class="ss-btn ss-btn--primary d-flex align-items-center justify-content-center">
+                                                    <a href="{{ route('module.add') }}" class="ss-btn ss-btn--primary d-flex align-items-center justify-content-center" aria-label="{{ __('Add More Add-ons') }}">
                                                         <i class="ti ti-plus"></i>
                                                     </a>
                                                 </div>
@@ -154,7 +154,7 @@
                                     <h4 class="mb-3">{{ __('Installed Add-on') }}</h4>
                                 </div>
                                 <div class="col-4">
-                                    <input type="text" id="moduleSearch" class="form-control"
+                                    <input type="text" id="moduleSearch" aria-label="{{ __('Search Add-ons...') }}" class="form-control"
                                         placeholder="{{ __('Search Add-ons...') }}">
                                 </div>
                             </div>
@@ -222,7 +222,7 @@
                                                     </div>
                                                     <div class="checkbox-custom">
                                                         <div class="btn-group card-option">
-                                                            <button type="button" class="btn p-0" data-bs-toggle="dropdown"
+                                                            <button type="button" class="btn p-0" aria-label="{{ __('Options') }}" data-bs-toggle="dropdown"
                                                                 aria-haspopup="true" aria-expanded="false">
                                                                 <i class="ti ti-dots-vertical"></i>
                                                             </button>
@@ -390,7 +390,7 @@
 
                                                               <div class="checkbox-custom">
                                                         <div class="btn-group card-option">
-                                                            <button type="button" class="btn"
+                                                            <button type="button" class="btn" aria-label="{{ __('Options') }}"
                                                                 data-bs-toggle="dropdown" aria-haspopup="true"
                                                                 aria-expanded="false">
                                                                 <i class="ti ti-dots-vertical"></i>

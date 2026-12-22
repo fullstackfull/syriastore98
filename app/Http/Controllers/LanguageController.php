@@ -426,7 +426,15 @@ class LanguageController extends Controller
 
             if(isset($request->label) && !empty($request->label))
             {
-                file_put_contents($jsonFile, json_encode($request->label));
+                /* THE WORDS SENT ARE LAID OVER THE FILE, NEVER PUT IN ITS PLACE [2026-12-22, R06]. The page has a field for
+                   each of the more than 8,000 words, and PHP drops all fields after `max_input_vars` (1,000 by default)
+                   without an error, so one press of Save threw away most of the translations of the whole platform. */
+                $words = is_file($jsonFile) ? json_decode((string) file_get_contents($jsonFile), true) : [];
+                $sent = array_filter((array) $request->label, fn ($word) => $word === null || is_string($word));
+                if (! is_array($words)) {
+                    return redirect()->back()->with('error', __('The language file cannot be read, so nothing was saved.'));
+                }
+                file_put_contents($jsonFile, json_encode(array_replace($words, $sent), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), LOCK_EX);
             }
 
             $langFolder = $dir . "/" . $currantLang;

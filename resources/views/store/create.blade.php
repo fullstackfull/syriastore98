@@ -78,7 +78,7 @@
                 <div class=" d-flex align-items-center justify-content-between gap-2 mb-3">
                     {!! Form::label('', __('Theme'), ['class' => 'form-label mb-0']) !!}
                     <div class="col-md-2">
-                        <input type="text" id="theme-search" placeholder="{{ __('Search Themes') }}" class="mt-3 form-control">
+                        <input type="text" id="theme-search" aria-label="{{ __('Search Themes') }}" placeholder="{{ __('Search Themes') }}" class="mt-3 form-control">
                     </div>
                 </div>
                 <div class="uploaded-pics p-3" id="theme-list">

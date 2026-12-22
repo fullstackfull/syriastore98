@@ -55,7 +55,7 @@
 
     <!-- Postal Code -->
     <div>
-        <label for="billing_info[{{$type}}_postecode]" class="block mb-2 font-medium md:text-base text-sm">{{ __("Postal Code") }}</label>
+        <label for="{{$type}}_postecode" class="block mb-2 font-medium md:text-base text-sm">{{ __("Postal Code") }}</label>
         <input name="billing_info[{{$type}}_postecode]" id="{{$type}}_postecode" type="text" class="form-input"  placeholder="{{ __('Enter here...') }}"value="{{ isset($customer_address) && !empty($customer_address->postcode) ? $customer_address->postcode : '' }}">
     </div>
 </div>

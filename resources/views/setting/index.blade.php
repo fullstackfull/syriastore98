@@ -8,7 +8,7 @@
     {{-- It had a placeholder and NOTHING else: no label, so a screen reader announced an
          unnamed edit box, and the hint vanished the moment anything was typed. --}}
     <label class="ss-visually-hidden" for="tab-search">{{ __('Search settings') }}</label>
-    <input type="text" id="tab-search" class="ss-input ss-setting-search" placeholder="{{ __('Search...') }}">
+    <input type="text" id="tab-search" aria-label="{{ __('Search...') }}" class="ss-input ss-setting-search" placeholder="{{ __('Search...') }}">
 </div>
 @endsection
 

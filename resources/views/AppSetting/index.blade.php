@@ -5,7 +5,7 @@
 @section('action-button')
 <!-- Search Input -->
 <div class="store-setting-search d-flex justify-content-end">
-    <input type="text" id="tab-search" class="form-control" style="max-width: 300px;"
+    <input type="text" id="tab-search" aria-label="{{ __('Search...') }}" class="form-control" style="max-width: 300px;"
         placeholder="{{ __('Search...') }}">
 </div>
 @endsection

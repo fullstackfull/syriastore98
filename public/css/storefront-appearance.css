@@ -464,3 +464,71 @@
 @media (prefers-color-scheme: dark) {
     [data-ss-theme="auto"] .storefront-review-verified { color: #4ade80 !important; }
 }
+
+/* ===================================================================================
+   8. WHAT IS PAINTED ON A PICTURE DOES NOT TURN WITH THE PAGE.                  R06
+   ===================================================================================
+   The layer above turns dark ink into light ink because the surface under it turns dark. A photograph does not
+   turn. On a dark page the title of every page (`.banner-section`), the slides of two home pages and the offer
+   panel printed near-white words on a light picture: 1.0 to 1.7 to 1, in the DEFAULT state, for every shopper
+   whose phone is set to dark. No contrast check saw it, because all of them skip text over a background image.
+
+   Inside such a block the tokens go back to their light values, so every rule above keeps working there and gives
+   the ink that the picture was chosen for. The background colour is for a picture that is missing or still loading:
+   without it the same dark ink would stand on the dark page. */
+[data-ss-theme="dark"] .banner-section,
+[data-ss-theme="dark"] .bg-cover[style*="background-image"],
+[data-ss-theme="dark"] .hero-slider .swiper-slide,
+[data-ss-theme="dark"] .home-banner-slider .swiper-slide {
+    --ss-fg: var(--ss-grey-900);
+    --ss-fg-muted: var(--ss-grey-900);
+    --ss-fg-subtle: var(--ss-grey-600);
+    --brand-ink-on-surface: var(--primary-color);
+    color: var(--ss-grey-900);
+    background-color: var(--ss-grey-100);
+}
+
+/* The icons of the shop's header carry their ink as an attribute, which no utility rule reaches. */
+[data-ss-theme="dark"] header svg [stroke="#1A1616"],
+[data-ss-theme="dark"] header svg [stroke="#111827"] { stroke: var(--ss-fg); }
+[data-ss-theme="dark"] header svg [fill="#1A1616"],
+[data-ss-theme="dark"] header svg [fill="#111827"] { fill: var(--ss-fg); }
+
+/* Logos are pictures with dark letters on nothing. The shop's own was made for the white header; its footer has
+   another one, for a dark ground. */
+[data-ss-theme="dark"] .partner-logo,
+[data-ss-theme="dark"] .logo-swiper .card { background-color: var(--ss-grey-0) !important; }
+[data-ss-theme="dark"] header .logo img,
+[data-ss-theme="dark"] header .logo-col img { background-color: var(--ss-grey-0); border-radius: 6px; padding: 4px 8px; }
+
+/* The star of a field that has to be filled in: red-500 is 4.19:1 on the dark card, red-400 is 5.14:1. */
+[data-ss-theme="dark"] label .text-red-500 { color: #f87171 !important; }
+
+@media (prefers-color-scheme: dark) {
+    [data-ss-theme="auto"] .banner-section,
+    [data-ss-theme="auto"] .bg-cover[style*="background-image"],
+    [data-ss-theme="auto"] .hero-slider .swiper-slide,
+    [data-ss-theme="auto"] .home-banner-slider .swiper-slide {
+        --ss-fg: var(--ss-grey-900);
+        --ss-fg-muted: var(--ss-grey-900);
+        --ss-fg-subtle: var(--ss-grey-600);
+        --brand-ink-on-surface: var(--primary-color);
+        color: var(--ss-grey-900);
+        background-color: var(--ss-grey-100);
+    }
+
+    [data-ss-theme="auto"] header svg [stroke="#1A1616"],
+    [data-ss-theme="auto"] header svg [stroke="#111827"] { stroke: var(--ss-fg); }
+    [data-ss-theme="auto"] header svg [fill="#1A1616"],
+    [data-ss-theme="auto"] header svg [fill="#111827"] { fill: var(--ss-fg); }
+
+    [data-ss-theme="auto"] .partner-logo,
+    [data-ss-theme="auto"] .logo-swiper .card { background-color: var(--ss-grey-0) !important; }
+    [data-ss-theme="auto"] header .logo img,
+    [data-ss-theme="auto"] header .logo-col img { background-color: var(--ss-grey-0); border-radius: 6px; padding: 4px 8px; }
+    [data-ss-theme="auto"] label .text-red-500 { color: #f87171 !important; }
+}
+
+/* The counters on the header's icons, in both appearances: white was 3.76:1 on red and 2.16:1 on orange. */
+.wishlist-count.bg-red-500 { background-color: #dc2626 !important; }
+.cart-count.bg-secondary { color: #1a1d23 !important; }

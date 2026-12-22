@@ -49,11 +49,11 @@
                                     @if (
                                         $order['payment_status'] == 'Unpaid' &&
                                             $order['order_status_text'] != 'Cancel' &&
-                                            $order_data['delivered_status'] == 0)
+                                            $order_data['delivered_status'] == 0 && ! $order_data->wasSoldAtTheTill())
                                         <a class="delstatus btn btn-sm btn-primary me-2 " style="margin-left: 5px"
                                             data-id="{{ $order['id'] }}">
                                             <i class="ti ti-trash " style="font-size:20px"></i>
-                                            <span class="btn-inner--text text-white">{{ __('Order Cencel') }}</span>
+                                            <span class="btn-inner--text text-white">{{ __('Cancel Order') }}</span>
                                         </a>
                                     @endif
                                 </div>

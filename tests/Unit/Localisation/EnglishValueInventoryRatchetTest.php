@@ -86,8 +86,8 @@ final class EnglishValueInventoryRatchetTest extends TestCase
         'status_unrecognised' => 'Unrecognised status',
     ];
 
-    /** Entries differing from their key by leading/trailing whitespace only. */
-    private const WHITESPACE_ONLY_COUNT = 18;
+    /** Entries differing from their key by leading/trailing whitespace only. "Last Name" left it on 2026-12-22 (R06). */
+    private const WHITESPACE_ONLY_COUNT = 17;
 
     /** @return array<string,string> */
     private function english(): array

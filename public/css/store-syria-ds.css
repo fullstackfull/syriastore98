@@ -6115,6 +6115,26 @@ a.ss-setup__item:focus-visible {
     font-variant-numeric: tabular-nums;
 }
 
+/* The static tables' library writes `text-align: left` on every heading and puts its arrows at the right, so in Arabic
+   each heading stood at the far side of its own column. */
+.ss-dt-card-body table.dataTable > thead > tr > th:not(.text-end):not(.text-center):not(.ss-dt-num) {
+    text-align: start;
+}
+.ss-dt-card-body table.dataTable .dataTable-sorter::before,
+.ss-dt-card-body table.dataTable .dataTable-sorter::after {
+    inset-inline: auto 4px;
+}
+
+/* The sort arrows stand at the end edge, on top of an end-aligned heading ("Price"). The theme makes room for them only
+   under its own `.text-end`, and only from left to right. */
+.ss-dt-card-body table.dataTable > thead > tr > th.ss-dt-num[data-sortable] {
+    padding-inline-end: 22px;
+}
+.ss-dt-card-body table.dataTable > thead > tr > th.ss-dt-num .dataTable-sorter::before,
+.ss-dt-card-body table.dataTable > thead > tr > th.ss-dt-num .dataTable-sorter::after {
+    inset-inline: auto -14px;
+}
+
 /* The rule that disappeared on the dark page, and a row hover the grid never had. */
 .ss-dt-card-body table.dataTable > tbody > tr > td {
     border-bottom-color: var(--ss-dt-rule) !important;
@@ -8651,3 +8671,6 @@ td.dataTables-empty:has(.ss-empty) {
 @media (prefers-reduced-motion: reduce) {
     .ss-pricebreak__chevron { transition: none; }
 }
+
+/* The outline of a destructive button is the theme's own pink, 4.12:1 on a dark card. */
+[data-ss-theme="dark"] .btn-outline-danger:not(:hover) { color: var(--ss-danger); border-color: var(--ss-danger); }
