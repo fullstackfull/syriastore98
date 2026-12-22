@@ -36,6 +36,8 @@ class AppStudioExportRunner
         private readonly AppStudioBuildService $build,
         private readonly GeneratorInvoker $invoker,
         private readonly ExportVerifier $verifier,
+        private readonly AppStudioAssetBlobs $blobs = new AppStudioAssetBlobs(),
+        private readonly WhiteLabelTemplate $templates = new WhiteLabelTemplate(),
     ) {
     }
 
@@ -54,9 +56,9 @@ class AppStudioExportRunner
             $tv = AppStudioTemplateVersion::where('template_id', (string) config('app_studio.template_id'))
                 ->where('version', (string) $export->template_version)
                 ->first();
-            $rootBase = config('app_studio.template_root_base');
+            $templateRoot = $tv === null ? null : $this->templates->rootFor((string) $tv->template_id, (string) $tv->version);
 
-            if ($tv === null || ! $tv->isUsable() || ! is_string($rootBase) || $rootBase === '') {
+            if ($tv === null || ! $tv->isUsable() || $templateRoot === null) {
                 return $this->fail($exportId, AppStudioExport::STATE_FAILED, 'platform_error', 'template_unavailable');
             }
 
@@ -70,11 +72,13 @@ class AppStudioExportRunner
             File::ensureDirectoryExists($outDir, 0700);
 
             File::put($inDir . '/merchant.manifest.json', (string) $revision->manifest_json);
-            $this->materialiseBundle((int) $revision->id, $bundleDir);
+            if (! $this->materialiseBundle((int) $revision->id, $bundleDir)) {
+                return $this->fail($exportId, AppStudioExport::STATE_FAILED, 'platform_error', 'asset_unavailable');
+            }
 
             $zipPath = $outDir . '/source.zip';
             $request = new GeneratorRequest(
-                templateRoot: rtrim($rootBase, '/') . '/' . $export->template_version,
+                templateRoot: $templateRoot,
                 manifestPath: $inDir . '/merchant.manifest.json',
                 bundleDir: $bundleDir,
                 outTreeDir: $outDir . '/tree',
@@ -138,28 +142,35 @@ class AppStudioExportRunner
         }
     }
 
-    /** Copy the revision's bound assets into the bundle at their safe bundle paths. */
-    private function materialiseBundle(int $revisionId, string $bundleDir): void
+    /**
+     * Copy the revision's files into the bundle at their safe bundle paths. A binding without a path
+     * records an upload the files were made from and is not itself a file of the bundle. False when a
+     * blob is missing or is no longer the bytes that were frozen: that is a platform fault, and skipping
+     * the file would blame the merchant for it.
+     */
+    private function materialiseBundle(int $revisionId, string $bundleDir): bool
     {
         $rows = DB::table('app_studio_revision_assets')
             ->join('app_studio_assets', 'app_studio_revision_assets.asset_id', '=', 'app_studio_assets.id')
             ->where('app_studio_revision_assets.revision_id', $revisionId)
-            ->get(['app_studio_revision_assets.slot', 'app_studio_revision_assets.bundle_path', 'app_studio_assets.storage_path']);
+            ->whereNotNull('app_studio_revision_assets.bundle_path')
+            ->get(['app_studio_revision_assets.bundle_path', 'app_studio_assets.storage_path', 'app_studio_assets.sha256']);
 
         foreach ($rows as $row) {
-            $relative = (string) ($row->bundle_path ?: $row->slot);
+            $relative = (string) $row->bundle_path;
             // Defence in depth: never let a stored bundle_path escape the bundle directory.
-            if (! $this->isSafeRelative($relative)) {
-                continue;
-            }
-            $bytes = Storage::disk('app_studio')->get((string) $row->storage_path);
+            $bytes = $this->isSafeRelative($relative)
+                ? $this->blobs->read((string) $row->storage_path, (string) $row->sha256)
+                : null;
             if ($bytes === null) {
-                continue;
+                return false;
             }
             $target = $bundleDir . '/' . $relative;
             File::ensureDirectoryExists(dirname($target), 0700);
             File::put($target, $bytes);
         }
+
+        return true;
     }
 
     private function storeArchive(string $zipPath, string $archiveRel): void

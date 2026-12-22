@@ -2,10 +2,12 @@
 
 namespace App\Services\AppStudio;
 
+use App\Models\AppStudioAsset;
 use App\Models\AppStudioDraft;
 use App\Models\AppStudioProject;
 use App\Models\AppStudioRevision;
 use App\Support\AppStudio\CanonicalManifest;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -23,6 +25,16 @@ use Illuminate\Support\Facades\DB;
  */
 class AppStudioProjectService
 {
+    /** The binding slot of an UPLOAD a revision was made from; the generated files have their own slots. */
+    private const SOURCE_SLOT = 'source/';
+
+    public function __construct(
+        private readonly AppStudioManifestCompiler $compiler = new AppStudioManifestCompiler(),
+        private readonly AppStudioArtworkBuilder $artwork = new AppStudioArtworkBuilder(),
+        private readonly AppStudioAssetBlobs $blobs = new AppStudioAssetBlobs(),
+    ) {
+    }
+
     /**
      * Create the single project for a store (one per store). Idempotent: returns the existing project
      * if the store already has one. `store_key`, `store_id` and `owner_user_id` are assigned
@@ -117,53 +129,115 @@ class AppStudioProjectService
     }
 
     /**
-     * Freeze the caller-owned project's current draft into a NEW immutable revision (design §4.1/§4.2).
+     * What stands between the caller-owned project's saved form and a build: the compiler's and the
+     * artwork builder's findings. An empty list, or one without an `error`, can be generated.
      *
-     * The project is authorised first (403 on cross-tenant); the draft is reached through the
-     * relationship, never by id from request input. The draft's `form_json` is decoded and re-serialised
-     * into the platform canonical text ({@see CanonicalManifest}, I-7) whose SHA-256 becomes the
-     * revision's content identity. `revision_no` is allocated per project inside the transaction;
-     * `parent_revision_id` points at the project's previous latest revision (I-1: a correction is a new
-     * revision, never a mutation). The draft's `base_revision_id` is then advanced to the new revision —
-     * set by explicit property assignment on the SAME owned project's draft, which is the ownership-safe
-     * way the slice-1 tenant-authz review required (it is never mass assigned from input).
-     *
-     * A revision cannot be frozen from an empty draft: there is nothing to build, and an empty manifest
-     * would mint a meaningless identity.
+     * @param  array<int,mixed>  $capabilityMenu  the template version's operator-declared menu
+     * @return array<int,array{code:string,field:string,severity:string}>
      */
-    public function freezeRevisionForStore(int $projectId, int $callerStoreId, ?int $userId = null, ?string $note = null): AppStudioRevision
+    public function configurationIssues(int $projectId, int $callerStoreId, array $capabilityMenu = []): array
     {
         $project = $this->findForStore($projectId, $callerStoreId);
+        $compiled = $this->compile($project, 1, $capabilityMenu);
 
-        return DB::transaction(function () use ($project, $userId, $note) {
-            $draft = AppStudioDraft::where('project_id', $project->id)->first();
+        return array_merge($compiled['issues'], $this->artwork->inspect($compiled['sources']));
+    }
 
-            $manifest = $this->decodeForm($draft?->form_json);
-            abort_if($manifest === [], 422, 'Configure the app before freezing a revision.');
+    /**
+     * Freeze the caller-owned project's current draft into a NEW immutable revision (design §4.1/§4.2).
+     *
+     * The project is authorised first (403 on cross-tenant); the draft and the uploads are reached
+     * through the relationship, never by id from request input. The form is COMPILED into the schema-1
+     * manifest the generator reads ({@see AppStudioManifestCompiler}) and serialised into the platform
+     * canonical text ({@see CanonicalManifest}, I-7) whose SHA-256 becomes the revision's content
+     * identity. Every file the generator needs is produced now and bound to the revision
+     * ({@see AppStudioArtworkBuilder}), so a build made later reads exactly what was frozen (I-2).
+     * `revision_no` is allocated per project inside the transaction; `parent_revision_id` points at the
+     * project's previous latest revision (I-1: a correction is a new revision, never a mutation). The
+     * draft's `base_revision_id` is then advanced by explicit assignment on the SAME owned project's
+     * draft (never mass assigned from input).
+     *
+     * An empty draft aborts 422; a form the generator would refuse throws
+     * {@see AppStudioConfigurationIncomplete} (also 422) with every reason.
+     *
+     * @param  array<int,mixed>  $capabilityMenu  the template version's operator-declared menu
+     */
+    public function freezeRevisionForStore(int $projectId, int $callerStoreId, ?int $userId = null, ?string $note = null, array $capabilityMenu = []): AppStudioRevision
+    {
+        $project = $this->findForStore($projectId, $callerStoreId);
+        abort_if($this->form($project) === [], 422, 'Configure the app before freezing a revision.');
 
-            $canonical = CanonicalManifest::encode($manifest);
-            $manifestSha = hash('sha256', $canonical);
+        $compiled = $this->compile($project, 1, $capabilityMenu);
+        $issues = array_merge($compiled['issues'], $this->artwork->inspect($compiled['sources']));
+        if (in_array('error', array_column($issues, 'severity'), true)) {
+            throw new AppStudioConfigurationIncomplete($issues);
+        }
 
+        // The slow part, before the transaction: it depends on the uploads and the launch colour only.
+        $files = $this->artwork->build($compiled['sources'], $compiled['manifest']['branding']['launch_background']);
+
+        return DB::transaction(function () use ($project, $userId, $note, $capabilityMenu, $compiled, $files) {
             // Allocate the next per-project revision number and find the current latest as the parent.
-            $latest = AppStudioRevision::where('project_id', $project->id)
-                ->orderByDesc('revision_no')
-                ->first();
+            $latest = $this->latestRevision($project);
             $revisionNo = $latest === null ? 1 : ((int) $latest->revision_no + 1);
+
+            $manifest = $this->compile($project, $revisionNo, $capabilityMenu);
+            abort_if(
+                $manifest['issues'] !== $compiled['issues']
+                    || $this->sourceIds($manifest['sources']) !== $this->sourceIds($compiled['sources'])
+                    || $manifest['manifest']['branding'] !== $compiled['manifest']['branding'],
+                409,
+                'The draft changed while it was being prepared.'
+            );
+            $canonical = CanonicalManifest::encode($manifest['manifest']);
+
+            $bindings = [];
+            foreach ($manifest['sources'] as $slot => $asset) {
+                $bindings[] = ['slot' => self::SOURCE_SLOT . $slot, 'asset' => $asset, 'bundle_path' => null];
+            }
+            foreach ($files as $file) {
+                $bindings[] = [
+                    'slot' => $file['slot'],
+                    'asset' => $manifest['sources'][$file['slot']] ?? null,
+                    'bundle_path' => $file['path'],
+                ];
+                $last = array_key_last($bindings);
+                if ($bindings[$last]['asset'] === null || $bindings[$last]['asset']->sha256 !== hash('sha256', $file['bytes'])) {
+                    $bindings[$last]['asset'] = $this->blobs->put((int) $project->id, AppStudioAsset::KIND_DERIVED, $file['bytes'], [
+                        'media_type' => $file['media_type'],
+                        'width' => $file['width'],
+                        'height' => $file['height'],
+                        'created_by' => $userId,
+                    ]);
+                }
+            }
 
             $revision = new AppStudioRevision();
             $revision->project_id = (int) $project->id;
             $revision->revision_no = $revisionNo;
             $revision->parent_revision_id = $latest?->id;
-            $revision->manifest_schema_version = (int) ($draft->form_schema_version ?? 1);
+            $revision->manifest_schema_version = (int) $manifest['manifest']['schema_version'];
             $revision->manifest_json = $canonical;
-            $revision->manifest_sha256 = $manifestSha;
-            // The empty asset-set digest until the asset slice binds blobs to this revision (§4.2 I-2).
-            $revision->asset_set_sha256 = hash('sha256', '');
+            $revision->manifest_sha256 = hash('sha256', $canonical);
+            $revision->asset_set_sha256 = $this->assetSetSha256($bindings);
             $revision->created_by = $userId;
             $revision->note = $note === null ? null : mb_substr($note, 0, 191);
             $revision->created_at = now();
-            $revision->save();
+            try {
+                $revision->save();
+            } catch (UniqueConstraintViolationException) {
+                // Two requests at once took the same number; the other one won.
+                abort(409, 'The draft changed while it was being prepared.');
+            }
 
+            DB::table('app_studio_revision_assets')->insert(array_map(static fn (array $binding) => [
+                'revision_id' => (int) $revision->id,
+                'slot' => $binding['slot'],
+                'asset_id' => (int) $binding['asset']->id,
+                'bundle_path' => $binding['bundle_path'],
+            ], $bindings));
+
+            $draft = AppStudioDraft::where('project_id', $project->id)->first();
             if ($draft !== null) {
                 $draft->base_revision_id = (int) $revision->id;
                 $draft->save();
@@ -176,33 +250,88 @@ class AppStudioProjectService
     /**
      * The revision a generation request should build, for a caller-owned project (AB-04 generate door).
      *
-     * IDEMPOTENT ACROSS REPEATED GENERATE PRESSES: if the project's latest revision already carries the
-     * canonical identity of the CURRENT draft, that revision is reused; otherwise the draft is frozen
-     * into a NEW immutable revision (I-1). Reusing the identical revision is what lets a double-press of
-     * "generate" fold into one export through the downstream dedupe key (which is keyed on the revision),
-     * rather than minting a fresh revision — and a fresh export — on every press. The project is
-     * authorised first (403 on cross-tenant); the draft is reached through the relationship, never by a
-     * revision id from request input. An empty draft aborts 422 (there is nothing to build).
+     * IDEMPOTENT ACROSS REPEATED GENERATE PRESSES: if compiling the CURRENT draft again under the latest
+     * revision's own number gives that revision's exact manifest, from the same uploads, that revision is
+     * reused; otherwise the draft is frozen into a NEW immutable revision (I-1). Reusing the identical
+     * revision is what lets a double-press of "generate" fold into one export through the downstream
+     * dedupe key (which is keyed on the revision). The project is authorised first (403 on cross-tenant);
+     * nothing is reached by an id from request input. An empty or incomplete draft is refused 422.
+     *
+     * @param  array<int,mixed>  $capabilityMenu  the template version's operator-declared menu
      */
-    public function ensureRevisionForStore(int $projectId, int $callerStoreId, ?int $userId = null, ?string $note = null): AppStudioRevision
+    public function ensureRevisionForStore(int $projectId, int $callerStoreId, ?int $userId = null, ?string $note = null, array $capabilityMenu = []): AppStudioRevision
     {
         $project = $this->findForStore($projectId, $callerStoreId);
+        abort_if($this->form($project) === [], 422, 'Configure the app before generating.');
 
-        $draft = AppStudioDraft::where('project_id', $project->id)->first();
-        $manifest = $this->decodeForm($draft?->form_json);
-        abort_if($manifest === [], 422, 'Configure the app before generating.');
-
-        $sha = CanonicalManifest::sha256($manifest);
-
-        $latest = AppStudioRevision::where('project_id', $project->id)
-            ->orderByDesc('revision_no')
-            ->first();
-
-        if ($latest !== null && (string) $latest->manifest_sha256 === $sha) {
-            return $latest;
+        $latest = $this->latestRevision($project);
+        if ($latest !== null) {
+            $compiled = $this->compile($project, (int) $latest->revision_no, $capabilityMenu);
+            if (hash_equals((string) $latest->manifest_sha256, CanonicalManifest::sha256($compiled['manifest']))
+                && $this->sourceIds($compiled['sources']) === $this->boundSourceIds($latest)) {
+                return $latest;
+            }
         }
 
-        return $this->freezeRevisionForStore($projectId, $callerStoreId, $userId, $note);
+        return $this->freezeRevisionForStore($projectId, $callerStoreId, $userId, $note, $capabilityMenu);
+    }
+
+    /** @return array{manifest:array<string,mixed>, sources:array<string,AppStudioAsset>, issues:array<int,array{code:string,field:string,severity:string}>} */
+    private function compile(AppStudioProject $project, int $revisionNo, array $capabilityMenu): array
+    {
+        $uploads = AppStudioAsset::where('project_id', $project->id)
+            ->where('kind', '!=', AppStudioAsset::KIND_DERIVED)
+            ->orderBy('id')
+            ->get();
+
+        return $this->compiler->compile($this->form($project), $project, $uploads, $revisionNo, $capabilityMenu);
+    }
+
+    /** @return array<string,mixed> the owned project's saved form, or [] */
+    private function form(AppStudioProject $project): array
+    {
+        return $this->decodeForm(AppStudioDraft::where('project_id', $project->id)->first()?->form_json);
+    }
+
+    private function latestRevision(AppStudioProject $project): ?AppStudioRevision
+    {
+        return AppStudioRevision::where('project_id', $project->id)->orderByDesc('revision_no')->first();
+    }
+
+    /**
+     * @param  array<string,AppStudioAsset>  $sources
+     * @return array<string,int> slot => asset id, sorted
+     */
+    private function sourceIds(array $sources): array
+    {
+        $ids = array_map(static fn (AppStudioAsset $asset) => (int) $asset->id, $sources);
+        ksort($ids);
+
+        return $ids;
+    }
+
+    /** @return array<string,int> the same map, as an authorised project's own revision recorded it */
+    private function boundSourceIds(AppStudioRevision $revision): array
+    {
+        $ids = [];
+        foreach (DB::table('app_studio_revision_assets')->where('revision_id', $revision->id)->whereNull('bundle_path')->get(['slot', 'asset_id']) as $row) {
+            $ids[substr((string) $row->slot, strlen(self::SOURCE_SLOT))] = (int) $row->asset_id;
+        }
+        ksort($ids);
+
+        return $ids;
+    }
+
+    /** One digest over every binding: slot, content and place (§4.2 I-2). */
+    private function assetSetSha256(array $bindings): string
+    {
+        $lines = array_map(
+            static fn (array $b) => $b['slot'] . "\t" . $b['asset']->sha256 . "\t" . ($b['bundle_path'] ?? '') . "\n",
+            $bindings
+        );
+        sort($lines, SORT_STRING);
+
+        return hash('sha256', implode('', $lines));
     }
 
     /**

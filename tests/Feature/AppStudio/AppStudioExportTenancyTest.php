@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\DB;
 use RuntimeException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\Feature\Security\SecurityTestCase;
+use Tests\Support\AppStudio\ConfiguresAnApp;
 
 /**
  * Phase 07 App Builder (Amendment 04, AB-03 slice 2c-ii) — the export request/result machine isolates
@@ -22,6 +23,7 @@ use Tests\Feature\Security\SecurityTestCase;
  */
 final class AppStudioExportTenancyTest extends SecurityTestCase
 {
+    use ConfiguresAnApp;
     use RefreshDatabase;
 
     private AppStudioBuildService $build;
@@ -49,7 +51,7 @@ final class AppStudioExportTenancyTest extends SecurityTestCase
     private function projectWithRevision(object $merchant, object $store): array
     {
         $project = $this->projects->createForStore((int) $store->id, (int) $merchant->id);
-        $this->projects->saveDraft((int) $project->id, (int) $store->id, ['app_name' => 'Acme'], null, (int) $merchant->id);
+        $this->configureApp($project, (int) $store->id, ['app_name' => 'Acme']);
         $revision = $this->projects->freezeRevisionForStore((int) $project->id, (int) $store->id, (int) $merchant->id);
 
         return [$project, $revision];

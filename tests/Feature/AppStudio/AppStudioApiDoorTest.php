@@ -6,10 +6,12 @@ use App\Models\AppStudioTemplateVersion;
 use App\Models\Customer;
 use App\Models\DeliveryBoy;
 use App\Models\User;
+use App\Services\AppStudio\AppStudioProjectService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Tests\Feature\Security\SecurityTestCase;
+use Tests\Support\AppStudio\ConfiguresAnApp;
 
 /**
  * Phase 07 App Builder (Amendment 04, AB-04) — the App Studio admin-API doors isolate tenants and
@@ -23,6 +25,7 @@ use Tests\Feature\Security\SecurityTestCase;
  */
 final class AppStudioApiDoorTest extends SecurityTestCase
 {
+    use ConfiguresAnApp;
     use RefreshDatabase;
 
     private const SHOW = '/api/admin/app-studio';
@@ -287,12 +290,24 @@ final class AppStudioApiDoorTest extends SecurityTestCase
 
     public function test_validate_passes_a_complete_configured_draft_with_an_icon(): void
     {
-        Storage::fake('app_studio');
-        $this->bearer($this->merchantA)->postJson(self::DRAFT, ['form' => ['app_name' => 'Acme', 'primary_color' => '#0a7cff']]);
-        $this->bearer($this->merchantA)->post(self::ASSETS, ['kind' => 'image', 'file' => $this->png()]);
+        $project = (new AppStudioProjectService())->createForStore($this->storeA, (int) $this->merchantA->id);
+        $this->configureApp($project, $this->storeA);
 
         $r = $this->bearer($this->merchantA)->getJson(self::VALIDATE);
         $r->assertOk()->assertJsonPath('data.simulated', true)->assertJsonPath('data.ok', true);
+    }
+
+    public function test_validate_reports_what_the_generator_would_refuse_once_each(): void
+    {
+        $this->bearer($this->merchantA)->postJson(self::DRAFT, ['form' => ['app_name' => 'Acme', 'primary_color' => '#0a7cff']]);
+
+        $r = $this->bearer($this->merchantA)->getJson(self::VALIDATE);
+        $r->assertOk()->assertJsonPath('data.ok', false);
+        $pairs = array_map(static fn (array $i) => $i['code'] . '|' . $i['field'], $r->json('data.issues'));
+        $this->assertSame(array_values(array_unique($pairs)), $pairs);
+        foreach (['no_app_icon', 'android_application_id_required', 'ios_team_id_required'] as $code) {
+            $this->assertContains($code, array_column($r->json('data.issues'), 'code'));
+        }
     }
 
     public function test_a_non_merchant_cannot_validate(): void

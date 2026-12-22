@@ -10,12 +10,10 @@ namespace App\Support\AppStudio;
  * endings, exactly one trailing newline, list order preserved, non-ASCII kept readable (not `\uXXXX`),
  * and `/` not escaped. This mirrors the generator's Dart `canonicalJson` (`app-unlock` `generator.dart`).
  *
- * BYTE-FOR-BYTE EQUALITY WITH THE DART SIDE IS NOT YET PROVEN (design I-7 / GAP-160): a shared-fixture
- * test that feeds one manifest to both implementations and compares the text is the only thing that can
- * establish it, and it belongs with the export-integrity slice (I-7 fails an export as
- * `integrity_mismatch` on a digest disagreement). Until then this is the PLATFORM's canonical form,
- * internally consistent and deterministic, used to give a revision a stable identity — it is NOT a claim
- * that it equals the generator's output.
+ * BYTE-FOR-BYTE EQUAL TO THE DART SIDE (design I-7, GAP-160 closed 2026-12-22): the generator's own
+ * fixtures (`mobile/white-label/test/fixtures/manifests/*.canonical.json`) are reproduced exactly by
+ * this class, asserted in `CanonicalManifestTest`. A disagreement fails an export as
+ * `integrity_mismatch`.
  *
  * A dedicated encoder (not `json_encode(..., JSON_PRETTY_PRINT)`) because PHP's pretty printer emits a
  * four-space indent with no option to change it, and the indent width is part of the canonical text the
@@ -93,7 +91,9 @@ final class CanonicalManifest
     /** A single scalar, encoded with readable unicode and unescaped slashes. */
     private static function scalarJson(mixed $value): string
     {
-        return json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+        return json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
+            // Dart leaves U+2028/U+2029 as they are; PHP escapes them unless told not to.
+            | JSON_UNESCAPED_LINE_TERMINATORS | JSON_THROW_ON_ERROR);
     }
 
     /** A zero-indexed, contiguous array is a JSON list; anything else is an object. */

@@ -11,6 +11,7 @@ use App\Services\AppStudio\Generator\GeneratorRequest;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Tests\Feature\Security\SecurityTestCase;
+use Tests\Support\AppStudio\ConfiguresAnApp;
 use Tests\Support\AppStudio\FakeGeneratorInvoker;
 use ZipArchive;
 
@@ -21,6 +22,7 @@ use ZipArchive;
  */
 final class AppStudioExportDrainTest extends SecurityTestCase
 {
+    use ConfiguresAnApp;
     use RefreshDatabase;
 
     private AppStudioProjectService $projects;
@@ -61,7 +63,7 @@ final class AppStudioExportDrainTest extends SecurityTestCase
     {
         [$merchant, $store] = $this->makeTenant();
         $project = $this->projects->createForStore((int) $store->id, (int) $merchant->id);
-        $this->projects->saveDraft((int) $project->id, (int) $store->id, ['app_name' => 'Acme ' . $store->id], null, (int) $merchant->id);
+        $this->configureApp($project, (int) $store->id, ['app_name' => 'Acme ' . $store->id]);
         $revision = $this->projects->freezeRevisionForStore((int) $project->id, (int) $store->id, (int) $merchant->id);
 
         return $this->build->requestExport((int) $project->id, (int) $store->id, (int) $revision->id, 'v1', $this->generatorVersion, (int) $merchant->id);

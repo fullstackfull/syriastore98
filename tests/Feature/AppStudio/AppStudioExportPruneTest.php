@@ -8,6 +8,7 @@ use App\Services\AppStudio\AppStudioProjectService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Tests\Feature\Security\SecurityTestCase;
+use Tests\Support\AppStudio\ConfiguresAnApp;
 
 /**
  * Phase 07 App Builder (Amendment 04, AB-05b) — export-archive retention (§6.2): a succeeded export past
@@ -17,6 +18,7 @@ use Tests\Feature\Security\SecurityTestCase;
  */
 final class AppStudioExportPruneTest extends SecurityTestCase
 {
+    use ConfiguresAnApp;
     use RefreshDatabase;
 
     private AppStudioProjectService $projects;
@@ -57,7 +59,7 @@ final class AppStudioExportPruneTest extends SecurityTestCase
     {
         [$merchant, $store] = $this->makeTenant();
         $project = $this->projects->createForStore((int) $store->id, (int) $merchant->id);
-        $this->projects->saveDraft((int) $project->id, (int) $store->id, ['app_name' => 'Acme'], null, (int) $merchant->id);
+        $this->configureApp($project, (int) $store->id, ['app_name' => 'Acme']);
 
         // Four frozen revisions → four succeeded exports e1..e4 (ascending ids).
         $exports = [];
@@ -93,7 +95,7 @@ final class AppStudioExportPruneTest extends SecurityTestCase
     {
         [$merchant, $store] = $this->makeTenant();
         $project = $this->projects->createForStore((int) $store->id, (int) $merchant->id);
-        $this->projects->saveDraft((int) $project->id, (int) $store->id, ['app_name' => 'Solo'], null, (int) $merchant->id);
+        $this->configureApp($project, (int) $store->id, ['app_name' => 'Solo']);
         $rev = $this->projects->freezeRevisionForStore((int) $project->id, (int) $store->id, (int) $merchant->id);
         $only = $this->succeededExport((int) $project->id, (int) $store->id, (int) $rev->id, (int) $merchant->id);
         AppStudioExport::where('id', $only->id)->update(['expires_at' => now()->subYear()]);

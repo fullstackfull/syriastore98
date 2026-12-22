@@ -34,6 +34,8 @@ class AppStudioAsset extends Model
     public const KIND_IMAGE = 'image';
     public const KIND_FIREBASE_ANDROID = 'firebase_android';
     public const KIND_FIREBASE_IOS = 'firebase_ios';
+    /** Artwork the platform produced from an upload when a revision was frozen; never uploaded, never listed. */
+    public const KIND_DERIVED = 'derived';
 
     public $timestamps = false;
 

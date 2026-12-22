@@ -10,6 +10,7 @@ use App\Policies\UserPolicy;
 use App\Services\AppStudio\AppStudioAssetService;
 use App\Services\AppStudio\AppStudioBuildService;
 use App\Services\AppStudio\AppStudioCapabilitySchema;
+use App\Services\AppStudio\AppStudioConfigurationIncomplete;
 use App\Services\AppStudio\AppStudioDraftValidator;
 use App\Services\AppStudio\AppStudioProjectService;
 use App\Services\AppStudio\ExportVerifier;
@@ -62,6 +63,7 @@ class AppStudioApiController extends Controller
     private const REFUSED_NO_FILE = 'Choose a file to upload.';
     private const REFUSED_NO_TEMPLATE = 'No app template is published yet; generation is unavailable.';
     private const REFUSED_EMPTY_DRAFT = 'Configure the app before requesting a build.';
+    private const REFUSED_INCOMPLETE = 'Some app details are missing or not valid yet. Complete them, then request the build again.';
     private const REFUSED_NOT_FOUND = 'That build was not found.';
     private const REFUSED_DOWNLOAD_DISABLED = 'Internal downloads are turned off for this environment.';
     private const REFUSED_NOT_VERIFIED = 'This build is not a verified artifact ready to download.';
@@ -241,9 +243,24 @@ class AppStudioApiController extends Controller
         $form = $draft === null ? [] : $this->draftForm($draft);
         $kinds = $this->assets->assetsForStore((int) $project->id, $storeId)->pluck('kind')->all();
 
-        $result = (new AppStudioDraftValidator())->validate($form, $kinds);
+        // The quick sweep, then what the build itself would refuse; the worse verdict wins on a repeat.
+        $menu = (array) $this->builds->usableTemplateVersion((string) config('app_studio.template_id'))?->capabilities;
+        $issues = [];
+        foreach (array_merge(
+            (new AppStudioDraftValidator())->validate($form, $kinds)['issues'],
+            $this->projects->configurationIssues((int) $project->id, $storeId, $menu)
+        ) as $issue) {
+            $key = $issue['code'] . '|' . $issue['field'];
+            if (! isset($issues[$key]) || $issue['severity'] === 'error') {
+                $issues[$key] = $issue;
+            }
+        }
 
-        return $this->success(['simulated' => true] + $result, 'app_studio_validation');
+        return $this->success([
+            'simulated' => true,
+            'ok' => ! in_array('error', array_column($issues, 'severity'), true),
+            'issues' => array_values($issues),
+        ], 'app_studio_validation');
     }
 
     /**
@@ -296,7 +313,8 @@ class AppStudioApiController extends Controller
      * double-press into ONE queued/live export (I-3). It does NOT run the generator — a worker claims and
      * runs it later (§5.1/§5.3) — so the door returns the export in its `queued`/live state with no
      * secret, no archive and no source. A non-`User` token is refused `not_authorised` (HTTP 200
-     * `status:0`, never 401); an empty draft is refused `generate_rejected`/`empty_draft`; no published
+     * `status:0`, never 401); an empty draft is refused `generate_rejected`/`empty_draft`; a form the
+     * generator would refuse is `generate_rejected`/`configuration_incomplete` with its issues; no published
      * template is refused `generate_rejected`/`no_template`.
      */
     public function generate(Request $request): JsonResponse
@@ -315,8 +333,17 @@ class AppStudioApiController extends Controller
         $project = $this->projects->createForStore($storeId, (int) $principal->id); // idempotent
 
         try {
-            $revision = $this->projects->ensureRevisionForStore((int) $project->id, $storeId, (int) $principal->id);
+            $revision = $this->projects->ensureRevisionForStore((int) $project->id, $storeId, (int) $principal->id, null, (array) $version->capabilities);
+        } catch (AppStudioConfigurationIncomplete $e) {
+            return $this->error([
+                'outcome' => self::OUTCOME_GENERATE_REJECTED,
+                'code' => 'configuration_incomplete',
+                'issues' => $e->issues,
+            ], self::REFUSED_INCOMPLETE);
         } catch (HttpException $e) {
+            if ($e->getStatusCode() === 409) {
+                return $this->refuse(self::OUTCOME_CONFLICT, self::REFUSED_CONFLICT);
+            }
             if ($e->getStatusCode() === 422) {
                 return $this->error(['outcome' => self::OUTCOME_GENERATE_REJECTED, 'code' => 'empty_draft'], self::REFUSED_EMPTY_DRAFT);
             }

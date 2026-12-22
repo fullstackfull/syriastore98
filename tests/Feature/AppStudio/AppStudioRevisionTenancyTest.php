@@ -10,6 +10,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use RuntimeException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\Feature\Security\SecurityTestCase;
+use Tests\Support\AppStudio\ConfiguresAnApp;
 
 /**
  * Phase 07 App Builder (Amendment 04, AB-03 slice 2a) — freezing a draft into an immutable revision
@@ -23,6 +24,7 @@ use Tests\Feature\Security\SecurityTestCase;
  */
 final class AppStudioRevisionTenancyTest extends SecurityTestCase
 {
+    use ConfiguresAnApp;
     use RefreshDatabase;
 
     private function service(): AppStudioProjectService
@@ -45,7 +47,7 @@ final class AppStudioRevisionTenancyTest extends SecurityTestCase
     {
         [$merchant, $store] = $this->makeTenant();
         $project = $this->service()->createForStore((int) $store->id, (int) $merchant->id);
-        $this->service()->saveDraft((int) $project->id, (int) $store->id, ['app_name' => 'Acme', 'primary_color' => '#0a7'], null, (int) $merchant->id);
+        $uploads = $this->configureApp($project, (int) $store->id);
 
         $rev = $this->service()->freezeRevisionForStore((int) $project->id, (int) $store->id, (int) $merchant->id, 'first cut');
 
@@ -54,14 +56,15 @@ final class AppStudioRevisionTenancyTest extends SecurityTestCase
         $this->assertSame(64, strlen((string) $rev->manifest_sha256));
         $this->assertSame('first cut', $rev->note);
         // The digest is exactly the canonical text's SHA-256 — a stable content identity.
-        $this->assertSame(CanonicalManifest::sha256(['app_name' => 'Acme', 'primary_color' => '#0a7']), $rev->manifest_sha256);
+        $this->assertSame(hash('sha256', $rev->manifest_json), $rev->manifest_sha256);
+        $this->assertSame(CanonicalManifest::sha256(json_decode($rev->manifest_json, true)), $rev->manifest_sha256);
 
         // The draft now points its base at the new revision (set by property, never mass assigned).
         $draft = AppStudioDraft::where('project_id', $project->id)->first();
         $this->assertSame((int) $rev->id, (int) $draft->base_revision_id);
 
         // A second freeze chains: revision 2's parent is revision 1.
-        $this->service()->saveDraft((int) $project->id, (int) $store->id, ['app_name' => 'Acme 2'], 1, (int) $merchant->id);
+        $this->service()->saveDraft((int) $project->id, (int) $store->id, $this->completeForm(['app_name' => 'Acme 2', 'assets' => ['app_logo' => (int) $uploads['app_logo']->id]]), 1, (int) $merchant->id);
         $rev2 = $this->service()->freezeRevisionForStore((int) $project->id, (int) $store->id, (int) $merchant->id);
         $this->assertSame(2, (int) $rev2->revision_no);
         $this->assertSame((int) $rev->id, (int) $rev2->parent_revision_id);
@@ -88,7 +91,7 @@ final class AppStudioRevisionTenancyTest extends SecurityTestCase
         [, $storeB] = $this->makeTenant();
 
         $projectA = $this->service()->createForStore((int) $storeA->id, (int) $merchantA->id);
-        $this->service()->saveDraft((int) $projectA->id, (int) $storeA->id, ['app_name' => 'Acme'], null, (int) $merchantA->id);
+        $this->configureApp($projectA, (int) $storeA->id, ['app_name' => 'Acme']);
         $revA = $this->service()->freezeRevisionForStore((int) $projectA->id, (int) $storeA->id, (int) $merchantA->id);
 
         // Store B cannot freeze a revision in store A's project.
@@ -110,7 +113,7 @@ final class AppStudioRevisionTenancyTest extends SecurityTestCase
         [$merchantB, $storeB] = $this->makeTenant();
 
         $projectA = $this->service()->createForStore((int) $storeA->id, (int) $merchantA->id);
-        $this->service()->saveDraft((int) $projectA->id, (int) $storeA->id, ['app_name' => 'A'], null, (int) $merchantA->id);
+        $this->configureApp($projectA, (int) $storeA->id, ['app_name' => 'A']);
         $revA = $this->service()->freezeRevisionForStore((int) $projectA->id, (int) $storeA->id);
 
         $projectB = $this->service()->createForStore((int) $storeB->id, (int) $merchantB->id);
@@ -125,7 +128,7 @@ final class AppStudioRevisionTenancyTest extends SecurityTestCase
     {
         [$merchant, $store] = $this->makeTenant();
         $project = $this->service()->createForStore((int) $store->id, (int) $merchant->id);
-        $this->service()->saveDraft((int) $project->id, (int) $store->id, ['app_name' => 'Acme'], null, (int) $merchant->id);
+        $this->configureApp($project, (int) $store->id, ['app_name' => 'Acme']);
         $rev = $this->service()->freezeRevisionForStore((int) $project->id, (int) $store->id);
 
         $reloaded = AppStudioRevision::find($rev->id);

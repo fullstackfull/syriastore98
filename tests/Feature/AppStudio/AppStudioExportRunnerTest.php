@@ -10,8 +10,10 @@ use App\Services\AppStudio\AppStudioProjectService;
 use App\Services\AppStudio\ExportVerifier;
 use App\Services\AppStudio\Generator\GeneratorRequest;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Tests\Feature\Security\SecurityTestCase;
+use Tests\Support\AppStudio\ConfiguresAnApp;
 use Tests\Support\AppStudio\FakeGeneratorInvoker;
 use ZipArchive;
 
@@ -23,6 +25,7 @@ use ZipArchive;
  */
 final class AppStudioExportRunnerTest extends SecurityTestCase
 {
+    use ConfiguresAnApp;
     use RefreshDatabase;
 
     private AppStudioProjectService $projects;
@@ -51,7 +54,7 @@ final class AppStudioExportRunnerTest extends SecurityTestCase
     {
         [$merchant, $store] = $this->makeTenant();
         $project = $this->projects->createForStore((int) $store->id, (int) $merchant->id);
-        $this->projects->saveDraft((int) $project->id, (int) $store->id, ['app_name' => 'Acme'], null, (int) $merchant->id);
+        $this->configureApp($project, (int) $store->id, ['app_name' => 'Acme']);
         $revision = $this->projects->freezeRevisionForStore((int) $project->id, (int) $store->id, (int) $merchant->id);
 
         if ($templateVersion !== null) {
@@ -117,6 +120,27 @@ final class AppStudioExportRunnerTest extends SecurityTestCase
         // inert in production (the orchestration test would still pass because it sets the keys in-process).
         $this->assertSame('app_studio', config('app_studio.disk'));
         $this->assertSame(30, config('app_studio.export_retention_days'));
+    }
+
+    public function test_a_lost_or_altered_file_is_a_platform_fault_and_the_generator_never_runs(): void
+    {
+        foreach (['delete', 'alter'] as $how) {
+            [$export, $revision] = $this->claimedExport($how === 'delete' ? 'v1' : 'v2');
+            $path = (string) DB::table('app_studio_revision_assets')
+                ->join('app_studio_assets', 'app_studio_assets.id', '=', 'app_studio_revision_assets.asset_id')
+                ->where('revision_id', $revision->id)->whereNotNull('bundle_path')->value('storage_path');
+            $how === 'delete' ? Storage::disk('app_studio')->delete($path) : Storage::disk('app_studio')->put($path, 'other');
+
+            $ran = false;
+            $done = $this->runner(new FakeGeneratorInvoker(0, false, '', function () use (&$ran) {
+                $ran = true;
+            }))->run((int) $export->id);
+
+            $this->assertSame(AppStudioExport::STATE_FAILED, $done->state, $how);
+            $this->assertSame('platform_error', $done->failure_class, $how);
+            $this->assertSame('asset_unavailable', $done->last_error, $how);
+            $this->assertFalse($ran, $how);
+        }
     }
 
     public function test_a_verified_generation_succeeds_and_stores_the_archive_privately(): void

@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\Feature\Security\SecurityTestCase;
+use Tests\Support\AppStudio\ConfiguresAnApp;
 use Tests\Support\AppStudio\FakeGeneratorInvoker;
 use ZipArchive;
 
@@ -31,6 +32,7 @@ use ZipArchive;
  */
 final class AppStudioTwoMerchantE2ETest extends SecurityTestCase
 {
+    use ConfiguresAnApp;
     use RefreshDatabase;
 
     private AppStudioProjectService $projects;
@@ -105,9 +107,8 @@ final class AppStudioTwoMerchantE2ETest extends SecurityTestCase
     {
         [$merchant, $store] = $this->makeTenant();
         $project = $this->projects->createForStore((int) $store->id, (int) $merchant->id);
-        // A distinct image asset and a distinct manifest per merchant.
-        $this->assets->recordImageAsset((int) $project->id, (int) $store->id, base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='), 'icon.png', (int) $merchant->id);
-        $this->projects->saveDraft((int) $project->id, (int) $store->id, ['app_name' => $appName], null, (int) $merchant->id);
+        // Distinct artwork and a distinct manifest per merchant.
+        $this->configureApp($project, (int) $store->id, ['app_name' => $appName]);
         $revision = $this->projects->freezeRevisionForStore((int) $project->id, (int) $store->id, (int) $merchant->id);
         $export = $this->build->requestExport((int) $project->id, (int) $store->id, (int) $revision->id, 'v1', 'g1', (int) $merchant->id);
         $this->build->claimExport((int) $export->id, 1);
@@ -175,7 +176,7 @@ final class AppStudioTwoMerchantE2ETest extends SecurityTestCase
     {
         [$merchant, $store] = $this->makeTenant();
         $project = $this->projects->createForStore((int) $store->id, (int) $merchant->id);
-        $this->projects->saveDraft((int) $project->id, (int) $store->id, ['app_name' => 'Retry'], null, (int) $merchant->id);
+        $this->configureApp($project, (int) $store->id, ['app_name' => 'Retry']);
         $revision = $this->projects->freezeRevisionForStore((int) $project->id, (int) $store->id, (int) $merchant->id);
 
         // First attempt: a generator that times out (platform_error).

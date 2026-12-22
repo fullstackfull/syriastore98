@@ -17,7 +17,11 @@ return [
      * `dart run` against the generator repo, or a compiled self-contained binary. Null = not configured
      * on this host (the runner then reports platform_error, never a guess).
      *
-     * Example: ['dart', 'run', 'tool/generate_merchant_source.dart']
+     * Prefer a compiled binary: `dart run` needs the SDK, a resolved package graph and a HOME on the host.
+     *   cd mobile/white-label && flutter pub get --enforce-lockfile
+     *   dart compile exe tool/generate_merchant_source.dart -o <somewhere outside the document root>
+     * Then set APP_STUDIO_GENERATOR_COMMAND to that file's absolute path. Build it in a copy: `pub get`
+     * leaves machine files behind, and the template a host generates from must stay as it was committed.
      */
     'generator_command' => env('APP_STUDIO_GENERATOR_COMMAND') ? explode(' ', (string) env('APP_STUDIO_GENERATOR_COMMAND')) : null,
 
@@ -35,9 +39,17 @@ return [
 
     /*
      * The base directory holding read-only template checkouts, one subdirectory per version:
-     * `{template_root_base}/{version}`. Null = not configured (platform_error).
+     * `{template_root_base}/{version}`. Null = the template this repository carries (`mobile/white-label`),
+     * and only for the version it is; any other version is then `template_unavailable`.
      */
     'template_root_base' => env('APP_STUDIO_TEMPLATE_ROOT_BASE'),
+
+    /*
+     * The public https origin a generated customer app calls (`{origin}/api/v1/{store}/...`). Null = the
+     * application's own APP_URL. An origin only: https, no path. Anything else blocks generation as
+     * `platform_api_url_invalid`, because it is built into the app and cannot be corrected on the phone.
+     */
+    'customer_api_url' => env('APP_STUDIO_CUSTOMER_API_URL'),
 
     /* Wall-clock limit for one generation (§5.6). */
     'generation_timeout_seconds' => (int) env('APP_STUDIO_GENERATION_TIMEOUT', 180),

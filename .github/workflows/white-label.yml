@@ -1,0 +1,126 @@
+name: white-label
+
+# The white-label customer app and its generator (mobile/white-label). This is that template's own
+# flutter-ci.yml and the generation half of its merchant-export-build.yml, run from this repository:
+# GitHub does not read workflows below the root. Not run here: its secret scan (this repository's
+# scan-secrets.sh covers the same files) and the debug APK build, which needs the Android SDK.
+#
+# No secret, no signing material and no release build.
+
+on:
+  pull_request:
+    paths: ['mobile/white-label/**', '.github/workflows/white-label.yml']
+  push:
+    branches: [main, master]
+    paths: ['mobile/white-label/**', '.github/workflows/white-label.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: white-label-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: mobile/white-label
+
+jobs:
+  analyze-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: '3.47.7'
+          channel: stable
+          cache: true
+
+      - name: Resolve dependencies from the committed lockfile
+        run: flutter pub get --enforce-lockfile
+
+      # App Builder registers this identity and refuses an export that does not match it. From a clean
+      # copy: `pub get` has just written files the committed template does not have.
+      - name: The recorded template identity is this tree's
+        run: |
+          mkdir "$RUNNER_TEMP/clean"
+          git -C ../.. archive HEAD mobile/white-label | tar -x -C "$RUNNER_TEMP/clean"
+          dart run tool/template_identity.dart --root "$RUNNER_TEMP/clean/mobile/white-label" --check
+
+      - name: Licence inventory (unit tests and policy check)
+        run: |
+          python3 -m unittest discover -s tool/licenses -p 'test_*.py'
+          python3 tool/licenses/license_inventory.py --check
+          python3 tool/asset_evidence.py
+          python3 tool/native_dependency_inventory.py
+
+      - name: Analyze (errors fatal, inherited warnings tolerated)
+        run: flutter analyze --no-fatal-warnings --no-fatal-infos
+
+      - name: Format check (new code only)
+        run: dart format --output=none --set-exit-if-changed lib/core/config lib/data/local/cache_header_sanitizer.dart test/core test/legacy_endpoint_catalogue_test.dart test/cache_header_sanitizer_test.dart test/cache_credential_migration_test.dart test/remember_me_credentials_test.dart lib/data/local/public_cache_prefixes.dart lib/features/auth/domain/services/session_teardown.dart lib/features/auth/widgets/session_reset_listener.dart test/session_teardown_test.dart test/session_local_cache_test.dart test/session_reset_listener_test.dart tool/validate_build_config.dart tool/probe_release_environment.dart lib/core/firebase test/core/firebase lib/core/network lib/features/splash/domain/services/legacy_config_adapter.dart test/features/splash lib/data/datasource/remote/dio/api_response_cache.dart lib/data/datasource/remote/dio/multipart_upload.dart test/data test/helpers lib/core/licensing test/core/licensing test/features/chat test/features/profile test/features/refund test/features/review test/features/support test/transport_guard_test.dart test/logging_guard_test.dart test/features/order_details test/push_notification test/features/product_details/syncfusion_pdf_preview_test.dart test/tool_validate_build_config_test.dart test/date_filter_flow_test.dart test/licensing_guard_test.dart test/ci_supply_chain_test.dart tool/merchant_generator tool/generate_merchant_source.dart tool/template_identity.dart tool/verify_merchant_export.dart tool/scan_legacy_identity.dart test/generator test/docs test/native lib/core/store_syria_v1 lib/core/security lib/services/tracking_startup.dart test/features/auth/facebook_login_gate_test.dart test/features/auth/otp_social_separator_test.dart test/features/auth/social_login_gates_test.dart test/features/more/become_merchant_screen_test.dart test/push_notification/notification_channel_test.dart test/services/meta_tracking_gate_test.dart test/services/tracking_startup_test.dart tool/build_legacy_denylist.dart test/tool_scan_legacy_identity_test.dart test/features/auth/login_separator_test.dart test/services/tracking_permission_helper_test.dart lib/theme test/theme lib/features/more/widgets/merchant_contact_sheet.dart lib/features/more/widgets/more_entry_rules.dart test/features/merchant_consumers_test.dart lib/push_notification/block_message.dart test/push_notification/block_message_test.dart test/session_reset_controllers_test.dart lib/push_notification/notification_routing.dart test/push_notification/notification_routing_test.dart lib/core/config/merchant_typography.dart tool/merchant_generator/sample_bundle.dart tool/generate_sample_bundle.dart test/tool_generate_sample_bundle_test.dart lib/common/basewidget/merchant_logo.dart test/common/merchant_logo_test.dart lib/common/basewidget/date_range_picker.dart lib/features/more/domain/vendor_portal.dart lib/features/product_details/widgets/native_pdf_preview.dart lib/features/product_details/widgets/platform_pdf_preview.dart test/common/date_range_picker_test.dart test/features/auth/device_token_guard_test.dart test/features/auth/phone_otp_guard_test.dart test/features/more/vendor_portal_test.dart test/features/product_details/native_pdf_preview_test.dart test/features/product_details/platform_pdf_preview_test.dart test/features/restock/restock_topics_test.dart tool/generate_parity_fixtures.dart test/features/upload_failure_test.dart test/features/product_details/syncfusion_bounded_pdf_test.dart
+
+      - name: Python libraries for the art tests and the PDF corpus check
+        run: |
+          python3 -m venv "$RUNNER_TEMP/art-venv"
+          "$RUNNER_TEMP/art-venv/bin/pip" install --disable-pip-version-check Pillow==12.3.0 pypdf==6.17.0
+          echo "$RUNNER_TEMP/art-venv/bin" >> "$GITHUB_PATH"
+
+      - name: PDF fixture corpus
+        run: python3 tool/generate_pdf_fixtures.py
+
+      - name: Test
+        run: flutter test --reporter expanded
+
+      - name: Release configuration rules
+        run: |
+          dart run tool/validate_build_config.dart --release --strict \
+            --firebase-android test/fixtures/firebase/acme.google-services.json \
+            --firebase-ios test/fixtures/firebase/acme.GoogleService-Info.plist \
+            --publishing test/fixtures/publishing/acme.publishing.json \
+            white_label/release.example.json
+          if dart run tool/validate_build_config.dart --release white_label/dev.json; then
+            echo "white_label/dev.json must NOT pass the release rules"; exit 1
+          fi
+
+      - name: Release binary resolves to production (AOT)
+        run: ./tool/test_release_environment.sh
+
+      - name: Legacy identity scan
+        run: dart run tool/scan_legacy_identity.dart
+
+      # The generator as App Builder runs it: compiled, and from the committed template.
+      - name: Generate, verify and scan a merchant's source package
+        run: |
+          dart compile exe tool/generate_merchant_source.dart -o "$RUNNER_TEMP/generate"
+          dart run tool/generate_sample_bundle.dart --out "$RUNNER_TEMP/bundle"
+          "$RUNNER_TEMP/generate" \
+            --manifest test/fixtures/manifests/acme.manifest.json \
+            --bundle "$RUNNER_TEMP/bundle" \
+            --out "$RUNNER_TEMP/export" \
+            --zip "$RUNNER_TEMP/export.zip" \
+            --template-root "$RUNNER_TEMP/clean/mobile/white-label"
+          dart run tool/verify_merchant_export.dart "$RUNNER_TEMP/export"
+          dart run tool/scan_legacy_identity.dart --root "$RUNNER_TEMP/export"
+
+  release-signing-guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Release-signing guard scenarios
+        run: ./tool/test_release_signing_guard.sh
+
+      - name: Merchant-config block scenarios
+        run: ./tool/test_merchant_properties_block.sh
+
+      - name: Installer archive-checksum scenarios
+        run: ./tool/test_setup_checksum.sh

@@ -64,4 +64,21 @@ final class CanonicalManifestTest extends TestCase
             CanonicalManifest::sha256(['l' => [2, 1]])
         );
     }
+
+    /** GAP-160: the generator's own fixtures, so the two implementations cannot drift apart unseen. */
+    public function test_the_text_equals_the_generators_own_canonical_fixtures(): void
+    {
+        $fixtures = glob(dirname(__DIR__, 3) . '/mobile/white-label/test/fixtures/manifests/*.canonical.json');
+        $this->assertNotEmpty($fixtures);
+
+        foreach ($fixtures as $fixture) {
+            $expected = (string) file_get_contents($fixture);
+            $this->assertSame($expected, CanonicalManifest::encode(json_decode($expected, true, 64, JSON_THROW_ON_ERROR)), basename($fixture));
+        }
+    }
+
+    public function test_line_separators_are_left_as_the_generator_leaves_them(): void
+    {
+        $this->assertStringContainsString("a\u{2028}b", CanonicalManifest::encode(['name' => "a\u{2028}b"]));
+    }
 }

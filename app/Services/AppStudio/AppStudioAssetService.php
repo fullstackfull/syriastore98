@@ -4,7 +4,6 @@ namespace App\Services\AppStudio;
 
 use App\Models\AppStudioAsset;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 
 /**
  * Phase 07 App Builder (Amendment 04, AB-03 slice 2b) — content-addressed asset intake for a project
@@ -28,16 +27,16 @@ use Illuminate\Support\Facades\Storage;
  */
 class AppStudioAssetService
 {
-    private const DISK = 'app_studio';
-
     /** A merchant image upload limit (§6.3): 2 MiB. */
     private const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 
     /** A Firebase client file upload limit (§6.3): 256 KiB. */
     private const MAX_FIREBASE_BYTES = 256 * 1024;
 
-    public function __construct(private readonly AppStudioProjectService $projects)
-    {
+    public function __construct(
+        private readonly AppStudioProjectService $projects,
+        private readonly AppStudioAssetBlobs $blobs = new AppStudioAssetBlobs(),
+    ) {
     }
 
     /**
@@ -57,7 +56,7 @@ class AppStudioAssetService
 
         [$width, $height] = $this->imageDimensions($bytes);
 
-        return $this->store((int) $project->id, AppStudioAsset::KIND_IMAGE, $bytes, [
+        return $this->blobs->put((int) $project->id, AppStudioAsset::KIND_IMAGE, $bytes, [
             'media_type' => $mediaType,
             'width' => $width,
             'height' => $height,
@@ -102,7 +101,7 @@ class AppStudioAssetService
             abort_if($collision, 409, 'firebase_app_already_registered');
         }
 
-        return $this->store((int) $project->id, $kind, $bytes, [
+        return $this->blobs->put((int) $project->id, $kind, $bytes, [
             'media_type' => $kind === AppStudioAsset::KIND_FIREBASE_IOS ? 'application/x-plist' : 'application/json',
             'width' => null,
             'height' => null,
@@ -113,59 +112,15 @@ class AppStudioAssetService
         ]);
     }
 
-    /** Every asset of a caller-owned project — authorised through the project. */
+    /** Every asset the merchant UPLOADED to a caller-owned project — authorised through the project. */
     public function assetsForStore(int $projectId, int $callerStoreId)
     {
         $project = $this->projects->findForStore($projectId, $callerStoreId);
 
-        return AppStudioAsset::where('project_id', $project->id)->orderBy('id')->get();
-    }
-
-    /**
-     * Content-addressed upsert: store the blob once at its hashed path and insert the row, or return the
-     * existing asset for the same `(project_id, sha256, kind)`.
-     *
-     * @param  array<string,mixed>  $attributes
-     */
-    private function store(int $projectId, string $kind, string $bytes, array $attributes): AppStudioAsset
-    {
-        $sha = hash('sha256', $bytes);
-        $path = "app-studio/{$projectId}/assets/" . substr($sha, 0, 2) . "/{$sha}";
-
-        return DB::transaction(function () use ($projectId, $kind, $bytes, $attributes, $sha, $path) {
-            $existing = AppStudioAsset::where('project_id', $projectId)
-                ->where('sha256', $sha)
-                ->where('kind', $kind)
-                ->first();
-
-            if ($existing !== null) {
-                return $existing;
-            }
-
-            // Write the blob to the private disk only once; a re-upload hits the row above and never
-            // rewrites (assets are immutable, §4.2 I-5).
-            if (! Storage::disk(self::DISK)->exists($path)) {
-                Storage::disk(self::DISK)->put($path, $bytes);
-            }
-
-            $asset = new AppStudioAsset();
-            $asset->project_id = $projectId;
-            $asset->sha256 = $sha;
-            $asset->kind = $kind;
-            $asset->media_type = $attributes['media_type'];
-            $asset->size_bytes = strlen($bytes);
-            $asset->width = $attributes['width'];
-            $asset->height = $attributes['height'];
-            $asset->original_name = $attributes['original_name'];
-            $asset->storage_path = $path;
-            $asset->client_app_id = $attributes['client_app_id'];
-            $asset->meta = $attributes['meta'];
-            $asset->created_by = $attributes['created_by'];
-            $asset->created_at = now();
-            $asset->save();
-
-            return $asset;
-        });
+        return AppStudioAsset::where('project_id', $project->id)
+            ->where('kind', '!=', AppStudioAsset::KIND_DERIVED)
+            ->orderBy('id')
+            ->get();
     }
 
     /** PNG or WebP by magic bytes, or null. The extension is never trusted (§4.3). */
@@ -250,6 +205,8 @@ class AppStudioAssetService
                     'project_number' => $this->stringOrNull($info['project_number'] ?? null),
                     'storage_bucket' => $this->stringOrNull($info['storage_bucket'] ?? null),
                     'application_id' => $packageName,
+                    // One file may serve several apps of the same Firebase project.
+                    'application_ids' => $this->packageNames($decoded),
                 ],
             ];
         }
@@ -266,6 +223,20 @@ class AppStudioAssetService
                 'application_id' => $this->plistString($bytes, 'BUNDLE_ID'),
             ],
         ];
+    }
+
+    /** @return array<int,string> */
+    private function packageNames(array $decoded): array
+    {
+        $names = [];
+        foreach (is_array($decoded['client'] ?? null) ? $decoded['client'] : [] as $client) {
+            $name = $this->stringOrNull(data_get($client, 'client_info.android_client_info.package_name'));
+            if ($name !== null && count($names) < 20) {
+                $names[] = $name;
+            }
+        }
+
+        return array_values(array_unique($names));
     }
 
     /** Read one `<key>NAME</key><string>VALUE</string>` pair from a plist, or null. */

@@ -160,7 +160,8 @@ class AppStudioOperatorService
 
         return [
             'generator_configured' => config('app_studio.generator_command') !== null,
-            'template_root_configured' => config('app_studio.template_root_base') !== null,
+            // This host has the source of the version merchants would build now.
+            'template_root_configured' => $this->templateIsHere(),
             'queue' => [
                 'depth' => $queuedReady,
                 'queued_total' => $queuedTotal,
@@ -176,6 +177,16 @@ class AppStudioOperatorService
             ],
             'max_attempts' => \App\Services\AppStudio\AppStudioBuildService::MAX_ATTEMPTS,
         ];
+    }
+
+    private function templateIsHere(): bool
+    {
+        $version = AppStudioTemplateVersion::where('template_id', (string) config('app_studio.template_id'))
+            ->whereIn('status', [AppStudioTemplateVersion::STATUS_SUPPORTED, AppStudioTemplateVersion::STATUS_DEPRECATED])
+            ->orderByDesc('released_at')->orderByDesc('id')->first();
+        $root = $version === null ? null : (new WhiteLabelTemplate())->rootFor((string) $version->template_id, (string) $version->version);
+
+        return $root !== null && is_dir($root);
     }
 
     /**

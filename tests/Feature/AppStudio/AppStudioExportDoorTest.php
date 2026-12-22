@@ -2,7 +2,9 @@
 
 namespace Tests\Feature\AppStudio;
 
+use App\Models\AppStudioDraft;
 use App\Models\AppStudioExport;
+use App\Models\AppStudioProject;
 use App\Models\AppStudioTemplateVersion;
 use App\Models\Customer;
 use App\Models\DeliveryBoy;
@@ -15,6 +17,7 @@ use App\Services\AppStudio\Generator\GeneratorRequest;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Tests\Feature\Security\SecurityTestCase;
+use Tests\Support\AppStudio\ConfiguresAnApp;
 use Tests\Support\AppStudio\FakeGeneratorInvoker;
 use ZipArchive;
 
@@ -33,6 +36,7 @@ use ZipArchive;
  */
 final class AppStudioExportDoorTest extends SecurityTestCase
 {
+    use ConfiguresAnApp;
     use RefreshDatabase;
 
     private const GENERATE = '/api/admin/app-studio/generate';
@@ -111,7 +115,12 @@ final class AppStudioExportDoorTest extends SecurityTestCase
     /** Save a minimal configured draft for merchant A through the real draft door. */
     private function saveDraftA(): void
     {
-        $this->bearer($this->merchantA)->postJson(self::DRAFT, ['form' => ['app_name' => 'Acme']])->assertOk();
+        $project = AppStudioProject::where('store_id', $this->storeA)->first()
+            ?? $this->projects->createForStore($this->storeA, (int) $this->merchantA->id);
+        $uploads = $this->configureApp($project, $this->storeA);
+        AppStudioDraft::where('project_id', $project->id)->delete();
+        $form = $this->completeForm(['assets' => ['app_logo' => (int) $uploads['app_logo']->id]]);
+        $this->bearer($this->merchantA)->postJson(self::DRAFT, ['form' => $form])->assertOk();
     }
 
     // ---- Generation request (enqueue) --------------------------------------------------------------
@@ -148,6 +157,23 @@ final class AppStudioExportDoorTest extends SecurityTestCase
             ->assertJsonPath('data.outcome', 'generate_rejected')
             ->assertJsonPath('data.code', 'no_template');
         $this->assertNotSame(401, $r->status());
+    }
+
+    public function test_generate_is_refused_with_its_reasons_when_the_form_is_incomplete(): void
+    {
+        $this->publishTemplate();
+        // What this door used to accept, freeze and hand to a generator that could only refuse it.
+        $this->bearer($this->merchantA)->postJson(self::DRAFT, ['form' => ['app_name' => 'Acme']])->assertOk();
+
+        $r = $this->bearer($this->merchantA)->postJson(self::GENERATE);
+        $r->assertOk()->assertJsonPath('status', 0)
+            ->assertJsonPath('data.outcome', 'generate_rejected')
+            ->assertJsonPath('data.code', 'configuration_incomplete');
+        $codes = array_column($r->json('data.issues'), 'code');
+        foreach (['android_application_id_required', 'no_app_icon', 'firebase_android_required'] as $code) {
+            $this->assertContains($code, $codes);
+        }
+        $this->assertSame(0, AppStudioExport::query()->count());
     }
 
     public function test_generate_is_refused_when_the_draft_is_empty(): void
@@ -258,7 +284,7 @@ final class AppStudioExportDoorTest extends SecurityTestCase
         }
 
         $project = $this->projects->createForStore($storeId, (int) $merchant->id);
-        $this->projects->saveDraft((int) $project->id, $storeId, ['app_name' => 'Acme'], null, (int) $merchant->id);
+        $this->configureApp($project, $storeId, ['app_name' => 'Acme']);
         $revision = $this->projects->freezeRevisionForStore((int) $project->id, $storeId, (int) $merchant->id);
 
         $export = $this->build->requestExport((int) $project->id, $storeId, (int) $revision->id, $this->buildVersion, $this->generatorVersion, (int) $merchant->id);
