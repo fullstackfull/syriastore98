@@ -5250,12 +5250,12 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
         $OrderBillingDetail = new OrderBillingDetail();
         $OrderBillingDetail->order_id = $order->id;
         $OrderBillingDetail->product_order_id = $order->product_order_id;
-        $OrderBillingDetail->first_name = $other_info->firstname;
-        $OrderBillingDetail->last_name = $other_info->lastname;
-        $OrderBillingDetail->email = $other_info->email;
-        $OrderBillingDetail->telephone = $other_info->billing_user_telephone;
-        $OrderBillingDetail->address = $other_info->billing_address;
-        $OrderBillingDetail->postcode = $other_info->billing_postecode;
+        $OrderBillingDetail->first_name = $other_info->firstname ?? '';
+        $OrderBillingDetail->last_name = $other_info->lastname ?? '';
+        $OrderBillingDetail->email = $other_info->email ?? '';
+        $OrderBillingDetail->telephone = $other_info->billing_user_telephone ?? '';
+        $OrderBillingDetail->address = $other_info->billing_address ?? '';
+        $OrderBillingDetail->postcode = $other_info->billing_postecode ?? '';
         // P1-ORD-15: the RESOLVED ids. This handler already resolved the city above and then
         // DISCARDED it, writing the raw posted value into all six of these columns -- which are
         // strings joined to countries.id / states.id / cities.id by OrderBillingDetail's relations
@@ -5264,9 +5264,9 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
         $OrderBillingDetail->country = $billingGeography['country_id'];
         $OrderBillingDetail->state = $billingGeography['state_id'];
         $OrderBillingDetail->city = $billing_city_id;
-        $OrderBillingDetail->delivery_address = $other_info->delivery_address;
+        $OrderBillingDetail->delivery_address = $other_info->delivery_address ?? '';
         $OrderBillingDetail->delivery_city = $delivery_city_id;
-        $OrderBillingDetail->delivery_postcode = $other_info->delivery_postcode;
+        $OrderBillingDetail->delivery_postcode = $other_info->delivery_postcode ?? '';
         $OrderBillingDetail->delivery_country = $deliveryGeography['country_id'];
         $OrderBillingDetail->delivery_state = $deliveryGeography['state_id'];
         $OrderBillingDetail->save();
