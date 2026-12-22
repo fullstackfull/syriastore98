@@ -606,8 +606,8 @@ class BilingualCartCheckoutHarnessTest extends SecurityTestCase
         $this->assertSame([
             'Add Comments About Your Order', 'Additional Notes', 'Billing Information',
             'Checkout Page', 'Create an account for faster checkout and to track your orders',
-            'Create an account?', 'Customer Information', 'Description', 'Email Address',
-            'Enter Your Phone Number', 'Example', 'First Name', 'Last Name', 'Order Notes',
+            'Create an account?', 'Customer Information', 'Description', 'Doe', 'Email Address',
+            'Enter Your Phone Number', 'Example', 'First Name', 'John', 'Last Name', 'Order Notes',
             /* `Payment receipt` joined on 2026-12-01, from ANOTHER LANE, and this census is how
                this file found out -- which is the census working rather than a nuisance. The
                storefront accessibility work added
