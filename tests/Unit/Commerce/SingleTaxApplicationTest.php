@@ -249,6 +249,8 @@ final class SingleTaxApplicationTest extends TestCase
             'app/Http/Controllers/PayUPaymentController.php',
             /* `GAP-1398`: the till's writer records the ruled components like the other fourteen. */
             'app/Http/Controllers/PosController.php',
+            // Not a writer: the app's quote shows the components `place_order()` would record.
+            'app/Services/Commerce/CheckoutQuote.php',
         ];
 
         $computeReaders = [];

@@ -198,9 +198,9 @@ function get_cartlist() {
     var method_id = $('input[name="shipping_id"]:checked').data('id');
     var shipping_price = $('.shipping_final_price').first().text();
     var coupon_code = $('.coupon_code').val();
-    var stateId = $('#delivery_state_id').val() || $('#billing_state_id').val();
-    var countryId = $('#delivery_country_id').val() || $('#billing_country_id').val();
-    var cityId = $('#delivery_city_id').val() || $('#billing_city_id').val();
+    var stateId = checkoutPlace('state');
+    var countryId = checkoutPlace('country');
+    var cityId = checkoutPlace('city');
     var tax_id_value = $('#tax_id_value').val();
     var shipping_final_price = parseInt($('.shipping_final_price').first().text());
     var order_type = $('.order_type').val();
@@ -241,6 +241,9 @@ function get_cartlist() {
                 $('#sub_total_main_page').html(response.sub_total);
                 if (response.sticky_product_list) {
                     $('.sticky-cart-page-section').html(response.sticky_product_list);
+                }
+                if ($('#shipping_location_content').length) {
+                    refreshDelivery(); // the summary came back without its delivery methods
                 }
             }
         }
@@ -488,7 +491,18 @@ $(document).on('change', '.billing_address_list', function (e) {
     });
 });
 
+var chosenDelivery = null;
+$(document).on('change', '.shipping_mode', function () {
+    chosenDelivery = $(this).data('id');
+});
+
 function shipping_data(response, temp = 0) {
+    // A list that is drawn again keeps the shopper's own choice.
+    $.each(response.shipping_method || [], function (index, method) {
+        if (method.id == chosenDelivery) {
+            temp = index;
+        }
+    });
 
     var html = '';
     $.each(response.shipping_method, function (index, method) {
@@ -501,6 +515,9 @@ function shipping_data(response, temp = 0) {
     });
     setTimeout(() => {
         $("#shipping_lable").removeClass('d-none');
+        if (html) {
+            $('.checkout_page_cart').removeClass('d-none'); // the one-page checkout hides its summary
+        }
         $('#shipping_location_content').html(html);
         //$('.CURRENCY').html(response.CURRENCY);
         getshippingdata(false);
@@ -509,43 +526,46 @@ function shipping_data(response, temp = 0) {
 
 // guest country wise shipping method
 $(document).on('change', '.delivery_list', function (e) {
-    setTimeout(() => {
-        var stateId = $('#delivery_state_id').val() || $('#billing_state_id').val();
-        var countryId = $('#delivery_country_id').val() || $('#billing_country_id').val();
-        var cityId = $('#delivery_city_id').val() || $('#billing_city_id').val();
-        var product_id = $('#product_id').val();
-        var product_qty = $('#product_qty').val();
-        var coupon_code = $('.coupon_code').val();
-        var data = {
-            stateId: stateId,
-            countryId: countryId,
-            cityId: cityId,
-            product_id: product_id,
-            product_qty: product_qty,
-            coupon_code: coupon_code
-        }
-        $.ajax({
-            url: taxes_data,
-            method: 'POST',
-            data: data,
-            context: this,
-            success: function (response) {
-                $('#tax-price-amount').html(response.tax_price);
-                // $('.subtotal').html(response.sale_price);
-                $('.final_amount_currency').html(response.final_total_amount);
-                $('#tax_id_value').val(response.tax_id_value);
-                $('.shipping_total_price').html(response.final_total_amount);
-                $('.final_tax_price').html(response.tax_price);
-                getBillingdetail();
-            }
-        });
-
-        // Get Default Shipping Data
-        getDefaultShippingData(data);
-
-
-    }, 700);
+    setTimeout(refreshDelivery, 700);
 });
+
+// The one-page checkout names its address fields without a prefix.
+function checkoutPlace(part) {
+    return $('#delivery_' + part + '_id').val() || $('#billing_' + part + '_id').val() || $('#' + part + '_id').val();
+}
+
+// The tax and the delivery methods of the address now on the page.
+function refreshDelivery() {
+    var data = {
+        stateId: checkoutPlace('state'),
+        countryId: checkoutPlace('country'),
+        cityId: checkoutPlace('city'),
+        product_id: $('#product_id').val(),
+        product_qty: $('#product_qty').val(),
+        coupon_code: $('.coupon_code').val()
+    };
+    if (!data.countryId) {
+        return;
+    }
+    $.ajax({
+        url: taxes_data,
+        method: 'POST',
+        data: data,
+        context: this,
+        success: function (response) {
+            $('#tax-price-amount').html(response.tax_price);
+            // $('.subtotal').html(response.sale_price);
+            $('.final_amount_currency').html(response.final_total_amount);
+            $('#tax_id_value').val(response.tax_id_value);
+            $('.shipping_total_price').html(response.final_total_amount);
+            $('.final_tax_price').html(response.tax_price);
+            getBillingdetail();
+        }
+    });
+
+    // Get Default Shipping Data
+    getDefaultShippingData(data);
+}
 
 
 // Auth shipping method
@@ -554,9 +574,9 @@ $(document).on('change', '.shipping_list', function (e) {
     var product_id = $('#product_id').val();
     var product_qty = $('#product_qty').val();
     var coupon_code = $('.coupon_code').val();
-    var stateId = $('#delivery_state_id').val() || $('#billing_state_id').val();
-    var countryId = $('#delivery_country_id').val() || $('#billing_country_id').val();
-    var cityId = $('#delivery_city_id').val() || $('#billing_city_id').val();
+    var stateId = checkoutPlace('state');
+    var countryId = checkoutPlace('country');
+    var cityId = checkoutPlace('city');
     var billing_addres_id = $('.billing_address_list').val();
 
     var data = {
@@ -593,9 +613,9 @@ function getDefaultShippingData(data) {
 }
 function getshippingdata(toastr_status = true) {
     var product_qty = $('#product_qty').val();
-    var stateId = $('#delivery_state_id').val() || $('#billing_state_id').val();
-    var countryId = $('#delivery_country_id').val() || $('#billing_country_id').val();
-    var cityId = $('#delivery_city_id').val() || $('#billing_city_id').val();
+    var stateId = checkoutPlace('state');
+    var countryId = checkoutPlace('country');
+    var cityId = checkoutPlace('city');
     var product_id = $('#product_id').val();
     var coupon_code = $('.coupon_code').val();
     var total_coupon_amount = $('#coupon_amount').val();
@@ -674,9 +694,9 @@ function getcoupondata(toastr_status = true) {
     var cart_product_list = $('#cart_product_list').val();
     var product_id = $('#product_id').val();
     var temp = $('input[name="shipping_id"]:checked').data('action');
-    var stateId = $('#delivery_state_id').val() || $('#billing_state_id').val();
-    var countryId = $('#delivery_country_id').val() || $('#billing_country_id').val();
-    var cityId = $('#delivery_city_id').val() || $('#billing_city_id').val();
+    var stateId = checkoutPlace('state');
+    var countryId = checkoutPlace('country');
+    var cityId = checkoutPlace('city');
     var tax_id_value = $('#tax_id_value').val();
     var shipping_final_price = parseInt($('.shipping_final_price').first().text());
     var data = {
@@ -866,9 +886,9 @@ $(document).on('click', '.change-cart-globaly', function (e) {
     var cart_id = $(this).attr('cart-id');
     var quantity_type = $(this).attr('quantity_type');
     var coupon_code = $('.coupon_code').val();
-    var stateId = $('#delivery_state_id').val() || $('#billing_state_id').val();
-    var countryId = $('#delivery_country_id').val() || $('#billing_country_id').val();
-    var cityId = $('#delivery_city_id').val() || $('#billing_city_id').val();
+    var stateId = checkoutPlace('state');
+    var countryId = checkoutPlace('country');
+    var cityId = checkoutPlace('city');
     var tax_id_value = $('#tax_id_value').val();
     var shipping_final_price = parseInt($('.shipping_final_price').first().text());
     var product_id = $(this).attr('data-product-id');
@@ -898,14 +918,14 @@ $(document).on('click', '.change-cart-globaly', function (e) {
                 show_toastr('Success', response.data.message, 'success');
             }
 
-            if ($('.billing_address_list').val() || (($('#delivery_country_id').val() || $('#billing_country_id').val()) && ($('#delivery_state_id').val() || $('#billing_state_id').val()))) {
+            if ($('.billing_address_list').val() || ((checkoutPlace('country')) && (checkoutPlace('state')))) {
                 var billing_address_id = $('.billing_address_list').val();
                 var product_id = $('#product_id').val();
                 var product_qty = $('#product_qty').val();
                 var coupon_code = $('.coupon_code').val();
-                var stateId = $('#delivery_state_id').val() || $('#billing_state_id').val();
-                var countryId = $('#delivery_country_id').val() || $('#billing_country_id').val();
-                var cityId = $('#delivery_city_id').val() || $('#billing_city_id').val();
+                var stateId = checkoutPlace('state');
+                var countryId = checkoutPlace('country');
+                var cityId = checkoutPlace('city');
                 var billing_addres_id = $('.billing_address_list').val();
 
                 var data = {

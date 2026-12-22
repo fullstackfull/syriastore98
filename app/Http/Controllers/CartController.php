@@ -12,7 +12,6 @@ use App\Models\Cart;
 use App\Models\{Customer, Product, User};
 use App\Models\Coupon;
 use App\Models\Plan;
-use App\Models\ShippingZone;
 use App\Models\TaxOption;
 use App\Models\DeliveryAddress;
 use App\Models\TaxMethod;
@@ -1431,106 +1430,13 @@ foreach ($response->data->product_list as $item) {
                 $response = $data->getData();
                 $sub_total = $response->data->sub_total;
 
-                $Delivery_Address = DeliveryAddress::where('customer_id', auth('customers')->user()->id)->where('store_id', $store->id)->first();
-
-                if ($Delivery_Address == "") {
-                    $country = $request->countryId;
-                    $state_id = $request->stateId;
-
-                    $Shipping_zone = ShippingZone::where('store_id', $store->id)->where('country_id', $country)->where('state_id', $state_id)->first();
-                } else {
-                    $User_address = $request['address_id'] ?? $request['billing_addres_id'];
-                    $Delivery_Address = DeliveryAddress::where('id', $User_address)->where('customer_id', auth('customers')->user()->id)->where('store_id', $store->id)->first();
-                    $country = !empty($Delivery_Address->country_id) ? $Delivery_Address->country_id : '';
-                    $state_id = !empty($Delivery_Address->state_id) ? $Delivery_Address->state_id : '';
-
-                    /*
-                     * GAP-144 / P4-F021 [2026-11-25]: `$Address = DeliveryAddress::find($User_address);`
-                     * stood here -- UNSCOPED, on the same id the scoped read two lines above had
-                     * already resolved, and assigned to a variable **nothing in this method ever
-                     * read**. It is the leftover of the GAP-243 fix: the scoped version was added
-                     * and the old statement was not deleted. Harmless as it stood, and removed
-                     * rather than scoped because the risk was never the read -- it is that the next
-                     * person to need an address here copies the line that has no predicate.
-                     */
-                    $Shipping_zone = ShippingZone::where('store_id', $store->id)->where('country_id', $country)->where('state_id', $state_id)->first();
-                }
-                if(empty($Shipping_zone)){
-                    $Shipping_zone = ShippingZone::where('store_id', $store->id)->where('country_id', $country)->whereNull('state_id')->first();
-                }
-                $shipping_requires = ShippingMethod::freeShipping();
-                if (!empty($Shipping_zone)) {
-                    $methods = ShippingMethod::where('zone_id', $Shipping_zone->id)->where('store_id', $store->id)->get();
-                    $shippingMethods = [];
-                    $freeShippingMethod = null;
-                    foreach ($methods as $method) {
-                        if ($method->shipping_requires == '1' || $method->shipping_requires == '3' || $method->shipping_requires == '4') {
-                            if ($method->method_name == "Free shipping") {
-                                if ($sub_total >= $method->cost) {
-                                    $freeShippingMethod = $method;
-                                }
-                            } else {
-                                $shippingMethods[] = $method;
-                            }
-                        } elseif ($method->shipping_requires == '2' || $method->shipping_requires == '5') {
-                            if ($method->method_name == "Free shipping") {
-                                if (!empty($coupon)) {
-                                    if ($sub_total >= $method->cost) {
-                                        $freeShippingMethod = $method;
-                                    }
-                                }
-                            } else {
-                                $shippingMethods[] = $method;
-                            }
-                        } else {
-                            $shippingMethods[] = $method;
-                        }
-                    }
-                    if ($freeShippingMethod !== null) {
-                        $shippingMethods = [$freeShippingMethod];
-                    }
-                } else {
-                    $Shipping_zone = ShippingZone::where('store_id', $store->id)
-                        ->where(function ($query) {
-                            $query->where('country_id', '')
-                                ->orWhereNull('country_id');
-                        })
-                        ->where(function ($query) {
-                            $query->where('state_id', '')
-                                ->orWhereNull('state_id');
-                        })
-                        ->first();
-                    if ($Shipping_zone) {
-                        $methods = ShippingMethod::where('zone_id', $Shipping_zone->id)->where('store_id', $store->id)->get();
-                        $shippingMethods = [];
-                        $freeShippingMethod = null;
-                        foreach ($methods as $method) {
-                            if ($method->shipping_requires == '1' || $method->shipping_requires == '3' || $method->shipping_requires == '4') {
-                                if ($method->method_name == "Free shipping") {
-                                    if ($sub_total >= $method->cost) {
-                                        $freeShippingMethod = $method;
-                                    }
-                                } else {
-                                    $shippingMethods[] = $method;
-                                }
-                            } elseif ($method->shipping_requires == '2' || $method->shipping_requires == '5') {
-                                if ($method->method_name == "Free shipping") {
-                                    if (!empty($coupon)) {
-                                        if ($sub_total >= $method->cost) {
-                                            $freeShippingMethod = $method;
-                                        }
-                                    }
-                                } else {
-                                    $shippingMethods[] = $method;
-                                }
-                            } else {
-                                $shippingMethods[] = $method;
-                            }
-                        }
-                        if ($freeShippingMethod !== null) {
-                            $shippingMethods = [$freeShippingMethod];
-                        }
-                    }
+                $country = $request->countryId;
+                $state_id = $request->stateId;
+                // A saved address of this shopper wins over the place typed in.
+                $chosen = DeliveryAddress::where('id', $request['address_id'] ?? $request['billing_addres_id'])->where('customer_id', auth('customers')->user()->id)->where('store_id', $store->id)->first();
+                if ($chosen) {
+                    $country = $chosen->country_id;
+                    $state_id = $chosen->state_id;
                 }
             } else {
                 $country = $request->countryId;
@@ -1538,91 +1444,12 @@ foreach ($response->data->product_list as $item) {
 
                 $response = Cart::cart_list_cookie($request->all(), $store->id);
                 $response = json_decode(json_encode($response));
-                $Shipping_zone = ShippingZone::where('store_id', $store->id)->where('country_id', $country)->where('state_id', $state_id)->first();
-
-                $shipping_requires = ShippingMethod::freeShipping();
-
                 $sub_total = $response->data->sub_total;
-
-                if (!empty($Shipping_zone)) {
-                    $methods = ShippingMethod::where('zone_id', $Shipping_zone->id)->where('store_id', $store->id)->get();
-                    $shippingMethods = [];
-                    $freeShippingMethod = null;
-                    foreach ($methods as $method) {
-                        if ($method->shipping_requires == '1' || $method->shipping_requires == '3' || $method->shipping_requires == '4') {
-                            if ($method->method_name == "Free shipping") {
-                                if ($sub_total >= $method->cost) {
-                                    $freeShippingMethod = $method;
-                                }
-                            } else {
-                                $shippingMethods[] = $method;
-                            }
-                        } elseif ($method->shipping_requires == '2' || $method->shipping_requires == '5') {
-                            if ($method->method_name == "Free shipping") {
-                                if (!empty($coupon)) {
-                                    if ($sub_total >= $method->cost) {
-                                        $freeShippingMethod = $method;
-                                    }
-                                }
-                            } else {
-                                $shippingMethods[] = $method;
-                            }
-                        } else {
-                            $shippingMethods[] = $method;
-                        }
-                    }
-
-                    if ($freeShippingMethod !== null) {
-                        $shippingMethods = [$freeShippingMethod];
-                    }
-                } else {
-                    $Shipping_zone = ShippingZone::where('store_id', $store->id)
-                        ->where(function ($query) {
-                            $query->where('country_id', '')
-                                ->orWhereNull('country_id');
-                        })
-                        ->where(function ($query) {
-                            $query->where('state_id', '')
-                                ->orWhereNull('state_id');
-                        })
-                        ->first();
-                    if ($Shipping_zone) {
-                        $methods = ShippingMethod::where('zone_id', $Shipping_zone->id)->where('store_id', $store->id)->get();
-
-                        $shippingMethods = [];
-                        $freeShippingMethod = null;
-                        foreach ($methods as $method) {
-                            if ($method->shipping_requires == '1' || $method->shipping_requires == '3' || $method->shipping_requires == '4') {
-                                if ($method->method_name == "Free shipping") {
-                                    if ($sub_total >= $method->cost) {
-                                        $freeShippingMethod = $method;
-                                    }
-                                } else {
-                                    $shippingMethods[] = $method;
-                                }
-                            } elseif ($method->shipping_requires == '2' || $method->shipping_requires == '5') {
-                                if ($method->method_name == "Free shipping") {
-                                    if (!empty($coupon)) {
-                                        if ($sub_total >= $method->cost) {
-                                            $freeShippingMethod = $method;
-                                        }
-                                    }
-                                } else {
-                                    $shippingMethods[] = $method;
-                                }
-                            } else {
-                                $shippingMethods[] = $method;
-                            }
-                        }
-                        if ($freeShippingMethod !== null) {
-                            $shippingMethods = [$freeShippingMethod];
-                        }
-                    }
-                }
             }
 
             $return['CURRENCY'] = $CURRENCY;
-            $return['shipping_method'] = $shippingMethods ?? null;
+            // The rule the order itself is held to, so the page never offers what it then refuses.
+            $return['shipping_method'] = \App\Services\Commerce\OfferedShippingMethods::forDestination($store, $country, $state_id, (float) $sub_total, ! empty($coupon) && $this->couponIsAccepted($request, $slug))->values()->all();
 
             return response()->json($return);
         }
@@ -1633,6 +1460,20 @@ foreach ($response->data->product_list as $item) {
         return response()->json($return);
     }
 
+
+    /** Would the order take this coupon? A code that merely exists opens no free delivery. */
+    private function couponIsAccepted(Request $request, $slug): bool
+    {
+        // `apply_coupon()` asks for the delivery list while this is set, and that list asks here.
+        $held = \Session::pull('shipping_method');
+        try {
+            $answer = (array) ((new ApiController())->apply_coupon(clone $request, $slug)->getData()->data ?? []);
+        } finally {
+            $held === null ? \Session::forget('shipping_method') : \Session::put('shipping_method', $held);
+        }
+
+        return ! empty($answer['final_price']);
+    }
 
     /**
      * The store-scoped product lookup `get_tax_data()` makes (P4-F013).

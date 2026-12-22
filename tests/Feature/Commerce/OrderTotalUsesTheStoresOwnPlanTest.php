@@ -151,6 +151,9 @@ class OrderTotalUsesTheStoresOwnPlanTest extends SecurityTestCase
 
     private function billing(): array
     {
+        // An order whose country cannot be read is refused, so 'X' has to be one.
+        \Illuminate\Support\Facades\DB::table('countries')->insertOrIgnore(['name' => 'X']);
+
         return [
             'firstname' => 'A', 'lastname' => 'B', 'email' => 'a@b.test',
             'billing_address' => '1 St', 'billing_user_telephone' => '555',

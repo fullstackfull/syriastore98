@@ -66,7 +66,7 @@ RECORDER = 'app/Services/CouponRedemptionRecorder.php'
 API = 'app/Http/Controllers/Api/ApiController.php'
 FEAT = 'tests/Feature/Commerce/CouponRedemptionCapTest.php'
 
-PLACE_ORDER_CLAIM = """        if ($coupon_price > 0) {
+PLACE_ORDER_CLAIM = """        if (($ssCouponOpensDelivery = ($order_array['coupon']['status'] ?? false) && $planShippingMethod == 'on' && \\App\\Services\\Commerce\\OfferedShippingMethods::needsCoupon($store, $request->method_id)) || $coupon_price > 0) { // worth 0 itself, it still gave free delivery: a use
             $ssCapCode = is_array($request->coupon_info)
                 ? ($request->coupon_info['coupon_code'] ?? null)
                 : null;
@@ -97,7 +97,7 @@ MUTATIONS = [
         name='M1 the place_order claim is removed: the cap is read 600 lines from its own INSERT',
         path=API,
         old=PLACE_ORDER_CLAIM,
-        new=PLACE_ORDER_CLAIM.replace('if ($coupon_price > 0) {', 'if (false) {', 1),
+        new=PLACE_ORDER_CLAIM.replace(' || $coupon_price > 0) {', ' && false) {', 1),
         test_file=FEAT,
         filter='test_a_refused_claim_writes_no_order_at_all',
     ),

@@ -167,7 +167,7 @@ Route::prefix('v1/{slug}')->group(function () {
     // Reused rather than reimplemented so there is no competing cart engine and no
     // duplicated financial logic (Amendment 04 §5). {slug} maps to their $slug.
     Route::middleware(['custom.auth', 'v1.store', 'v1.customer', 'APILog', 'throttle:120,1'])->group(function () {
-        Route::get('cart', [ApiController::class, 'cart_list']);
+        Route::get('cart', [\App\Http\Controllers\Api\V1\CartController::class, 'index']);
         Route::post('cart', [ApiController::class, 'addtocart']);
         Route::post('cart/qty', [ApiController::class, 'cart_qty']);
         Route::post('cart/check', [ApiController::class, 'cart_check']);
@@ -198,7 +198,11 @@ Route::prefix('v1/{slug}')->group(function () {
     // --- A9: checkout / place order (COD) — the existing order engine, unchanged ---
     // Server-authoritative for totals/stock/eligibility/order state; carries the same
     // LapsedSubscriptionSellingGuard the storefront place-order route carries.
-    Route::post('checkout', [ApiController::class, 'place_order'])
+    // `quote` says what the order would cost with an address, a method and a coupon; `checkout` takes
+    // the same choices and writes it through `ApiController::place_order()`.
+    Route::post('checkout/quote', [\App\Http\Controllers\Api\V1\CheckoutController::class, 'quote'])
+        ->middleware(['custom.auth', 'v1.store', 'v1.customer', 'APILog', \App\Http\Middleware\LapsedSubscriptionSellingGuard::class, 'throttle:120,1']);
+    Route::post('checkout', [\App\Http\Controllers\Api\V1\CheckoutController::class, 'place'])
         ->middleware(['custom.auth', 'v1.store', 'v1.customer', 'APILog', \App\Http\Middleware\LapsedSubscriptionSellingGuard::class, 'throttle:120,1']);
 });
 

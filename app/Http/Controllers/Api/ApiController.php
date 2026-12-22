@@ -1125,8 +1125,8 @@ public function saveStoreFcmToken(Request $request)
                 $cart_array[ 'product_list' ][ $key ][ 'image' ] = !empty( $value->product_data->cover_image_path ) ? $value->product_data->cover_image_path : ' ';
             }
             $cart_array[ 'product_list' ][ $key ][ 'name' ] = !empty( $value->product_data->name ) ? $value->product_data->name : ' ';
-            $cart_array[ 'product_list' ][ $key ][ 'orignal_price' ] = SetNumber( $product_orignal_price );
-            $cart_array[ 'product_list' ][ $key ][ 'total_orignal_price' ] = SetNumber( $total_product_orignal_price );
+            $cart_array[ 'product_list' ][ $key ][ 'orignal_price' ] = SetNumber( (float) $product_orignal_price );
+            $cart_array[ 'product_list' ][ $key ][ 'total_orignal_price' ] = SetNumber( (float) $total_product_orignal_price );
             $cart_array[ 'product_list' ][ $key ][ 'per_product_discount_price' ] = SetNumber( $per_product_discount_price );
             $cart_array[ 'product_list' ][ $key ][ 'discount_price' ] = SetNumber( $product_discount_price );
             $cart_array[ 'product_list' ][ $key ][ 'final_price' ] = SetNumber( $final_price );
@@ -4291,7 +4291,7 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
         if ($customer === null) {
             return $this->error(['message' => __('Unauthenticated.')], __('Unauthenticated.'), 401);
         }
-        $customerId = (int) $customer->id;
+        $customerId = (int) $customer->id; $this->forgetLooseCouponCode($request); // only `coupon_info` is a coupon here
         $cartlist_final_price = 0;
         $final_price = 0;
 
@@ -4465,7 +4465,7 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                 $coupon_price = $apply_coupon['amount'];
                 $ssServerCouponFinalPrice = (float) $apply_coupon['final_price'];
                 $order_array['coupon']['status'] = true;
-            }
+            } else { if ($request->attributes->get('quoted')) { return $this->error(['code' => 'coupon_refused', 'message' => $apply_coupon['message'] ?? '']); } $this->forgetLooseCouponCode($request); } // a refused code must not price the tax below
         }
 
         $delivery_price = 0;
@@ -4478,9 +4478,9 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                 $delivery_price = $data['total_final_price'];
                 $tax_price = $data['final_tax_price'];
             } 
-            // else {
-            //     return $this->error(['message' => __('Shipping Method not found')]);
-            // }
+            else { // no method: refused below while the store offers one, else delivery is free and the tax is the basket's
+                $tax_price = (new \App\Services\OrderTaxResolver())->resolve(is_array($cartlist) ? $cartlist : []); }
+            if ($ssRefusedMethod = \App\Services\Commerce\OfferedShippingMethods::refusal($store, $billing, $cartlist, $order_array['coupon']['status'] ?? false, $request->method_id)) { return $this->error($ssRefusedMethod, $ssRefusedMethod['message']); }
         } else {
             /*
              * GAP-1390 -- `orders.tax_price` WAS ALWAYS 0.00 ON THIS ARM, AND THAT IS A VAT RECORD.
@@ -5089,7 +5089,7 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
          * e-mail is the CUSTOMER ROW's, not the posted `billing_info`, matching
          * `Coupon::usesByCustomer()`.
          */
-        if ($coupon_price > 0) {
+        if (($ssCouponOpensDelivery = ($order_array['coupon']['status'] ?? false) && $planShippingMethod == 'on' && \App\Services\Commerce\OfferedShippingMethods::needsCoupon($store, $request->method_id)) || $coupon_price > 0) { // worth 0 itself, it still gave free delivery: a use
             $ssCapCode = is_array($request->coupon_info)
                 ? ($request->coupon_info['coupon_code'] ?? null)
                 : null;
@@ -5272,7 +5272,7 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
          * store and takes every other value from the coupon row or from this handler's arithmetic.
          * The caller's `coupon_info` is used for exactly one thing: the code to look up.
          */
-        if ($coupon_price > 0) {
+        if ($coupon_price > 0 || $ssCouponOpensDelivery) {
             $ssCouponCode = is_array($request->coupon_info)
                 ? ($request->coupon_info['coupon_code'] ?? null)
                 : null;
@@ -5319,7 +5319,7 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                  * *"a fixed-amount coupon larger than the subtotal is capped"* -- where
                  * `$coupon_price` would overstate what was actually taken off.
                  */
-                max(0.0, round($ssPreCouponPayable - (float) $order->final_price, 4)),
+                max(0.0, round($ssPreCouponPayable - (float) $order->final_price, 4)), $ssCouponOpensDelivery,
             );
 
             /*
@@ -9952,7 +9952,7 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
             $ssRefusal = \App\Support\Orders\FulfilmentStateMachine::refusalForShopper($order->wasSoldAtTheTill() ? null : $request->order_status); // a till sale left with its buyer: no word of theirs undoes it
 
             if ($ssRefusal !== null) {
-                return $this->error(['message' => $ssRefusal], $ssRefusal);
+                return $this->error(['message' => __($ssRefusal)], __($ssRefusal));
             }
         }
 
@@ -10003,9 +10003,9 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
         $date = Order::order_status_change($data, $this->restoreCancelledOrderStock(...));
 
         if ($date['status'] == 'success') {
-            return $this->success(['message' => $date['message']], $date['message']);
+            return $this->success(['message' => __($date['message'])], __($date['message']));
         } else {
-            return $this->error(['message' => $date['message']], $date['message']);
+            return $this->error(['message' => __($date['message'])], __($date['message']));
         }
     }
 
@@ -11306,7 +11306,7 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
         if ($customer === null) {
             return $this->error(['message' => __('Unauthenticated.')], __('Unauthenticated.'), 401);
         }
-        $customer_id         = $customer->id;
+        $customer_id         = $customer->id; $this->forgetLooseCouponCode($request); // see place_order
         $cartlist_final_price = 0;
         $final_price = 0;
         // cart list api call
@@ -11553,7 +11553,7 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                      * back door. Found by independent review of the P4-F134 fix.
                      */
                     $verified_coupon = $apply_coupon;
-                } else {
+                } else { $this->forgetLooseCouponCode($request); // nor a discount that was not given
                     \Illuminate\Support\Facades\Log::warning('coupon: refused an implausible discounted total', [
                         'handler' => __FUNCTION__,
                         'store_id' => $store->id,
@@ -11562,7 +11562,7 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                     ]);
                 }
                 $order_array['coupon_info']['status'] = true;
-            }
+            } else { $this->forgetLooseCouponCode($request); } // a refused code must not price the tax below
         }
 
         $delivery_price = 0;
@@ -11588,7 +11588,7 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                 $delivery_price = $data['total_final_price'];
 
                 $tax_price = $data['final_tax_price'];
-            }
+            } if ($ssRefusedMethod = \App\Services\Commerce\OfferedShippingMethods::refusal($store, (array) $billing, $cartlist, $ssCouponChargedDiscount > 0, $request->method_id)) { return $this->error($ssRefusedMethod, $ssRefusedMethod['message']); }
         } else {
             if (!empty($tax_price)) {
                 $tax_price = $tax_price;
@@ -12828,6 +12828,19 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
             return $this->success($return, __("Variant get successfully."));
         } else {
             return $this->error(['message' => __('Variant not found.')], __("Variant not found."));
+        }
+    }
+
+    /**
+     * An order's coupon is `coupon_info`: it is checked, recorded and counted against the coupon's
+     * limits. A bare `coupon_code` beside it is none of that, but the basket reader honours it, so it
+     * took the discount off the goods with no redemption written -- a single-use code worked on every
+     * order, and sent both ways the discount was taken twice.
+     */
+    private function forgetLooseCouponCode(Request $request): void
+    {
+        foreach ([$request->request, $request->query, $request->json()] as $bag) {
+            $bag->remove('coupon_code');
         }
     }
 }

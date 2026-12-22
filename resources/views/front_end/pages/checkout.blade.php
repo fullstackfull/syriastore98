@@ -333,6 +333,9 @@
             success: function(response) {
 
                 $(targetElement).html(response.data.html);
+                if (typeof refreshDelivery === 'function') {
+                    refreshDelivery(); // a saved address is already filled in, so nothing changes to ask for its methods
+                }
                 // common_event();
             },
             error: function(xhr, status, error) {

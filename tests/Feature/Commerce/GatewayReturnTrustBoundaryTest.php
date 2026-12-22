@@ -1197,6 +1197,20 @@ class GatewayReturnTrustBoundaryTest extends SecurityTestCase
 
         $state = session('request_data');
 
+        if ($foreign) {
+            // Since 2026-12-22 the checkout does not begin at all with a method this store does not
+            // offer. The charge itself is still asked, so the store predicate below stays proven.
+            $this->assertNull($state, 'A checkout began with another store\'s delivery method (' . $label . ').');
+            $this->assertSame('This shipping method is not available for your address.', session('error'));
+
+            $charge = $this->withCookie('cart', $sid)->post('/' . $store->slug . '/shipping-method', ['method_id' => $methodId]);
+            $charge->assertOk();
+            $this->assertSame(0.0, (float) ($charge->json('total_final_price') ?? 0),
+                'Another store\'s method priced this delivery (' . $label . ').');
+
+            return;
+        }
+
         $this->assertIsArray($state,
             'Initiation stored no checkout state, so leg 2 below would prove nothing. '
             . 'Set: ' . $label . '. Session error: ' . json_encode(session('error')));

@@ -25,7 +25,7 @@ class TransactionAwareDatabaseStoreTest extends TestCase
 {
     use RefreshDatabase;
 
-    private const EMPTYING = '/^delete from "cache"( where "key" not in .*)?$/';
+    private const EMPTYING = '/^delete from "cache" where \("expiration" <= /';
 
     private int $coupon;
 
@@ -370,6 +370,31 @@ class TransactionAwareDatabaseStoreTest extends TestCase
         $this->save(30);
         $this->assertSame(0, DB::table('cache')->count(), 'The next save empties the table, as always.');
         $this->assertSame(30, $this->discount());
+    }
+
+    /** What only the cache knows: whether a payment already became an order, and which code was mailed to a shopper. */
+    public function test_a_save_does_not_take_the_claims_and_the_reset_codes(): void
+    {
+        foreach (TransactionAwareDatabaseStore::KEPT as $start) {
+            Cache::put($start.'1', 'mine', 600);
+            Cache::put($start.'old', 'mine', 600);
+        }
+        DB::table('cache')->where('key', 'like', '%old')->update(['expiration' => time() - 1]);
+        Cache::put('answer', 1, 600);
+
+        $this->save(20);
+        DB::transaction(function () {
+            $this->save(30);
+            foreach (TransactionAwareDatabaseStore::KEPT as $start) {
+                $this->assertFalse(Cache::add($start.'1', 'theirs', 600), $start);
+            }
+        });
+
+        foreach (TransactionAwareDatabaseStore::KEPT as $start) {
+            $this->assertSame('mine', Cache::get($start.'1'), $start);
+        }
+        $this->assertNull(Cache::get('answer'));
+        $this->assertSame(0, DB::table('cache')->where('key', 'like', '%old')->count(), 'An expired one does not stay for ever.');
     }
 
     public function test_a_key_from_before_the_save_can_be_claimed_and_is_not_counted_on(): void

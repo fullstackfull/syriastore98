@@ -3,9 +3,11 @@
 namespace App\Http\Middleware;
 
 use App\Models\Store;
+use App\Support\Localization\SafeLocale;
 use App\Traits\ApiResponser;
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\App;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -51,6 +53,13 @@ class V1StoreContext
         }
 
         $request->attributes->set(self::ATTRIBUTE, $store);
+
+        // The app shows these answers to the shopper as they are, so they come in the language it
+        // is running in; a client that names neither language gets the store's own.
+        $asked = strtolower(substr((string) $request->header('Accept-Language'), 0, 2));
+        App::setLocale(in_array($asked, ['ar', 'en'], true)
+            ? $asked
+            : SafeLocale::orFallback($store->default_language));
 
         return $next($request);
     }

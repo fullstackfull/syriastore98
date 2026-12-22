@@ -8679,5 +8679,10 @@
     "Shown to members as you write it. It is a description only and does not change any price.": "يظهر للأعضاء كما تكتبه. وهو وصف فقط ولا يغيّر أي سعر.",
     "A shopper who belongs to more than one tier is shown the one with the highest number.": "المشتري الذي ينتمي إلى أكثر من فئة يرى الفئة صاحبة الرقم الأعلى.",
     "Kept with this entry in your list of transactions, where you can also search for it.": "يُحفظ مع هذه الحركة في قائمة الحركات المالية، ويمكنك البحث عنه هناك أيضًا.",
-    "Where the money should be sent, such as the account name and number for a bank transfer.": "المكان الذي يُرسل إليه المبلغ، مثل اسم الحساب ورقمه في حالة التحويل البنكي."
+    "Where the money should be sent, such as the account name and number for a bank transfer.": "المكان الذي يُرسل إليه المبلغ، مثل اسم الحساب ورقمه في حالة التحويل البنكي.",
+    "Please choose a shipping method.": "يرجى اختيار طريقة الشحن.",
+    "This shipping method is not available for your address.": "طريقة الشحن هذه غير متاحة لعنوانك.",
+    "Cash on delivery is not available for this order.": "الدفع عند الاستلام غير متاح لهذا الطلب.",
+    "The total has changed. Please review your order and try again.": "تغيّر الإجمالي. يرجى مراجعة طلبك ثم المحاولة مرة أخرى.",
+    "Checkout loaded.": "تم تحميل بيانات إتمام الطلب."
 }

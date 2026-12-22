@@ -26,8 +26,8 @@ class CheckoutWithIncompleteBillingTest extends SecurityTestCase
         $place = ['delivery_country' => '101', 'delivery_state' => '1', 'delivery_city' => '1'];
 
         return [
-            'the address only' => ['v1/%s/checkout', $place, ''],
-            'no e-mail' => ['v1/%s/checkout', ['firstname' => 'Rana'] + $place, 'Rana'],
+            'the address only' => ['%s/place-order', $place, ''],
+            'no e-mail' => ['%s/place-order', ['firstname' => 'Rana'] + $place, 'Rana'],
             'as text' => ['%s/place-order', json_encode(['firstname' => 'Rana'] + $place), 'Rana'],
         ];
     }

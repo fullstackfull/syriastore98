@@ -882,7 +882,7 @@ final class LostTransactionTest extends SecurityTestCase
 
     private function checkOut()
     {
-        return $this->withToken($this->buyerToken)->postJson("/api/v1/{$this->store->slug}/checkout", [
+        return $this->withToken($this->buyerToken)->postJson("/api/{$this->store->slug}/place-order", [
             'customer_id' => $this->buyer->id, 'payment_type' => 'cod', CheckoutConsentCapture::FIELD => 1,
             'delivery_id' => $this->shipping, 'method_id' => $this->shipping, 'coupon_info' => ['coupon_code' => 'SAVE10'],
             'billing_info' => [

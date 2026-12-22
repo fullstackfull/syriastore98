@@ -7,6 +7,7 @@ use Illuminate\Cache\DatabaseStore;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Database\DatabaseTransactionRecord;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Throwable;
 use WeakMap;
 
@@ -23,6 +24,12 @@ use WeakMap;
  *
  * So inside a transaction a model is read from its own table and not stored, and the emptying that a save
  * asks for is done once, right after the commit. After a rollback nothing is emptied.
+ *
+ * AND SOME KEYS ARE NOT EMPTIED AT ALL (`KEPT`). They are not copies of something that can be read again: they
+ * are the only record that a payment was already turned into an order, that a form was already sent, or which
+ * code was mailed to a shopper. Any save by anybody, in any shop, took them, and the reset code did not even
+ * survive its own request, which saves the customer after storing it. `cache:clear` keeps them as well; each
+ * of them expires by itself.
  *
  * Nothing else is different. For the code in the transaction the table is empty from the save on, except for
  * what it writes afterwards, and that is still there after the commit. How much one emptying takes with it
@@ -42,6 +49,12 @@ final class TransactionAwareDatabaseStore extends DatabaseStore
 {
     /** How every key of the model cache begins, before it is hashed. */
     private const MODEL_CACHE = 'genealabs:laravel-model-caching:';
+
+    /** How the keys begin that outlive an emptying: claims, pending payments and password resets. */
+    public const KEPT = [
+        'gateway-return-claim:', 'paymera_pending_', 'paymera_claim_', 'ss_order_intake_v2:', 'storefront_intake:', 'pos_sale:',
+        'wallet_change:', 'pwreset:',
+    ];
 
     /** Null, or a save asked for an empty table that is still owed, and these keys were written since. */
     private ?array $writtenSince = null;
@@ -148,7 +161,7 @@ final class TransactionAwareDatabaseStore extends DatabaseStore
     /** Did a save take this key? Its row may still stand in the table. */
     private function isTaken(int|string $key): bool
     {
-        return $this->writtenSince !== null && ! isset($this->writtenSince[$key]);
+        return $this->writtenSince !== null && ! isset($this->writtenSince[$key]) && ! Str::startsWith((string) $key, self::KEPT);
     }
 
     private function keep(array $keys, ?DatabaseTransactionRecord $transaction): void
@@ -204,6 +217,12 @@ final class TransactionAwareDatabaseStore extends DatabaseStore
     {
         $rows = $this->table();
 
+        // An expired one goes with the rest, or they would only ever become more.
+        $rows->where(fn ($row) => $row->where('expiration', '<=', $this->currentTime())->orWhere(function ($row) {
+            foreach (self::KEPT as $start) {
+                $row->whereNotLike('key', $this->prefix.$start.'%');
+            }
+        }));
         if ($keys !== []) {
             $rows->whereNotIn('key', array_map(fn ($key) => $this->prefix.$key, $keys));
         }

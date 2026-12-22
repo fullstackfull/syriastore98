@@ -8714,5 +8714,10 @@
     "Shown to members as you write it. It is a description only and does not change any price.": "Shown to members as you write it. It is a description only and does not change any price.",
     "A shopper who belongs to more than one tier is shown the one with the highest number.": "A shopper who belongs to more than one tier is shown the one with the highest number.",
     "Kept with this entry in your list of transactions, where you can also search for it.": "Kept with this entry in your list of transactions, where you can also search for it.",
-    "Where the money should be sent, such as the account name and number for a bank transfer.": "Where the money should be sent, such as the account name and number for a bank transfer."
+    "Where the money should be sent, such as the account name and number for a bank transfer.": "Where the money should be sent, such as the account name and number for a bank transfer.",
+    "Please choose a shipping method.": "Please choose a shipping method.",
+    "This shipping method is not available for your address.": "This shipping method is not available for your address.",
+    "Cash on delivery is not available for this order.": "Cash on delivery is not available for this order.",
+    "The total has changed. Please review your order and try again.": "The total has changed. Please review your order and try again.",
+    "Checkout loaded.": "Checkout loaded."
 }

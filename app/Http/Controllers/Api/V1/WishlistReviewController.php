@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Models\Product;
 use App\Models\Testimonial;
 use App\Models\Wishlist;
+use App\Services\Commerce\ShopperProductFigures;
 use App\Support\Commerce\ReviewEligibility;
 use App\Support\Commerce\VerifiedPurchase;
 use Illuminate\Http\Request;
@@ -37,16 +38,13 @@ class WishlistReviewController extends V1Controller
         $products = Product::where('store_id', $store->id)->whereIn('id', $productIds)->where('status', 1)->get();
         $byId = $products->keyBy('id');
 
+        $figures = new ShopperProductFigures($store);
         $items = [];
         foreach ($productIds as $pid) {
             if ($p = $byId->get($pid)) {
-                $price = (float) (is_numeric($p->price) ? $p->price : 0);
-                $sale = (float) (is_numeric($p->sale_price) ? $p->sale_price : 0);
-                $items[] = [
+                $items[] = $figures->forProduct($p) + [
                     'product_id'      => (int) $p->id,
                     'name'            => $p->name,
-                    'price'           => $price,
-                    'final_price'     => ($sale > 0 && $sale < $price) ? $sale : $price,
                     'cover_image_url' => $p->cover_image_url,
                 ];
             }

@@ -6,7 +6,10 @@ use App\Models\Category;
 use App\Models\Product;
 use App\Models\ProductImage;
 use App\Models\ProductVariant;
+use App\Models\Store;
+use App\Services\Commerce\ShopperProductFigures;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 
 /**
  * api/v1 catalogue reads — categories, product list + filters, product detail
@@ -78,7 +81,7 @@ class CatalogueController extends V1Controller
             return $this->error(['code' => 'not_found'], __('Product not found.'), 200);
         }
 
-        return $this->detailResponse($product);
+        return $this->detailResponse($store, $product);
     }
 
     /**
@@ -103,28 +106,29 @@ class CatalogueController extends V1Controller
             return $this->error(['code' => 'not_found'], __('Product not found.'), 200);
         }
 
-        return $this->detailResponse($product);
+        return $this->detailResponse($store, $product);
     }
 
     // ---- helpers ----------------------------------------------------------
 
     /** The shared product-detail body used by both show() (by id) and showBySlug(). */
-    private function detailResponse(Product $product)
+    private function detailResponse(Store $store, Product $product)
     {
         $images = ProductImage::where('product_id', $product->id)->get(['id', 'image_url', 'image_path'])
             ->map(fn ($i) => ['id' => (int) $i->id, 'image_url' => $i->image_url])->all();
 
-        $variants = ProductVariant::where('product_id', $product->id)->get()
-            ->map(fn ($v) => [
+        $figures = new ShopperProductFigures($store);
+        $rows = ProductVariant::where('product_id', $product->id)->get();
+        $variants = $rows
+            ->map(fn ($v) => $figures->forVariant($product, $v) + [
                 'id'              => (int) $v->id,
                 'variant'         => $v->variant,
                 'sku'             => $v->sku,
-                'price'           => $this->num($v->price),
                 'variation_price' => $this->num($v->variation_price ?? 0),
-                'product_stock'   => isset($v->product_stock) ? (int) $v->product_stock : null,
+                'product_stock'   => isset($v->stock) ? (int) $v->stock : null,
             ])->all();
 
-        $data = $this->productArray($product) + [
+        $data = $this->productArray($product, $figures, $rows) + [
             'description'   => $product->description,
             'detail'        => $product->detail,
             'specification' => $product->specification,
@@ -174,8 +178,10 @@ class CatalogueController extends V1Controller
         $perPage = min((int) $request->input('per_page', 20) ?: 20, self::MAX_PER_PAGE);
         $page = $query->paginate($perPage);
 
+        $figures = new ShopperProductFigures($store);
+
         return $this->success([
-            'products'   => collect($page->items())->map(fn ($p) => $this->productArray($p))->all(),
+            'products'   => collect($page->items())->map(fn ($p) => $this->productArray($p, $figures))->all(),
             'pagination' => [
                 'total'        => $page->total(),
                 'per_page'     => $page->perPage(),
@@ -186,20 +192,14 @@ class CatalogueController extends V1Controller
         ], __('Products loaded.'));
     }
 
-    private function productArray(Product $p): array
+    private function productArray(Product $p, ShopperProductFigures $figures, ?Collection $variants = null): array
     {
-        $price = $this->num($p->price);
-        $sale = $this->num($p->sale_price ?? 0);
-        $final = ($sale > 0 && $sale < $price) ? $sale : $price;
-
-        return [
+        return $figures->forProduct($p, $variants) + [
             'id'             => (int) $p->id,
             'name'           => $p->name,
             'slug'           => $p->slug,
             'category_id'    => $p->category_id !== null ? (int) $p->category_id : null,
-            'price'          => $price,
-            'sale_price'     => $sale,
-            'final_price'    => $final,
+            'sale_price'     => $this->num($p->sale_price ?? 0),
             'cover_image_url'=> $p->cover_image_url,
             'average_rating' => $this->num($p->average_rating ?? 0),
             'stock_status'   => $p->stock_status,

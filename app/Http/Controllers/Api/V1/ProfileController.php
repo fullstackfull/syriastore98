@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Models\DeliveryAddress;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 
 /**
  * api/v1 shopper profile and delivery addresses.
@@ -126,11 +127,12 @@ class ProfileController extends V1Controller
         $validator = Validator::make($request->all(), [
             'title'    => 'required|string|max:255',
             'address'  => 'required|string|max:1000',
-            'country'  => 'required|exists:countries,id',
-            'state'    => 'required|exists:states,id',
-            // exists check so a bad city id is a clean 200 refusal, not a DB foreign-key 500.
-            'city'     => 'required|exists:cities,id',
-            'postcode' => 'required|string|max:40',
+            // Each place must lie in the one above it: the delivery charge is read from the country and state.
+            'country'  => 'bail|required|integer|exists:countries,id',
+            'state'    => ['bail', 'required', 'integer', Rule::exists('states', 'id')->where('country_id', (int) $request->input('country'))],
+            'city'     => ['bail', 'required', 'integer', Rule::exists('cities', 'id')->where('state_id', (int) $request->input('state'))],
+            // The column is a whole number.
+            'postcode' => 'bail|required|digits_between:1,9',
         ]);
         if ($validator->fails()) {
             return $this->error(['code' => 'validation', 'message' => $validator->errors()->first()], $validator->errors()->first(), 200);
@@ -186,6 +188,9 @@ class ProfileController extends V1Controller
             'country_id'      => $a->country_id !== null ? (int) $a->country_id : null,
             'state_id'        => $a->state_id !== null ? (int) $a->state_id : null,
             'city_id'         => $a->city_id !== null ? (int) $a->city_id : null,
+            'country'         => $a->country_name,
+            'state'           => $a->state_name,
+            'city'            => (string) $a->city_name,
             'postcode'        => $a->postcode,
             'full_name'       => $a->full_name,
             'phone'           => $a->phone,

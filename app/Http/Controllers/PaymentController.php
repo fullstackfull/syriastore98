@@ -2189,7 +2189,7 @@ public function handlePaymeraTrigger00($orderId)
         // Process shipping. The cart's server-computed tax is handed in so the
         // posted `tax_price` never reaches the total.
         $shippingData = $this->processShipping($request, $plan, $slug, $cartData['tax_price'] ?? 0);
-        $delivery_price = $shippingData['delivery_price'];
+        if ($ssMethodRefusal = $this->shippingMethodRefusal($request, $plan, $store, $cartData, ! empty($couponData['coupon_info']))) { return redirect()->back()->with('error', $ssMethodRefusal); } $delivery_price = $shippingData['delivery_price'];
         $tax_price = $shippingData['tax_price'];
 
         // Prepare final request data. A refusal here means the checkout cannot be priced from the
@@ -6460,6 +6460,12 @@ $result = app(\App\Services\StoreNotificationService::class)
 
         Session::forget('request_data');
 
+        // The page that calls this posts neither the address nor the delivery method, so a guest's
+        // order was written without the delivery charge the checkout had shown.
+        if ($hasStoredState) {
+            $this->adoptStoredCheckoutState($request, $storedState);
+        }
+
         /*
          * THE ORDER'S OWNER. See point 2 in the method docblock. An authenticated shopper is
          * themselves; otherwise it is whatever the SERVER stored at initiation -- '' for a real
@@ -6835,6 +6841,15 @@ $result = app(\App\Services\StoreNotificationService::class)
                    identically to the figure above, for the same reason. */
                 $ssCouponFinalAmount = $hasStoredState ? (float) $apply_coupon['final_price'] : null;
                 $order_array['coupon']['status'] = true;
+            }
+        }
+
+        if ($planShippingMethod == 'on') {
+            $ssRefusedMethod = \App\Services\Commerce\OfferedShippingMethods::refusal(
+                $store, (array) $billing, $cartlist, ! empty($order_array['coupon']['status']), $request->method_id
+            );
+            if ($ssRefusedMethod) {
+                return $this->error(['message' => $ssRefusedMethod['message']]);
             }
         }
 
@@ -8017,5 +8032,22 @@ $result = app(\App\Services\StoreNotificationService::class)
                 ]);
             }
         }
+    }
+
+    /** Why the web checkout may not go on with this choice of delivery method, or null. */
+    private function shippingMethodRefusal(Request $request, $plan, $store, array $cartData, bool $hasCoupon): ?string
+    {
+        // Paying the rest of an order already placed delivers nothing new.
+        // Only a signed-in shopper can have such an order.
+        $settling = $request->input('partial_payment_type') === 'pending_payment' && auth('customers')->check() && module_is_active('PartialPayments');
+        if (! $plan || $plan->shipping_method != 'on' || $settling) {
+            return null;
+        }
+        $cart = json_decode(json_encode($cartData['cartlist'] ?? []), true) ?: [];
+        $cart['product_list'] = json_decode(json_encode($cartData['products'] ?? []), true) ?: [];
+
+        return \App\Services\Commerce\OfferedShippingMethods::refusal(
+            $store, (array) $request->input('billing_info'), $cart, $hasCoupon, $request->input('method_id')
+        )['message'] ?? null;
     }
 }
