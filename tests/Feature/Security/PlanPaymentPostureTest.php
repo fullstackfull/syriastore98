@@ -85,6 +85,8 @@ class PlanPaymentPostureTest extends TestCase
             'Skrill'      => ['skrill', 'PLAN_ACTIVATION_SKRILL'],
             'Sspay'       => ['sspay', 'PLAN_ACTIVATION_SSPAY'],
             'Toyyibpay'   => ['toyyibpay', 'PLAN_ACTIVATION_TOYYIBPAY'],
+            'eSewa'       => ['esewa', 'PLAN_ACTIVATION_ESEWA'],
+            'Sofort'      => ['sofort', 'PLAN_ACTIVATION_SOFORT'],
         ];
     }
 
@@ -118,6 +120,8 @@ class PlanPaymentPostureTest extends TestCase
             'Skrill'      => ['skrill', 'SkrillPaymentController'],
             'Sspay'       => ['sspay', 'SspayController'],
             'Toyyibpay'   => ['toyyibpay', 'ToyyibpayController'],
+            'eSewa'       => ['esewa', 'ESewaPaymentController'],
+            'Sofort'      => ['sofort', 'SofortController'],
         ];
     }
 

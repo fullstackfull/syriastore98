@@ -3,10 +3,13 @@
 namespace Tests\Feature\Security;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
+ * (Since 2026-12-22 also eSewa and Sofort, which make seventeen; see the end of `forgeableProviders()`.)
+ *
  * FIFTEEN PLAN-PURCHASE RETURN HANDLERS THAT ACTIVATED A PAID SUBSCRIPTION ON DATA THE
  * CALLER CONTROLS.
  * =============================================================================================
@@ -139,6 +142,16 @@ class PlanPaymentFailClosedTest extends PlanPaymentTestCase
             'SSLCommerz (gate is !$request->success == 0)' => ['sslcommerz', 'plan.get.sslcommerz.status', [
                 'plan_id' => '{PLAN}', 'success' => 1, 'tran_id' => 'SSL-TRAN-1',
             ]],
+
+            // These two refuse a wrong amount, and so were thought safe until 2026-12-22. The RIGHT amount is on the
+            // plan page: stating it was enough.
+            'eSewa (gate is the plan\'s own price)' => ['esewa', 'plan.esewa.payment.success', [
+                'plan_id' => '{PLAN}', 'plan' => '{PLAN}', 'amount' => 499, 'status' => 'success', 'coupon_code' => '',
+            ]],
+
+            'Sofort (gate is the plan\'s own price)' => ['sofort', 'plan.payment.success', [
+                'plan_id' => '{SEALED PLAN}', 'plan' => '{PLAN}', 'amount' => 499, 'coupon_code' => '',
+            ]],
         ];
     }
 
@@ -148,6 +161,9 @@ class PlanPaymentFailClosedTest extends PlanPaymentTestCase
         foreach ($params as $key => $value) {
             if ($value === '{PLAN}') {
                 $params[$key] = $planId;
+            }
+            if ($value === '{SEALED PLAN}') {
+                $params[$key] = Crypt::encrypt(Crypt::encrypt((string) $planId));
             }
         }
 
@@ -841,15 +857,9 @@ class PlanPaymentFailClosedTest extends PlanPaymentTestCase
     /**
      * A GENUINELY FREE PLAN STILL REACHES THE SHORTCUT -- the positive half.
      *
-     * It does not COMPLETE, and that is a pre-existing defect this test documents rather than
-     * hides: see test_the_free_plan_shortcut_writes_a_users_column_that_no_migration_creates.
-     * What it proves is that server-owned pricing has not stolen the shortcut from a plan that
-     * really is free -- the branch is still entered when $plan->price is 0.
-     *
-     * The assertion accepts EITHER outcome on purpose, so that it keeps meaning the same thing
-     * once the users.plan question is resolved: the plan is activated (column exists), or the
-     * shortcut was entered and died on the missing column. Both say the branch was taken. What
-     * it rejects is the branch NOT being taken.
+     * Server-owned pricing has not stolen the shortcut from a plan that really is free: the branch
+     * is still entered when $plan->price is 0. Until 2026-12-22 it then died on a write to
+     * `users.plan`, a column that no migration creates; that write is gone from every door.
      */
     public function test_the_coingate_initiator_still_reaches_the_shortcut_for_a_genuinely_free_plan(): void
     {
@@ -864,70 +874,35 @@ class PlanPaymentFailClosedTest extends PlanPaymentTestCase
             'total_price' => 999,
         ]);
 
-        $error     = (string) session('error');
-        $activated = (string) $merchant->fresh()->plan_id === (string) $plan->id;
-
-        $this->assertTrue(
-            $activated || str_contains($error, 'no such column: plan'),
-            'A genuinely free plan no longer reaches the free-plan shortcut, so server-owned '
-            . "pricing has broken a legitimate workflow.\n  Observed error: " . $error
+        $this->assertSame(
+            (string) $plan->id,
+            (string) $merchant->fresh()->plan_id,
+            'A genuinely free plan no longer reaches the free-plan shortcut, so server-owned pricing has broken a '
+            . "legitimate workflow.\n  Observed error: " . session('error')
         );
     }
 
     /**
-     * THE FREE-PLAN SHORTCUT IS BROKEN REPO-WIDE, AND NOT BY ANYTHING IN THIS BRANCH.
-     *
-     * Fifteen call sites across app/Http/Controllers do `$user->plan = $plan->id;` followed by
-     * save(). There is no `plan` column on users: the table has plan_id, plan_expire_date,
-     * plan_is_active and requested_plan, and NO migration under database/ or packages/ creates
-     * one. Every one of those saves therefore throws --
-     *   SQLSTATE[HY000]: General error: 1 no such column: plan
-     *     (SQL: update "users" set "plan" = 1, ... where "id" = 2)
-     * -- which is caught by the enclosing handler and shown as a generic error. So a 100% coupon
-     * or a zero-price plan cannot be activated through any of these gateways on this schema.
-     *
-     * WHY THIS MATTERS FOR THE SEVERITY OF THE INITIATOR DEFECT, and it cuts BOTH ways. The save
-     * runs BEFORE assignPlan() at every one of those sites, so on THIS schema the forged
-     * zero-price initiator attack also dies there and does not actually activate anything. The
-     * fix in CoingateController and PaytabsController is still correct and costs nothing, but it
-     * must not be reported as closing a live exploit: on this schema the hole was plugged by
-     * accident, by an unrelated missing column. If the production database HAS a `users.plan`
-     * column -- plausible for a customised copy of an upstream product whose schema cannot be
-     * inspected from here -- then it was live there.
-     *
-     * NOT FIXED HERE, deliberately: adding a column is a migration, database/ is outside this
-     * agent's file set, and whether the right answer is a new column or deleting fifteen stray
-     * assignments is an owner decision, not a guess. This test pins the fact so it cannot be
-     * rediscovered a fourth time.
+     * Fifteen doors wrote `$user->plan = $plan->id`, a column that no migration creates, so a plan that cost nothing
+     * could not be had through any of them. The writes were redundant, since assignPlan() sets `plan_id`, and are gone.
      */
-    public function test_the_free_plan_shortcut_writes_a_users_column_that_no_migration_creates(): void
+    public function test_no_controller_writes_a_users_column_that_no_migration_creates(): void
     {
         $writeSites = [];
 
         foreach ((glob(app_path('Http/Controllers') . '/*.php') ?: []) as $file) {
-            if (preg_match('/->plan = \$plan->id/', (string) file_get_contents($file))) {
+            $code = implode('', array_map(
+                fn ($token) => is_array($token) ? (in_array($token[0], [T_COMMENT, T_DOC_COMMENT], true) ? '' : $token[1]) : $token,
+                token_get_all((string) file_get_contents($file))
+            ));
+
+            if (preg_match('/->plan\s*=(?!=)/', $code)) {
                 $writeSites[] = basename($file, '.php');
             }
         }
 
-        $this->assertGreaterThanOrEqual(
-            10,
-            count($writeSites),
-            'The `$user->plan = $plan->id` write sites have mostly disappeared. If they were '
-            . 'removed, good -- delete this test and say so. If the scan broke, fix the scan.'
-        );
-
-        $this->assertFalse(
-            \Illuminate\Support\Facades\Schema::hasColumn('users', 'plan'),
-            "A `users.plan` column now exists, so the fifteen `\$user->plan = \$plan->id` writes "
-            . "in app/Http/Controllers will now SUCCEED.\n\nThat is the resolution of a "
-            . "pre-existing defect, and it has a consequence worth checking before this test is "
-            . "deleted: those writes sit immediately before assignPlan() inside free-plan "
-            . "shortcuts, and until now they threw and stopped execution there. Re-read the "
-            . "CoingateController and PaytabsController initiators and confirm the price "
-            . "reaching `if (\$price <= 0)` is server-computed, because that branch is now "
-            . "actually reachable.\n\nSites: " . implode(', ', $writeSites)
-        );
+        $this->assertSame([], $writeSites);
+        $this->assertFalse(\Illuminate\Support\Facades\Schema::hasColumn('users', 'plan'));
     }
 
     // =========================================================================================

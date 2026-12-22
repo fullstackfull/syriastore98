@@ -261,7 +261,7 @@
                                     </a>
                                 @endif
                                 @if (isset($admin_payments_details['is_esewa_enabled']) && $admin_payments_details['is_esewa_enabled'] == 'on')
-                                    <a href="#sofort_payment"
+                                    <a href="#esewa_payment"
                                         class="list-group-item list-group-item-action border-0">{{ __('ESewa') }}
                                         <div class="float-end"><i class="ti ti-chevron-right"></i></div>
                                     </a>
@@ -326,7 +326,7 @@
                                                 <li class="text-danger d-flex align-items-center">
                                                     <span class="theme-avtar">
                                                         <i
-                                                            class="text-danger ti ti-circle-plus"></i></span>{{ __('Custom Domain') }}
+                                                            class="text-danger ti ti-circle-x" role="img" aria-label="{{ __('Not included') }}"></i></span>{{ __('Custom Domain') }}
                                                 </li>
                                             @endif
                                             @if ($plan->enable_subdomain == 'on')
@@ -339,7 +339,7 @@
                                                 <li class="text-danger d-flex align-items-center">
                                                     <span class="theme-avtar">
                                                         <i
-                                                            class="text-danger ti ti-circle-plus"></i></span>{{ __('Sub Domain') }}
+                                                            class="text-danger ti ti-circle-x" role="img" aria-label="{{ __('Not included') }}"></i></span>{{ __('Sub Domain') }}
                                                 </li>
                                             @endif
                                             @if ($plan && $plan->enable_chatgpt == 'on')
@@ -352,7 +352,7 @@
                                                 <li class="text-danger d-flex align-items-center">
                                                     <span class="theme-avtar">
                                                         <i
-                                                            class="text-danger ti ti-circle-plus"></i></span>{{ __('Chatgpt') }}
+                                                            class="text-danger ti ti-circle-x" role="img" aria-label="{{ __('Not included') }}"></i></span>{{ __('Chatgpt') }}
                                                 </li>
                                             @endif
 
@@ -366,7 +366,7 @@
                                                 <li class="text-danger d-flex align-items-center">
                                                     <span class="theme-avtar">
                                                         <i
-                                                            class="text-danger ti ti-circle-plus"></i></span>{{ __('Progressive Web App (PWA)') }}
+                                                            class="text-danger ti ti-circle-x" role="img" aria-label="{{ __('Not included') }}"></i></span>{{ __('Progressive Web App (PWA)') }}
                                                 </li>
                                             @endif
                                             @if ($plan->shipping_method == 'on')
@@ -379,20 +379,20 @@
                                                 <li class="text-danger d-flex align-items-center">
                                                     <span class="theme-avtar">
                                                         <i
-                                                            class="text-danger ti ti-circle-plus"></i></span>{{ __('Shipping Method') }}
+                                                            class="text-danger ti ti-circle-x" role="img" aria-label="{{ __('Not included') }}"></i></span>{{ __('Shipping Method') }}
                                                 </li>
                                             @endif
                                             @if ($plan->storage_limit != '0.00')
                                                 <li class="d-flex align-items-center">
                                                     <span class="theme-avtar">
                                                         <i class="text-primary ti ti-circle-plus"></i></span>
-                                                    {{ $plan->storage_limit }}{{ __('MB Storage') }}
+                                                    {{ (float) $plan->storage_limit === -1.0 ? __('Unlimited storage') : $plan->storage_limit . __('MB Storage') }}
                                                 </li>
                                             @else
                                                 <li class="text-danger d-flex align-items-center">
                                                     <span class="theme-avtar">
                                                         <i
-                                                            class="text-danger ti ti-circle-plus"></i></span>{{ __('0 MB Storage') }}
+                                                            class="text-danger ti ti-circle-x" role="img" aria-label="{{ __('Not included') }}"></i></span>{{ __('0 MB Storage') }}
                                                 </li>
                                             @endif
                                         </ul>
@@ -3263,7 +3263,12 @@
                                 }
                             });
                             handler.openIframe();
-                        } else if (res.flag == 2) {}
+                        } else if (res.flag == 2) {
+                            // The coupon paid for all of it: the plan is already there.
+                            window.location.href = "{{ route('plan.index') }}";
+                        } else {
+                            show_toastr('error', "{{ __('This coupon code is invalid or has expired.') }}");
+                        }
                     }).submit();
                 });
             });
@@ -3307,9 +3312,10 @@
                         var rzp1 = new Razorpay(options);
                         rzp1.open();
                     } else if (res.flag == 2) {
-
+                        // The coupon paid for all of it: the plan is already there.
+                        window.location.href = "{{ route('plan.index') }}";
                     } else {
-                        show_toastr('error', 'This coupon code is invalid or has expired.');
+                        show_toastr('error', "{{ __('This coupon code is invalid or has expired.') }}");
                     }
 
                 }).submit();
@@ -3402,9 +3408,10 @@
                             }
                         });
                     } else if (res.flag == 2) {
-
+                        // The coupon paid for all of it: the plan is already there.
+                        window.location.href = "{{ route('plan.index') }}";
                     } else {
-                        show_toastr('Error', data.message, 'msg');
+                        show_toastr('Error', "{{ __('This payment method is not available for paid plans. Please choose another method.') }}", 'error');
                     }
 
                 }).submit();
@@ -3505,7 +3512,11 @@
                 },
                 success: function (data) {
                     $('#loader').fadeOut();
-                    if(data == 0)
+                    if(data.error)
+                    {
+                        show_toastr('Error', data.error, 'error');
+                    }
+                    else if(data == 0)
                     {
                         show_toastr('Success','Plan activated Successfully.', 'success');
                         setTimeout(() => {

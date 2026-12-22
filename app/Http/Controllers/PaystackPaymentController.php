@@ -188,12 +188,11 @@ class PaystackPaymentController extends Controller
         if ($plan) {
             $price = $plan->price;
             if (!empty($request->coupon)) {
-                $coupons = PlanCoupon::whereRaw('BINARY `code` = ?', [$request->coupon])->where('is_active', '1')->first();
+                $coupons = $this->planCouponForRecording($request->coupon);
                 if (!empty($coupons)) {
                     $usedCoupun     = $coupons->used_coupon();
-                    $discount_value = ($plan->price / 100) * $coupons->discount;
-                    $price          = $plan->price - $discount_value;
-                    if ($coupons->limit == $usedCoupun) {
+                    $price          = $this->planPriceAfterCoupon($plan, $coupons);
+                    if ($coupons->limit <= $usedCoupun) {
                         return redirect()->back()->with('error', __('This coupon code has expired.'));
                     }
                     $coupon_id = $coupons->id;
@@ -203,41 +202,42 @@ class PaystackPaymentController extends Controller
             }
 
             if ($price <= 0) {
-                $authuser->plan = $plan->id;
-                $authuser->save();
+                $assignPlan = $this->activatePlanWithoutPayment($authuser, $coupons ?? null, function (string $orderID) use ($authuser, $plan, $currency): array {
+                    $assignPlan = $authuser->assignPlan($plan->id);
 
-                $assignPlan = $authuser->assignPlan($plan->id);
+                    if ($assignPlan['is_success']) {
+                        PlanOrder::create(
+                            [
+                                'order_id' => $orderID,
+                                'name' => null,
+                                'email' => null,
+                                'card_number' => null,
+                                'card_exp_month' => null,
+                                'card_exp_year' => null,
+                                'plan_name' => $plan->name,
+                                'plan_id' => $plan->id,
+                                'price' => 0,
+                                'price_currency' => $currency,
+                                'txn_id' => '',
+                                'payment_type' => 'Paystack',
+                                'payment_status' => 'succeeded',
+                                'receipt' => null,
+                                'user_id' => $authuser->id,
+                            ]
+                        );
+                    }
 
-                if ($assignPlan['is_success'] == true && !empty($plan)) {
+                    return $assignPlan;
+                });
 
-
-                    $orderID = strtoupper(str_replace('.', '', uniqid('', true)));
-                    PlanOrder::create(
-                        [
-                            'order_id' => $orderID,
-                            'name' => null,
-                            'email' => null,
-                            'card_number' => null,
-                            'card_exp_month' => null,
-                            'card_exp_year' => null,
-                            'plan_name' => $plan->name,
-                            'plan_id' => $plan->id,
-                            'price' => $price,
-                            'price_currency' => $currency,
-                            'txn_id' => '',
-                            'payment_type' => 'Paystack',
-                            'payment_status' => 'succeeded',
-                            'receipt' => null,
-                            'user_id' => $authuser->id,
-                        ]
-                    );   // P1-PLT-02: a plan sale is a plan_orders row; Order::create wrote a blank host order with store_id NULL
-                    $res['msg']  = __("Plan successfully upgraded.");
+                if ($assignPlan['is_success']) {
+                    $res['msg'] = __("Plan successfully upgraded.");
                     $res['flag'] = 2;
 
                     return $res;
-                } else {
-                    return redirect()->route('plan.index')->with('error', __('Plan fail to upgrade.'));
                 }
+
+                return redirect()->route('plan.index')->with('error', __($assignPlan['error']));
             }
 
             $res_data['email']       = \Auth::user()->email;

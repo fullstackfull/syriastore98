@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Models\Plan;
-use App\Models\PlanCoupon;
 use App\Models\PlanOrder;
 use App\Models\PlanUserCoupon;
 /*
@@ -74,106 +73,33 @@ class PaytmPaymentController extends Controller
             $plan->discounted_price = false;
             $price                  = $plan->price;
 
-            $coupons = PlanCoupon::whereRaw('BINARY `code` = ?', [$request->coupon])->where('is_active', '1')->first();
+            $coupons = $this->planCouponForRecording($request->coupon);
+            if (! empty($request->coupon) && ! $coupons) {
+                return redirect()->back()->with('error', __('This coupon code is invalid or has expired.'));
+            }
             $admin_payments_details = getSuperAdminAllSetting();
             $CURRENCY = !empty($admin_payments_details['CURRENCY_NAME']) ? $admin_payments_details['CURRENCY_NAME'] : 'USD';
             if (!empty($coupons))
             {
-                $usedCoupun     = $coupons->used_coupon();
-                $discount_value = ($plan->price / 100) * $coupons->discount;
-                $price          = $plan->price - $discount_value;
-                /*
-                 * `>=`, not `==`. Found by independent verification of the F3 finding below.
-                 *
-                 * Once `used` EXCEEDS `limit` -- which the double-count this block used to cause
-                 * is one way to arrange -- `limit == used` is false and the gate PASSES. It was
-                 * only saved by `is_active` having been set to 0 elsewhere, in which case `:77`'s
-                 * `where('is_active','1')` finds nothing and the buyer is silently charged the
-                 * undiscounted price instead of being told the coupon is spent.
-                 */
-                if ($coupons->limit <= $usedCoupun) {
+                $price = $this->planPriceAfterCoupon($plan, $coupons);
+
+                if ($coupons->limit <= $coupons->used_coupon()) {
                     return redirect()->back()->with('error', __('This coupon code has expired.'));
                 }
                 $coupon_id = $coupons->id;
 
-
                 /*
-                 * ═══════════════════════════════════════════════════════════════════════════════
-                 * THE SAME CONDITION AS THE ACTIVATION BELOW. It was `< 1` against the next
-                 * block's `<= 0`, and the two are not the same set. Found by independent review of
-                 * 3b846065, then verified and sustained by three adversarial readings.
-                 * ═══════════════════════════════════════════════════════════════════════════════
-                 *
-                 * For a price strictly between 0 and 1 -- a plan priced 10 with a 95% coupon gives
-                 * 0.50, and both values are creatable in the admin UI -- this block wrote a
-                 * `PlanUserCoupon` row and then **kept going**: it created the intent, sent the
-                 * buyer to Paytm, and the return wrote a SECOND usage row for the same purchase.
-                 *
-                 * `PlanCoupon::used_coupon()` counts EVERY user's rows, so the limit is
-                 * platform-wide and the deactivation at `:669` flips `is_active = 0` for
-                 * everybody: a coupon in that window burned its limit at twice the rate and went
-                 * dead for the whole platform at half its intended usage.
-                 *
-                 * The round-2 commit caused this by *correctly* making the return's usage write
-                 * fire at all -- it had been keyed on `$request->coupon`, which a legitimate
-                 * return never carries, so no row was ever written. The fix was right; the
-                 * collision with this pre-existing `< 1` branch was not considered.
-                 *
-                 * `<= 0` is a strict subset of `< 1`, so the genuinely-free case is unchanged.
-                 */
-                /*
-                 * ═══════════════════════════════════════════════════════════════════════════════
-                 * F240. THE COUPON IS CONSUMED **AFTER** THE ACTIVATION SUCCEEDS, not before it.
-                 * ═══════════════════════════════════════════════════════════════════════════════
-                 *
-                 * What stood here wrote the `PlanUserCoupon` row and deactivated the coupon in its
-                 * own `if ($price <= 0)` block, and only THEN entered the activation block below.
-                 * Between the two sat `$authuser->plan = $plan->id; $authuser->save();` --
-                 * and **there is no `users.plan` column**. The real column is `users.plan_id`,
-                 * which `assignPlan()` writes correctly on the next line. So the save raised, the
-                 * enclosing `try` swallowed it, and the coupon use that had already committed was
-                 * never undone: a 100%-off plan purchase burned the coupon, activated nothing, and
-                 * on a limited coupon took a use away from every merchant on the platform
-                 * (`PlanCoupon::used_coupon()` counts across users).
-                 *
-                 * MEASURED: `Schema::hasColumn('users', 'plan')` is **false** on the schema the
-                 * migrations build, and `users.plan_id` is true. Pinned by
-                 * `PlanCouponRefusalPersistsNothingTest::test_f240_the_free_plan_coupon_is_consumed_only_after_the_plan_activates`, so if anyone adds
-                 * that column the finding dissolves loudly instead of rotting.
-                 *
-                 * Two things are fixed together, and both are F196 Option A / D-28b -- the refusal
-                 * must precede the persistence:
-                 *
-                 *   1. the dead write to the non-existent column is gone. `assignPlan()` already
-                 *      sets `plan_id`, so nothing is lost; `users.plan` never held anything.
-                 *   2. the coupon consumption moved below the activation and inside its success
-                 *      branch, beside the `PlanOrder::create()` it belongs with -- and it now uses
-                 *      `$orderID`, the id of the plan order actually written, instead of a second
-                 *      `uniqid()` for which no order ever existed. `plan_user_coupons.order` was
-                 *      unresolvable before; now it points at a real row.
-                 *
-                 * THE BRANCH IS UNREACHABLE FROM THE FEATURE SUITE, which is why this is argued
-                 * from the source rather than driven: the coupon lookup above is
-                 * `PlanCoupon::whereRaw('BINARY `code` = ?')`, a syntax error on SQLite, so a
-                 * probe redirects 302 having written nothing. That is the dialect blindness
-                 * `verify-plan-coupon-refusal-ordering-on-mysql.php` exists for.
+                 * F3 AND F240. ONLY A PURCHASE THAT COSTS NOTHING COUNTS THE COUPON HERE, together with the plan it
+                 * gives. One that has to be paid is counted when Paytm confirms the money; written here too, it was
+                 * counted twice, and written before the plan, it was counted for a plan that nobody got.
                  */
                 if($price <= 0)
                 {
-                    $assignPlan = $authuser->assignPlan($plan->id);
+                    $assignPlan = $this->activatePlanWithoutPayment($authuser, $coupons ?? null, function (string $orderID) use ($authuser, $plan, $CURRENCY): array {
+                        $assignPlan = $authuser->assignPlan($plan->id);
 
-                    if ($assignPlan['is_success'] == true && !empty($plan)) {
-                        if (!empty($authuser->payment_subscription_id) && $authuser->payment_subscription_id != '') {
-                            try {
-                                $authuser->cancel_subscription($authuser->id);
-                            } catch (\Exception $exception) {
-                                Log::debug($exception->getMessage());
-                            }
-                        }
-
-                        $orderID = strtoupper(str_replace('.', '', uniqid('', true)));
-                        PlanOrder::create(
-                            [
+                        if ($assignPlan['is_success']) {
+                            PlanOrder::create([
                                 'order_id' => $orderID,
                                 'name' => null,
                                 'email' => null,
@@ -182,46 +108,34 @@ class PaytmPaymentController extends Controller
                                 'card_exp_year' => null,
                                 'plan_name' => $plan->name,
                                 'plan_id' => $plan->id,
-                                'price' => $price == null ? 0 : $price,
+                                'price' => 0,
                                 'price_currency' => $CURRENCY,
                                 'txn_id' => '',
                                 'payment_type' => 'Paytm',
                                 'payment_status' => 'succeeded',
                                 'receipt' => null,
                                 'user_id' => $authuser->id,
-                            ]
-                        );
-
-                        /*
-                         * F240 -- THE COUPON IS CONSUMED HERE, after the entitlement landed and
-                         * beside the order it belongs to. See the block comment above.
-                         *
-                         * `$orderID` is the plan order that was just written, so
-                         * `plan_user_coupons.order` resolves to a real row for the first time: it
-                         * used to carry a second, unrelated `uniqid()` for which no order was
-                         * ever created.
-                         */
-                        if ($coupon_id != '' && ! empty($coupons)) {
-                            $userCoupon            = new PlanUserCoupon();
-                            $userCoupon->user_id   = $authuser->id;
-                            $userCoupon->coupon_id = $coupons->id;
-                            $userCoupon->order     = $orderID;
-                            $userCoupon->save();
-
-                            $usedCoupun = $coupons->used_coupon();
-
-                            if ($coupons->limit <= $usedCoupun) {
-                                $coupons->is_active = 0;
-                                $coupons->save();
-                            }
+                            ]);
                         }
 
-                        $res['msg'] = __("Plan successfully upgraded.");
-                        $res['flag'] = 2;
-                        return $res;
-                    } else {
-                        return redirect()->back()->with(__('Plan fail to upgrade.'));
+                        return $assignPlan;
+                    });
+
+                    if (! $assignPlan['is_success']) {
+                        return redirect()->back()->with('error', __($assignPlan['error']));
                     }
+
+                    if (!empty($authuser->payment_subscription_id) && $authuser->payment_subscription_id != '') {
+                        try {
+                            $authuser->cancel_subscription($authuser->id);
+                        } catch (\Exception $exception) {
+                            Log::debug($exception->getMessage());
+                        }
+                    }
+
+                    $res['msg'] = __("Plan successfully upgraded.");
+                    $res['flag'] = 2;
+                    return $res;
                 }
             }
 

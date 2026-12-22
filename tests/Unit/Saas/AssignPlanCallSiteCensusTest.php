@@ -122,6 +122,13 @@ final class AssignPlanCallSiteCensusTest extends TestCase
                 . '`assertPlanActivationEnabled(\'paymentwall\')` defaults to false and no '
                 . 'Paymentwall SDK is in composer.json -- but the shape is safe on its own.)',
         ],
+        'app/Http/Controllers/StripePaymentController.php::addpayment()' => [
+            'calls' => 2,
+            'disposition' => self::MUTUALLY_EXCLUSIVE,
+            'why' => 'THE FREE BRANCH RETURNS. `if ($price <= 0)` hands its call to '
+                . '`activatePlanWithoutPayment()` and both outcomes return, so the second call, '
+                . 'after a successful charge, is reached only by a purchase that costs money.',
+        ],
         /*
          * `PaystackPaymentController.php::getPaymentStatus()` WAS DECLARED HERE AND IS NOT ANY MORE.
          *

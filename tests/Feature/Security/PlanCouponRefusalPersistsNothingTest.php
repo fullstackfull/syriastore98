@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Schema;
 /**
  * F234 -- A COUPON USE IS BURNED BY A REQUEST THAT CANNOT SUCCEED.
  *
- * THE DEFECT. `CoingateController::coingatePaymentPrepare()` persists a `PlanUserCoupon` row
+ * THE DEFECT, as it was found; since 2026-12-22 the start of a payment writes no use at all. `CoingateController::coingatePaymentPrepare()` persists a `PlanUserCoupon` row
  * (`:150`) and may deactivate the coupon outright (`:155`) FIFTY LINES before it reads
  * `$admin_payment_setting['coingate_mode']` (`:200`) -- a bare array subscript on the result of
  * `getSuperAdminAllSetting()`, which plucks only the setting rows that EXIST
@@ -48,8 +48,8 @@ use Illuminate\Support\Facades\Schema;
  * not the fix works. The raw table is the only witness that cannot be cached.
  *
  * THERE IS A POSITIVE CONTROL, because a refusal test alone is satisfied by a handler that
- * refuses EVERYTHING -- including the legitimate purchase. `test_a_configured_install_still_records_the_coupon_use()`
- * seeds the CoinGate rows and asserts the use IS recorded, so breaking the happy path fails the
+ * refuses EVERYTHING -- including the legitimate purchase. `test_a_purchase_counts_its_coupon_once_and_only_when_it_is_complete()`
+ * asserts the use IS recorded when the merchant comes back, so breaking the happy path fails the
  * suite rather than passing it.
  *
  * THE OUTCOME IS READ FROM THE DATABASE AND THE FLASH, NEVER FROM THE HTTP STATUS of the
@@ -62,34 +62,6 @@ use Illuminate\Support\Facades\Schema;
 class PlanCouponRefusalPersistsNothingTest extends PlanPaymentTestCase
 {
     use RefreshDatabase;
-
-    /**
-     * THE UNSEAMED INITIATION RAILS THIS CLASS DRIVES, DECLARED SO THE ATTEMPT IS VISIBLE.
-     * =============================================================================================
-     *
-     * **NO PACKET LEAVES EITHER WAY.** `Tests\Support\Security\StrayOutboundCall` refuses every
-     * transfer whatever this says; what the declaration suppresses is the FAILURE, for a transport
-     * with no seam a test can replace.
-     *
-     * MEASURED 2026-12-05, not assumed -- by running this class with the shims installed and
-     * reading the ledger. The recovered branch that added the harness asserted *"the 25
-     * credential-bearing INITIATION calls ... Measured 2026-12-05: no test reaches any of them"*,
-     * and **that sentence is false**: its own measurement covered only the five plan-rail Security
-     * classes. Over the 72 classes that drive a checkout initiation or a plan purchase, four
-     * classes reach six sites, and every one of them is an initiation or a verification written as
-     * a raw handle INSIDE its handler:
-     *
-     *   `App\Coingate\Coingate::coingatePayment()`  ->  `api-sandbox.coingate.com/v2/orders`
-     *
-     * WHY A DECLARATION AND NOT A DOUBLE, which is remedy 1 and always the first answer:
-     *   A `public static` method on a model class, called statically: there is nothing to resolve from
-     *   the container and nothing to subclass at the call site, so remedy 1 does not exist until the
-     *   transport is extracted. The case's subject is that a CONFIGURED install still records the
-     *   coupon use, so the initiation has to be reached.
-     *
-     * @var list<string>
-     */
-    protected array $outboundHostsThisTestMayAttempt = ['api-sandbox.coingate.com'];
 
     /**
      * The CoinGate settings rows whose ABSENCE makes the request unsatisfiable.
@@ -115,7 +87,7 @@ class PlanCouponRefusalPersistsNothingTest extends PlanPaymentTestCase
      * to go rather than be propped up. (Cited by LINE until 2026-12-02 and already stale by then;
      * a one-line deletion in that method moved every number again. CLAUDE.md: cite the symbol.)
      *
-     * The negative cases are still protected, by `test_a_configured_install_still_records_the_coupon_use`:
+     * The negative cases are still protected, by `test_a_purchase_counts_its_coupon_once_and_only_when_it_is_complete`:
      * if the coupon lookup or the fixture were broken, "no usage persisted" would be true
      * everywhere and that positive control would fail.
      *
@@ -164,15 +136,13 @@ class PlanCouponRefusalPersistsNothingTest extends PlanPaymentTestCase
      *   1. the dead write is gone. Nothing is lost by removing it -- `users.plan` never held
      *      anything -- and the column's continued absence is asserted so that a future reader who
      *      re-adds `$authuser->plan` is told why it was removed.
-     *   2. the coupon consumption now comes AFTER `assignPlan()`, inside its success branch. That
-     *      is F196 Option A / D-28b: the refusal must precede the persistence.
+     *   2. the coupon consumption now comes AFTER `assignPlan()`, on its success. That is F196
+     *      Option A / D-28b: the refusal must precede the persistence. Since 2026-12-22 both happen
+     *      in one transaction in `GuardsPlanActivation::activatePlanWithoutPayment()`, which every
+     *      free-plan door shares, so the order is asserted there.
      *
-     * ASKED OF THE SOURCE, because the branch cannot be driven from this suite at all: its coupon
-     * lookup is `whereRaw('BINARY `code` = ?')`, a syntax error on SQLite, so a probe through the
-     * real route redirects 302 having written nothing -- measured, and the reason
-     * `verify-plan-coupon-refusal-ordering-on-mysql.php` exists. Comments are stripped first,
-     * because this method's own docblocks now quote both the removed write and the ordering in
-     * order to explain them.
+     * Since the same day the coupon lookup runs on SQLite as well, and `PlanThatCostsNothingTest`
+     * drives this door and its siblings for real. This case keeps the source from drifting back.
      */
     public function test_f240_the_free_plan_coupon_is_consumed_only_after_the_plan_activates(): void
     {
@@ -202,11 +172,15 @@ class PlanCouponRefusalPersistsNothingTest extends PlanPaymentTestCase
             . 'try swallows it, and anything persisted before it is never undone.'
         );
 
-        $activation = strpos($code, '$authuser->assignPlan(');
-        $burn = strpos($code, 'new PlanUserCoupon()');
+        $this->assertStringContainsString('$this->activatePlanWithoutPayment(', $code, 'the free plan no longer goes through the shared step');
+        $this->assertStringNotContainsString('PlanUserCoupon', $code, 'this method counts the coupon by itself again');
 
-        $this->assertNotFalse($activation, 'assignPlan has moved out of this method');
-        $this->assertNotFalse($burn, 'the coupon consumption has moved out of this method');
+        $step = $this->sharedStep();
+        $activation = strpos($step, '$writes(');
+        $burn = strpos($step, '$this->recordPlanCouponRedemption(');
+
+        $this->assertNotFalse($activation, 'the shared step no longer calls the door that gives the plan');
+        $this->assertNotFalse($burn, 'the shared step no longer counts the coupon');
         $this->assertLessThan(
             $burn,
             $activation,
@@ -216,12 +190,8 @@ class PlanCouponRefusalPersistsNothingTest extends PlanPaymentTestCase
         );
 
         /* And it records the order it actually belongs to, not a second unrelated uniqid(). */
-        $this->assertStringContainsString(
-            '$userCoupon->order     = $orderID;',
-            $code,
-            'the usage row carries an order id for which no plan order is ever created, so '
-            . '`plan_user_coupons.order` resolves to nothing'
-        );
+        $this->assertMatchesRegularExpression('/\$writes\(\$orderId\)/', $step);
+        $this->assertMatchesRegularExpression('/recordPlanCouponRedemption\([^;]*\$orderId\)/', $step);
     }
 
     /**
@@ -237,10 +207,7 @@ class PlanCouponRefusalPersistsNothingTest extends PlanPaymentTestCase
      * deactivation flips `is_active = 0` for everybody. A coupon in that window burned its limit
      * at twice the rate and went dead for the whole platform at half its intended usage.
      *
-     * STRUCTURAL, because the end-to-end version cannot live in this suite: the method's coupon
-     * lookup is `whereRaw('BINARY `code` = ?')`, a syntax error on SQLite, which the premise case
-     * below already measures. A behavioural test would redirect 302 having written nothing and
-     * prove only that the dialect differs — the trap this file exists to document.
+     * STRUCTURAL; `PlanThatCostsNothingTest` drives the door itself.
      *
      * Asked of the METHOD with comments stripped, because the docblocks around both branches now
      * quote the conditions in order to explain them, and a census that cannot tell an explanation
@@ -272,10 +239,8 @@ class PlanCouponRefusalPersistsNothingTest extends PlanPaymentTestCase
 
         /*
          * THERE IS NOW EXACTLY ONE PRICE CONDITION IN THIS METHOD, which is the structural reason
-         * F3 cannot recur: F240's fix merged the two blocks, so the usage write lives inside the
-         * activation's own success branch and cannot be guarded by a different test from it.
-         * The ORDERING is asserted by `test_f240_...` above; what is unique to F3 is that no
-         * second, wider condition exists to re-open the gap.
+         * F3 cannot recur: the use is counted by the shared step, in the same transaction as the
+         * plan, and that step is called from the one free branch only.
          */
         $this->assertSame(
             1,
@@ -285,18 +250,29 @@ class PlanCouponRefusalPersistsNothingTest extends PlanPaymentTestCase
             . 'between them wrote a usage row AND sent the buyer to the gateway.'
         );
 
-        $this->assertNotFalse(
-            strpos($code, 'new PlanUserCoupon()'),
-            'the usage write has moved out of this method; re-read F3'
-        );
+        $this->assertSame(1, substr_count($code, '$this->activatePlanWithoutPayment('));
+        $this->assertGreaterThan(strpos($code, 'if($price <= 0)'), strpos($code, '$this->activatePlanWithoutPayment('));
 
         /* AND THE LIMIT GATE IS `>=`. With `==`, once `used` exceeds `limit` -- which the
            double-count above is one way to arrange -- the gate passes. */
         $this->assertStringContainsString(
-            'if ($coupons->limit <= $usedCoupun)',
+            'if ($coupons->limit <= $coupons->used_coupon())',
             $code,
             'the limit gate is `==`, so it stops testing once `used` has overshot `limit`'
         );
+    }
+
+    /** `GuardsPlanActivation::activatePlanWithoutPayment()` without its comments. */
+    private function sharedStep(): string
+    {
+        $source = file_get_contents(base_path('app/Http/Controllers/Concerns/GuardsPlanActivation.php'));
+        $start = strpos($source, 'function activatePlanWithoutPayment(');
+        $this->assertNotFalse($start, 'the shared step has been renamed');
+
+        return implode('', array_map(
+            fn ($token) => is_array($token) ? (in_array($token[0], [T_COMMENT, T_DOC_COMMENT], true) ? '' : $token[1]) : $token,
+            token_get_all('<?php ' . substr($source, $start, strpos($source, "\n    }\n", $start) - $start))
+        ));
     }
 
     /**
@@ -373,35 +349,34 @@ class PlanCouponRefusalPersistsNothingTest extends PlanPaymentTestCase
     }
 
     /**
-     * POSITIVE CONTROL. The fix must not buy its refusal by breaking the legitimate path.
+     * POSITIVE CONTROL: the use is counted when the merchant comes back, not when the payment page is asked for.
      *
-     * With both CoinGate rows present the handler gets past `:200`, so the coupon block is
-     * reached on its merits and the use SHOULD be recorded. The gateway HTTP call itself is
-     * unreachable from this environment, so the assertion is on the database, not the response.
+     * Until 2026-12-22 it was counted at the start, so leaving the payment page took a use from every merchant.
+     * And the switch in config/payments.php was asked only on the way back, after the money.
      */
-    public function test_a_configured_install_still_records_the_coupon_use(): void
+    public function test_a_purchase_counts_its_coupon_once_and_only_when_it_is_complete(): void
     {
         $this->seedSuperAdminCurrency('USD', self::COINGATE_SETTINGS);
 
         [$merchant] = $this->makeTenant();
         $plan       = $this->makePlan('499');
         $coupon     = $this->makeCoupon('F234POS', 10, 5);
+        $uses       = fn () => DB::table('plan_user_coupons')->where('coupon_id', $coupon->id)->count();
 
         $this->actingAs($merchant)->post(route('coingate.prepare.plan'), [
             'plan_id'     => Crypt::encrypt($plan->id),
             'total_price' => 499,
             'coupon'      => 'F234POS',
-        ]);
+        ])->assertForbidden();
 
-        $this->assertSame(
-            1,
-            DB::table('plan_user_coupons')->where('coupon_id', $coupon->id)->count(),
-            'A CONFIGURED CoinGate install no longer records a legitimate coupon use. The F234 '
-            . 'refusal has been placed too early, or made too broad, and is now refusing real '
-            . 'purchases. This is the control that stops the fix passing by refusing everything.'
-        );
+        $this->assertSame(0, $uses(), 'the payment page took a use of the coupon');
+
+        $this->enableProvider('coingate');
+        $this->actingAs($merchant)->get(route('coingate.coingate.callback', ['plan_id' => $plan->id, 'coupon' => 'F234POS']));
+
+        $this->assertSame(1, $uses(), 'a completed purchase did not count its coupon');
+        $this->assertEqualsWithDelta(449.1, (float) DB::table('plan_orders')->value('price'), 0.005);
     }
-
 
     // ---------------------------------------------------------------------------------------
     // THE SIBLINGS CANNOT BE DRIVEN HERE AT ALL, and that is the finding of this slice.
@@ -526,8 +501,9 @@ class PlanCouponRefusalPersistsNothingTest extends PlanPaymentTestCase
             }
         }
 
+        /* 38 until 2026-12-22, when the doors that `PlanThatCostsNothingTest` and `PlanCouponAtTheReturnTest` drive and the bank transfer were converted. */
         $this->assertGreaterThanOrEqual(
-            38,
+            24,
             count($binaryForm),
             'The MySQL-only `BINARY `code`` coupon lookup has largely disappeared from '
             . 'app/Http/Controllers. If it was replaced with a portable form, these initiators '
@@ -535,12 +511,7 @@ class PlanCouponRefusalPersistsNothingTest extends PlanPaymentTestCase
             . 'instead of a MariaDB script.'
         );
 
-        $this->assertContains(
-            'MolliePaymentController.php',
-            $binaryForm,
-            'Mollie no longer uses the MySQL-only lookup, so it can now be driven on SQLite and '
-            . 'deserves a real test in this file rather than a MariaDB script.'
-        );
+        $this->assertNotContains('MolliePaymentController.php', $binaryForm, 'Mollie is driven on SQLite and needs the portable lookup.');
     }
 
     /**

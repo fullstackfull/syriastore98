@@ -5,7 +5,6 @@ namespace App\Http\Controllers;
 use Illuminate\Http\Request;
 use App\Models\Plan;
 use App\Models\PlanOrder;
-use App\Models\PlanCoupon;
 use Exception;
 use Illuminate\Support\Facades\Auth;
 use App\Http\Controllers\Concerns\GuardsPlanActivation;
@@ -27,6 +26,8 @@ class SspayController extends Controller
 
     public function SspayPaymentPrepare(Request $request)
     {
+        $this->assertPlanActivationEnabled('sspay');
+
 
         try {
             $planID = \Illuminate\Support\Facades\Crypt::decrypt($request->plan_id);
@@ -42,7 +43,7 @@ class SspayController extends Controller
                         $discount_value = ($plan->price / 100) * $coupons->discount;
                         $get_amount = $plan->price - $discount_value;
 
-                        if ($coupons->limit == $usedCoupun) {
+                        if ($coupons->limit <= $usedCoupun) {
                             return redirect()->back()->with('error', __('This coupon code has expired.'));
                         }
                     } else {

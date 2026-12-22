@@ -9,11 +9,13 @@ use App\Models\PlanUserCoupon;
 use App\Models\Utility;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use App\Http\Controllers\Concerns\GuardsPlanActivation;
 use App\Http\Controllers\Concerns\RefusesDeferredGateway;
 
 
 class FlutterwaveController extends Controller
 {
+    use GuardsPlanActivation;
     use RefusesDeferredGateway;
 
     public $secret_key;
@@ -66,47 +68,20 @@ class FlutterwaveController extends Controller
         }
 
         if ($plan) {
-            $price = $plan->price;
-            $coupons = PlanCoupon::whereRaw('BINARY `code` = ?', [$request->coupon])->where('is_active', '1')->first();
-            if (!empty($coupons)) {
-                $usedCoupun     = $coupons->used_coupon();
-                $discount_value = ($plan->price / 100) * $coupons->discount;
-                $price          = $plan->price - $discount_value;
-                if ($coupons->limit == $usedCoupun) {
-                    return redirect()->back()->with('error', __('This coupon code has expired.'));
-                }
-                $coupon_id = $coupons->id;
-
-
-                if ($price < 1) {
-                    $order_id = strtoupper(str_replace('.', '', uniqid('', true)));
-                    $statuses = 'success';
-                    if ($coupon_id != '') {
-
-
-                        $userCoupon         = new PlanUserCoupon();
-                        $userCoupon->user_id   = $authuser->id;
-                        $userCoupon->coupon_id = $coupons->id;
-                        $userCoupon->order  = $order_id;
-                        $userCoupon->save();
-                        $usedCoupun = $coupons->used_coupon();
-                        if ($coupons->limit <= $usedCoupun) {
-                            $coupons->is_active = 0;
-                            $coupons->save();
-                        }
-                    }
-                }
+            if ($refused = $this->planCouponRefusal($request->coupon)) {
+                return redirect()->back()->with('error', $refused);
             }
+
+            $price = $this->serverOwnedPlanPrice($plan, $request->coupon);
+            $coupons = $this->planCouponForRecording($request->coupon);
+            $coupon_id = $coupons->id ?? '';
+
             if ($price <= 0) {
-                $authuser->plan = $plan->id;
-                $authuser->save();
+                $assignPlan = $this->activatePlanWithoutPayment($authuser, $coupons, function (string $orderID) use ($authuser, $plan, $CURRENCY): array {
+                    $assignPlan = $authuser->assignPlan($plan->id);
 
-                $assignPlan = $authuser->assignPlan($plan->id);
-
-                if ($assignPlan['is_success'] == true && !empty($plan)) {
-                    $orderID = strtoupper(str_replace('.', '', uniqid('', true)));
-                    PlanOrder::create(
-                        [
+                    if ($assignPlan['is_success']) {
+                        PlanOrder::create([
                             'order_id' => $orderID,
                             'name' => null,
                             'email' => null,
@@ -115,28 +90,25 @@ class FlutterwaveController extends Controller
                             'card_exp_year' => null,
                             'plan_name' => $plan->name,
                             'plan_id' => $plan->id,
-                            'price' => $price == null ? 0 : $price,
+                            'price' => 0,
                             'price_currency' => $CURRENCY,
                             'txn_id' => '',
                             'payment_type' => 'Flutterwave',
                             'payment_status' => 'succeeded',
                             'receipt' => null,
                             'user_id' => $authuser->id,
-                        ]
-                    );
-                    return redirect()->route('plan.index')->with('success', __('Plan activated Successfully!'));
+                        ]);
+                    }
 
+                    return $assignPlan;
+                });
 
-                    $res['msg']  = __("Plan successfully upgraded.");
-                    $res['flag'] = 2;
-                    return $res;
-
-                } else {
-
+                if (! $assignPlan['is_success']) {
                     return redirect()->back()->with('error', __($assignPlan['error']));
                 }
-            }
 
+                return ['msg' => __('Plan successfully upgraded.'), 'flag' => 2];
+            }
 
             $res_data['email']       = \Auth::user()->email;;
             $res_data['total_price'] = $price;

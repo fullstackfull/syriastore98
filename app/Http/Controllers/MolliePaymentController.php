@@ -4,9 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Controllers\Concerns\GuardsPlanActivation;
 use App\Models\Plan;
-use App\Models\PlanCoupon;
 use App\Models\PlanOrder;
-use App\Models\PlanUserCoupon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Mollie\Laravel\Facades\Mollie;
@@ -55,14 +53,13 @@ class MolliePaymentController extends Controller
             $price = $plan->price;
             if(!empty($request->coupon))
             {
-                $coupons = PlanCoupon::whereRaw('BINARY `code` = ?', [$request->coupon])->where('is_active', '1')->first();
+                $coupons = $this->planCouponForRecording($request->coupon);
                 if(!empty($coupons))
                 {
                     $usedCoupun     = $coupons->used_coupon();
-                    $discount_value = ($plan->price / 100) * $coupons->discount;
-                    $price          = $plan->price - $discount_value;
+                    $price          = $this->planPriceAfterCoupon($plan, $coupons);
 
-                    if($coupons->limit == $usedCoupun)
+                    if($coupons->limit <= $usedCoupun)
                     {
                         return redirect()->back()->with('error', __('This coupon code has expired.'));
                     }
@@ -72,60 +69,44 @@ class MolliePaymentController extends Controller
                     return redirect()->back()->with('error', __('This coupon code is invalid or has expired.'));
                 }
             }
-            if(!empty($request->coupon))
-            {
-
-                $userCoupon         = new PlanUserCoupon();
-                $userCoupon->user_id   = $authuser->id;
-                $userCoupon->coupon_id = $coupons->id;
-                $userCoupon->order  = $orderID;
-                $userCoupon->save();
-
-                $usedCoupun = $coupons->used_coupon();
-                if($coupons->limit <= $usedCoupun)
-                {
-                    $coupons->is_active = 0;
-                    $coupons->save();
-                }
-
-            }
             if ($price <= 0) {
-                $authuser->plan = $plan->id;
-                $authuser->save();
+                $assignPlan = $this->activatePlanWithoutPayment($authuser, $coupons ?? null, function (string $orderID) use ($authuser, $plan, $admin_payment_setting): array {
+                    $assignPlan = $authuser->assignPlan($plan->id);
 
-                $assignPlan = $authuser->assignPlan($plan->id);
+                    if ($assignPlan['is_success']) {
+                        PlanOrder::create(
+                            [
+                                'order_id' => $orderID,
+                                'name' => null,
+                                'email' => null,
+                                'card_number' => null,
+                                'card_exp_month' => null,
+                                'card_exp_year' => null,
+                                'plan_name' => $plan->name,
+                                'plan_id' => $plan->id,
+                                'price' => 0,
+                                'price_currency' => !empty($admin_payment_setting['CURRENCY_NAME']) ? $admin_payment_setting['CURRENCY_NAME'] : 'USD',
+                                'txn_id' => '',
+                                'payment_type' => 'Mollie',
+                                'payment_status' => 'succeeded',
+                                'receipt' => null,
+                                'user_id' => $authuser->id,
+                            ]
+                        );
+                    }
 
-                if ($assignPlan['is_success'] == true && !empty($plan)) {
+                    return $assignPlan;
+                });
 
-                    $orderID = time();
-                    PlanOrder::create(
-                        [
-                            'order_id' => $orderID,
-                            'name' => null,
-                            'email' => null,
-                            'card_number' => null,
-                            'card_exp_month' => null,
-                            'card_exp_year' => null,
-                            'plan_name' => $plan->name,
-                            'plan_id' => $plan->id,
-                            'price' => $price == null ? 0 : $price,
-                            'price_currency' =>!empty($admin_payment_setting['CURRENCY_NAME'])?$admin_payment_setting['CURRENCY_NAME']:'USD',
-                            'txn_id' => '',
-                            'payment_type' => 'Mollie',
-                            'payment_status' => 'succeeded',
-                            'receipt' => null,
-                            'user_id' => $authuser->id,
-                        ]
-                    );
-
+                if ($assignPlan['is_success']) {
                     return redirect()->route('plan.index')->with('success', __('Plan activated Successfully!'));
-                } else {
-                    return redirect()->back()->with('error', __('Plan fail to upgrade.'));
                 }
+
+                return redirect()->back()->with('error', __($assignPlan['error']));
             }
             $errormsg = "";
             try {
-                $mollie = new \Mollie\Api\MollieApiClient();
+                $mollie = app(\Mollie\Api\MollieApiClient::class);
                 $mollie->setApiKey($this->api_key);
 
 
@@ -303,7 +284,7 @@ class MolliePaymentController extends Controller
                 }
 
 
-                $mollie = new \Mollie\Api\MollieApiClient();
+                $mollie = app(\Mollie\Api\MollieApiClient::class);
                 $mollie->setApiKey($admin_payment_setting['mollie_api_key']);
 
                 if(session()->has('mollie_payment_id'))
@@ -312,26 +293,6 @@ class MolliePaymentController extends Controller
 
                     if($payment->isPaid())
                     {
-                        if(!empty($request->coupon_id))
-                        {
-                            $coupons = PlanCoupon::whereRaw('BINARY `code` = ?', [$request->coupon_id])->where('is_active', '1')->first();
-
-                            if(!empty($coupons))
-                            {
-                                $usedCoupun     = $coupons->used_coupon();
-                                $discount_value = ($plan->price / 100) * $coupons->discount;
-                                $price          = $plan->price - $discount_value;
-
-                                if($coupons->limit == $usedCoupun)
-                                {
-                                    return redirect()->back()->with('error', __('This coupon code has expired.'));
-                                }
-                            }
-                            else
-                            {
-                                return redirect()->back()->with('error', __('This coupon code is invalid or has expired.'));
-                            }
-                        }
                         $planorder                 = new PlanOrder();
                         $planorder->order_id       = $orderID;
                         $planorder->name           = $user->name;
@@ -360,22 +321,9 @@ class MolliePaymentController extends Controller
                         $planorder->save();
 
 
-                        if(!empty($request->coupon_id))
-                        {
-                            $userCoupon         = new PlanUserCoupon();
-                            $userCoupon->user_id   = $user->id;
-                            $userCoupon->coupon_id = $coupons->id;
-                            $userCoupon->order  = $orderID;
-                            $userCoupon->save();
+                        // The money is here: a coupon used up in the meantime is recorded, it refuses nothing.
+                        $this->recordPlanCouponRedemption($this->planCouponForPricing($ssIntent->coupon_code), $user, $orderID);
 
-                            $usedCoupun = $coupons->used_coupon();
-                            if($coupons->limit <= $usedCoupun)
-                            {
-                                $coupons->is_active = 0;
-                                $coupons->save();
-                            }
-
-                        }
                         $assignPlan = $user->assignPlan($plan->id);
 
                         if($assignPlan['is_success'])

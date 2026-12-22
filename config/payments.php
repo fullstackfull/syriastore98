@@ -594,6 +594,36 @@ return [
          *          not from the URL.
          */
         'toyyibpay' => env('PLAN_ACTIVATION_TOYYIBPAY', false),
+
+        /*
+         * ESewaPaymentController::success (and ::addpayment)
+         * env key: PLAN_ACTIVATION_ESEWA
+         * REASON:  The gate is `$request->status == 'success'`, on a GET any signed-in merchant can
+         *          write. The amount on the URL is compared with the plan's price, so a cheaper
+         *          figure is refused -- but a URL that states the RIGHT price passes, and nothing
+         *          asks eSewa whether it was paid. Every plan was free to whoever knew its price,
+         *          and each repeat added a month. Missed until 2026-12-22 because the price check
+         *          had put this handler among the repaired ones.
+         * RE-ENABLE WHEN: the return is confirmed with eSewa's transaction verification endpoint
+         *          (merchant code, reference id and amount), the reference is stored as `txn_id` and
+         *          refused a second time, and the plan comes from a stored purchase intent and not
+         *          from the URL -- with a test over a faked provider response.
+         */
+        'esewa' => env('PLAN_ACTIVATION_ESEWA', false),
+
+        /*
+         * SofortController::success (and ::addpayment)
+         * env key: PLAN_ACTIVATION_SOFORT
+         * REASON:  As eSewa, without even a status: the return activates the plan when the stated
+         *          amount equals the plan's price. The Stripe session that addpayment() creates is
+         *          never looked up again. The encrypted plan id proves nothing about a payment.
+         * RE-ENABLE WHEN: the return retrieves the Checkout Session from Stripe with the operator's
+         *          key and requires `payment_status` to be `paid`, with the session id stored as
+         *          `txn_id` and refused a second time, and the plan read from a stored purchase
+         *          intent -- with a test over a stubbed client. Stripe has retired SOFORT, so ask
+         *          first whether it is still wanted.
+         */
+        'sofort' => env('PLAN_ACTIVATION_SOFORT', false),
     ],
 
     /**

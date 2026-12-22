@@ -80,7 +80,7 @@ class PaypalPaymentController extends Controller
                             $usedCoupun     = $coupons->used_coupon();
                             $discount_value = ($plan->price / 100) * $coupons->discount;
                             $price          = $plan->price - $discount_value;
-                            if($coupons->limit == $usedCoupun)
+                            if($coupons->limit <= $usedCoupun)
                             {
                                 return redirect()->route('plan.index')->with('error', __('This coupon code has expired.'));
                             }

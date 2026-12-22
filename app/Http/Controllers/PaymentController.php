@@ -7480,6 +7480,14 @@ $result = app(\App\Services\StoreNotificationService::class)
         $attachments = module_is_active('CheckoutAttachment'); \Illuminate\Support\Facades\DB::beginTransaction(); // asked first: the answer is kept in the shared cache table, and written in here it would stay locked for every shop until the commit
 
         try {
+        // The last use of a coupon goes to one shopper. Nothing has been paid yet, so the others can be told.
+        if ($ssCouponGone = app(\App\Services\CouponRedemptionGuard::class)->refusalForDiscountedOrder($store, $order->coupon_price, ['coupon_code' => $request->coupon_code] + $requests_data, auth('customers')->id())) {
+            \Illuminate\Support\Facades\DB::rollBack();
+            $this->restoreStockDecrements($appliedStockChanges);
+
+            return $this->error(['message' => $ssCouponGone]);
+        }
+
         $order->save();
         /* F237: phase two of the two-phase attribution -- point this request's
            movements at the order that now exists. Inside the transaction on purpose: a
@@ -7527,8 +7535,8 @@ $result = app(\App\Services\StoreNotificationService::class)
         $OrderBillingDetail->delivery_state = !empty($billing['delivery_state']) ? $billing['delivery_state'] : '';
         $OrderBillingDetail->save();
 
-        // add in Order Coupon Detail table start
-        if (!empty($requests_data['coupon_info'])) {
+        // add in Order Coupon Detail table start, for a coupon that took something off: one that was refused is no use of it
+        if (!empty($requests_data['coupon_info']) && $order_array['coupon']['status']) {
             $coupon_data = $requests_data['coupon_info'];
             $Coupon = !empty($coupon_data['coupon_id'])
                 ? Coupon::where('id', $coupon_data['coupon_id'])->where('store_id', $store->id)->first()
@@ -7639,7 +7647,7 @@ $result = app(\App\Services\StoreNotificationService::class)
             $order_array['coupon']['code'] = $coupon_data['coupon_code'] ?? null;
             $order_array['coupon']['discount_string'] = $discount_string;
             $order_array['coupon']['price'] = SetNumber($coupon_data['coupon_final_amount'] ?? 0);
-        } elseif (!empty($requests_data['cartlist']['coupon_code'])) {
+        } elseif (!empty($requests_data['cartlist']['coupon_code']) && ($order_array['coupon']['status'] ?? false)) {
             /* `GAP-410` R1: the enclosing `elseif` tests `coupon_code`, the SIBLING key, so this read
                was `Undefined array key "coupon_info"` -- on the relay a 500 AFTER `$order->save()`
                and after the billing row, i.e. order and stock written with no response. The origin

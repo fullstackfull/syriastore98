@@ -328,11 +328,9 @@ class PlanReturnReplayCensusTest extends TestCase
         'DPOPayController.php::planGetDPOPayStatus' => [self::FAIL_CLOSED, 'assertPlanActivationEnabled',
             'config/payments.php `dpopay`.'],
 
-        'ESewaPaymentController.php::success' => [self::ONE_SHOT_CHARGE, null,
-            'One of the two handlers that DO refuse an amount mismatch (PlanPaymentBypassTest), '
-            . 'because this server builds their success_url so the units and field names are '
-            . 'server-generated. Not on the map and not replay-keyed; recorded here with that '
-            . 'reason rather than silently.'],
+        'ESewaPaymentController.php::success' => [self::FAIL_CLOSED, 'assertPlanActivationEnabled',
+            'config/payments.php `esewa`. It was ONE_SHOT_CHARGE until 2026-12-22, because it refuses a '
+            . 'wrong amount; but no payment was ever asked about, and the right amount is on the plan page.'],
 
         'EasebuzzController.php::notify_url' => [self::FAIL_CLOSED, 'assertPlanActivationEnabled',
             'config/payments.php `easebuzz`, the PLAN path only.'],
@@ -357,6 +355,8 @@ class PlanReturnReplayCensusTest extends TestCase
         'IyziPayController.php::iyzipayCallback' => [self::FAIL_CLOSED, 'assertPlanActivationEnabled',
             'config/payments.php `iyzipay`.'],
 
+        'KhaltiPaymnetController.php::planPayWithKhalti' => [self::INITIATOR, null,
+            'The checkout opener. It writes an order only for a plan that costs nothing.'],
         'KhaltiPaymnetController.php::planGetKhaltiStatus' => [self::REPLAY_GUARDED, 'refusePlanActivationReplay',
             'GUARDED 2026-12-02, AND IT IS THE ONE OF THE THREE WHOSE DEFECT WAS NEVER ESTABLISHED '
             . '-- `CAVEAT-440-KHALTI`, kept verbatim below because the guard does not settle it. '
@@ -522,9 +522,8 @@ class PlanReturnReplayCensusTest extends TestCase
         'SkrillPaymentController.php::getPaymentStatus' => [self::FAIL_CLOSED, 'assertPlanActivationEnabled',
             'config/payments.php `skrill`.'],
 
-        'SofortController.php::success' => [self::ONE_SHOT_CHARGE, null,
-            'The second of the two amount-refusing handlers (PlanPaymentBypassTest), for the same '
-            . 'reason as eSewa: this server builds its success_url.'],
+        'SofortController.php::success' => [self::FAIL_CLOSED, 'assertPlanActivationEnabled',
+            'config/payments.php `sofort`; for the same reason as eSewa.'],
 
         'SspayController.php::SspayPlanGetPayment' => [self::FAIL_CLOSED, 'assertPlanActivationEnabled',
             'config/payments.php `sspay`; three write sites in one method.'],
@@ -1285,14 +1284,14 @@ class PlanReturnReplayCensusTest extends TestCase
         $total = count(self::RAILS);
         $failClosed = count($this->railsIn(self::FAIL_CLOSED));
 
-        $this->assertSame(64, $total, 'the plan-order write population');
+        $this->assertSame(65, $total, 'the plan-order write population');
 
-        $this->assertSame(23, $failClosed, 'the rails whose control really is the activation map');
+        $this->assertSame(25, $failClosed, 'the rails whose control really is the activation map');
 
         /*
-         * AND THE FIGURE IS 23 RATHER THAN 25 FOR A REASON THAT MUST NOT BE LOST IN A COUNT.
+         * AND THE FIGURE IS 25 RATHER THAN 27 FOR A REASON THAT MUST NOT BE LOST IN A COUNT.
          *
-         * TWENTY-FIVE methods call `assertPlanActivationEnabled()`. Two of them — Ozow and
+         * TWENTY-SEVEN methods call `assertPlanActivationEnabled()`. Two of them — Ozow and
          * SenangPay — ALSO key on a provider transaction id, so they are declared under
          * REPLAY_GUARDED, which is the stronger statement: the map's protection evaporates the day
          * the owner sets that provider's env key to true, and the replay key does not. Asserting
@@ -1313,7 +1312,7 @@ class PlanReturnReplayCensusTest extends TestCase
         }
 
         $this->assertSame(
-            25,
+            27,
             $failClosed + count($alsoFailClosed),
             'the rails that consult the activation map at all'
         );

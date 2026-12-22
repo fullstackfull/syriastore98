@@ -44,88 +44,63 @@ class MidtransController extends Controller
         $user = Auth::user();
         $planID = \Illuminate\Support\Facades\Crypt::decrypt($request->plan_id);
         $plan = Plan::find($planID);
-        $get_amount = $plan->price;
-
         $orderID = strtoupper(str_replace('.', '', uniqid('', true)));
         // try
         // {
-            $coupon_id = 0;
             $price     = $plan->price;
 
                 if(!empty($request->coupon))
                 {
-                    $coupons = PlanCoupon::whereRaw('BINARY `code` = ?', [$request->coupon])->where('is_active', '1')->first();
-                    if(!empty($coupons))
-                    {
-                        $usedCoupun     = $coupons->used_coupon();
-                        $discount_value = ($plan->price / 100) * $coupons->discount;
-                        $price          = $plan->price - $discount_value;
-                        if($coupons->limit == $usedCoupun)
-                        {
-                            return redirect()->route('plan.index')->with('error', __('This coupon code has expired.'));
-                        }
-                            $coupon_id = $coupons->id;
+                    $coupons = $this->planCouponForRecording($request->coupon);
 
-                    if(!empty($request->coupon))
-                    {
-
-                        $order_id = strtoupper(str_replace('.', '', uniqid('', true)));
-                            $statuses = 'success';
-                        if ($coupon_id != '') {
-
-
-                            $userCoupon         = new PlanUserCoupon();
-                            $userCoupon->user_id   = $user->id;
-                            $userCoupon->coupon_id = $coupons->id;
-                            $userCoupon->order  = $order_id;
-                            $userCoupon->save();
-                            $usedCoupun = $coupons->used_coupon();
-                            if ($coupons->limit <= $usedCoupun) {
-                                $coupons->is_active = 0;
-                                $coupons->save();
-                            }
-
-                        }
-
-                        if ($price <= 0) {
-                            $order                 = new PlanOrder();
-                            $order->order_id       = $order_id;
-                            $order->name           = $user->name;
-                            $order->card_number    = '';
-                            $order->card_exp_month = '';
-                            $order->card_exp_year  = '';
-                            $order->plan_name      = $plan->name;
-                            $order->plan_id        = $plan->id;
-                            $order->price          = $price;
-                            $order->price_currency = !empty($currency)?$currency:'USD';
-                            $order->txn_id         = '';
-                            $order->payment_type   = 'Midtrans';
-                            $order->payment_status = $statuses;
-                            $order->receipt        = '';
-                            $order->user_id        = $user->id;
-                            $order->save();
-
-
-                            $assignPlan = $user->assignPlan($plan->id);
-
-                            if($assignPlan['is_success'])
-                            {
-                                return redirect()->route('plan.index')->with('success', __('Plan activated Successfully.'));
-                            }
-                            else
-                            {
-                                return redirect()->route('plan.index')->with('error', __($assignPlan['error']));
-                            }
-                        }
-
+                    if (! $coupons) {
+                        return redirect()->route('plan.index')->with('error', __('This coupon code is invalid or has expired.'));
                     }
 
+                    if ($coupons->limit <= $coupons->used_coupon()) {
+                        return redirect()->route('plan.index')->with('error', __('This coupon code has expired.'));
+                    }
+
+                    $price = $this->planPriceAfterCoupon($plan, $coupons);
                 }
-                else
-                {
-                    return redirect()->route('plan.index')->with('error', __('This coupon code is invalid or has expired.'));
+
+            if ($price <= 0) {
+                $assignPlan = $this->activatePlanWithoutPayment($user, $coupons ?? null, function (string $orderID) use ($user, $plan, $currency): array {
+                    $assignPlan = $user->assignPlan($plan->id);
+
+                    if ($assignPlan['is_success']) {
+                        PlanOrder::create([
+                            'order_id' => $orderID,
+                            'name' => null,
+                            'email' => null,
+                            'card_number' => null,
+                            'card_exp_month' => null,
+                            'card_exp_year' => null,
+                            'plan_name' => $plan->name,
+                            'plan_id' => $plan->id,
+                            'price' => 0,
+                            'price_currency' => !empty($currency) ? $currency : 'USD',
+                            'txn_id' => '',
+                            'payment_type' => 'Midtrans',
+                            'payment_status' => 'success',
+                            'receipt' => null,
+                            'user_id' => $user->id,
+                        ]);
+                    }
+
+                    return $assignPlan;
+                });
+
+                if (! $assignPlan['is_success']) {
+                    return redirect()->route('plan.index')->with('error', __($assignPlan['error']));
                 }
+
+                return redirect()->route('plan.index')->with('success', __('Plan activated Successfully.'));
             }
+
+            // The money can only be matched to a plan on the way back. While that is switched off, none is taken.
+            $this->assertPlanActivationEnabled('midtrans', $plan->id);
+
             // Set your Merchant Server Key
             \Midtrans\Config::$serverKey = $midtrans_secret;
             // Set to Development/Sandbox Environment (default). Set to true for Production Environment (accept real transaction).
@@ -149,8 +124,6 @@ class MidtransController extends Controller
             $snapToken = \Midtrans\Snap::getSnapToken($params);
 
             $authuser = Auth::user();
-            $authuser->plan_id = $plan->id;
-            $authuser->save();
             PlanOrder::create(
                 [
                     'order_id' => $orderID,

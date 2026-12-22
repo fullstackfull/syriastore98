@@ -134,7 +134,7 @@ class PaytabsController extends Controller
                     $usedCoupun = $coupons->used_coupon();
                     $discount_value = ($plan->price / 100) * $coupons->discount;
                     $price = $plan->price - $discount_value;
-                    if ($coupons->limit == $usedCoupun) {
+                    if ($coupons->limit <= $usedCoupun) {
                         return redirect()->back()->with('error', __('This coupon code has expired.'));
                     }
                 } else {
@@ -198,6 +198,7 @@ class PaytabsController extends Controller
             }
 
 
+            $this->assertPlanActivationEnabled('paytabs');
             try {
                 $paytabs = new paypage();
                 $pay = $paytabs->sendPaymentCode('all')
@@ -270,44 +271,7 @@ class PaytabsController extends Controller
                 $user = \Auth::user();
                 $admin_payment_setting = getSuperAdminAllSetting();
                 $store_id = $user->current_store;
-                $price = $plan->price;
-
-                if ($couponCode != 0) {
-                    $coupons = PlanCoupon::whereRaw('BINARY `code` = ?', [$couponCode])->where('is_active', '1')->first();
-                    $request['coupon_id'] = $coupons->id;
-                } else {
-                    $coupons = null;
-                }
-
-                if (!empty($coupons)) {
-                    $usedCoupun = $coupons->used_coupon();
-                    $discount_value = ($plan->price / 100) * $coupons->discount;
-                    $price = $plan->price - $discount_value;
-                    if ($coupons->limit == $usedCoupun) {
-
-                        return redirect()->route('plan.index')->with('error', __('This coupon code has expired.'));
-                    }
-                    $coupon_id = $coupons->id;
-
-
-                    if (!empty($request->coupon)) {
-
-                        $statuses = 'success';
-                        if ($coupon_id != '') {
-                            $userCoupon = new PlanUserCoupon();
-                            $userCoupon->user_id = $user->id;
-                            $userCoupon->coupon_id = $coupons->id;
-                            $userCoupon->order = $order_id;
-                            $userCoupon->save();
-
-                            $usedCoupun = $coupons->used_coupon();
-                            if ($coupons->limit <= $usedCoupun) {
-                                $coupons->is_active = 0;
-                                $coupons->save();
-                            }
-                        }
-                    }
-                }
+                $price = $this->serverOwnedPlanPrice($plan, $couponCode);
                 $planorder = new PlanOrder();
                 $planorder->order_id = $order_id;
                 $planorder->name = $user->name;
@@ -325,6 +289,9 @@ class PaytabsController extends Controller
                 $planorder->user_id = $user->id;
                 $planorder->store_id = $store_id;
                 $planorder->save();
+
+                // The money is here: a coupon used up in the meantime is recorded, it refuses nothing.
+                $this->recordPlanCouponRedemption($this->planCouponForPricing($couponCode), $user, $order_id);
 
                 $assignPlan = $user->assignPlan($plan->id);
                 if ($assignPlan['is_success']) {

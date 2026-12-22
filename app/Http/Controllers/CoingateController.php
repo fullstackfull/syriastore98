@@ -3,9 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Plan;
-use App\Models\PlanCoupon;
 use App\Models\PlanOrder;
-use App\Models\PlanUserCoupon;
 use App\Coingate\Coingate;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -66,10 +64,10 @@ class CoingateController extends Controller
         /*
          * F234 -- REFUSE HERE, ABOVE THE `try` AND ABOVE BOTH BRANCHES.
          *
-         * The coupon block below persists a `PlanUserCoupon` and may deactivate the coupon
-         * platform-wide, fifty lines below, `:200` reads `$admin_payment_setting['coingate_mode']`
-         * and raises on an installation that never saved its CoinGate settings. F196 Option A
-         * (D-28b): the refusal must precede persistence and every side effect.
+         * The coupon block below used to persist a `PlanUserCoupon`, and then
+         * `$admin_payment_setting['coingate_mode']` raised on an installation that never saved its
+         * CoinGate settings. F196 Option A (D-28b): the refusal must precede persistence and every
+         * side effect. Since 2026-12-22 the use is recorded on the way back, when there is money.
          *
          * ABOVE THE `try` because `HttpException` extends `\Exception`: inside it, the `catch`
          * below would swallow the 403 and downgrade it into a flash redirect, and the refusal
@@ -87,14 +85,6 @@ class CoingateController extends Controller
          *
          * `$price` here is `serverOwnedPlanPrice()` from the line above, which already applies the
          * coupon, so this is the server's own post-discount figure and not the caller's.
-         *
-         * **WHAT THIS DELIBERATELY DOES NOT FIX.** The free branch also persists the coupon before
-         * it can fail -- `$authuser->plan = $plan->id` writes a column no migration creates. That
-         * is a different defect, in the F58 family, already pinned by
-         * `test_the_free_plan_shortcut_writes_a_users_column_that_no_migration_creates`, and
-         * refusing the free path here to cover it would break the legitimate free activation the
-         * suite declares. F234 is the GATEWAY path's burn; the free path's is recorded, not
-         * silently absorbed into this slice.
          */
         if ($price > 0) {
             $this->assertProviderCredentialsPresent('coingate', $admin_payment_setting, [
@@ -117,6 +107,9 @@ class CoingateController extends Controller
                  */
                 'CURRENCY_NAME',
             ]);
+
+            // The money can only be matched to a plan on the way back. While that is switched off, none is taken.
+            $this->assertPlanActivationEnabled('coingate', $plan->id);
         }
 
         try {
@@ -126,10 +119,9 @@ class CoingateController extends Controller
                 if(!empty($coupons))
                 {
                     $usedCoupun     = $coupons->used_coupon();
-                    $discount_value = ($plan->price / 100) * $coupons->discount;
-                    $price          = $plan->price - $discount_value;
+                    $price          = $this->planPriceAfterCoupon($plan, $coupons);
 
-                    if($coupons->limit == $usedCoupun)
+                    if($coupons->limit <= $usedCoupun)
                     {
                         return redirect()->back()->with('error', __('This coupon code has expired.'));
                     }
@@ -139,57 +131,40 @@ class CoingateController extends Controller
                     return redirect()->back()->with('error', __('This coupon code is invalid or has expired.'));
                 }
             }
-            if(!empty($request->coupon))
-            {
-                $order_id = strtoupper(str_replace('.', '', uniqid('', true)));
-
-                $userCoupon         = new PlanUserCoupon();
-                $userCoupon->user_id   = Auth::user()->id;
-                $userCoupon->coupon_id = $coupons->id;
-                $userCoupon->order  = $order_id;
-                $userCoupon->save();
-
-                $usedCoupun = $coupons->used_coupon();
-                if($coupons->limit <= $usedCoupun)
-                {
-                    $coupons->is_active = 0;
-                    $coupons->save();
-                }
-
-            }
             if ($price <= 0) {
-                $authuser->plan = $plan->id;
-                $authuser->save();
+                $assignPlan = $this->activatePlanWithoutPayment($authuser, $coupons ?? null, function (string $orderID) use ($authuser, $plan, $admin_payment_setting): array {
+                    $assignPlan = $authuser->assignPlan($plan->id);
 
-                $assignPlan = $authuser->assignPlan($plan->id);
+                    if ($assignPlan['is_success']) {
+                        PlanOrder::create(
+                            [
+                                'order_id' => $orderID,
+                                'name' => null,
+                                'email' => null,
+                                'card_number' => null,
+                                'card_exp_month' => null,
+                                'card_exp_year' => null,
+                                'plan_name' => $plan->name,
+                                'plan_id' => $plan->id,
+                                'price' => 0,
+                                'price_currency' => !empty($admin_payment_setting['CURRENCY_NAME']) ? $admin_payment_setting['CURRENCY_NAME'] : 'USD',
+                                'txn_id' => '',
+                                'payment_type' => 'coingate',
+                                'payment_status' => 'succeeded',
+                                'receipt' => null,
+                                'user_id' => $authuser->id,
+                            ]
+                        );
+                    }
 
-                if ($assignPlan['is_success'] == true && !empty($plan)) {
+                    return $assignPlan;
+                });
 
-                    $orderID = time();
-                    PlanOrder::create(
-                        [
-                            'order_id' => $orderID,
-                            'name' => null,
-                            'email' => null,
-                            'card_number' => null,
-                            'card_exp_month' => null,
-                            'card_exp_year' => null,
-                            'plan_name' => $plan->name,
-                            'plan_id' => $plan->id,
-                            'price' => $price == null ? 0 : $price,
-                            'price_currency' => !empty($admin_payment_setting['CURRENCY_NAME']) ? $admin_payment_setting['CURRENCY_NAME'] : 'USD',
-                            'txn_id' => '',
-                            'payment_type' => 'coingate',
-                            'payment_status' => 'succeeded',
-                            'receipt' => null,
-                            'user_id' => $authuser->id,
-                        ]
-                    );
-
+                if ($assignPlan['is_success']) {
                     return redirect()->route('plan.index')->with('success', __('Plan activated Successfully!'));
-                } else {
-                    return redirect()->back()->with('error', __('Plan fail to upgrade.'));
                 }
+
+                return redirect()->back()->with('error', __($assignPlan['error']));
             }
             if($plan)
             {
@@ -282,47 +257,7 @@ class CoingateController extends Controller
             try
             {
                 $order_id = strtoupper(str_replace('.', '', uniqid('', true)));
-                $price     = $plan->price;
-                // Portable and case-exact; see GuardsPlanActivation::findPlanCouponExact(). The
-                // upstream `whereRaw('BINARY `code` = ?')` is MySQL-only -- a hard syntax error
-                // on sqlite -- and it ran UNCONDITIONALLY here, before the order was written,
-                // so on any non-MySQL driver this handler threw before doing anything. That
-                // also made the legitimate-activation path impossible to test.
-                $coupons = $this->planCouponForRecording($request->coupon);
-                if(!empty($coupons))
-                {
-
-                    $usedCoupun     = $coupons->used_coupon();
-                    $discount_value = ($plan->price / 100) * $coupons->discount;
-                    $price          = $plan->price - $discount_value;
-                    if($coupons->limit == $usedCoupun)
-                    {
-
-                        return redirect()->back()->with('error', __('This coupon code has expired.'));
-                    }
-                        $coupon_id = $coupons->id;
-
-
-                    if(!empty($request->coupon))
-                    {
-
-                            $statuses = 'success';
-                            if ($coupon_id != '') {
-
-                            $userCoupon         = new PlanUserCoupon();
-                            $userCoupon->user_id   = $user->id;
-                            $userCoupon->coupon_id = $coupons->id;
-                            $userCoupon->order  = $order_id;
-                            $userCoupon->save();
-
-                            $usedCoupun = $coupons->used_coupon();
-                            if ($coupons->limit <= $usedCoupun) {
-                                $coupons->is_active = 0;
-                                $coupons->save();
-                            }
-                        }
-                    }
-                }
+                $price     = $this->serverOwnedPlanPrice($plan, $request->coupon);
                 $planorder                 = new PlanOrder();
                 $planorder->order_id       = $order_id;
                 $planorder->name           = $user->name;
@@ -340,6 +275,9 @@ class CoingateController extends Controller
                 $planorder->user_id        = $user->id;
                 $planorder->store_id       = $store_id;
                 $planorder->save();
+
+                // The money is here: a coupon used up in the meantime is recorded, it refuses nothing.
+                $this->recordPlanCouponRedemption($this->planCouponForPricing($request->coupon), $user, $order_id);
 
                 $assignPlan = $user->assignPlan($plan->id);
 

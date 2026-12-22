@@ -61,55 +61,57 @@ class MercadoPaymentController extends Controller
             $price = $plan->price;
             if (isset($request->coupon) && !empty($request->coupon)) {
                 $request->coupon = trim($request->coupon);
-                $coupons = PlanCoupon::whereRaw('BINARY `code` = ?', [$request->coupon])->where('is_active', '1')->first();
+                $coupons = $this->planCouponForRecording($request->coupon);
                 if (!empty($coupons)) {
                     $usedCoupun = $coupons->used_coupon();
-                    $discount_value = ($price / 100) * $coupons->discount;
-                    $plan->discounted_price = $price - $discount_value;
+                    $plan->discounted_price = $this->planPriceAfterCoupon($plan, $coupons);
                     if ($usedCoupun >= $coupons->limit) {
                         return redirect()->back()->with('error', __('This coupon code has expired.'));
                     }
-                    $price = $price - $discount_value;
+                    $price = $plan->discounted_price;
                 } else {
                     return redirect()->back()->with('error', __('This coupon code is invalid or has expired.'));
                 }
             }
             if ($price <= 0) {
-                $authuser->plan = $plan->id;
-                $authuser->save();
+                $assignPlan = $this->activatePlanWithoutPayment($authuser, $coupons ?? null, function (string $orderID) use ($authuser, $plan): array {
+                    $assignPlan = $authuser->assignPlan($plan->id);
 
-                $assignPlan = $authuser->assignPlan($plan->id);
-                if ($assignPlan['is_success'] == true && !empty($plan)) {
+                    if ($assignPlan['is_success']) {
+                        PlanOrder::create(
+                            [
+                                'order_id' => $orderID,
+                                'name' => null,
+                                'email' => null,
+                                'card_number' => null,
+                                'card_exp_month' => null,
+                                'card_exp_year' => null,
+                                'plan_name' => $plan->name,
+                                'plan_id' => $plan->id,
+                                'price' => 0,
+                                'price_currency' => !empty($this->currancy) ? $this->currancy : 'USD',
+                                'txn_id' => '',
+                                'payment_type' => 'Mercado',
+                                'payment_status' => 'succeeded',
+                                'receipt' => null,
+                                'user_id' => $authuser->id,
+                            ]
+                        );
+                    }
 
-                    $orderID = time();
+                    return $assignPlan;
+                });
 
-                    PlanOrder::create(
-                        [
-                            'order_id' => $orderID,
-                            'name' => null,
-                            'email' => null,
-                            'card_number' => null,
-                            'card_exp_month' => null,
-                            'card_exp_year' => null,
-                            'plan_name' => $plan->name,
-                            'plan_id' => $plan->id,
-                            'price' => $price == null ? 0 : $price,
-                            'price_currency' => !empty($this->currancy) ? $this->currancy : 'USD',
-                            'txn_id' => '',
-                            'payment_type' => 'Mercado',
-                            'payment_status' => 'succeeded',
-                            'receipt' => null,
-                            'user_id' => $authuser->id,
-                        ]
-                    );   // P1-PLT-02: a plan sale is a plan_orders row; Order::create wrote a blank host order with store_id NULL
+                if ($assignPlan['is_success']) {
                     $res['msg'] = __("Plan successfully upgraded.");
                     $res['flag'] = 2;
 
                     return $res;
-                } else {
-                    return Utility::error(['message' => __('Plan fail to upgrade.')]);
                 }
+
+                return Utility::error(['message' => __($assignPlan['error'])]);
             }
+            $this->assertPlanActivationEnabled('mercado');
 
             $payment_setting = getSuperAdminAllSetting();
             $this->token = isset($payment_setting['mercado_access_token']) ? $payment_setting['mercado_access_token'] : '';

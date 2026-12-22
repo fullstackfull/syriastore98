@@ -17,7 +17,6 @@ use App\Models\OrderTaxDetail;
 use App\Models\Plan;
 use App\Models\PlanCoupon;
 use App\Models\PlanOrder;
-use App\Models\PlanUserCoupon;
 use App\Models\Product;
 use App\Models\Setting;
 use App\Models\Store;
@@ -289,22 +288,8 @@ class XenditPaymentController extends Controller
         $getInvoice = Invoice::retrieve($session['id']);
         $orderID = time();
         if($getInvoice['status'] == 'PAID'){
-            if ($request->has('coupon_id') && $request->coupon_id != '') {
-                $coupons = PlanCoupon::find($request->coupon_id);
-                if (!empty($coupons)) {
-                    $userCoupon         = new PlanUserCoupon();
-                    $userCoupon->user_id   = $user->id;
-                    $userCoupon->coupon_id = $coupons->id;
-                    $userCoupon->order  = $request->orderId;
-                    $userCoupon->save();
-
-                    $usedCoupun = $coupons->used_coupon();
-                    if ($coupons->limit <= $usedCoupun) {
-                        $coupons->is_active = 0;
-                        $coupons->save();
-                    }
-                }
-            }
+            // The coupon the purchase was priced with, not one named on the way back.
+            $this->recordPlanCouponRedemption($this->planCouponForPricing($ssIntent->coupon_code), $user, (string) $request->orderId);
 
             $order                 = new PlanOrder();
             $order->order_id       = $request->orderId;
@@ -316,12 +301,8 @@ class XenditPaymentController extends Controller
             $order->plan_id        = $plan->id;
             // Server-owned: was `$request['get_amount'] == null ? 0 : $request['get_amount']`.
             // Xendit IS verified on this path ($getInvoice['status'] == 'PAID'), so only the
-            // RECORDED price changes. This gateway carries the coupon as an id rather than a
-            // code, so the code is resolved before pricing.
-            $order->price          = $this->serverOwnedPlanPrice(
-                $plan,
-                optional($request->coupon_id ? PlanCoupon::find($request->coupon_id) : null)->code
-            );
+            // RECORDED price changes.
+            $order->price          = $this->serverOwnedPlanPrice($plan, $ssIntent->coupon_code);
             $order->price_currency = $currency;
             /*
              * THE XENDIT INVOICE ID, AND IT IS WHAT MAKES THE GUARD ABOVE REAL.

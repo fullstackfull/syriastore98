@@ -39,6 +39,11 @@ use Tests\Support\ScansPhpMethods;
  * and the operator, no refusal is added anywhere, and the three things the hand-rolled comparison
  * never did are still measured — the TOTAL cap, a signed-in shopper's cap, and a normalised e-mail.
  *
+ * **SINCE 2026-12-22 THE TWO PRE-CAPTURE WRITERS ALSO DECIDE AGAIN INSIDE THEIR TRANSACTION**, through
+ * {@see CouponRedemptionGuard::refusalForDiscountedOrder()}, and only for an order that already carries the discount.
+ * The rule above stands for every coupon that was spent when the checkout began. What it did not cover is several
+ * shoppers granted the last use at once: each got the discount. `CouponTakenMeanwhileTest` drives it.
+ *
  * ── HOW THESE ARE DRIVEN, AND THE CONSTRAINT THAT DECIDED IT ────────────────────────────────────
  *
  * **THIS CONTAINER HAS OUTBOUND EGRESS.** `https_proxy` is set and provider hosts are not in
@@ -178,6 +183,13 @@ final class GatewayCouponCapObservationTest extends SecurityTestCase
                 }
             }
         }
+
+        // The exception, and nothing beyond it: a return that comes back with money taken may never have this step.
+        $this->assertSame(
+            ['PaymentController::whatsapp', 'PaymentService::getProductStatus'],
+            collect(array_keys($this->methodsNaming(['refusalForDiscountedOrder('])))
+                ->reject(fn (string $method): bool => str_starts_with($method, 'CouponRedemptionGuard::'))->sort()->values()->all()
+        );
 
         $this->assertSame(10, $checked,
             'the observe population is no longer ten, so this slice\'s classification needs re-measuring');

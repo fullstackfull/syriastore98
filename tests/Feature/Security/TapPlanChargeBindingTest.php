@@ -517,27 +517,18 @@ class TapPlanChargeBindingTest extends PlanPaymentTestCase
     }
 
     /**
-     * A COUPON THAT HAS REACHED ITS LIMIT CHARGES FULL PRICE, AND THE RECORDED PRICE SAYS SO.
+     * A COUPON THAT HAS REACHED ITS LIMIT IS REFUSED BY NAME.
      *
-     * The initiator's expired-coupon branch sets `$res_data['error']` — a variable NOTHING reads —
-     * and then falls through WITHOUT discounting, so the buyer is charged the full price. Recording
-     * the code on the intent anyway made the return recompute `serverOwnedPlanPrice()` WITH that
-     * coupon (the pricing lookup does not require `is_active`, deliberately), so `plan_orders.price`
-     * was the DISCOUNTED figure for a FULL-price charge.
-     *
-     * Not a new divergence — before `J23` the return read the same code out of the return URL, put
-     * there by the initiator from the same variable. It is fixed here rather than carried into the
-     * intent. **The charge is unaffected either way**: the comparison uses the intent's
-     * `expected_amount`, which is the figure actually sent.
+     * Until 2026-12-22 the initiator put the refusal in a variable that nothing reads and went on without the
+     * discount, so a buyer who had asked for a discount was charged the full price without a word.
      */
     #[Test]
-    public function test_a_coupon_that_has_reached_its_limit_records_the_full_price_it_charged(): void
+    public function test_a_coupon_that_has_reached_its_limit_is_refused_and_charges_nothing(): void
     {
         $this->seedTap();
         $merchant = $this->makeMerchant();
         $plan = $this->makePlan('100');
 
-        /* limit 1, already used once, so the initiator's expired branch is the one taken. */
         $coupon = $this->makeCoupon('TAPSPENT', 50, 1);
         DB::table('plan_user_coupons')->insert([
             'user_id' => $this->makeMerchant()->id,
@@ -549,35 +540,9 @@ class TapPlanChargeBindingTest extends PlanPaymentTestCase
 
         $this->startCheckout($merchant, $plan, $coupon->code);
 
-        $recorder = $this->recorder();
-        $this->assertSame('100', (string) ($recorder->created[0]['amount'] ?? null),
-            'premise: an exhausted coupon must leave the FULL price to be charged');
-
-        $this->presentCharge(
-            $merchant,
-            $this->charge(['status' => 'CAPTURED', 'amount' => 100, 'currency' => self::CURRENCY]),
-            $plan->id
-        );
-
-        $order = DB::table('plan_orders')->orderByDesc('id')->first();
-
-        $this->assertNotNull($order, 'the genuine full-price purchase was refused');
-
-        /*
-         * COMPARED WITH THE PROJECT'S OWN EXACT COMPARATOR, not with a hand-rolled normaliser.
-         * The first form of this assertion did `rtrim(rtrim($price, '0'), '.')` to shrug off
-         * trailing zeros -- which turns the INTEGER string `'100'` into `'1'` and failed against
-         * a correct recorded price. A money assertion that needs its own string surgery is a money
-         * assertion waiting to be wrong; `amountVerdict()` is the comparator the rail itself uses.
-         */
-        [$verdict] = PlanPurchaseIntent::amountVerdict('100', (string) $order->price);
-
-        $this->assertSame(
-            PlanPurchaseIntent::AMOUNT_MATCHES,
-            $verdict,
-            'the recorded price (' . $order->price . ') is not the full price that was charged, so '
-            . 'an exhausted coupon still records a discount it did not give'
-        );
+        $this->assertSame('This coupon code has expired.', session('error'));
+        $this->assertSame([], $this->recorder()->created, 'a charge was opened for the full price');
+        $this->assertSame(0, DB::table('plan_orders')->count());
     }
 
     /** THE INTENT IS SPENT by a genuine activation, so the charge cannot buy a second plan. */

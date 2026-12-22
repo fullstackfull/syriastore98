@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 use App\Models\Plan;
 use App\Models\PlanOrder;
-use App\Models\PlanCoupon;
 use Exception;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -27,6 +26,8 @@ class ToyyibpayController extends Controller
 
     public function toyyibpayPaymentPrepare(Request $request)
     {
+        $this->assertPlanActivationEnabled('toyyibpay');
+
         try
         {
             $planID = \Illuminate\Support\Facades\Crypt::decrypt($request->plan_id);
@@ -44,7 +45,7 @@ class ToyyibpayController extends Controller
                         $discount_value = ($plan->price / 100) * $coupons->discount;
                         $get_amount          = $plan->price - $discount_value;
 
-                        if ($coupons->limit == $usedCoupun) {
+                        if ($coupons->limit <= $usedCoupun) {
                             return redirect()->back()->with('error', __('This coupon code has expired.'));
                         }
                     } else {

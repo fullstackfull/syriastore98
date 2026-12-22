@@ -37,60 +37,63 @@ class AamarpayController extends Controller
 
             try {
                 if (!empty($request->coupon)) {
-                    $coupons = PlanCoupon::whereRaw('BINARY `code` = ?', [$request->coupon])->where('is_active', '1')->first();
+                    $coupons = $this->planCouponForRecording($request->coupon);
                     if (!empty($coupons)) {
                         $usedCoupun = $coupons->used_coupon();
-                        $discount_value = ($plan->price / 100) * $coupons->discount;
-                        $get_amount = $plan->price - $discount_value;
+                        $get_amount = $this->planPriceAfterCoupon($plan, $coupons);
 
-                        if ($coupons->limit == $usedCoupun) {
+                        if ($coupons->limit <= $usedCoupun) {
                             return redirect()->back()->with('error', __('This coupon code has expired.'));
                         }
                         if ($get_amount <= 0) {
                             $authuser = \Auth::user();
-                            $authuser->plan = $plan->id;
-                            $authuser->save();
-                            $assignPlan = $authuser->assignPlan($plan->id);
-                            if ($assignPlan['is_success'] == true && !empty($plan)) {
-                                if (!empty($authuser->payment_subscription_id) && $authuser->payment_subscription_id != '') {
-                                    try {
-                                        $authuser->cancel_subscription($authuser->id);
-                                    } catch (\Exception $exception) {
-                                        \Log::debug($exception->getMessage());
-                                    }
+                            $assignPlan = $this->activatePlanWithoutPayment($authuser, $coupons ?? null, function (string $orderID) use ($authuser, $plan, $currency): array {
+                                $assignPlan = $authuser->assignPlan($plan->id);
+
+                                if ($assignPlan['is_success']) {
+                                    PlanOrder::create(
+                                        [
+                                            'order_id' => $orderID,
+                                            'name' => null,
+                                            'email' => null,
+                                            'card_number' => null,
+                                            'card_exp_month' => null,
+                                            'card_exp_year' => null,
+                                            'plan_name' => $plan->name,
+                                            'plan_id' => $plan->id,
+                                            'price' => 0,
+                                            'price_currency' => !empty($currency) ? $currency : 'USD',
+                                            'txn_id' => '',
+                                            'payment_type' => 'Aamarpay',
+                                            'payment_status' => 'success',
+                                            'receipt' => null,
+                                            'user_id' => $authuser->id,
+                                        ]
+                                    );
                                 }
-                                $orderID = strtoupper(str_replace('.', '', uniqid('', true)));
-                                $userCoupon = new PlanUserCoupon();
-                                $userCoupon->user_id = $authuser->id;
-                                $userCoupon->coupon_id = $coupons->id;
-                                $userCoupon->order = $orderID;
-                                $userCoupon->save();
-                                PlanOrder::create(
-                                    [
-                                        'order_id' => $orderID,
-                                        'name' => null,
-                                        'email' => null,
-                                        'card_number' => null,
-                                        'card_exp_month' => null,
-                                        'card_exp_year' => null,
-                                        'plan_name' => $plan->name,
-                                        'plan_id' => $plan->id,
-                                        'price' => $get_amount == null ? 0 : $get_amount,
-                                        'price_currency' => !empty($currency) ? $currency : 'USD',
-                                        'txn_id' => '',
-                                        'payment_type' => 'Aamarpay',
-                                        'payment_status' => 'success',
-                                        'receipt' => null,
-                                        'user_id' => $authuser->id,
-                                    ]
-                                );
-                                return redirect()->route('plan.index')->with('success', __('Plan Successfully Activated'));
+
+                                return $assignPlan;
+                            });
+
+                            if (! $assignPlan['is_success']) {
+                                return redirect()->back()->with('error', __($assignPlan['error']));
                             }
+
+                            if (!empty($authuser->payment_subscription_id) && $authuser->payment_subscription_id != '') {
+                                try {
+                                    $authuser->cancel_subscription($authuser->id);
+                                } catch (\Exception $exception) {
+                                    \Log::debug($exception->getMessage());
+                                }
+                            }
+
+                            return redirect()->route('plan.index')->with('success', __('Plan Successfully Activated'));
                         }
                     } else {
                         return redirect()->back()->with('error', __('This coupon code is invalid or has expired.'));
                     }
                 }
+                $this->assertPlanActivationEnabled('aamarpay');
                 $coupon = (empty($request->coupon)) ? "0" : $request->coupon;
                 $orderID = strtoupper(str_replace('.', '', uniqid('', true)));
 

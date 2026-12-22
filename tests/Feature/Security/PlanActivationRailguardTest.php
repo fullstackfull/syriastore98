@@ -869,15 +869,15 @@ class PlanActivationRailguardTest extends PlanPaymentTestCase
             . '`$order->txn_id = time()` overwritten by `$order->txn_id = \'\'`.'
         );
 
-        $this->assertNull(
-            DB::table('users')->where('id', $merchant->id)->value('plan_id'),
-            'premise: on SQLite the unguarded `BINARY `code`` predicate truncates this handler '
-            . 'between the order write and assignPlan(), so the buyer is STRANDED — which is the '
-            . 'state the repair arm exists for and what makes the replay below a repair. If this '
-            . 'is no longer null the handler reached assignPlan(), and the replay below is then '
-            . 'the already-holds-it arm instead: re-read both halves before changing the '
-            . 'expectation.'
+        $this->assertSame(
+            $plan->id,
+            (int) DB::table('users')->where('id', $merchant->id)->value('plan_id'),
+            'A confirmed payment gives its plan in the same request.'
         );
+
+        // The buyer whose payment was recorded and whose plan never arrived. Until 2026-12-22 the handler's own
+        // coupon query made one here, because SQLite does not run it; a failure between the two writes still can.
+        $merchant->newQuery()->whereKey($merchant->id)->update(['plan_id' => null, 'plan_expire_date' => null]);
 
         $paidAt = (string) DB::table('plan_orders')->value('created_at');
 

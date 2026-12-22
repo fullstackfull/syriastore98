@@ -180,6 +180,7 @@ class MidtransServerKeyDisclosureTest extends PlanPaymentTestCase
         \Midtrans\MT_Tests::$stubHttp = true;
         \Midtrans\MT_Tests::$stubHttpResponse = json_encode(['token' => self::SNAP_TOKEN]);
 
+        $this->enableProvider('midtrans');
         $this->seedSuperAdminCurrency('USD', ['midtrans_secret_key' => self::PLATFORM_KEY]);
         $plan = $this->makePlan('499');
         $merchant = $this->makeMerchant();

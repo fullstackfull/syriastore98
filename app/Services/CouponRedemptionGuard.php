@@ -316,6 +316,34 @@ class CouponRedemptionGuard
     }
 
     /**
+     * For an order writer that has taken no money yet: why an order that carries a discount may no longer be written,
+     * or null. Called first thing inside the transaction that writes the order.
+     *
+     * A coupon that is spent when the checkout begins is left off and the order is written without it; that rule
+     * stands. This is for the shoppers who were all granted the last use at the same moment: 13 of 13 single-use
+     * coupons were taken more than once that way. The order in hand holds a discounted price, so it is not written,
+     * and the shopper is told rather than handed a price they have not seen. Their basket is untouched, and the next
+     * attempt goes through at the full price.
+     *
+     * @param  array<string, mixed>  $input  what the writer was handed, for the code of the coupon
+     */
+    public function refusalForDiscountedOrder(Store $store, mixed $discount, array $input, ?int $customerId): ?string
+    {
+        if ((float) $discount <= 0) {
+            return null;
+        }
+
+        $code = ! empty($input['coupon_code']) ? $input['coupon_code'] : (((array) ($input['cartlist'] ?? []))['coupon_code'] ?? null);
+        $email = ((array) ($input['billing_info'] ?? []))['email'] ?? null;
+
+        return match ($this->claim($store, is_scalar($code) ? (string) $code : null, $customerId, is_scalar($email) ? (string) $email : null)) {
+            self::TOTAL_SPENT => __('This coupon has been fully redeemed.'),
+            self::USER_SPENT => __("Sorry, you've exceeded the usage limit for this coupon. Please choose another coupon or proceed without applying one."),
+            default => null,
+        };
+    }
+
+    /**
      * Is a transaction open on the connection this guard would lock on?
      *
      * Exposed so a caller, and a test, can assert the precondition rather than assume it -- the

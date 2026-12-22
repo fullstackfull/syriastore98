@@ -86,12 +86,12 @@ class AuthorizeNetPaymnetController extends Controller
                 if ($coupons) {
                     $coupon_code = $coupons->code;
                     $usedCoupun     = $coupons->used_coupon();
-                    if ($coupons->limit == $usedCoupun) {
-                        $res_data['error'] = __('This coupon code has expired.');
+                    if ($coupons->limit <= $usedCoupun) {
+                        return redirect()->back()->with('error', __('This coupon code has expired.'));
                     } else {
                         $discount_value = ($plan->price / 100) * $coupons->discount;
                         $price  = $price - $discount_value;
-                        if ($price < 0) {
+                        if ($price < -0.005) {
                             $price = $plan->price;
                         }
                         $coupon_id = $coupons->id;
@@ -128,6 +128,10 @@ class AuthorizeNetPaymnetController extends Controller
 
         if (empty($plan)) {
             return redirect()->route('plan.index')->with('error', __('Plan is deleted.'));
+        }
+
+        if ($refused = $this->planCouponRefusal($coupanCode)) {
+            return redirect()->route('plan.index')->with('error', $refused);
         }
 
         // THE AMOUNT IS THE PLAN'S, NOT THE BROWSER'S.

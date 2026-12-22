@@ -73,7 +73,7 @@
 
                     } else {
                     $('#owner-whatsapp').prop('disabled',false);
-                    show_toastr("Error", data.success, data["status"]);
+                    show_toastr("Error", (data.data && data.data.message) || data.message, "error");
                     }
 
                 }

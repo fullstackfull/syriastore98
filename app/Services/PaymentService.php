@@ -3920,6 +3920,14 @@ $products_weight_array[] = [
         $attachments = module_is_active('CheckoutAttachment'); \Illuminate\Support\Facades\DB::beginTransaction(); // asked first: the answer is kept in the shared cache table, and written in here it would stay locked for every shop until the commit
 
         try {
+            // The last use of a coupon goes to one shopper. Nothing has been paid yet, so the others can be told.
+            if ($ssCouponGone = app(\App\Services\CouponRedemptionGuard::class)->refusalForDiscountedOrder($store, $order->coupon_price, $requests_data, auth('customers')->id())) {
+                \Illuminate\Support\Facades\DB::rollBack();
+                $this->restoreStockDecrements($appliedStockChanges);
+
+                return redirect()->back()->with('error', $ssCouponGone);
+            }
+
             $order->save();
        
             // add in  Order table end
