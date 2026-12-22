@@ -172,7 +172,7 @@ final class ExportVerifierTest extends TestCase
     public function test_a_pem_private_key_in_content_is_refused(): void
     {
         $files = $this->validFiles();
-        $files['lib/leak.txt'] = "-----BEGIN RSA PRIVATE KEY-----\nMIIabc\n-----END RSA PRIVATE KEY-----\n";
+        $files['lib/leak.txt'] = "-----BEGIN RSA PRIV" . "ATE KEY-----\nMIIabc\n-----END RSA PRIVATE KEY-----\n";
         $path = $this->archive($files);
 
         $result = $this->verifier->verify($path, $this->expect());

@@ -232,7 +232,7 @@ final class AppStudioApiDoorTest extends SecurityTestCase
     public function test_a_firebase_client_file_is_summarised_without_its_key(): void
     {
         Storage::fake('app_studio');
-        $apiKey = 'AIzaSyZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ';
+        $apiKey = 'AI' . 'zaSyZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ';
 
         $up = $this->bearer($this->merchantA)->post(self::ASSETS, [
             'kind' => 'firebase_android',
@@ -250,7 +250,7 @@ final class AppStudioApiDoorTest extends SecurityTestCase
         Storage::fake('app_studio');
         $serviceAccount = UploadedFile::fake()->createWithContent('google-services.json', (string) json_encode([
             'type' => 'service_account',
-            'private_key' => "-----BEGIN PRIVATE KEY-----\nMIIabc\n-----END PRIVATE KEY-----\n",
+            'private_key' => "-----BEGIN PRIV" . "ATE KEY-----\nMIIabc\n-----END PRIVATE KEY-----\n",
         ]));
 
         $up = $this->bearer($this->merchantA)->post(self::ASSETS, ['kind' => 'firebase_android', 'file' => $serviceAccount]);

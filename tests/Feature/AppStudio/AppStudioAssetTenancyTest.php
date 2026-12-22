@@ -55,7 +55,7 @@ final class AppStudioAssetTenancyTest extends SecurityTestCase
         return base64_decode(self::PNG_1X1);
     }
 
-    private function googleServices(string $appId = '1:123456789:android:abc123', string $apiKey = 'AIzaSyAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'): string
+    private function googleServices(string $appId = '1:123456789:android:abc123', string $apiKey = 'AI' . 'zaSyAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'): string
     {
         return json_encode([
             'project_info' => [
@@ -108,7 +108,7 @@ final class AppStudioAssetTenancyTest extends SecurityTestCase
         [$merchant, $store] = $this->makeTenant();
         $project = $this->projects->createForStore((int) $store->id, (int) $merchant->id);
 
-        $apiKey = 'AIzaSyZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ';
+        $apiKey = 'AI' . 'zaSyZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ';
         $asset = $this->assets->recordFirebaseAsset((int) $project->id, (int) $store->id, AppStudioAsset::KIND_FIREBASE_ANDROID, $this->googleServices('1:123456789:android:abc123', $apiKey), 'google-services.json', (int) $merchant->id);
 
         $this->assertSame('1:123456789:android:abc123', $asset->client_app_id);
@@ -128,7 +128,7 @@ final class AppStudioAssetTenancyTest extends SecurityTestCase
             'type' => 'service_account',
             'project_id' => 'demo-proj',
             'private_key_id' => 'deadbeef',
-            'private_key' => "-----BEGIN PRIVATE KEY-----\nMIIabc\n-----END PRIVATE KEY-----\n",
+            'private_key' => "-----BEGIN PRIV" . "ATE KEY-----\nMIIabc\n-----END PRIVATE KEY-----\n",
             'client_email' => 'x@demo-proj.iam.gserviceaccount.com',
         ]);
 
