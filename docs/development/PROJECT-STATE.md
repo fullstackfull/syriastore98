@@ -17,6 +17,10 @@
 > reviews — all separately identified in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` and the handoff below. The
 > top NEXT EXECUTABLE ACTION (the #144→main merge) remains the human/owner gate it always was.
 >
+> **OWNER DECISIONS TAKEN 2026-12-22 (recorded in `docs/development/phase-5/PHASE-05-OWNER-DECISION-REGISTER.md`):**
+> - **D-N37 = (b) Lynomia** is the supported campaign-management surface. SELECTED, NOT ENABLED — realization is held by `D-N27`, a SECURITY precondition (`config/lynomia.php` `enabled` stays false until the owner clears the APP_KEY / secret-exposure prerequisite and supplies non-prod test credentials; owner/production-gated, uncleared). The kill switch was not flipped. Only autonomous work before then is dev/test readiness behind the gate.
+> - **D1/D2 (P05-05 report-revenue payment-status rule) = keep placed (all).** The 53 report money surfaces keep counting all placed orders as today; NO figure changes and NO new financial semantics. The standing instruction ("do not reuse SUM(final_price) as *settled revenue*") is honoured by keeping figures basis-DISCLOSED (not relabelled as settled revenue), which the `ReportFigureNote` pattern already does. This closes P05-05's inclusion-rule question as an owner decision; its only remaining remnant is the optional behaviour-preserving money→metric-layer refactor.
+>
 > ## ACCOUNT-TRANSFER HANDOFF — 2026-12-12 (READ FIRST)
 > Full handoff: **`docs/development/handover/CONTINUATION-POINT-2026-12-12.md`**.
 > - Laravel `main` `4e878b8df` (UNCHANGED). **PR #144** (`claude/affectionate-mendel-298yrd` @ `12f65c659`) carries the full **Laravel-12 consolidation** — waves 1–5 + PRICE-002 + PRD-002 + all consolidation fixes; #145–#152 and the L12 PR #146 are closed as merged into it.
