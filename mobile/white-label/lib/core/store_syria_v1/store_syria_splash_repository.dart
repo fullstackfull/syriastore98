@@ -68,11 +68,17 @@ class StoreSyriaSplashRepository extends SplashRepository {
           <String, dynamic>{
             'id': 1,
             'name': currency['name'] ?? 'Currency',
-            'symbol': null,
+            // Prices on this API are already in the store's one currency, so no
+            // exchange rate is given: PriceConverter then converts nothing.
+            'symbol': currency['symbol'] ?? currency['code'],
             'code': currency['code'] ?? '',
             'status': true,
           },
         ],
+        if (currency['decimals'] != null)
+          'decimal_point_settings': currency['decimals'],
+        'currency_symbol_position':
+            currency['symbol_position'] == 'after' ? 'right' : 'left',
         // B08 payment discovery: COD is the approved live path; gateways deferred.
         'cash_on_delivery': true,
         'digital_payment': false,

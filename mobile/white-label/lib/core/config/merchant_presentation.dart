@@ -109,7 +109,11 @@ class MerchantPresentation {
   /// symbol where the merchant wants it. Null when no currency is configured.
   String? format(num amount) {
     final money = currency;
-    if (money == null) return null;
+    return money == null ? null : formatIn(money, amount);
+  }
+
+  /// [amount] in [money], in the one spelling every price of this app uses.
+  static String formatIn(CurrencyOption money, num amount) {
     final fixed = amount.toDouble().toStringAsFixed(money.decimals);
     final dot = fixed.indexOf('.');
     final whole = dot < 0 ? fixed : fixed.substring(0, dot);

@@ -1,5 +1,9 @@
 import 'dart:convert';
 
+import 'package:flutter/widgets.dart';
+import 'package:provider/provider.dart';
+import 'package:syriapharmacy/features/splash/controllers/splash_controller.dart';
+import 'package:syriapharmacy/helper/price_converter.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -73,6 +77,43 @@ void main() {
     expect(cfg.baseUrls, isNotNull);
   });
 
+  testWidgets(
+      'a price is shown in the currency the store charges in, unconverted, '
+      'with its own decimals and symbol position', (tester) async {
+    Future<String> shown(Map<String, dynamic> currency, double price) async {
+      final res = await tester
+          .runAsync(() => repoWith(MockClient((req) async => envelope(1, {
+                'store': {'id': 3, 'name': 'Acme', 'slug': slug},
+                'currency': currency,
+                'image_url': '$base/storage/',
+              }))).getConfig());
+      final cfg = ConfigModel.fromJson(res!.response!.data);
+      late String text;
+      await tester.pumpWidget(ChangeNotifierProvider<SplashController>.value(
+        value: _FixedSplash(cfg),
+        child: Builder(builder: (context) {
+          text = PriceConverter.convertPrice(context, price);
+          expect(PriceConverter.getUnitCurrency(context, price), text);
+          return const SizedBox();
+        }),
+      ));
+      return text;
+    }
+
+    const kwd = {
+      'code': 'KWD', 'name': 'KWD', 'symbol': 'KD', //
+      'decimals': 3, 'symbol_position': 'after',
+    };
+    expect(await shown(kwd, 1234.5), '1,234.500 KD');
+    await tester.pumpWidget(const SizedBox());
+    // A dollar store used to throw on the missing rate and show a bare number.
+    const usd = {
+      'code': 'USD', 'name': 'USD', 'symbol': r'$', //
+      'decimals': 2, 'symbol_position': 'before',
+    };
+    expect(await shown(usd, 12.5), r'$12.50');
+  });
+
   test('a config refusal maps to an error response', () async {
     final mock = MockClient((req) async =>
         envelope(0, {'code': 'store_not_found'}, message: 'Store not found.'));
@@ -80,4 +121,17 @@ void main() {
     expect(res.isSuccess, false);
     expect(res.response, isNull);
   });
+}
+
+class _FixedSplash extends SplashController {
+  _FixedSplash(this._cfg) : super(splashServiceInterface: null);
+  final ConfigModel _cfg;
+
+  @override
+  ConfigModel get configModel => _cfg;
+  @override
+  CurrencyList? get myCurrency => _cfg.currencyList!.single;
+  @override
+  CurrencyList? get usdCurrency =>
+      myCurrency!.code == 'USD' ? myCurrency : null;
 }

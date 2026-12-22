@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:syriapharmacy/features/splash/controllers/splash_controller.dart';
 import 'package:provider/provider.dart';
+import 'package:syriapharmacy/core/config/merchant_presentation.dart';
+import 'package:syriapharmacy/core/config/merchant_runtime_config.dart';
 import 'package:syriapharmacy/core/config/merchant_scope.dart';
+import 'package:syriapharmacy/features/splash/domain/models/config_model.dart';
 
 class PriceConverter {
   /// The price in the merchant's own currency, for the moments when the shop
@@ -11,6 +14,24 @@ class PriceConverter {
   static String? merchantFallbackPrice(double? price) {
     if (price == null) return null;
     return MerchantScope.current.format(price);
+  }
+
+  /// The price of a shop whose backend names one currency and no exchange rate:
+  /// nothing is converted, and the currency the backend reports NOW is used,
+  /// not the one the app was built with. Null when that is not the case.
+  static String? _unconverted(
+      ConfigModel? shop, CurrencyList? currency, double? price) {
+    final symbol = currency?.symbol;
+    if (shop == null || price == null || symbol == null) return null;
+    if (currency!.exchangeRate != null) return null;
+    return MerchantPresentation.formatIn(
+        CurrencyOption(
+          code: currency.code ?? symbol,
+          symbol: symbol,
+          decimals: (shop.decimalPointSettings ?? 2).clamp(0, 6),
+          symbolAfter: shop.currencySymbolPosition == 'right',
+        ),
+        price);
   }
 
   // static String convertPrice(BuildContext context, double? price,
@@ -68,6 +89,9 @@ class PriceConverter {
     }
 
     final configModel = splashController.configModel;
+    final unconverted =
+        _unconverted(configModel, splashController.myCurrency, price);
+    if (unconverted != null) return unconverted;
     if (configModel == null ||
         splashController.myCurrency == null ||
         splashController.usdCurrency == null) {
@@ -143,6 +167,11 @@ class PriceConverter {
     if (configModel == null || splashController.myCurrency == null) {
       return price?.toStringAsFixed(1) ?? '0.0';
     }
+    final unconverted =
+        _unconverted(configModel, splashController.myCurrency, price);
+    if (unconverted != null) {
+      return unconverted;
+    }
     bool singleCurrency =
         false; // configModel.currencyModel == 'single_currency';
     bool inRight = configModel.currencySymbolPosition == 'right';
@@ -172,6 +201,12 @@ class PriceConverter {
     }
 
     final configModel = splashProvider.configModel;
+    if (configModel != null &&
+        splashProvider.myCurrency != null &&
+        splashProvider.myCurrency!.exchangeRate == null) {
+      return price?.toStringAsFixed(configModel.decimalPointSettings ?? 1) ??
+          '0';
+    }
     if (configModel == null ||
         splashProvider.myCurrency == null ||
         splashProvider.usdCurrency == null) {
