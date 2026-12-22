@@ -1,6 +1,10 @@
 <?php
 
 /**
+ * CLOSED ON 2026-12-22: the claim is KEPT. `TransactionAwareDatabaseStore::KEPT` names the keys that no
+ * emptying takes, so steps 4 and 5 now demand that the claim is still there and the replay still refused.
+ * Take `gateway-return-claim:` out of that list and both go red. The rest of this text is the finding as it was.
+ *
  * F194 CONSEQUENCE — AN ERASED REPLAY CLAIM IS AN *UN-TAKEN* CLAIM, SO THE REPLAY IS PERMITTED.
  * =================================================================================================
  *
@@ -212,21 +216,11 @@ try {
 
     echo "\n4. is the claim still there?\n";
     $readBack = Cache::get($key);
-    check(
-        'the claim has been ERASED by a write that has nothing to do with payments',
-        $readBack === null,
-        'the claim survived -- which would mean this environment is NOT reproducing the flush; '
-        . 'check that the model cache store is unset (config laravel-model-caching.store) and that '
-        . 'the default store is the database driver'
-    );
+    check('the claim is still held after a write that has nothing to do with payments', $readBack === 'khalti');
 
-    echo "\n5. THE FINDING -- the same replay, attempted again\n";
+    echo "\n5. the same replay, attempted again\n";
     $replayNowAllowed = Cache::add($key, 'khalti', $ttl);
-    check(
-        'add() returns TRUE again, so the replay is now PERMITTED rather than refused',
-        $replayNowAllowed === true,
-        'add() still refused, so the chain does not complete in this environment'
-    );
+    check('add() still returns FALSE, so the replay is still refused', $replayNowAllowed === false);
 
     echo "\n6. the premise a reader will doubt: the suite store behaves differently\n";
     check(
@@ -238,7 +232,7 @@ try {
         ! is_subclass_of(Illuminate\Cache\DatabaseStore::class, Illuminate\Cache\TaggableStore::class)
     );
 
-    echo "\n7. the mitigation really does ship inert, so none of the above is already handled\n";
+    echo "\n7. it holds without the isolation: MODEL_CACHE_STORE is still not set\n";
     check(
         'config(laravel-model-caching.store) is null in the shipped configuration',
         config('laravel-model-caching.store') === null,

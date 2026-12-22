@@ -1,5 +1,10 @@
 # F194 — model cache isolation: what ships, and the production activation this session must NOT perform
 
+**SINCE 2026-12-22 THE PAYMENT KEYS ARE SAFE WITHOUT THIS ACTIVATION.** `TransactionAwareDatabaseStore::KEPT` names the claims,
+pending payments, sent forms and reset codes that no emptying takes, a model save and `cache:clear` included. It holds for
+the `database` cache store, the one the server uses, and needs no setting. What this runbook activates is now optional: a save
+then empties only the model cache, so settings, limits and other ordinary keys survive too. The text below is the state before.
+
 **Owner decision: D-28a, OPTION A APPROVED (2026-10-29).** Real isolation of the model cache from
 the cache that holds payment replay claims, pending payment records and idempotency locks.
 

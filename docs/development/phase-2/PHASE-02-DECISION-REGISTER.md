@@ -2477,6 +2477,9 @@ ready.**
 
 ### D-29.1 — F194/F211: payment cache isolation. **APPROVED.**
 
+*2026-12-22: the payment keys survive in the code now, on the shipped configuration (`TransactionAwareDatabaseStore::KEPT`). The
+separate store stays approved and inactive; it is no longer what protects a payment.*
+
 The owner adopts the Model Cache separation already implemented and tested on MariaDB, and requires:
 an independent model-cache store that payment keys cannot share; proof that saving a `Setting`,
 `User` or `Order` does not erase replay claims; request-and-cache concurrency tested on MariaDB; **a

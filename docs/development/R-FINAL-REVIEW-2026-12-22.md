@@ -119,6 +119,55 @@ App Builder (no money): forged picture sizes, unreadable or foreign Firebase fil
 builds and uploads, lost pictures and leftovers of killed workers are refused, limited or repaired. The
 customer template now lives in `mobile/white-label` and App Builder builds from it.
 
+## Buying: the customer app and the shop pages
+
+A generated app could not complete a purchase. It can now, and the same run found faults that shoppers on the web had too.
+All of it also belongs to the financial review (H2). What calls what is in `COMPATIBILITY-MATRIX-2026-12-22.md`.
+
+| Where | What happened | Now |
+|---|---|---|
+| Customer app | A product with options could not be bought; the cents of an option's price were lost and its stock was always unknown; prices left out the tax and the flash sale | The option travels by its number, with its price and stock |
+| Customer app | No way to choose a delivery method, no total from the server | The server gives a quote, the app shows it and sends the total it showed; a different total is refused and shown anew |
+| Customer app | Lowering a quantity right after raising it did nothing; a quantity that is not there was half applied | The last wish counts; a refusal changes nothing |
+| Customer app | Resetting a password was impossible; every message came in English; a request could wait for ever; a dark shop colour could not be read in dark mode; a coupon's percentage was shown as money | Fixed |
+| Both | A coupon for one use could be used again; its limits were not looked at when the discount came to 0 | Refused |
+| Both | Delivery was free when the method was missing, when the country was sent by name, or when somebody left the method out | An order that needs delivery needs a method of that store and that place |
+| Both | Free delivery lost the minimum the merchant had set, when the method had a name of its own | The minimum counts |
+| Shop pages | A signed-in shopper with a saved address was offered **no delivery method**; a guest was not offered the methods for the whole country; the list vanished when the basket was redrawn | Offered, and kept |
+| Shop pages | Country, state and city were not checked together | Checked |
+| WhatsApp and Telegram | A guest's order was written without the delivery charge | With it |
+
+The purchase was made for real: a shop in MariaDB, a running Laravel, the app's own code, then a browser, signed in and as a
+guest (`tests/Support/bin/run-customer-app-journey.php`). The one-page checkout of the bundled SkipCart module was not opened in a browser.
+
+## Payment claims that any save wiped
+
+In the setup the server uses, the cache is a table, and saving almost anything in any shop emptied all of it. With it went the
+notes that keep a payment from being counted twice, payments waiting for their buyer to return, and the codes for resetting a
+password, so a reset could fail for no visible reason. This was known (F194, D-28a) and waited for a change of the server's settings.
+It is closed in the code now: `TransactionAwareDatabaseStore::KEPT` names what no emptying takes. Nothing has to be
+set on the server; `MODEL_CACHE_STORE` stays an option for speed.
+
+**Still open:** the counters of request limits are emptied like before, so the limits on signing in and on codes are weaker than
+written. Making them last could lock out all shoppers at once if the live server stands behind a proxy, because the
+application is not told which proxy to trust. Needs a look at the live server first.
+
+## A checking tool that saw too much
+
+The reader of the route files behind the contract checks also counted routes that are commented out. It skips comments now;
+no client depended on such a route.
+
+## Forms
+
+Every form of the merchant and operator screens was listed. 117 of 184 explain their fields; 67 are listed with the reason why
+not (one field, a search, a confirmation). The Arabic wording waits for a person's acceptance.
+
+## Libraries
+
+On 2026-12-16 notices were published for libraries this project uses, 47 in all and 12 of high severity, some in the parts that read
+requests and write mails. Eleven were raised within their major version (Laravel 12.78). One notice of low
+severity is left, `openai-php/client`; its fix changes how it is used. The old lock is one `git revert` away.
+
 ## Open doors of the server itself
 
 No money moves here, but these are the first things to look at on the live site. Whether it is exposed today was
@@ -147,6 +196,7 @@ themes, in Arabic and English, on a phone and on a computer, the shops and the m
 | **Dark mode hid the titles of the shops.** The title of every page, the slides of two home pages, header icons and logos were light on light or dark on dark. `auto` is the default, so this was every shopper whose phone is set to dark | Words on a picture keep the ink the picture was chosen for (`StorefrontDarkModeLayerTest`) |
 | Texts that a theme brings with it were shown in English in an Arabic shop | Shown in the shopper's language, unless the merchant changed them (`ShippedThemeTextIsInTheShoppersLanguageTest`) |
 | Tables had two sets of controls; many icon buttons had no name for a screen reader; about 40 Arabic words were wrong | Fixed |
+| About 220 words in forms were typed past the translation: lists, field examples and tooltips, the checkout and the address book among them | In both languages; a test refuses the next one (`FirstPartyKeysAreDeclaredInBothFilesTest`) |
 
 The slogans of the demo content stay English on purpose: a merchant replaces them.
 
@@ -175,6 +225,8 @@ The slogans of the demo content stay English on purpose: a merchant replaces the
    and giving a plan are links, not forms. They now work only when opened from the panel (P1-SEC-104). Turning them
    into forms is safer still. Should it be done?
 12. **Buttons and slogans typed by a merchant** exist in one language only, also in a bilingual shop (`GAP-259`, H5).
+13. **Pop-ups in dark mode are white sheets with dark fields.** That was decided in the design system and their colours fit it, so
+   everything can be read, but it looks unfinished. Should they become dark?
 
 ## For the financial review, not changed
 
@@ -188,3 +240,12 @@ The slogans of the demo content stay English on purpose: a merchant replaces the
 - `Utility::GetValueByName()` reads the settings of every store when no store is known; a test pins this.
 - The vendored bundles for auctions, digital products and the spreadsheet import check the plan limit
   without holding the account's row.
+
+- `SetNumber()` cuts the cents of a number that arrives as text (`GAP-1424`); callers in the purchase path pass numbers.
+- A delivery method with a name of its own and no declared kind is free (I13, `GAP-262`), on the web and in the app alike.
+- A web coupon that is worth nothing but opens free delivery is not counted as used.
+
+## Where the work is
+
+`fullstackfull/syriastore98#155` and `fullstackfull/StoreSyria_app98#14` are open and ready. What blocks them, and every other
+branch, is in `INTEGRATION-MAP-2026-12-22.md`. Neither is merged.
