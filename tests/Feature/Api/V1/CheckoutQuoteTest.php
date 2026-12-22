@@ -6,6 +6,7 @@ use App\Models\Cart;
 use App\Models\Coupon;
 use App\Models\Customer;
 use App\Models\DeliveryAddress;
+use App\Models\Plan;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\Setting;
@@ -196,6 +197,13 @@ final class CheckoutQuoteTest extends SecurityTestCase
             $this->olderDoorsRefuse('shipping_method_unavailable', $this->rawBody(['method_id' => $method->id]));
         }
         $this->assertNothingPlaced();
+
+        // The other store delivers to this very state, this one to the whole country: that zone is not ours.
+        ShippingZone::where('store_id', $this->store->id)->where('country_id', $this->country)->get()->each->update(['state_id' => null]);
+        // And a row of another store that points at our zone is not ours either.
+        $this->methodIn(ShippingZone::find($this->method->zone_id), 'Local pickup', 1, $other);
+        $quote = $this->quote(['address_id' => $this->address->id]);
+        $this->assertSame([$this->method->id], array_column($quote['shipping_methods'], 'id'));
     }
 
     public function test_a_place_the_store_ships_to_free_of_methods_needs_none(): void
@@ -235,6 +243,14 @@ final class CheckoutQuoteTest extends SecurityTestCase
             $this->assertSame([$expected->id], $this->webMethods(['address_id' => $address->id]));
             $this->assertSame([$expected->id], $this->webMethods(['countryId' => $c, 'stateId' => $s]));
             $this->assertSame([$expected->id], $this->webMethods(['countryId' => $c, 'stateId' => $s], guest: true));
+        }
+
+        // A number that is somebody else's address tells nothing about where they live.
+        [, $other] = $this->makeTenant();
+        $neighbour = $this->addressOf($this->customer('neighbour@example.test'), ['country_id' => $this->country, 'state_id' => $otherState]);
+        $elsewhere = $this->addressOf($this->shopper, ['country_id' => $this->country, 'state_id' => $otherState, 'store_id' => $other->id]);
+        foreach ([$neighbour, $elsewhere] as $address) {
+            $this->assertNotContains($country->id, $this->webMethods(['address_id' => $address->id]));
         }
 
         // Named by the merchant in their own language, it is still the free delivery with their minimum.
@@ -279,12 +295,22 @@ final class CheckoutQuoteTest extends SecurityTestCase
     {
         DB::table('add_on_managers')->insertOrIgnore(['module' => 'PartialPayments', 'name' => 'PartialPayments', 'monthly_price' => 0,
             'yearly_price' => 0, 'is_enable' => 1]);
+        Cache::flush();
+        DB::table('plans')->update(['modules' => 'PartialPayments']);
+        (new Plan)->flushCache();
+        $body = ['payment_type' => 'cod', 'partial_payment_type' => 'pending_payment', 'billing_info' => $this->rawBody()['billing_info']];
+        $door = '/' . $this->store->slug . '/process-order';
+
         $sid = 'guest-' . uniqid();
         Cart::forceCreate(['customer_id' => 0, 'product_id' => $this->product->id, 'variant_id' => 0, 'qty' => 1, 'price' => 100,
             'store_id' => $this->store->id, 'cookie_session_id' => $sid]);
-        $this->flushHeaders()->withCookie('cart', $sid)->from('/back')->post('/' . $this->store->slug . '/process-order', [
-            'payment_type' => 'cod', 'partial_payment_type' => 'pending_payment', 'billing_info' => $this->rawBody()['billing_info'],
-        ])->assertSessionHas('error', 'Please choose a shipping method.');
+        $this->flushHeaders()->withCookie('cart', $sid)->from('/back')->post($door, $body)
+            ->assertSessionHas('error', 'Please choose a shipping method.');
+
+        // The control: a signed-in shopper may have such an order, so the rule leaves them alone.
+        $this->app['auth']->guard('customers')->login($this->shopper);
+        $this->from('/back')->post($door, $body);
+        $this->assertNotSame('Please choose a shipping method.', session('error'));
         $this->assertSame(0, DB::table('orders')->count());
     }
 
@@ -292,6 +318,7 @@ final class CheckoutQuoteTest extends SecurityTestCase
     public function test_a_message_order_is_charged_for_its_delivery(): void
     {
         $this->setting('is_whatsapp_enabled', 'on');
+        $this->tax(10); // by address, which the sending page does not post either
         $sid = 'guest-' . uniqid();
         Cart::forceCreate(['customer_id' => 0, 'product_id' => $this->product->id, 'variant_id' => 0, 'qty' => 1, 'price' => 100,
             'store_id' => $this->store->id, 'cookie_session_id' => $sid]);
@@ -307,7 +334,7 @@ final class CheckoutQuoteTest extends SecurityTestCase
         $this->post('/' . $this->store->slug . '/process-order', $body + ['method_id' => $this->method->id])->assertSessionMissing('error');
         $this->post($door, ['type' => 'whatsapp'])->assertOk()->assertJsonPath('status', 'success');
         $order = DB::table('orders')->sole();
-        $this->assertEquals([25, 125], [$order->delivery_price, $order->final_price]);
+        $this->assertEquals([25, 10, 135], [$order->delivery_price, $order->tax_price, $order->final_price]);
     }
 
     public function test_a_state_of_another_country_is_no_state(): void
@@ -321,9 +348,8 @@ final class CheckoutQuoteTest extends SecurityTestCase
     public function test_the_quote_of_a_refused_coupon_has_the_tax_of_the_full_basket(): void
     {
         $this->tax(10);
-        $this->coupon('SAVE', 'percentage', 50);
-        DB::table('coupons')->update(['coupon_expiry_date' => now()->subDay()->toDateString()]);
-        (new Coupon)->flushCache();
+        $this->coupon('SAVE', 'percentage', 50, 1);
+        $this->useUp('SAVE');
         $body = ['address_id' => $this->address->id, 'method_id' => $this->method->id];
         $quote = $this->quote($body + ['coupon_code' => 'SAVE']);
         $this->assertFalse($quote['coupon']['accepted']);
@@ -404,8 +430,7 @@ final class CheckoutQuoteTest extends SecurityTestCase
     {
         $this->tax(10);
         $this->coupon('SAVE', 'percentage', 10, 1);
-        DB::table('coupons')->update(['coupon_expiry_date' => now()->subDay()->toDateString()]);
-        (new Coupon)->flushCache();
+        $this->useUp('SAVE');
         $plain = $this->quote(['address_id' => $this->address->id, 'method_id' => $this->method->id]);
 
         $id = $this->postJson($this->older('place-order'), $this->rawBody(['method_id' => $this->method->id, 'coupon_info' => ['coupon_code' => 'SAVE']]))
@@ -722,6 +747,15 @@ final class CheckoutQuoteTest extends SecurityTestCase
             'state_id' => $this->state, 'city_id' => $this->city, 'priority' => '1', 'store_id' => $this->store->id]);
         $this->product->tax_id = (string) $tax->id;
         $this->product->save();
+    }
+
+    /** Used up, not expired: the basket itself still counts such a coupon. */
+    private function useUp(string $code): void
+    {
+        $this->postJson($this->url('checkout'), ['address_id' => $this->address->id, 'method_id' => $this->method->id, 'coupon_code' => $code])
+            ->assertOk()->assertJsonPath('status', 1);
+        $this->assertSame(1, DB::table('user_coupons')->count(), $code);
+        $this->fill($this->product, 2);
     }
 
     private function coupon(string $code, string $type, float $amount, int $limit = 100): void

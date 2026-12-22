@@ -317,6 +317,7 @@ void main() {
         '.claude',
         '.github',
         'test',
+        'test_e2e',
         'white_label',
         '.gitleaks.toml',
         '.gitleaks-baseline.json',
