@@ -2983,4 +2983,10 @@ public function ShippingMethod()
             return null;
         }, $order);
     }
+
+    /** Paid and handed over at the counter: the shopper has nothing left to cancel. */
+    public function wasSoldAtTheTill(): bool
+    {
+        return $this->payment_type === 'POS' || self::SOURCE_POS === $this->order_source;
+    }
 }

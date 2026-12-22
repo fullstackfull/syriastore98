@@ -19,6 +19,7 @@ use App\Services\WarehouseInventory;
 use App\Support\Commerce\PendingGatewayClaim;
 use App\Support\Loyalty\LoyaltyBalance;
 use App\Support\Loyalty\LoyaltyProgramme;
+use App\Support\Referrals\ReferralRewards;
 use Illuminate\Database\DatabaseTransactionsManager;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Database\Query\Grammars\SQLiteGrammar;
@@ -429,6 +430,7 @@ final class LostTransactionTest extends SecurityTestCase
             'an exchange takes points back' => ['takeBackPointsForAnExchange', 1],
             'goods that were held leave a warehouse' => ['sellHeldGoods', 4],
             'a card payment is noted on its order' => ['noteTheCapture', 1],
+            'the friend who sent the buyer is paid' => ['payTheFriend', 3],
         ];
     }
 
@@ -860,6 +862,14 @@ final class LostTransactionTest extends SecurityTestCase
     private function noteTheCapture(): array
     {
         return [DB::transaction(fn () => GatewayReference::recordBoundCapture($this->store->id, 'stripe', 'capture-2', $this->order))];
+    }
+
+    private function payTheFriend(): array
+    {
+        // paid() has paid them already, and an order pays once.
+        DB::table('affiliate_transactions')->where('order_id', $this->order)->delete();
+
+        return [DB::transaction(fn () => ReferralRewards::grantFor(Order::withoutGlobalScopes()->find($this->order), $this->buyer))];
     }
 
     private function sellHeldGoods(): array

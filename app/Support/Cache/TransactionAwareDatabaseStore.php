@@ -78,7 +78,7 @@ final class TransactionAwareDatabaseStore extends DatabaseStore
     public function many(array $keys)
     {
         $transaction = $this->openTransaction();
-        $found = parent::many($keys);
+        $found = $this->sent(fn () => parent::many($keys));
 
         foreach ($found as $key => $value) {
             if ($this->isTaken($key) || ($transaction !== null && $this->isModelRead($key, $value))) {
@@ -92,7 +92,7 @@ final class TransactionAwareDatabaseStore extends DatabaseStore
     public function putMany(array $values, $seconds)
     {
         $transaction = $this->openTransaction();
-        $written = parent::putMany($values, $seconds);
+        $written = $this->sent(fn () => parent::putMany($values, $seconds));
         $this->keep(array_keys($values), $transaction);
 
         return $written;
@@ -105,7 +105,7 @@ final class TransactionAwareDatabaseStore extends DatabaseStore
         if ($this->isTaken($key)) {
             parent::forget($key);
         }
-        if ($added = parent::add($key, $value, $seconds)) {
+        if ($added = $this->sent(fn () => parent::add($key, $value, $seconds))) {
             $this->keep([$key], $transaction);
         }
 
@@ -121,7 +121,12 @@ final class TransactionAwareDatabaseStore extends DatabaseStore
     {
         $this->openTransaction();
 
-        return $this->isTaken($key) ? false : parent::incrementOrDecrement($key, $value, $callback);
+        return $this->isTaken($key) ? false : $this->sent(fn () => parent::incrementOrDecrement($key, $value, $callback));
+    }
+
+    protected function forgetMany(array $keys)
+    {
+        return $this->sent(fn () => parent::forgetMany($keys));
     }
 
     public function flush()
@@ -203,8 +208,18 @@ final class TransactionAwareDatabaseStore extends DatabaseStore
             $rows->whereNotIn('key', array_map(fn ($key) => $this->prefix.$key, $keys));
         }
 
-        /* 40001: a deadlock with somebody who is writing to the table. */
-        retry([20, 100, 300], fn () => $rows->delete(), when: fn ($error) => (string) $error->getCode() === '40001');
+        $this->sent(fn () => $rows->delete());
+    }
+
+    /**
+     * 40001: a deadlock with somebody else who is writing to the table. The statement did nothing, so it is sent
+     * again. In a transaction it is not: the server has undone all of it, and only its owner can begin again.
+     */
+    private function sent(Closure $statement): mixed
+    {
+        $alone = $this->innermostTransaction() === null;
+
+        return retry([20, 100, 300], $statement, when: fn ($error) => $alone && (string) $error->getCode() === '40001');
     }
 
     private function isModelRead(int|string $key, mixed $value): bool
@@ -220,14 +235,19 @@ final class TransactionAwareDatabaseStore extends DatabaseStore
      */
     private function openTransaction(): ?DatabaseTransactionRecord
     {
-        $transaction = app('db.transactions')->callbackApplicableTransactions()->last(
-            fn ($record) => DB::connection($record->connection)->transactionLevel() >= $record->level
-        );
+        $transaction = $this->innermostTransaction();
 
         if ($transaction === null) {
             $this->settle();
         }
 
         return $transaction;
+    }
+
+    private function innermostTransaction(): ?DatabaseTransactionRecord
+    {
+        return app('db.transactions')->callbackApplicableTransactions()->last(
+            fn ($record) => DB::connection($record->connection)->transactionLevel() >= $record->level
+        );
     }
 }

@@ -81,12 +81,17 @@ class TransactionAwareDatabaseStoreTest extends TestCase
     {
         DB::connection()->beforeExecuting(function ($sql) use (&$times, $state) {
             if (preg_match(self::EMPTYING, $sql) && $times-- > 0) {
-                $error = new PDOException("SQLSTATE[{$state}]: as planned");
-                (new ReflectionProperty($error, 'code'))->setValue($error, $state);
-
-                throw $error;
+                $this->failsWith($state);
             }
         });
+    }
+
+    private function failsWith(string $state): never
+    {
+        $error = new PDOException("SQLSTATE[{$state}]: as planned");
+        (new ReflectionProperty($error, 'code'))->setValue($error, $state);
+
+        throw $error;
     }
 
     public function test_every_database_store_is_this_one_and_otherwise_as_laravel_builds_it(): void
@@ -279,6 +284,50 @@ class TransactionAwareDatabaseStoreTest extends TestCase
 
         $this->assertCount(1, $this->emptied);
         $this->assertSame(20, $this->discount());
+    }
+
+    /** The counter of a request limit is the first thing a request writes: without this it ended in an error 500. */
+    public function test_a_key_that_meets_a_deadlock_is_written_after_all(): void
+    {
+        $times = 0;
+        DB::connection()->beforeExecuting(function ($sql) use (&$times) {
+            if ($times > 0 && str_contains($sql, '"cache"')) {
+                $times--;
+                $this->failsWith('40001');
+            }
+        });
+
+        foreach ([
+            'add' => fn () => Cache::add('added', 1, 600),
+            'put' => fn () => Cache::put('put', 1, 600),
+            'get' => fn () => Cache::get('put') === 1,
+            'forget' => fn () => Cache::forget('put'),
+        ] as $name => $ask) {
+            $times = 2;
+            $this->assertTrue($ask(), $name);
+            $this->assertSame(0, $times, $name);
+        }
+
+        $this->assertSame([1, null], [Cache::get('added'), Cache::get('put')]);
+    }
+
+    /** The server has undone the whole transaction, so to go on would save its second half only. */
+    public function test_in_a_transaction_a_deadlock_is_left_to_the_transaction(): void
+    {
+        $asked = 0;
+        DB::connection()->beforeExecuting(function ($sql) use (&$asked) {
+            if (str_starts_with($sql, 'insert') && str_contains($sql, '"cache"')) {
+                $asked++;
+                $this->failsWith('40001');
+            }
+        });
+
+        try {
+            DB::transaction(fn () => Cache::put('put', 1, 600));
+            $this->fail('The deadlock was kept from the transaction.');
+        } catch (PDOException) {
+            $this->assertSame(1, $asked);
+        }
     }
 
     public function test_an_emptying_that_fails_does_not_stop_the_request_and_is_tried_again_at_its_end(): void

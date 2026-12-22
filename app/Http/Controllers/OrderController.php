@@ -3750,7 +3750,7 @@ public function store(Request $request)
          */
         $requestedStatus = is_string($request->order_status) ? trim($request->order_status) : '';
 
-        if ($requestedStatus !== 'cancel') {
+        if ($requestedStatus !== 'cancel' || $order->wasSoldAtTheTill()) { // a till sale left the shop with its buyer
             Log::warning('Customer cancellation endpoint refused a status it does not serve', [
                 'order_id' => $order->id,
                 'store_id' => $order->store_id,

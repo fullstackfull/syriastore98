@@ -88,7 +88,8 @@ class OrderController extends V1Controller
                 'shipping' => (float) $order->delivery_price,
                 'tax' => (float) $order->tax_price,
                 'total' => (float) $order->final_price,
-                'can_cancel' => (int) $order->delivered_status === 0 && (int) $order->is_guest === 0,
+                'can_cancel' => (int) $order->delivered_status === 0 && (int) $order->is_guest === 0
+                    && ! $order->wasSoldAtTheTill(),
                 'dates' => [
                     'confirmed' => $order->confirmed_date,
                     'picked' => $order->picked_date,

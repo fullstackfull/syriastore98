@@ -78,7 +78,7 @@ trait RestoresCancelledOrderStock
              * A TILL SALE STORES `quantity` TOO AND STAYS OUT. Its goods were handed over at the
              * counter, so a cancel does not say that they are back, and no door has ever credited them.
              */
-            $soldAtTheTill = $order->payment_type === 'POS' || $order->order_source === Order::SOURCE_POS;
+            $soldAtTheTill = $order->wasSoldAtTheTill();
 
             /*
              * THE SAME "ALREADY BACK IN" MARKER THE RETURN PATH WRITES.

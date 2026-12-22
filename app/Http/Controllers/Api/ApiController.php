@@ -4343,7 +4343,7 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
             $final_sub_total_price = !empty($cartlist['total_sub_price']) ? $cartlist['total_sub_price'] : 0;
             $final_price = $cartlist['total_final_price'];
             $taxes = !empty($cartlist['tax_info']) ? $cartlist['tax_info'] : '';
-            $billing = is_string($request->billing_info) ? (array) json_decode($request->billing_info) : $request->billing_info;
+            $billing = (array) (is_string($request->billing_info) ? json_decode($request->billing_info) : $request->billing_info) + ['firstname' => '', 'email' => '', 'billing_user_telephone' => '']; // none of them is asked for
             $taxes = !empty($cartlist['tax_info']) ? $cartlist['tax_info'] : '';
             $products = $cartlist['product_list'];
 
@@ -4776,10 +4776,10 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                                         $smtp_error = __('E-Mail has been not sent due to SMTP configuration');
                                     }
                                     try {
-                                        $mobile_no = $request['billing_info']['billing_user_telephone'];
-                                        $customer_name = $request['billing_info']['firstname'];
+                                        $mobile_no = $billing['billing_user_telephone'];
+                                        $customer_name = $billing['firstname'];
                                         $msg =   __("Dear,$customer_name .Hi,We are excited to inform you that the product you have been waiting for is now back in stock.Product Name: :$Product->name. ");
-                                        $resp  = Utility::SendMsgs('Stock Status', $mobile_no, $msg);
+                                        $resp  = empty($mobile_no) ? null : Utility::SendMsgs('Stock Status', $mobile_no, $msg);
                                     } catch (\Exception $e) {
                                         $smtp_error = __('Invalid OAuth access token - Cannot parse access token');
                                     }
@@ -4814,7 +4814,7 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
 
                             if ($Product->product_stock <= $stockSettings->outOfStockThresholdOrPlatformDefault() && $Product->stock_order_status == 'notify_customer') {
                                 //Stock Mail
-                                $order_email = $request['billing_info']['email'];
+                                $order_email = $billing['email'];
                                 $owner = User::find($store->created_by);
                                 // $owner_email = $owner->email;
                                 $ProductId    = '';
@@ -4823,7 +4823,7 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                                     $dArr = [
                                         'item_variable' => $Product->id,
                                         'product_name' => $Product->name,
-                                        'customer_name' => $request['billing_info']['firstname'],
+                                        'customer_name' => $billing['firstname'],
                                     ];
 
                                     // Send Email
@@ -4833,11 +4833,11 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                                 }
 
                                 try {
-                                    $mobile_no = $request['billing_info']['billing_user_telephone'];
-                                    $customer_name = $request['billing_info']['firstname'];
+                                    $mobile_no = $billing['billing_user_telephone'];
+                                    $customer_name = $billing['firstname'];
                                     $msg =   __("Dear,$customer_name .Hi,We are excited to inform you that the product you have been waiting for is now back in stock.Product Name: :$Product->name. ");
 
-                                    $resp  = Utility::SendMsgs('Stock Status', $mobile_no, $msg);
+                                    $resp  = empty($mobile_no) ? null : Utility::SendMsgs('Stock Status', $mobile_no, $msg);
                                 } catch (\Exception $e) {
                                     $smtp_error = __('Invalid OAuth access token - Cannot parse access token');
                                 }
@@ -5381,7 +5381,7 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
          * THE FLAG MEANS COMMITTED. See `ordersave()` for why its old position -- immediately
          * after `$order->save()` -- stopped being the right question once a boundary existed.
          */
-        $ssOrderWritten = true;
+        $ssOrderWritten = true; rescue(fn () => \App\Services\ProductCustomisations::attachCartToOrder($store->id, array_map(fn ($line) => data_get($line, 'cart_id'), (array) $products), $order->id)); // what the shopper asked for is what the merchant makes
         } catch (\Throwable $e) {
             /* OURS ONLY. See the depth capture above: unconditional, this unwinds a caller's
                transaction for a failure that happened after our own commit returned. */
@@ -9949,7 +9949,7 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
         $ssShopper = $this->resolveStoreCustomer($store) ?? auth('customers')->user();
 
         if ($ssShopper instanceof Customer) {
-            $ssRefusal = \App\Support\Orders\FulfilmentStateMachine::refusalForShopper($request->order_status);
+            $ssRefusal = \App\Support\Orders\FulfilmentStateMachine::refusalForShopper($order->wasSoldAtTheTill() ? null : $request->order_status); // a till sale left with its buyer: no word of theirs undoes it
 
             if ($ssRefusal !== null) {
                 return $this->error(['message' => $ssRefusal], $ssRefusal);
@@ -12548,7 +12548,7 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
          * flag there would tell the guard below that an order claims the stock when none does,
          * and the shopper would lose both the order AND the goods.
          */
-        $ssOrderWritten = true;
+        $ssOrderWritten = true; rescue(fn () => \App\Services\ProductCustomisations::attachCartToOrder($store->id, array_map(fn ($line) => data_get($line, 'cart_id'), (array) $products), $order->id)); // what the shopper asked for is what the merchant makes
         } catch (\Throwable $e) {
             /* OURS ONLY. See the depth capture above: unconditional, this unwinds a caller's
                transaction for a failure that happened after our own commit returned. */

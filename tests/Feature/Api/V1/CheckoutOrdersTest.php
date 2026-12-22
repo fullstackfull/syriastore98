@@ -11,14 +11,10 @@ use Tests\Feature\Security\SecurityTestCase;
 /**
  * Phase 07 (Amendment 04) — Stream A, A9 (checkout/COD) + A10 (orders).
  *
- * These delegate to the existing order engine (place_order) and the
- * ownership-guarded order reads (order_list customer+store scoped; order_detail
- * via resolveViewableOrder with a generic not-found). The tests prove the
- * security boundaries hold on the v1 surface: a non-customer cannot checkout,
- * order history is scoped to the authenticated customer, and one customer cannot
- * read another's order by id. A successful COD placement end-to-end exercises the
- * engine itself, which the storefront suite already covers; here the engine is
- * reused unchanged.
+ * Checkout is the existing order engine (`place_order()`), which the storefront suite covers. History is
+ * this API's own list. One order and cancelling are the storefront's own doors with the shopper taken from
+ * the token. The tests hold the boundaries (whose order, which store, which state) and what a cancel gives
+ * back.
  */
 final class CheckoutOrdersTest extends SecurityTestCase
 {
@@ -150,8 +146,13 @@ final class CheckoutOrdersTest extends SecurityTestCase
         $guest = $this->newOrderRow($this->alice->id, 'ORD-ALICE-G');
         $this->setOrder($guest, ['is_guest' => 1]);
 
+        $till = $this->newOrderRow($this->alice->id, 'ORD-ALICE-T');
+        $this->setOrder($till, ['payment_type' => 'POS']);
+        $tillBySource = $this->newOrderRow($this->alice->id, 'ORD-ALICE-T2');
+        $this->setOrder($tillBySource, ['order_source' => Order::SOURCE_POS]);
+
         $this->bearer($this->alice);
-        foreach ([$bobs => 0, $shipped => 6, $guest => 0] as $id => $before) {
+        foreach ([$bobs => 0, $shipped => 6, $guest => 0, $till => 0, $tillBySource => 0] as $id => $before) {
             $r = $this->postJson($this->url('orders/cancel'), ['order_id' => $id])->assertOk()->assertJsonPath('status', 0);
             $this->assertStringNotContainsString('ORD-BOB-C', $r->getContent());
             $this->assertSame($before, $this->deliveredStatus($id));
@@ -161,6 +162,48 @@ final class CheckoutOrdersTest extends SecurityTestCase
                 $this->postJson($this->url($door), ['order_id' => $odd])->assertOk()->assertJsonPath('status', 0);
             }
         }
+    }
+
+    /** The app offers the button on this answer, so it has to agree with what the cancel door does. */
+    public function test_only_an_order_that_can_be_cancelled_says_so(): void
+    {
+        $this->bearer($this->alice);
+        $can = function (array $values): bool {
+            $id = $this->newOrderRow($this->alice->id, 'ORD-' . uniqid());
+            $this->setOrder($id, $values + ['product_json' => '[]']);
+
+            return $this->postJson($this->url('orders/detail'), ['order_id' => $id])->assertOk()->json('data.summary.can_cancel');
+        };
+
+        $this->assertTrue($can([]));
+        $this->assertFalse($can(['delivered_status' => 4]));
+        $this->assertFalse($can(['is_guest' => 1]));
+        $this->assertFalse($can(['payment_type' => 'POS']));
+        $this->assertFalse($can(['order_source' => Order::SOURCE_POS]));
+    }
+
+    public function test_a_shoppers_orders_in_another_store_are_not_listed(): void
+    {
+        [$owner, $elsewhere] = $this->makeTenant();
+        $id = $this->newOrderRow($this->alice->id, 'ORD-ELSEWHERE');
+        $this->setOrder($id, ['store_id' => $elsewhere->id, 'created_by' => $owner->id]);
+        $here = $this->newOrderRow($this->alice->id, 'ORD-HERE');
+
+        $rows = $this->bearer($this->alice)->getJson($this->url('orders'))->assertOk()->json('data.data');
+        $this->assertSame([$here], array_column($rows, 'id'));
+    }
+
+    public function test_the_store_owner_has_no_shopper_orders_to_read_or_cancel(): void
+    {
+        $id = $this->newOrderRow($this->alice->id, 'ORD-ALICE-M');
+        $this->bearer(User::find($this->ownerA));
+
+        $this->getJson($this->url('orders'))->assertOk()->assertJsonPath('status', 0);
+        foreach (['orders/detail', 'orders/cancel'] as $door) {
+            $answer = $this->postJson($this->url($door), ['order_id' => $id])->assertOk()->assertJsonPath('status', 0);
+            $this->assertStringNotContainsString('ORD-ALICE-M', $answer->getContent());
+        }
+        $this->assertSame(0, $this->deliveredStatus($id));
     }
 
     public function test_an_order_opens_with_its_recorded_figures_and_dates(): void

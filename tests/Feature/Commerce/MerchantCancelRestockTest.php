@@ -935,6 +935,7 @@ class MerchantCancelRestockTest extends SecurityTestCase
     /**
      * A till sale stores `quantity` as well, and its goods left with the buyer at the counter. No door has ever
      * credited them: whether they are back on the shelf is for the merchant to say, and a cancel does not say it.
+     * The shopper cannot cancel it at all: the goods are at home and paid for.
      */
     #[DataProvider('cancelDoors')]
     public function test_a_till_sale_puts_nothing_back_by_itself(string $door): void
@@ -947,7 +948,12 @@ class MerchantCancelRestockTest extends SecurityTestCase
             'order_source' => Order::SOURCE_POS,
         ]);
 
-        $this->cancelThrough($door, $order);
+        if ($door === 'shopper') {
+            $this->assertStringContainsString('This action is not available.', $this->cancelAsTheShopper($order)->getContent());
+            $this->assertSame(0, (int) $this->orderRow($order->id)->delivered_status);
+        } else {
+            $this->cancelThrough($door, $order);
+        }
 
         $this->assertSame(4, $this->stockOf($product));
     }

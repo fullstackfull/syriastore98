@@ -462,6 +462,30 @@ final class ApiOrderWriterStockCompensationTest extends SecurityTestCase
         $this->assertSame($stay, DB::table('carts')->orderBy('id')->pluck('id')->map(fn ($id) => (int) $id)->all());
     }
 
+    /**
+     * The name a shopper wants on a cup reaches the merchant's order screen. Only the web checkouts
+     * handed it over; an order from an app left it on a basket line that was gone.
+     *
+     * @dataProvider apiOrderWriters
+     */
+    public function test_what_the_shopper_asked_for_moves_from_the_basket_to_the_order(string $path): void
+    {
+        [$store, $customer, $product, $shippingId] = $this->checkout();
+        $field = \App\Models\ProductCustomisation::forceCreate([
+            'store_id' => $store->id, 'product_id' => $product->id, 'type' => 'text', 'label' => 'Name on the cup',
+            'required' => 0, 'position' => 1, 'status' => 1, 'max_length' => 40,
+        ]);
+        $line = (int) DB::table('carts')->where('customer_id', $customer->id)->value('id');
+        \App\Services\ProductCustomisations::record($store->id, $product->id, $line, [$field->id => 'Omar']);
+        $this->assertCount(1, \App\Services\ProductCustomisations::forCart($store->id, $line), 'premise: the answer is on the basket line');
+
+        $this->placeOrder($path, $store, $customer, $shippingId);
+
+        $order = (int) DB::table('orders')->where('store_id', $store->id)->value('id');
+        $this->assertGreaterThan(0, $order);
+        $this->assertSame(['Omar'], \App\Services\ProductCustomisations::forOrder($store->id, $order)->pluck('value')->all());
+    }
+
     // ============================================================================== the fixture
 
     /** A second line in the basket, for a product of the same store. */

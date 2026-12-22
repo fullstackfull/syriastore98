@@ -28,6 +28,7 @@
  */
 
 use App\Models\Order;
+use App\Models\Permission;
 use App\Models\Store;
 use App\Models\User;
 use App\Support\Loyalty\LoyaltyBalance;
@@ -59,6 +60,8 @@ if ($race->isSeat) {
     };
     $doors = [
         'paid' => fn (array $f) => $pay($f, 'Paid'),
+        'marked as paid in the merchant app' => fn (array $f) => MysqlRace::post('/api/admin/orders/update-status',
+            ['product_order_id' => $f['number'], 'payment_status' => 'Paid'], ['HTTP_AUTHORIZATION' => "Bearer {$f['token']}"]),
         'not paid' => fn (array $f) => $pay($f, 'Unpaid'),
         'cancelled' => fn (array $f) => '200 ' . json_encode(Order::order_status_change(['order_id' => $f['order'], 'order_status' => 'cancel'])),
         'first line returned' => fn (array $f) => '200 ' . json_encode(Order::product_return(['order_id' => $f['order'], 'product_id' => $f['products'][0], 'variant_id' => 0])),
@@ -79,6 +82,9 @@ $owner = User::forceCreate(['name' => 'Merchant', 'email' => 'merchant@example.t
 $store = (int) Store::forceCreate([
     'name' => 'Raced store', 'slug' => 'raced-store', 'email' => 'store@example.test', 'created_by' => $owner->id, 'theme_id' => 'stylique',
 ])->id;
+$owner->forceFill(['current_store' => $store, 'email_verified_at' => now()])->save();
+$token = $owner->createToken('t')->plainTextToken;
+$owner->givePermission(Permission::firstOrCreate(['name' => 'Manage Order', 'guard_name' => 'web'], ['display_name' => 'Manage Order', 'module' => 'Base', 'created_by' => 1]));
 $now = ['created_at' => now(), 'updated_at' => now()];
 
 DB::table('store_wallets')->insert(['store_id' => $store] + $now);
@@ -111,15 +117,16 @@ $buyer = function (array $f, int $points = 0) use (&$code, $customer, $store): a
     return $f + ['store' => $store];
 };
 /** Two scarves for 300: 30 for the referrer, 300 points for the shopper, both once the order is paid. */
-$order = function (array $f, bool $paid = true, int $delivered = 0) use ($store, $owner, $now): array {
+$order = function (array $f, bool $paid = true, int $delivered = 0) use ($store, $owner, $now, $token): array {
+    $f += ['token' => $token, 'number' => bin2hex(random_bytes(8))];
     $product = fn (): int => (int) DB::table('products')->insertGetId([
         'name' => 'Scarf', 'slug' => bin2hex(random_bytes(8)), 'price' => 150, 'sale_price' => 150, 'product_stock' => 5, 'track_stock' => 1,
         'variant_product' => 0, 'status' => 1, 'store_id' => $store, 'created_by' => $owner->id,
     ] + $now);
     $f['products'] = [$product(), $product()];
     $f['order'] = (int) DB::table('orders')->insertGetId([
-        'product_order_id' => bin2hex(random_bytes(8)), 'order_date' => now(), 'store_id' => $store, 'customer_id' => $f['buyer'], 'is_guest' => 0,
-        'delivered_status' => $delivered, 'return_status' => 0, 'payment_type' => 'cod', 'payment_status' => 'Unpaid',
+        'product_order_id' => $f['number'], 'order_date' => now(), 'store_id' => $store, 'customer_id' => $f['buyer'], 'is_guest' => 0,
+        'delivered_status' => $delivered, 'return_status' => 0, 'payment_type' => 'bank_transfer', 'payment_status' => 'Unpaid',
         'product_price' => 300, 'delivery_price' => 0, 'tax_price' => 0, 'coupon_price' => 0, 'final_price' => 300, 'currency_code' => 'USD',
         'product_id' => implode(',', $f['products']),
         'product_json' => json_encode(array_map(fn (int $id): array => [
@@ -171,6 +178,15 @@ $race->prove('eight orders of one shopper, paid at once, earn one commission bet
         $shopper = $buyer($referrer());
 
         return $each('paid', array_map(fn () => $order($shopper, paid: false), range(1, SEATS)));
+    },
+    $expect(['commission' => [$commission, 130.0], 'points' => [$points, 300.0 * SEATS]]));
+
+// This door marks the order inside a transaction of its own, which does not see what the others saved after it began.
+$race->prove('eight orders of one shopper, marked as paid at once in the merchant app, earn one commission between them', $rounds,
+    function () use ($each, $order, $buyer, $referrer) {
+        $shopper = $buyer($referrer());
+
+        return $each('marked as paid in the merchant app', array_map(fn () => $order($shopper, paid: false), range(1, SEATS)));
     },
     $expect(['commission' => [$commission, 130.0], 'points' => [$points, 300.0 * SEATS]]));
 

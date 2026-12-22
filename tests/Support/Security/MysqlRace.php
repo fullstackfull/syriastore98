@@ -2,9 +2,11 @@
 
 namespace Tests\Support\Security;
 
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
+use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -153,13 +155,13 @@ final class MysqlRace
 
     /**
      * In a seat: does what it is told, at the instant it is told, until the parent leaves. For a job with `locks` =>
-     * false the words `for update` are taken out of every statement.
+     * false the words `for update` are taken out of every statement, and everybody who asks for a `Cache::lock()` gets it.
      */
     public function serve(callable $do): never
     {
         $job = [];
         DB::connection()->beforeExecuting(function (&$sql) use (&$job): void {
-            $sql = ($job['locks'] ?? true) ? $sql : str_ireplace(' for update', '', $sql);
+            $sql = ($job['locks'] ?? true) ? $sql : str_ireplace([' for update', 'insert into `cache_locks`'], ['', 'replace into `cache_locks`'], $sql);
         });
         DB::connection()->getPdo();
         fwrite(STDOUT, "ready\n");
@@ -200,6 +202,34 @@ final class MysqlRace
         ], json_encode($body))));
 
         return $response->getStatusCode() . ' ' . $response->getContent();
+    }
+
+    /**
+     * In a seat: a form of the panel or of a shop, sent by somebody who is signed in, through the whole application but
+     * the check of the form's own token, which says nothing about two requests at once.
+     *
+     * @return string  the status, and the sentence the page was given
+     */
+    public static function form(string $guard, Authenticatable $who, string $uri, array $fields, string $method = 'POST'): string
+    {
+        app()->bind(ValidateCsrfToken::class, fn () => new class
+        {
+            public function handle($request, $next)
+            {
+                return $next($request);
+            }
+        });
+        app()->forgetScopedInstances(); // what is kept for one request
+        Auth::forgetGuards();
+        Auth::shouldUse('web');
+        Auth::guard($guard)->setUser($who);
+
+        $request = Request::create($uri, $method, $fields);
+        $response = app(HttpKernel::class)->handle($request);
+        $said = $request->hasSession() ? $request->session()->get('success') ?? $request->session()->get('error') : null;
+        $request->hasSession() && $request->session()->flush();
+
+        return $response->getStatusCode() . ' ' . (is_string($said) ? $said : trim(strip_tags((string) $response->getContent())));
     }
 
     /**

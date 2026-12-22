@@ -22,7 +22,8 @@
  * the goods credited once, a cancelled order still cancelled, the money paid out once.
  *
  * THE CONTROL ARM, AND IT MUST KEEP FAILING. The same rounds are first played with one thing
- * changed: the words `for update` are taken out of every statement. Then the same doors do credit
+ * changed: the words `for update` are taken out of every statement, and a `Cache::lock()` is given to
+ * everybody. Then the same doors do credit
  * the goods twice. If a control ever comes out right, the processes no longer meet each other, and
  * the rounds with the lock prove nothing either.
  *

@@ -413,8 +413,8 @@ final class ReferralRewards
     /**
      * `MKT-005`'s EARN PATH. Credit the referrer for one order, once.
      *
-     * Returns the amount credited, or `0.0` when nothing was. Never throws: see the class docblock on
-     * why a post-commit throw here is worse than a missing commission.
+     * Returns the amount credited, or `0.0` when nothing was. Throws only a transaction that MySQL ended, and
+     * only inside the caller's own: see the class docblock on why a post-commit throw is worse than no commission.
      *
      * @param  object  $order   the order row or model; `id`, `store_id`, `final_price` are read
      * @param  object  $buyer   the authenticated shopper, NEVER a request value. Measured across

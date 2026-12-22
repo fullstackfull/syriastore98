@@ -10,12 +10,11 @@ use Illuminate\Support\Str;
 use Tests\Feature\Security\SecurityTestCase;
 
 /**
- * Phase 07 (Amendment 04) — THE api/v1 CUSTOMER CONTRACT the White-Label Flutter app (app-unlock,
- * Stream B) will parse, field by field.
+ * Phase 07 (Amendment 04) — THE api/v1 CUSTOMER CONTRACT the White-Label Flutter app
+ * (`mobile/white-label`) parses, field by field.
  * =================================================================================================
  *
- * The api/v1 surface is new, so nothing consumes it yet — which is exactly when the contract is
- * worth pinning. A client reads these keys through helpers that do not throw on a missing one, so a
+ * A client reads these keys through helpers that do not throw on a missing one, so a
  * server-side rename yields a null/empty rather than an error and the shopper sees a blank screen.
  * This file makes such a rename redden CI instead, and doubles as the precise spec the Flutter data
  * layer binds to (AB-10 cross-repo contract).
@@ -27,6 +26,7 @@ use Tests\Feature\Security\SecurityTestCase;
  *   - catalogue list: products[] rows {id,name,slug,price,sale_price,final_price,cover_image_url,
  *     average_rating,stock_status}, pagination.{total,per_page,current_page,last_page}.
  *   - product detail: product.{...list row...,description,variants,images,pricing_note}.
+ *   - orders: data[] rows and the paginator, one order's document with `summary` and its lines, cancel.
  *   - every refusal is 200 {status:0} with data.code, NEVER 401 (the Flutter forced-logout signal).
  */
 class CustomerApiV1ContractTest extends SecurityTestCase
@@ -136,6 +136,33 @@ class CustomerApiV1ContractTest extends SecurityTestCase
         $this->getJson($this->url('geo/cities?state_id=' . $state->id))
             ->assertOk()->assertJsonPath('status', 1)
             ->assertJsonStructure(['data' => ['cities' => [['id', 'name', 'state_id', 'country_id']]]]);
+    }
+
+    public function test_order_envelopes(): void
+    {
+        $order = $this->makeOrder(\App\Models\Store::find($this->storeId), ['customer_id' => $this->customer->id]);
+        \Illuminate\Support\Facades\DB::table('orders')->where('id', $order->id)->update([
+            'delivered_status' => 0, 'is_guest' => 0, 'payment_type' => 'cod',
+            'product_json' => json_encode([['product_id' => $this->productId, 'qty' => 1, 'variant_id' => 0, 'name' => 'Aspirin',
+                'image' => '', 'orignal_price' => 8, 'final_price' => 8, 'total_orignal_price' => 8]]),
+        ]);
+
+        $this->bearer($this->customer)->getJson($this->url('orders?status=ongoing'))
+            ->assertOk()->assertJsonPath('status', 1)
+            ->assertJsonStructure(['data' => ['data' => [[
+                'id', 'product_order_id', 'date', 'amount', 'delivered_status', 'return_status', 'payment_type', 'payment_status', 'items_count',
+            ]], 'total', 'per_page', 'current_page', 'last_page']]);
+
+        $this->postJson($this->url('orders/detail'), ['order_id' => $order->id])
+            ->assertOk()->assertJsonPath('status', 1)->assertJsonPath('data.summary.can_cancel', true)
+            ->assertJsonStructure(['data' => [
+                'summary' => ['placed_at', 'payment_type', 'subtotal', 'coupon_discount', 'shipping', 'tax', 'total', 'can_cancel',
+                    'dates' => ['confirmed', 'picked', 'shipped', 'delivered', 'canceled', 'returned']],
+                'product' => [['product_id', 'name', 'qty', 'final_price', 'slug']],
+            ]]);
+
+        $this->postJson($this->url('orders/cancel'), ['order_id' => $order->id])->assertOk()->assertJsonPath('status', 1);
+        $this->postJson($this->url('orders/cancel'), ['order_id' => $order->id])->assertOk()->assertJsonPath('status', 0);
     }
 
     public function test_every_refusal_is_200_with_a_code_never_401(): void

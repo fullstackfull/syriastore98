@@ -81,7 +81,7 @@ Route::post(
 | Phase 07 (Amendment 04) — api/v1 customer-commerce API (additive)
 |--------------------------------------------------------------------------
 |
-| The versioned customer API the White-Label Flutter app (app-unlock) consumes.
+| The versioned customer API the White-Label Flutter app (mobile/white-label) consumes.
 | It is a thin FACADE over Store Syria's existing commerce engines — no new
 | financial semantics, no competing engine (Amendment 04 §5). The store is taken
 | from the route slug by `v1.store` (never request input); customer-scoped routes
