@@ -30,6 +30,14 @@ class _TrackingResultScreenState extends State<TrackingResultScreen> {
     super.initState();
   }
 
+  /// The number the shopper was given. The order loaded last may be another one.
+  String _publicNumber(OrderController orders) {
+    final loaded = orders.trackingModel;
+    return loaded != null && '${loaded.id}' == widget.orderID
+        ? loaded.displayNumber
+        : widget.orderID;
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -65,7 +73,8 @@ class _TrackingResultScreenState extends State<TrackingResultScreen> {
                                           .bodyLarge
                                           ?.color)),
                               TextSpan(
-                                  text: '  #${widget.orderID}',
+                                  text:
+                                      '  #${_publicNumber(context.watch<OrderController>())}',
                                   style: textBold.copyWith(
                                       color: Theme.of(context).primaryColor))
                             ])))),

@@ -27,6 +27,7 @@ import 'package:syriapharmacy/main.dart';
 import 'package:syriapharmacy/features/auth/controllers/auth_controller.dart';
 import 'package:syriapharmacy/common/basewidget/custom_image_widget.dart';
 import 'package:syriapharmacy/common/basewidget/image_diaglog_widget.dart';
+import 'package:syriapharmacy/common/basewidget/no_internet_screen_widget.dart';
 import 'package:syriapharmacy/features/home/shimmers/order_details_shimmer.dart';
 import 'package:syriapharmacy/localization/language_constrants.dart';
 import 'package:syriapharmacy/utill/custom_themes.dart';
@@ -199,6 +200,14 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                           }
 
                           tax = orderProvider.orders?.totalTaxAmount ?? 0;
+                        }
+
+                        // The rows below read the first item. An order without
+                        // any has nothing to list.
+                        if (orderProvider.orderDetails?.isEmpty ?? false) {
+                          return const NoInternetOrDataScreenWidget(
+                              isNoInternet: false,
+                              message: 'no_product_found');
                         }
 
                         return (orderProvider.orderDetails != null &&

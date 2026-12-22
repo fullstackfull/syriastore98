@@ -8,7 +8,7 @@ namespace App\Support\AppStudio;
  *
  * The canonical form: keys sorted ascending (byte order) at EVERY level, two-space indent, LF line
  * endings, exactly one trailing newline, list order preserved, non-ASCII kept readable (not `\uXXXX`),
- * and `/` not escaped. This mirrors the generator's Dart `canonicalJson` (`app-unlock` `generator.dart`).
+ * and `/` not escaped. This mirrors the generator's Dart `canonicalJson` (`generator.dart` in `mobile/white-label`).
  *
  * BYTE-FOR-BYTE EQUAL TO THE DART SIDE (design I-7, GAP-160 closed 2026-12-22): the generator's own
  * fixtures (`mobile/white-label/test/fixtures/manifests/*.canonical.json`) are reproduced exactly by

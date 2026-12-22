@@ -7,7 +7,7 @@ use ZipArchive;
 /**
  * Phase 07 App Builder (Amendment 04, AB-05a) — INDEPENDENT verification of a generated source archive
  * before an export is ever marked `succeeded` (design §5.5). "No success before artifact verification"
- * is the whole point: the generator runs untrusted-input code in app-unlock, and this PHP side re-derives
+ * is the whole point: the generator runs untrusted-input code in `mobile/white-label`, and this PHP side re-derives
  * the archive's identity and scans it for anything that must never ship, trusting nothing the generator
  * reported about itself.
  *

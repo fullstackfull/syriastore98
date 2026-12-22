@@ -33,5 +33,11 @@ From now on the template is changed **here**.
 - **A change to the template is a new version.** Its tree hash is recorded in every export, and a
   published version's hash is frozen: raise `template_version` in
   `white-label/tool/merchant_generator/template.json`, then run `php artisan app-studio:register-template`.
+  After every change, write the new hash from a clean copy of the commit and commit the result:
+
+  ```bash
+  git archive HEAD mobile/white-label | tar x -C <empty folder>
+  cd mobile/white-label && dart run tool/template_identity.dart --root <empty folder>/mobile/white-label --write
+  ```
 - `white-label/.github/workflows/` is inert here (GitHub reads only the root); its tests read the files.
   The workflow that runs is `.github/workflows/white-label.yml`.

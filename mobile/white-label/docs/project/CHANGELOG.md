@@ -2,6 +2,15 @@
 
 Chronological, newest first. Documentation-only commits are grouped under "docs". Commit ids are on branch `claude/nice-babbage-5zey5s`.
 
+## 2026-12-22 — The order pages on Store Syria
+
+The order page, its tracking steps and the cancel button now read `api/v1`
+(`StoreSyriaOrderDetailsRepository`, GAP-V1-10 closed on the platform). The tabs
+of the history are filtered by the server, so their page counts are right.
+Amounts are the server's recorded figures. The tracking page prints the number
+on the shopper's order instead of the platform's internal id, and an order
+without lines says so instead of stopping with an error.
+
 ## 2026-12-21 — Phase 07 Stream B (AB-09): product-detail adapter (B11 keystone)
 
 Added `StoreSyriaProductDetailsRepository extends ProductDetailsRepository`:
