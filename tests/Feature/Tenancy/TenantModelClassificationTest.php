@@ -412,7 +412,15 @@ class TenantModelClassificationTest extends TestCase
         // `A AND B` group and an `A OR B` group collide -- two of one merchant's collections
         // showing each other's products. That is why `ProductCollectionResolver::uncachedProducts()`
         // opts out of the cache for the `Product` read too, which is not a performance choice.
-        $this->assertSame(124, $total, 'The model count changed. Re-run the classification and '
+        //
+        // 131, UP FROM 124 [2026-12-21, PHASE 07 APP BUILDER, Amendment 04]: the seven
+        // `App\Models\AppStudio*` models arrived across waves AB-03..AB-05 -- AppStudioProject,
+        // AppStudioDraft, AppStudioRevision, AppStudioAsset, AppStudioCheck, AppStudioExport and
+        // AppStudioTemplateVersion. The classification RULE did not change; only AppStudioProject's
+        // table carries `store_id` (tenant-discriminated, +1 below), the other six have no
+        // `store_id` column and their rows are confined by the parent project they hang off
+        // (platform-global, +6 below). None is scope-enforced: see those two steps for why.
+        $this->assertSame(131, $total, 'The model count changed. Re-run the classification and '
             . 'review the new model before anything is allowlisted: ' . implode(', ', $this->eloquentModels()));
     }
 
@@ -501,8 +509,18 @@ class TenantModelClassificationTest extends TestCase
         // test_a_planted_membership_row_cannot_pull_in_another_tenants_product` is what asserts it.
         // Why none of the four is scope-enforced or `Cachable` is recorded beside the model count
         // above.
+        // 86, UP FROM 85 [2026-12-21, PHASE 07 APP BUILDER, AB-03]: `app_studio_projects` carries
+        // `store_id` (it is the tenant root of the App Builder aggregate; `AppStudioProject::
+        // findForStore()` reads it with `withoutGlobalScopes()->find()` then `abort_unless` the
+        // store matches). The column is real and the rows are tenant-owned; what changed is the
+        // count, not the classification rule. The six sibling AppStudio tables have NO `store_id`
+        // and are in the platform-global partition below, confined by this project. This model IS
+        // scope-enforced -- it carries `BelongsToStore` and is on config/tenancy.php's
+        // `scoped_models` (config/tenancy.php:148) -- and `AppStudioProjectService` ALSO asserts
+        // ownership with a 403, because `null_tenant => 'open'` adds no predicate for an operator
+        // principal who resolves no tenant, so the scope alone cannot be the only control.
         $this->assertCount(
-            85,
+            86,
             $this->tenantDiscriminated,
             "The set of models whose table carries a `store_id` column changed.\nMeasured now:\n  "
             . implode("\n  ", $this->tenantDiscriminated)
@@ -572,8 +590,25 @@ class TenantModelClassificationTest extends TestCase
            platform does. `CTRL-003` names no audience for an announcement and none was invented.
            The fifth, `PlatformPilotGroupMember`, is in the tenant-discriminated partition -- see
            the note there, and the model count above for why none of the five is enforced. */
+        /* 43 -> UP FROM 37 on 2026-12-21 [PHASE 07 APP BUILDER, AB-03..AB-05], MEASURED by running
+           this test: six of the seven App Builder models have NO `store_id` column --
+           `AppStudioDraft`, `AppStudioRevision`, `AppStudioAsset`, `AppStudioCheck`,
+           `AppStudioExport` and `AppStudioTemplateVersion`. That is deliberate in the schema, not
+           an omission, and the reason is one shared design: all six are CHILDREN of
+           `AppStudioProject`, which carries `store_id` and IS scope-enforced (tenant-discriminated
+           partition above). A draft/revision/asset/check/export is reached only through its
+           project_id (or a revision_id/export_id that chains to one), so its tenant is the
+           project's, and a second `store_id` on the child would be a denormalised copy that could
+           drift from its parent's -- the opposite of the `customer_segment_members` case, where the
+           denormalised copy exists precisely so a membership query needs no join. The confinement
+           is the parent row: every service read is keyed on a project the caller already proved it
+           owns (`AppStudioProjectService` asserts the 403), and `AppStudioTemplateVersion` is a
+           platform-level registry with no tenant at all (the operator publishes template versions;
+           every merchant builds against the same ones). None is `Cachable`, for the reason
+           `AuditLog` is not: an export's state machine and an asset's content-addressed row are
+           read while a build is in flight and must not be served a pre-write snapshot. */
         $this->assertCount(
-            37,
+            43,
             $this->platformGlobal,
             "The set of models whose table has NO `store_id` column changed.\nMeasured now:\n  "
             . implode("\n  ", $this->platformGlobal)

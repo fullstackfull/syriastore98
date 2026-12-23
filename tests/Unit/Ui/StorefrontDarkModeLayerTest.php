@@ -185,7 +185,10 @@ class StorefrontDarkModeLayerTest extends TestCase
              * codepoint stops matching the theme's own `--fa` for `.fa-print`. IF THAT ASSERTION
              * IS EVER REMOVED, REMOVE THIS ENTRY WITH IT.
              */
-            '.product-pdf-btn i.ti-printer::before'];
+            '.product-pdf-btn i.ti-printer::before',
+            // R06: the counters on the header's icons. White on them was 3.76:1 on red and 2.16:1 on orange, in light
+            // mode too, and neither the fill nor the ink depends on the appearance.
+            '.wishlist-count.bg-red-500', '.cart-count.bg-secondary'];
 
         $unscoped = [];
 
@@ -218,6 +221,34 @@ class StorefrontDarkModeLayerTest extends TestCase
             "These rules apply in BOTH appearances, so they change light mode: \n  "
             . implode("\n  ", $unscoped)
             . "\nIf one is intended, add it to \$allowed here and say why in the stylesheet.");
+    }
+
+    /**
+     * A photograph stays light when the page turns dark, so the words on it keep the ink of the light page.
+     * Until 2026-12-22 the title of every page and the slides of two home pages were near-white on a light picture,
+     * for every shopper whose phone is set to dark.
+     */
+    #[Test]
+    public function test_words_on_a_picture_keep_their_ink_in_the_dark(): void
+    {
+        $css = self::css(self::layer());
+
+        foreach (['dark', 'auto'] as $state) {
+            foreach (['.banner-section', '.bg-cover[style*="background-image"]', '.hero-slider .swiper-slide', '.home-banner-slider .swiper-slide'] as $picture) {
+                $this->assertMatchesRegularExpression(
+                    '~\\[data-ss-theme="' . $state . '"\\] ' . preg_quote($picture, '~') . '\s*[,{][^}]*--ss-fg: var\(--ss-grey-900\);[^}]*background-color: var\(--ss-grey-100\);~',
+                    $css,
+                    $picture . ' (' . $state . ')'
+                );
+            }
+            $this->assertStringContainsString('[data-ss-theme="' . $state . '"] header svg [stroke="#1A1616"]', $css);
+            $this->assertStringContainsString('[data-ss-theme="' . $state . '"] header .logo-col img', $css);
+        }
+
+        // The rules are only worth something while the pages still use these names.
+        $this->assertStringContainsString('hero-slider', (string) file_get_contents(self::root() . '/themes/stylique/views/main_file.blade.php'));
+        $this->assertStringContainsString('home-banner-slider', (string) file_get_contents(self::root() . '/themes/greentic/views/main_file.blade.php'));
+        $this->assertStringContainsString('banner-section', (string) file_get_contents(self::root() . '/resources/views/front_end/pages/cart.blade.php'));
     }
 
     /* ================================================================ color-scheme */

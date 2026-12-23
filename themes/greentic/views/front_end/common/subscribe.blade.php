@@ -10,7 +10,7 @@
                     <form action="{{ route('newsletter.store', $slug) }}" method="post">
                         <div class="flex gap-3 flex-1 ltr:justify-end rtl:justify-end">
                             @csrf
-                            <input name="email" type="email" placeholder="{{ __('enter email') }}" class="form-input rounded-lg max-w-[350px] w-full ltr:pl-4 rtl:pr-4">
+                            <input name="email" type="email" aria-label="{{ __('Your email address') }}" placeholder="{{ __('enter email') }}" class="form-input rounded-lg max-w-[350px] w-full ltr:pl-4 rtl:pr-4">
                             <button
                                 class="bg-white text-black border border-white rounded-lg md:px-5 px-3 md:py-3 py-2 font-semibold hover:bg-transparent hover:text-white transition-all duration-300 ease-in-out">
                                 {!! $themeSettings['newsletter_button_text'] ?? __('Subscribe') !!} 

@@ -219,6 +219,8 @@ class StorefrontImageFallbackTest extends TestCase
             'get_file($product->cover_image_path)',
             'get_file($products->cover_image_path)',
             'get_file($item->cover_image_path)',
+            // The product page's own gallery: a picture row whose file could not be found [R06, 2026-12-22].
+            'get_file($item->image_path)',
             'get_file($blog->cover_image_path)',
             'get_file($category->image_path)',
             'get_file($category->icon_path)',

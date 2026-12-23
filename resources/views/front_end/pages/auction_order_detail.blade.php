@@ -29,7 +29,7 @@
                             <div class="col-xl-7">
                                 <div
                                     class=" d-flex all-button-box justify-content-md-end justify-content-end text-end">
-                                    <button type="submit" onclick="saveAsPDF();" title="Print" aria-label="{{ __('Print') }}"
+                                    <button type="submit" onclick="saveAsPDF();" title="{{ __('Print') }}" aria-label="{{ __('Print') }}"
                                         class="btn continue-btn  ">
                                         <i class="ti ti-printer" style="font-size:20px"> </i>
                                         <span class="btn-inner--text text-white">{{ __('Print') }}</span>
@@ -40,11 +40,11 @@
                                     @if (
                                         $order['payment_status'] == 'Unpaid' &&
                                             $order['order_status_text'] != 'Cancel' &&
-                                            $order_data['delivered_status'] == 0)
+                                            $order_data['delivered_status'] == 0 && ! $order_data->wasSoldAtTheTill())
                                         <a class="delstatus btn btn-sm btn-primary me-2 " style="margin-left: 5px"
                                             data-id="{{ $order['id'] }}">
                                             <i class="ti ti-trash " style="font-size:20px"></i>
-                                            <span class="btn-inner--text text-white">{{ __('Order Cencel') }}</span>
+                                            <span class="btn-inner--text text-white">{{ __('Cancel Order') }}</span>
                                         </a>
                                     @endif
                                 </div>

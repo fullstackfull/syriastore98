@@ -6,7 +6,6 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 use App\Models\PlanCoupon;
 use App\Models\Plan;
-use App\Models\PlanUserCoupon;
 use App\Models\Utility;
 use Illuminate\Validation\Rule;
 use App\DataTables\PlanCouponDataTable;
@@ -270,7 +269,7 @@ class PlanCouponController extends Controller
             if(!empty($coupons))
             {
                 $usedCoupun = $coupons->used_coupon();
-                if($coupons->limit == $usedCoupun)
+                if($coupons->limit <= $usedCoupun)
                 {
                     return response()->json(
                         [

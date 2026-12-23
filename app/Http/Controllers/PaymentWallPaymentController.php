@@ -79,14 +79,13 @@ class PaymentWallPaymentController extends Controller
                 if (!empty($coupons)) {
 
                     $usedCoupun             = $coupons->used_coupon();
-                    $discount_value         = ($price / 100) * $coupons->discount;
-                    $plan->discounted_price = $price - $discount_value;
+                    $plan->discounted_price = $this->planPriceAfterCoupon($plan, $coupons);
 
-                    if ($coupons->limit == $usedCoupun) {
+                    if ($coupons->limit <= $usedCoupun) {
                         return redirect()->back()->with('error', __('This coupon code has expired.'));
                     }
 
-                    $price     = $price - $discount_value;
+                    $price     = $plan->discounted_price;
                     $coupon_id = $coupons->id;
                 } else {
                     return redirect()->back()->with('error', __('This coupon code is invalid or has expired.'));
@@ -103,19 +102,11 @@ class PaymentWallPaymentController extends Controller
                  * changes nothing that was ever stored. The identical line stands in
                  * `PaytabsController` and is removed in the same change.
                  */
-                $assignPlan = $user->assignPlan($plan->id, $request->paymentwall_payment_frequency);
+                $assignPlan = $this->activatePlanWithoutPayment($user, $coupons ?? null, function (string $orderID) use ($user, $plan, $request): array {
+                    $assignPlan = $user->assignPlan($plan->id, $request->paymentwall_payment_frequency);
 
-                if ($assignPlan['is_success'] == true && !empty($plan)) {
-                    if (!empty($user->payment_subscription_id) && $user->payment_subscription_id != '') {
-                        try {
-                            $user->cancel_subscription($user->id);
-                        } catch (\Exception $exception) {
-                            \Log::debug($exception->getMessage());
-                        }
-                    }
-                    $orderID = strtoupper(str_replace('.', '', uniqid('', true)));
-                    PlanOrder::create(
-                        [
+                    if ($assignPlan['is_success']) {
+                        PlanOrder::create([
                             'order_id' => $orderID,
                             'name' => null,
                             'email' => null,
@@ -124,21 +115,35 @@ class PaymentWallPaymentController extends Controller
                             'card_exp_year' => null,
                             'plan_name' => $plan->name,
                             'plan_id' => $plan->id,
-                            'price' => $price,
+                            'price' => 0,
                             'price_currency' => !empty($this->currancy) ? $this->currancy : 'usd',
                             'txn_id' => '',
                             'payment_type' => 'Manually',
                             'payment_status' => 'succeeded',
                             'receipt' => null,
                             'user_id' => $user->id,
-                        ]
-                    );   // P1-PLT-02: a plan sale is a plan_orders row; Order::create wrote a blank host order with store_id NULL
+                        ]);
+                    }
 
-                    $res['msg']  = __("Plan successfully upgraded.");
-                    $res['flag'] = 2;
+                    return $assignPlan;
+                });
 
-                    return $res;
+                if (! $assignPlan['is_success']) {
+                    return redirect()->back()->with('error', __($assignPlan['error']));
                 }
+
+                if (!empty($user->payment_subscription_id) && $user->payment_subscription_id != '') {
+                    try {
+                        $user->cancel_subscription($user->id);
+                    } catch (\Exception $exception) {
+                        \Log::debug($exception->getMessage());
+                    }
+                }
+
+                $res['msg']  = __("Plan successfully upgraded.");
+                $res['flag'] = 2;
+
+                return $res;
             } else {
                 $orderID = time();
                 \Paymentwall_Config::getInstance()->set(array(

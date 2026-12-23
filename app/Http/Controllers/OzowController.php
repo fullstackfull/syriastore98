@@ -30,6 +30,8 @@ class OzowController extends Controller
 
     public function planPayWithOzow(Request $request)
     {
+        $this->assertPlanActivationEnabled('ozow');
+
         $payment_setting = getSuperAdminAllSetting();
 
         $currency = isset($payment_setting['CURRENCY_NAME']) ? $payment_setting['CURRENCY_NAME'] : 'USD';
@@ -49,12 +51,12 @@ class OzowController extends Controller
                     if ($coupons) {
                         $coupon_code = $coupons->code;
                         $usedCoupun     = $coupons->used_coupon();
-                        if ($coupons->limit == $usedCoupun) {
-                            $res_data['error'] = __('This coupon code has expired.');
+                        if ($coupons->limit <= $usedCoupun) {
+                            return redirect()->back()->with('error', __('This coupon code has expired.'));
                         } else {
                             $discount_value = ($plan->price / 100) * $coupons->discount;
                             $price  = $price - $discount_value;
-                            if ($price < 0) {
+                            if ($price < -0.005) {
                                 $price = $plan->price;
                             }
                             $coupon_id = $coupons->id;

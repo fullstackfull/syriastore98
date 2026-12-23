@@ -16,7 +16,6 @@ use App\Models\Utility;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
-use App\Models\Plan;
 
 class ShopifyProductController extends Controller
 {
@@ -140,12 +139,9 @@ class ShopifyProductController extends Controller
         if (auth()->user() && auth()->user()->isAbleTo('Create Shopify Product')) {
             try {
                 $user = auth()->user();
-                // P1-SEC-64b (f), the same three lines as `ProductController::store()`: `creatorId()`
-                // is the platform operator for a self-demoted merchant, so the cap was the operator's.
-                $creator = \App\Support\Saas\QuotaOwner::forActor($user);
-                $total_products = $user->countProducts();
-                $plan = Plan::find($creator->plan_id);
-                if (($total_products >= $plan->max_products) && ($plan->max_products != -1)) {
+                // P1-SEC-64b (f): the merchant's own plan, never the operator's (`QuotaOwner::forActor()`).
+                $entitlements = \App\Support\Saas\PlanEntitlements::forActor($user);
+                if (! $entitlements->allowsOneMore($entitlements::PRODUCTS, (float) $user->countProducts())) {
                     return redirect()->back()->with('error', __('Your Product limit is over, Please upgrade plan'));
                 }
                 $store_id = getStoreById(getCurrentStore());
@@ -318,7 +314,11 @@ class ShopifyProductController extends Controller
                             }
 
 
-                            $product->save();
+                            if (! $entitlements->saveOneMore($entitlements::PRODUCTS, $product)) {
+                                \App\Services\StoredUpload::discard($user->creatorId(), (float) ($file_size ?? 0), $uplaod['url'] ?? null);
+
+                                return redirect()->back()->with('error', __('Your Product limit is over, Please upgrade plan'));
+                            }
 
                             /*
                              * `INV-003` -- this door recorded NOTHING before (measured 2026-12-06:

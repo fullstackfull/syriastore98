@@ -29,7 +29,7 @@ final class RouteFileParser
      */
     public static function parse(string $source): array
     {
-        $lines       = preg_split('/\R/', $source) ?: [];
+        $lines       = preg_split('/\R/', self::withoutComments($source)) ?: [];
         $routes      = [];
         $unsupported = [];
 
@@ -45,15 +45,7 @@ final class RouteFileParser
         // Route::post( ... ) calls), so the whole file is also scanned as one string for
         // the URI argument. Line tracking stays per-line for useful diagnostics.
         foreach ($lines as $i => $line) {
-            $lineNo  = $i + 1;
-            $trimmed = ltrim($line);
-
-            // Skip whole-line comments so commented-out routes are never counted.
-            if (str_starts_with($trimmed, '//') || str_starts_with($trimmed, '*') || str_starts_with($trimmed, '#')) {
-                $braceDepth += self::netBraces(self::stripStrings($line));
-
-                continue;
-            }
+            $lineNo = $i + 1;
 
             $code = self::stripStrings($line);
 
@@ -102,6 +94,31 @@ final class RouteFileParser
         }
 
         return ['routes' => $routes, 'unsupported' => $unsupported];
+    }
+
+    /**
+     * The source with every comment blanked out, line numbers kept.
+     *
+     * Comments used to be skipped line by line while their BRACES still counted towards the depth.
+     * A sentence quoting half of a group (`...->group(function () {`, or a lone `}`) then closed the
+     * admin group early, and every route below it was read as a storefront route. The contract check
+     * reported 31 living routes as gone, and the auth-coverage check, which reads the same list, went
+     * quiet about every admin route below that sentence. PHP's own tokenizer decides what a comment is.
+     */
+    private static function withoutComments(string $source): string
+    {
+        $opened = str_contains($source, '<?php');
+        $out    = '';
+
+        foreach (token_get_all($opened ? $source : '<?php ' . $source) as $token) {
+            $text = is_array($token) ? $token[1] : $token;
+
+            $out .= is_array($token) && in_array($token[0], [T_COMMENT, T_DOC_COMMENT], true)
+                ? str_repeat("\n", preg_match_all('/\R/', $text))
+                : $text;
+        }
+
+        return $opened ? $out : substr($out, strlen('<?php '));
     }
 
     /**

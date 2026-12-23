@@ -84,7 +84,7 @@
     <!-- Coupon Code -->
     <div class="pb-4 mb-4 border-b">
         <div class="flex">
-            <input class="p-2 form-input ltr:rounded-tr-none rtl:rounded-tl-none  ltr:rounded-br-none rtl:rounded-bl-none coupon_code" placeholder="{{ __('Enter coupon code') }}" name="coupon" type="text" value="">
+            <input class="p-2 form-input ltr:rounded-tr-none rtl:rounded-tl-none  ltr:rounded-br-none rtl:rounded-bl-none coupon_code" aria-label="{{ __('Enter coupon code') }}" placeholder="{{ __('Enter coupon code') }}" name="coupon" type="text" value="">
             <a class="bg-primary hover:bg-primary-dark text-white px-4 py-2 ltr:rounded-r-md rtl:rounded-l-md transition checkout-btn apply_coupon">
                 {{ __('Apply') }}
             </a>

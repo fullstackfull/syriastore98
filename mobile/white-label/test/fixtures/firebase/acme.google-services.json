@@ -1,0 +1,42 @@
+{
+  "project_info": {
+    "project_number": "482915037264",
+    "project_id": "acme-shop-1a2b3",
+    "storage_bucket": "acme-shop-1a2b3.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:482915037264:android:a1b2c3d4e5f60718",
+        "android_client_info": {
+          "package_name": "com.acme.shop"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "482915037264-androidfakeclient.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.acme.shop",
+            "certificate_hash": "0000000000000000000000000000000000000000"
+          }
+        },
+        {
+          "client_id": "482915037264-webfakeclient.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -177,7 +177,7 @@ class PlanReturnReplayCensusTest extends TestCase
      * either rail says "this value is the replay key". Five sibling rails mint their own order id
      * with `uniqid()` or `time()`, so changing one of these two to match them would read as
      * consistency and would silently move it into the family.
-     * `test_every_engine_refused_rail_still_writes_a_payment_constant_order_id` is the only thing
+     * `test_powertranz_still_writes_a_payment_constant_order_id` is the only thing
      * that would say so.
      *
      * **AND THE REFUTATION IS BOUNDED, WHICH IS STATED HERE RATHER THAN LEFT TO BE NOTICED.** What
@@ -250,6 +250,8 @@ class PlanReturnReplayCensusTest extends TestCase
      * or key a replay guard on `paymentId`** — so folding it into the family would misdescribe the
      * remedy. `SINGLE_USE_SESSION` named the key's lifetime and read as though it named the
      * control; that is the correction.
+     *
+     * CLOSED 2026-12-22, by both: the bucket is empty and stays, so that the next such rail has a name.
      */
     private const UNBOUND_REFERENCE = 'provider reference not bound to the session';
 
@@ -328,11 +330,9 @@ class PlanReturnReplayCensusTest extends TestCase
         'DPOPayController.php::planGetDPOPayStatus' => [self::FAIL_CLOSED, 'assertPlanActivationEnabled',
             'config/payments.php `dpopay`.'],
 
-        'ESewaPaymentController.php::success' => [self::ONE_SHOT_CHARGE, null,
-            'One of the two handlers that DO refuse an amount mismatch (PlanPaymentBypassTest), '
-            . 'because this server builds their success_url so the units and field names are '
-            . 'server-generated. Not on the map and not replay-keyed; recorded here with that '
-            . 'reason rather than silently.'],
+        'ESewaPaymentController.php::success' => [self::FAIL_CLOSED, 'assertPlanActivationEnabled',
+            'config/payments.php `esewa`. It was ONE_SHOT_CHARGE until 2026-12-22, because it refuses a '
+            . 'wrong amount; but no payment was ever asked about, and the right amount is on the plan page.'],
 
         'EasebuzzController.php::notify_url' => [self::FAIL_CLOSED, 'assertPlanActivationEnabled',
             'config/payments.php `easebuzz`, the PLAN path only.'],
@@ -357,6 +357,8 @@ class PlanReturnReplayCensusTest extends TestCase
         'IyziPayController.php::iyzipayCallback' => [self::FAIL_CLOSED, 'assertPlanActivationEnabled',
             'config/payments.php `iyzipay`.'],
 
+        'KhaltiPaymnetController.php::planPayWithKhalti' => [self::INITIATOR, null,
+            'The checkout opener. It writes an order only for a plan that costs nothing.'],
         'KhaltiPaymnetController.php::planGetKhaltiStatus' => [self::REPLAY_GUARDED, 'refusePlanActivationReplay',
             'GUARDED 2026-12-02, AND IT IS THE ONE OF THE THREE WHOSE DEFECT WAS NEVER ESTABLISHED '
             . '-- `CAVEAT-440-KHALTI`, kept verbatim below because the guard does not settle it. '
@@ -398,17 +400,12 @@ class PlanReturnReplayCensusTest extends TestCase
             . 'returns. That is why a session-keyed rail is not credited as single-use unless the '
             . 'clear is asserted; see MyFatoorah below.'],
 
-        'MyFatoorahController.php::paymentCallback' => [self::UNBOUND_REFERENCE, null,
-            'RE-OPENED: this census refuted it and the refutation described the wrong property. The '
-            . 'plan branch requires `$MyFatoorahSession[\'plan_id\']` and the method forgets that '
-            . 'key on its first statement, so a one-step replay reaches the "Oops something went '
-            . 'wrong." arm — that holds. But `paymentId` is `request(\'paymentId\')` while the '
-            . 'plan and price come from the SESSION, and nothing compares the provider\'s reference '
-            . 'with `$MyFatoorahSession[\'order_id\']`. A session is minted by creating a free '
-            . 'invoice, so one cheap payment re-presented against a fresh dear-plan session buys '
-            . 'the dear plan, repeatably. It also records `txn_id = time()`, so a replay leaves '
-            . 'nothing in plan_orders to find. One method serves BOTH myfatoorah.call_back (plan) '
-            . 'and store.myfatoorah.call_back.'],
+        'MyFatoorahController.php::paymentCallback' => [self::REPLAY_GUARDED, 'refusePlanActivationReplay',
+            'BOUND AND GUARDED 2026-12-22. The provider answers for the payment the caller names, so a payment for the '
+            . 'cheap plan was good for a session of the dear one, again and again. The plan and the coupon now come from '
+            . 'the purchase the paid invoice names, and `txn_id` is the paymentId the guard keys on. One method serves '
+            . 'BOTH myfatoorah.call_back (plan) and store.myfatoorah.call_back; there the invoice must be the one of '
+            . 'the session.'],
 
         'NMIPayController.php::planPayWithNMI' => [self::ONE_SHOT_CHARGE, null,
             'The outbound sale is created on this request; `$parsedResponse[\'response\'] == 1` is '
@@ -441,19 +438,15 @@ class PlanReturnReplayCensusTest extends TestCase
         'PaymentWallPaymentController.php::planPayWithPaymentWall' => [self::FAIL_CLOSED, 'assertPlanActivationEnabled',
             'config/payments.php `paymentwall`.'],
 
-        'PaynowController.php::planGetPaynowStatus' => [self::SINGLE_USE_SESSION, null,
-            'route plan.get.Paynow.status. REFUTED as a family member, on two independent grounds, '
-            . 'and the first reading of this census had it wrong. (1) `paynowgetstatus()` polls '
-            . '`Session::get(\'pollUrl\')` and `Session::forget(\'pollUrl\')`s it on the NEXT '
-            . 'statement, so the poll target is single-use per session — the Paynow equivalent of '
-            . 'MyFatoorah\'s cleared key, and the opposite of Mollie\'s, whose clear existed and '
-            . 'was unreachable. (2) It writes `order_id = $request->order_id`, which is also the '
-            . 'value sent to the provider, so a pure replay collides on the unique key AND an '
-            . 'evasion that varies it changes what Paynow is asked about.'],
+        'PaynowController.php::planGetPaynowStatus' => [self::REPLAY_GUARDED, 'refusePlanActivationReplay',
+            'route plan.get.Paynow.status. The poll address was single-use per session already, so one payment gave '
+            . 'one plan; which one was read from the address. Since 2026-12-22 the plan is that of the purchase Paynow '
+            . 'itself names (`$status->reference()`), and that reference is the txn_id the guard keys on.'],
 
-        'PaypalPaymentController.php::planGetPaymentStatus' => [self::ONE_SHOT_CHARGE, null,
-            '`capturePaymentOrder()` captures the PayPal order on this request. A second capture of '
-            . 'one order is PayPal\'s own duplicate refusal, not a silent second activation.'],
+        'PaypalPaymentController.php::planGetPaymentStatus' => [self::REPLAY_GUARDED, 'refusePlanActivationReplay',
+            'PayPal refuses a second capture of one order by itself. Since 2026-12-22 the plan and the coupon are those '
+            . 'of the purchase written down with the PayPal order, and a purchase that is unknown, spent or somebody '
+            . 'else\'s is refused BEFORE the capture, so nothing is taken for it.'],
 
         'PaystackPaymentController.php::planPayWithPaystack' => [self::INITIATOR, null, 'The checkout opener.'],
         'PaystackPaymentController.php::getPaymentStatus' => [self::REPLAY_GUARDED, 'paystackReplayAnswer',
@@ -491,18 +484,11 @@ class PlanReturnReplayCensusTest extends TestCase
         'PlanRequestController.php::acceptRequest' => [self::AUTHORISED_ACTOR, null,
             'The operator accepting a merchant\'s plan request from the panel.'],
 
-        'PowertranzPaymentController.php::planGetPowertranzStatus' => [self::ENGINE_REFUSED, null,
-            'route plan.get.Powertranz.status. REFUTED as a family member BY DRIVING IT, which is '
-            . 'why this bucket exists: it writes `order_id = $response_data[\'OrderIdentifier\']` '
-            . '— the PROVIDER\'s identifier, constant for one payment — so the second insert '
-            . 'violates the unique key on plan_orders.order_id and the handler\'s catch turns it '
-            . 'into a redirect. MEASURED by PlanReturnReplayFamilyTest: same identifier twice -> 1 '
-            . 'row; two different identifiers -> 2 rows. It is the ONE rail of the seven whose '
-            . 'provider call goes through Laravel\'s own Http client, so it is the one that could '
-            . 'be driven rather than read — and driving it is what corrected the census. It has no '
-            . 'GuardsPlanActivation control and records `txn_id = time()` then OVERWRITES it with '
-            . 'the empty string, so if the order_id ever became a minted value there would be '
-            . 'nothing left to key on; that is the hazard the engine-refused premise case pins.'],
+        'PowertranzPaymentController.php::planGetPowertranzStatus' => [self::REPLAY_GUARDED, 'refusePlanActivationReplay',
+            'route plan.get.Powertranz.status. It writes `order_id = $response_data[\'OrderIdentifier\']`, constant for '
+            . 'one payment, so the unique key refuses a second row (MEASURED by PlanReturnReplayFamilyTest; the case '
+            . 'below keeps it so). Since 2026-12-22 the plan is that of the purchase with that identifier, which is '
+            . 'also the txn_id the guard keys on. Before, the plan was a segment of the return address.'],
 
         'RazorpayPaymentController.php::planPayWithRazorpay' => [self::INITIATOR, null, 'The checkout opener.'],
         'RazorpayPaymentController.php::getPaymentStatus' => [self::FAIL_CLOSED, 'assertPlanActivationEnabled',
@@ -522,9 +508,8 @@ class PlanReturnReplayCensusTest extends TestCase
         'SkrillPaymentController.php::getPaymentStatus' => [self::FAIL_CLOSED, 'assertPlanActivationEnabled',
             'config/payments.php `skrill`.'],
 
-        'SofortController.php::success' => [self::ONE_SHOT_CHARGE, null,
-            'The second of the two amount-refusing handlers (PlanPaymentBypassTest), for the same '
-            . 'reason as eSewa: this server builds its success_url.'],
+        'SofortController.php::success' => [self::FAIL_CLOSED, 'assertPlanActivationEnabled',
+            'config/payments.php `sofort`; for the same reason as eSewa.'],
 
         'SspayController.php::SspayPlanGetPayment' => [self::FAIL_CLOSED, 'assertPlanActivationEnabled',
             'config/payments.php `sspay`; three write sites in one method.'],
@@ -757,24 +742,18 @@ class PlanReturnReplayCensusTest extends TestCase
     /**
      * AND THE OTHER HALF OF THE SAME PROPERTY — THE ONE THAT IS A STANDING HAZARD.
      *
-     * Powertranz is outside the family only because it stores the provider's own identifier. Five
+     * Powertranz stores the provider's own identifier, and since 2026-12-22 it has a replay guard as well. Five
      * siblings mint their own, so "make Powertranz consistent with the others" is a change a
      * reasonable person would make, and it would turn a refuted rail into a live money defect with
      * nothing to announce it. This case is that announcement.
      */
     #[Test]
-    public function test_every_engine_refused_rail_still_writes_a_payment_constant_order_id(): void
+    public function test_powertranz_still_writes_a_payment_constant_order_id(): void
     {
         $constant = [
             'PowertranzPaymentController.php::planGetPowertranzStatus'
                 => "\$order->order_id = \$response_data['OrderIdentifier']",
         ];
-
-        $this->assertSame(
-            $this->railsIn(self::ENGINE_REFUSED),
-            array_keys($constant),
-            'premise: this case must cover exactly the ENGINE_REFUSED bucket.'
-        );
 
         foreach ($constant as $key => $spelling) {
             [$file, $method] = explode('::', $key, 2);
@@ -783,9 +762,8 @@ class PlanReturnReplayCensusTest extends TestCase
                 OrderWriteCensus::methodCalls($file, $method, $spelling),
                 $key . ' no longer writes the PROVIDER\'s identifier into the unique order_id '
                 . 'column, which is the only thing keeping it out of GAP-440\'s family. If this '
-                . 'was a deliberate change, the rail now needs one of GuardsPlanActivation\'s '
-                . 'replay controls before it ships — and note it records `txn_id = \'\'`, so a '
-                . 'txn-keyed guard would have nothing to find until the reference is recorded too.'
+                . 'was a deliberate change, the replay guard is the only thing left that refuses a '
+                . 'second return.'
             );
         }
     }
@@ -1099,68 +1077,23 @@ class PlanReturnReplayCensusTest extends TestCase
     }
 
     /**
-     * MYFATOORAH'S SESSION KEY IS STILL SINGLE-USE — A REAL PROPERTY THAT IS NOT THE CONTROL.
-     *
-     * **THE FRAMING OF THIS CASE WAS WRONG AND IS CORRECTED RATHER THAN DELETED.** It used to say
-     * MyFatoorah is kept OUT of the replayable family *because* it clears its session key. The
-     * clearing is real and is why a one-step replay is refused — but the reference the provider is
-     * asked about is `request('paymentId')` while the plan and price come from the session, and
-     * nothing ties them, so one paid payment can be re-presented against a freshly minted session
-     * for a dearer plan. See `UNBOUND_REFERENCE`. The key's lifetime was mistaken for the control.
-     *
-     * Both halves are asserted here: that the clear is still there (it bounds the defect to a
-     * cross-session substitution rather than a bare reload), and that the BINDING is still absent
-     * (so adding it is noticed, and MyFatoorah can then be refuted on the property that matters).
+     * MyFatoorah's session key is used once, and what the provider is asked about is tied to it. The first alone was
+     * once mistaken for the control: see `UNBOUND_REFERENCE`. The behaviour is driven by
+     * `PlanIsTheOneThatWasPaidForTest`.
      */
     #[Test]
-    public function test_the_myfatoorah_key_is_single_use_but_the_reference_is_still_unbound(): void
+    public function test_the_myfatoorah_key_is_single_use_and_the_payment_is_tied_to_it(): void
     {
-        $this->assertTrue(
-            OrderWriteCensus::methodCalls(
-                'MyFatoorahController.php',
-                'paymentCallback',
-                "session()->forget('MyFatoorahSession')"
-            ),
-            'MyFatoorahController::paymentCallback no longer forgets its session key, so the reason '
-            . 'it is not in the REPLAYABLE-UNGUARDED family no longer holds. Re-read it: its plan '
-            . 'branch is gated on $MyFatoorahSession[\'plan_id\'] and nothing else keys the replay.'
-        );
-
-        $this->assertTrue(
-            OrderWriteCensus::methodCalls(
-                'MyFatoorahController.php',
-                'paymentCallback',
-                "\$MyFatoorahSession['plan_id']"
-            ),
-            'the plan branch no longer depends on the session value whose single use bounds this '
-            . 'rail\'s exposure to a cross-session substitution.'
-        );
-
-        /*
-         * AND THE BINDING IS STILL ABSENT. This is the half the first version of this case missed:
-         * the reference the provider confirms is never checked against the session that prices the
-         * order. Asserted as an ABSENCE, which is only safe because the two candidate spellings are
-         * enumerated rather than guessed — the session's own key (`order_id`) compared against
-         * anything off the provider response (`$data`).
-         */
-        $body = (string) $this->sourceWithoutComments('app/Http/Controllers/MyFatoorahController.php');
-
-        foreach (["\$MyFatoorahSession['order_id'] ===", "\$MyFatoorahSession['order_id'] =="] as $bound) {
-            $this->assertStringNotContainsString(
-                $bound,
-                $body,
-                'MyFatoorahController now compares the session order_id against something. If that '
-                . 'is the provider\'s returned reference, the UNBOUND_REFERENCE finding is CLOSED '
-                . 'and this rail should be refuted properly — read it, move its entry, and amend '
-                . 'GAP-440. If it is a comparison against something else, declare which.'
+        foreach ([
+            "session()->forget('MyFatoorahSession')",
+            "empty(\$MyFatoorahSession['plan_id']) ? \$MyFatoorahSession['order_id'] : null",
+            "planPurchaseWrittenDown('MyFatoorah', \$data->CustomerReference ?? null)",
+        ] as $call) {
+            $this->assertTrue(
+                OrderWriteCensus::methodCalls('MyFatoorahController.php', 'paymentCallback', $call),
+                'MyFatoorahController::paymentCallback no longer has ' . $call . ', and a payment for one plan is good for another again.'
             );
         }
-
-        $this->assertTrue(
-            OrderWriteCensus::methodCalls('MyFatoorahController.php', 'paymentCallback', "request('paymentId')"),
-            'the reference is no longer taken from the caller, which would change this finding '
-            . 'entirely — re-read the rail.'
-        );
     }
 
     /**
@@ -1285,14 +1218,14 @@ class PlanReturnReplayCensusTest extends TestCase
         $total = count(self::RAILS);
         $failClosed = count($this->railsIn(self::FAIL_CLOSED));
 
-        $this->assertSame(64, $total, 'the plan-order write population');
+        $this->assertSame(65, $total, 'the plan-order write population');
 
-        $this->assertSame(23, $failClosed, 'the rails whose control really is the activation map');
+        $this->assertSame(25, $failClosed, 'the rails whose control really is the activation map');
 
         /*
-         * AND THE FIGURE IS 23 RATHER THAN 25 FOR A REASON THAT MUST NOT BE LOST IN A COUNT.
+         * AND THE FIGURE IS 25 RATHER THAN 27 FOR A REASON THAT MUST NOT BE LOST IN A COUNT.
          *
-         * TWENTY-FIVE methods call `assertPlanActivationEnabled()`. Two of them — Ozow and
+         * TWENTY-SEVEN methods call `assertPlanActivationEnabled()`. Two of them — Ozow and
          * SenangPay — ALSO key on a provider transaction id, so they are declared under
          * REPLAY_GUARDED, which is the stronger statement: the map's protection evaporates the day
          * the owner sets that provider's env key to true, and the replay key does not. Asserting
@@ -1313,7 +1246,7 @@ class PlanReturnReplayCensusTest extends TestCase
         }
 
         $this->assertSame(
-            25,
+            27,
             $failClosed + count($alsoFailClosed),
             'the rails that consult the activation map at all'
         );

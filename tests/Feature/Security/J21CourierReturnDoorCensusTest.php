@@ -370,7 +370,7 @@ class J21CourierReturnDoorCensusTest extends SecurityTestCase
      * same refusal sentence this file calls `REFUSED_BY_J21`. `Gap1045MerchantSurfaceApiTest`
      * drives that arm on both paths with a driver token and a shopper token rather than assuming it.
      */
-    private const DECLARED_DRIVER_REACHABLE_ROUTE_COUNT = 270; // 223 -> 270 [2026-12-19, Wave-09 gate reconciliation]: +47 custom.auth routes accumulated from prior-batch admin-API doors (analytics, price-lists, warehouses, segments, etc.); each derives its principal from auth(web)->user() and refuses a non-User (DeliveryBoy/Customer) token, so none is a new courier-reachable order-write — confirmed by the order-writer classification half of this census below, which did not move.
+    private const DECLARED_DRIVER_REACHABLE_ROUTE_COUNT = 318; // 317 -> 318 [2026-12-22]: +1, `api/v1/{slug}/checkout/quote`, what a basket would cost. It carries `v1.customer`, which refuses a courier's token before the handler, and `CheckoutController::quote()` writes nothing. PRIOR: 278 -> 317 [2026-12-21, PHASE 07 Streams A/C/D integration]: +39 custom.auth routes, measured on the merged tree. (a) +27 the api/v1 customer API (Stream A, AB-08/09): the authenticated api/v1/{slug}/... routes (session, auth/logout, profile get+put, addresses get/post/put/delete, wishlist get/post/delete, products/{id}/reviews POST, cart get/post/qty/check, cart/apply-coupon, shipping-methods, shipping-charge, payment-methods, orders, orders/returns, orders/detail, orders/cancel, loyalty, loyalty/reward, checkout). Each carries custom.auth THEN `v1.customer`, which refuses a non-Customer principal (a DeliveryBoy token passes custom.auth but v1.customer returns 200 status:0 `forbidden` BEFORE any handler) — so a courier cannot reach ANY api/v1 handler, including the ones delegating to place_order/orderCancel; none is a courier-reachable order-write. (b) +4 the AB-04 merchant workspace build/export/download doors (Stream C: generate, exports, exports/{export}, exports/{export}/download) and (c) +8 the AB-06 operator ops doors (Stream D: operator/template-versions GET+POST, operator/health, operator/jobs, operator/artifacts, operator/audit, operator/commercial-activation GET+POST); all carry `['custom.auth','AdminApiLog']`, resolve the principal via auth('web')->User and refuse a non-User (DeliveryBoy/Customer) token 200 status:0, and operate only on app_studio_* tables / FeatureControl — never `orders` or `order_refunds` — so none is a courier-reachable order-write. The order-writer classification half below did NOT move (verified: this run's HALF TWO is green). PRIOR: 270 -> 278 [2026-12-21, PHASE 07 APP BUILDER, Amendment 04]: +8 custom.auth routes, the App Builder admin-API doors in routes/api.php (`app-studio`, `app-studio/project`, `app-studio/draft`, `app-studio/operator/overview`, `app-studio/assets` GET+POST, `app-studio/validate`, `app-studio/capabilities`), each declared `['custom.auth','AdminApiLog']`. Every one derives its principal from `auth('web')->user()` and refuses a non-User (DeliveryBoy/Customer) token 200 `status:0`; NONE touches `orders` or `order_refunds` at all — they operate only on `app_studio_*` tables — so none is a courier-reachable order-write and the order-writer classification half below did not move. PRIOR: 223 -> 270 [2026-12-19, Wave-09 gate reconciliation]: +47 custom.auth routes accumulated from prior-batch admin-API doors (analytics, price-lists, warehouses, segments, etc.); each derives its principal from auth(web)->user() and refuses a non-User token, so none is a new courier-reachable order-write — confirmed by the order-writer classification half of this census below, which did not move.
 
     /** The sentence J21 answers — the one the three gated doors already carried. */
     private const REFUSED_BY_J21 = 'You do not have permission to perform this action.';
@@ -430,6 +430,20 @@ class J21CourierReturnDoorCensusTest extends SecurityTestCase
             . '`$order->delivered_status === null ? ...` in the response cast. `ORD-008` writes '
             . '`order_fulfilment_stages` and never touches `orders`, which is its whole '
             . 'compatibility argument',
+
+        // --- PHASE 07 api/v1 customer API (Amendment 04, Stream A). Same handlers as the legacy
+        //     {slug} doors above, under the new api/v1/{slug} paths, but each carries `v1.customer`
+        //     AFTER `custom.auth`: a DeliveryBoy token passes custom.auth and is then refused 200
+        //     status:0 by v1.customer (not a Customer of the store) BEFORE the handler runs — so a
+        //     courier cannot reach the order write through any of them. Same coarse needle. --------
+        'api/v1/{slug}/checkout' => 'v1.customer: birth `delivered_status = 0` via place_order; a '
+            . 'courier (DeliveryBoy) is refused by v1.customer before the handler',
+        'api/v1/{slug}/orders/cancel' => 'v1.customer: cancel (writes 2, Pending-only) via '
+            . 'order_status_change with the word fixed; a courier is refused by v1.customer first',
+        'api/v1/{slug}/orders/detail' => 'not a write: the needle matched the COMPARISON '
+            . '`(int) $order->delivered_status === 0` behind `can_cancel`; the door reads one order',
+        'api/v1/{slug}/orders/returns' => 'v1.customer + read: return_order_list, the same wider '
+            . 'settled test as api/{slug}/return-order-list; a courier is refused by v1.customer',
 
         /*
          * `api/delivery-syria/orders/update-status` IS DELIBERATELY ABSENT, and an earlier draft of
@@ -830,7 +844,7 @@ class J21CourierReturnDoorCensusTest extends SecurityTestCase
     {
         $source = $this->codeOfMethod($class, $method);
 
-        foreach (['delivered_status =', 'order_status_change(', 'product_return('] as $needle) {
+        foreach (['delivered_status =', 'order_status_change(', 'product_return(', '->place_order('] as $needle) {
             if (str_contains($source, $needle)) {
                 return true;
             }

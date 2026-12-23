@@ -39,7 +39,7 @@
                     <div class="product-search">
                         <form action="{{ route('apps.software') }}">
                             <div class="input-wrapper">
-                                <input type="text" name="query" placeholder="Search product">
+                                <input type="text" name="query" placeholder="{{ __('Search product') }}">
                                 <button type="submit" class="search-btn"><svg xmlns="http://www.w3.org/2000/svg"
                                         width="20" height="20" viewBox="0 0 20 20" fill="none">
                                         <path

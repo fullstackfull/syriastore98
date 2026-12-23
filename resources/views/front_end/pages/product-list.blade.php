@@ -275,7 +275,7 @@
                 <!-- Products Header -->
                 <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6 gap-4 border-b pb-5">
                     <div class="flex items-center gap-3">
-                        <button id="filter-icon"
+                        <button id="filter-icon" aria-label="{{ __('Filter') }}"
                             class="p-2 px-3 bg-primary/10 text-primary border border-primary rounded lg:hidden block">
                             <i class="fa-solid fa-filter"></i>
                         </button>

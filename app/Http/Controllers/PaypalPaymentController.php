@@ -13,9 +13,7 @@ use App\Models\OrderBillingDetail;
 use App\Models\OrderCouponDetail;
 use App\Models\OrderTaxDetail;
 use App\Models\Plan;
-use App\Models\PlanCoupon;
 use App\Models\PlanOrder;
-use App\Models\PlanUserCoupon;
 use App\Models\Product;
 use App\Models\Utility;
 use App\Models\Store;
@@ -63,7 +61,7 @@ class PaypalPaymentController extends Controller
         $plan   = Plan::find($planID);
         $user = Auth::user();
         $this->paymentconfig($user);
-        $provider = new PayPalClient;
+        $provider = app(PayPalClient::class);
         $provider->setApiCredentials(config('paypal'));
         $get_amount = $plan->price;
         $coupon_id = '';
@@ -74,13 +72,13 @@ class PaypalPaymentController extends Controller
 
                     if(!empty($request->coupon))
                     {
-                        $coupons = PlanCoupon::whereRaw('BINARY `code` = ?', [$request->coupon])->where('is_active', '1')->first();
+                        $coupons = $this->planCouponForRecording($request->coupon);
                         if(!empty($coupons))
                         {
                             $usedCoupun     = $coupons->used_coupon();
                             $discount_value = ($plan->price / 100) * $coupons->discount;
                             $price          = $plan->price - $discount_value;
-                            if($coupons->limit == $usedCoupun)
+                            if($coupons->limit <= $usedCoupun)
                             {
                                 return redirect()->route('plan.index')->with('error', __('This coupon code has expired.'));
                             }
@@ -108,6 +106,11 @@ class PaypalPaymentController extends Controller
                     ]
                 ]);
                 if (isset($response['id']) && $response['id'] != null) {
+                    if (! $this->planPurchaseIsWrittenDown('PAYPAL', $response['id'], $user, $plan, $coupons ?? null, $price,
+                        !empty($payment_setting['CURRENCY_NAME']) ? $payment_setting['CURRENCY_NAME'] : 'USD')) {
+                        return redirect()->route('plan.index')->with('error', __('Transaction Unsuccesfull'));
+                    }
+
                     // redirect to approve href
                     foreach ($response['links'] as $links) {
                         if ($links['rel'] == 'approve') {
@@ -135,14 +138,26 @@ class PaypalPaymentController extends Controller
     {
         $this->paymentconfig();
         $user = Auth::user();
-        $plan = Plan::find($plan_id);
+
+        // The plan is the one this PayPal order was opened for. The one in the address is anybody's to change.
+        $paypalOrder = $request->query('token');
+        $purchase = $this->planPurchaseWrittenDown('PAYPAL', $paypalOrder);
+        $plan = Plan::find($purchase->plan_id ?? null);
+
+        $refusal = $this->refusePlanActivationReplay('PAYPAL', $paypalOrder, $plan, $user)
+            ?? $this->refuseUnknownPlanPurchase('PAYPAL', $paypalOrder, $purchase, $plan, $user);
+
+        if ($refusal !== null) {
+            return $refusal;
+        }
+
         if ($plan) {
 
             // $this->paymentConfig();
-            $provider = new PayPalClient;
+            $provider = app(PayPalClient::class);
             $provider->setApiCredentials(config('paypal'));
             $provider->getAccessToken();
-            $response = $provider->capturePaymentOrder($request['token']);
+            $response = $provider->capturePaymentOrder($paypalOrder);
             $order_id = strtoupper(str_replace('.', '', uniqid('', true)));
 
             // $status  = ucwords(str_replace('_', ' ', $result['state']));
@@ -151,6 +166,12 @@ class PaypalPaymentController extends Controller
                 if ($response['status'] == 'COMPLETED') {
                     $statuses = 'success';
                 }
+                $refusal = $this->refuseSpentPlanPurchase('PAYPAL', $purchase, $user, $paypalOrder);
+
+                if ($refusal !== null) {
+                    return $refusal;
+                }
+
                 $admin_payment_setting = getSuperAdminAllSetting();
                 $currency = $admin_payment_setting['CURRENCY_NAME'];
 
@@ -169,41 +190,27 @@ class PaypalPaymentController extends Controller
                 //
                 // PayPal IS verified on this path: capturePaymentOrder() above is an outbound
                 // capture and the gate requires $response['status'] == 'COMPLETED', so a forged
-                // return cannot activate a plan and this provider is NOT on the
+                // return cannot activate a plan -- and what was paid is the plan of the order
+                // written down in addpayment(), so this provider is NOT on the
                 // config/payments.php map. Only the RECORDED price changes, which is why no
                 // amount-mismatch refusal is added -- see GuardsPlanActivation.
-                $order->price = $this->serverOwnedPlanPrice(
-                    $plan,
-                    optional(PlanCoupon::find($request->coupon_id))->code
-                );
+                $order->price = $this->serverOwnedPlanPrice($plan, $purchase->coupon_code);
                 $order->price_currency = $currency;
                 $order->payment_type = 'PAYPAL';
                 $order->payment_status = $statuses;
-                $order->txn_id = '';
+                $order->txn_id = (string) $paypalOrder;
                 $order->receipt = '';
                 $order->user_id = $user->id;
                 $order->store_id = getCurrentStore();
                 $order->save();
 
 
-                if ($request->has('coupon_id') && $request->coupon_id != '') {
-                    $coupons = PlanCoupon::find($request->coupon_id);
-                    if (!empty($coupons)) {
-                        $userCoupon = new PlanUserCoupon();
-                        $userCoupon->user_id = $user->id;
-                        $userCoupon->coupon_id = $coupons->id;
-                        $userCoupon->order = $order_id;
-                        $userCoupon->save();
-                        $usedCoupun = $coupons->used_coupon();
-                        if ($coupons->limit <= $usedCoupun) {
-                            $coupons->is_active = 0;
-                            $coupons->save();
-                        }
-                    }
-                }
+                $this->recordPlanCouponRedemption($this->planCouponForPricing($purchase->coupon_code), $user, $order_id);
 
                 $assignPlan = $user->assignPlan($plan->id);
                 if ($assignPlan['is_success']) {
+                    \App\Services\PlanPurchaseIntent::attachOrder('PAYPAL', $purchase->reference, $order->id);
+
                     return redirect()->route('plan.index')->with('success', __('Plan activated Successfully.'));
                 } else {
                     return redirect()->route('plan.index')->with('error', __($assignPlan['error']));

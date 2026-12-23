@@ -489,6 +489,7 @@ try {
         });
 
         /* Outside the transaction, so the lock protected nothing a sibling could see. */
+        usleep(20000);   // the same gap as in [C]: on a busy machine the children otherwise miss each other
         $connection->table('plan_user_coupons')->insert([
             'user_id' => $i + 1, 'coupon_id' => $couponId, 'order' => 'F-' . $i,
             'created_at' => now(), 'updated_at' => now(),

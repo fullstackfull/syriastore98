@@ -10095,3 +10095,43 @@ and no vendored file may be edited — it is a refactor of eleven paginating cal
 merchant feature, which is its own slice with its own tests. **Recorded here rather than taken**,
 and `tests/Feature/Security/ImportStoreUrlPinnedFetchTest`'s docblock carries the same measurement
 so the lead cannot decay quietly.
+
+---
+
+## P1-SEC-103 — the web updater ran migrations and the seeder for **any visitor**, and the web installer opened on a server that had lost one file — **CLOSED on the branch 2026-12-22; nothing is deployed, so block `/update` and `/install` in the live web server**
+
+`SEC-33` (`docs/discovery/05-SECURITY-AND-QUALITY-AUDIT.md`) had this as *partial / unknown*. It is now measured, on a
+throwaway installation on MariaDB 10.11 and never on the live site.
+
+| | |
+|---|---|
+| **severity as found** | **S1 HIGH.** No account needed; one GET. |
+| **where** | `rachidlaasri/laravel-installer`: `LaravelUpdater::database`, `LaravelUpdater::final` and every `LaravelInstaller::*` route. |
+| **why it was open** | `canUpdate` closes the updater when the number of files in `database/migrations` equals the number of rows in `migrations`. The rows also hold the modules' own migrations, so on an up-to-date site the two never match. `canInstall` looks for `storage/installed`, which Git does not carry. |
+| **what one visit did** | `migrate --force` and `db:seed --force`. The cache table was emptied, including the claims that keep a gateway return from being counted twice; missing settings and permissions came back; with no `super admin` row, `superadmin@example.com` was made with the password `1234`. Existing plans and settings were left alone. |
+| **what the installer allowed** | rewriting `.env`, seeding, and at its last step a new `APP_KEY`. |
+| **the fix** | `InstallerDoorGuard` in the `web` group. The updater answers 404 to everybody but the signed-in operator, whom `XSS` sends there when migrations are pending, and starts only with the session's token. The installer answers 404 when there is an account older than an hour, or when production cannot reach its database. |
+| **not changed** | the operator can still update from the browser, which is how WorkDo documents it. That path still empties the cache through `PermissionTableSeeder`; `deployment/deploy.sh` does not. |
+| **evidence** | `InstallerDoorGuardTest` (10 cases, all red without the guard), and seven of its addresses on the throwaway installation. |
+
+---
+
+## P1-SEC-104 — a page elsewhere could **approve a bank transfer in the operator's name** — **CLOSED on the branch 2026-12-22; nothing is deployed**
+
+| | |
+|---|---|
+| **severity as found** | **S2.** Needs the operator to be signed in and to open a page or a text the attacker controls. The merchant who gains sends the transfer themselves, so the number is easy to guess. |
+| **where** | Nine links without a token, all GET: `order.approve`, `order.reject`, `plan.order.refund`, `response.request`, `send.request`, `request.cancel`, `plan.trial`, `plan.active`, `users.enable.login`. |
+| **the fix** | `MoneyLinkGuard` in the `web` group: they answer only when the browser says that the panel itself opened them, as a page. A browser that does not say so is judged by the page it came from. A link that was opened while signed out is not followed after the login. |
+| **not changed** | The verb. It is a recorded owner decision (`StateChangingGetInventoryTest`), and a question in `R-FINAL-REVIEW-2026-12-22.md`. A link typed inside the panel and clicked by the operator still works. |
+| **evidence** | `MoneyLinkGuardTest` (16 cases). |
+
+## P1-SEC-105 — a plan was **the one in the return address**, not the one that was paid for — **CLOSED on the branch 2026-12-22; nothing is deployed**
+
+| | |
+|---|---|
+| **severity as found** | **S1.** Any merchant account; one payment for the cheapest plan. |
+| **where** | The returns of PayPal, Paynow, PowerTranz and CinetPay read the plan and the coupon from the address. MyFatoorah read them from the session and asked about the payment the caller named, so one payment served for every later purchase (`GAP-440`). |
+| **the fix** | Each purchase is written down in `plan_purchase_intents` before the provider is called, and nothing starts if that fails. The return finds it by the reference the **provider** names, and gives its plan, to its buyer, once. PayPal checks before the money is taken. PowerTranz also compares the amount when the answer has one. |
+| **also** | A coupon in the address opened the switched-off Benefit and Flutterwave. A used-up coupon still counted on Paystack and Khalti. |
+| **evidence** | `PlanIsTheOneThatWasPaidForTest` (35 cases); fourteen of fifteen guards were removed one at a time and the tests failed each time, the fifteenth has a second one behind it and got a case of its own. No provider was contacted. |

@@ -759,6 +759,7 @@ class WarehouseInventory
 
             return $take;
         } catch (\Throwable $theWriteFailed) {
+            \App\Support\Database\RetriedTransaction::rethrowIfLost($theWriteFailed);
             Log::warning('Warehouse sourcing could not be recorded', [
                 'store_id' => $storeId,
                 'warehouse_id' => $warehouseId,

@@ -415,6 +415,10 @@ class OwnedPathRawQueryInventoryTest extends TestCase
             // on-disk migration filenames against it to decide whether the platform operator is
             // sent to the updater.
             'app/Http/Middleware/XSS.php' => 'platform',
+
+            // `users` has no store_id. The installer asks whether this server holds any account at all
+            // (P1-SEC-103); the answer must not depend on a store.
+            'app/Http/Middleware/InstallerDoorGuard.php' => 'platform',
             // P4-F131. `AppliesCartStockChanges::orderRowSurvived()` holds the ONE raw query in
             // this trait -- grep confirms a single `DB::table(` in the file.
             //
@@ -765,7 +769,8 @@ class OwnedPathRawQueryInventoryTest extends TestCase
            `where('store_id', null)` matches nothing, so the status check was skipped entirely. The
            count is raised because the remaining site is real and accounted for, not to make this
            pass. */
-        $this->assertCount(55, $sites, "The owned-path raw query inventory changed:\n  "
+        /* 55 -> 56 on 2026-12-22, P1-SEC-103: `InstallerDoorGuard`, classified 'platform' above. */
+        $this->assertCount(56, $sites, "The owned-path raw query inventory changed:\n  "
             . implode("\n  ", array_keys($sites)));
 
         // Why `$relatedColumn` counts as a tenant predicate: every DERIVED_OWNERSHIP entry

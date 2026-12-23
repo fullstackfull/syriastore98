@@ -266,10 +266,11 @@ final class Gap413StockLoopRefusalTest extends SecurityTestCase
     }
 
     /**
-     * EVERY IN-LOOP EXIT GIVES BACK WHAT THE BASKET ALREADY TOOK — counted, and counted at FOUR.
+     * EVERY IN-LOOP EXIT GIVES BACK WHAT THE BASKET ALREADY TOOK — counted, and counted at FIVE.
      *
-     * Four is the whole set for this writer: three in the stock loop and one in the transaction's
-     * own `catch`. A FIFTH would mean the same decrements can be returned twice, which ADDS stock
+     * Five is the whole set for this writer: three in the stock loop, one in the transaction's
+     * own `catch`, and since 2026-12-22 one for a coupon that somebody else took meanwhile, which
+     * returns from the transaction and so never meets the `catch`. A SIXTH would mean the same decrements can be returned twice, which ADDS stock
      * that was never taken — the opposite error and the harder one to notice, which is the reason
      * `PreTransactionStockGiveBackTest` counts the sibling writer's four rather than flooring them.
      *
@@ -282,9 +283,9 @@ final class Gap413StockLoopRefusalTest extends SecurityTestCase
         $body = $this->writerBody();
         $flat = (string) preg_replace('/\s+/', ' ', $body);
 
-        $this->assertSame(4, substr_count($body, '$this->restoreStockDecrements($appliedStockChanges)'),
-            'the number of stock give-backs in getProductStatus() has changed. Four is the whole '
-            . 'set: three in-loop refusals and the transaction catch. A fifth can return the same '
+        $this->assertSame(5, substr_count($body, '$this->restoreStockDecrements($appliedStockChanges)'),
+            'the number of stock give-backs in getProductStatus() has changed. Five is the whole '
+            . 'set: three in-loop refusals, the spent coupon and the transaction catch. A sixth can return the same '
             . 'decrements twice, which adds stock that was never taken.');
 
         foreach ([

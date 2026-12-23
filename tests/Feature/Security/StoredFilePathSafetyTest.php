@@ -489,9 +489,9 @@ class StoredFilePathSafetyTest extends SecurityTestCase
             'app/Http/Controllers/SettingController.php' => 3,         // logo files: the path is a constant 'uploads/logo/<fixed name>', not a stored value
             // The rmdir-style directory helper -- now TWO removals in it, the ordinary file plus the
             // symlink P06-MOD-2 refuses to walk through (is_dir() and file_exists() both follow a
-            // link, so the second also clears a dangling one) -- plus the two loops that unlink
-            // ONLY what StoredUpload::resolveAll() returned.
-            'app/Models/Utility.php' => 4,
+            // link, so the second also clears a dangling one) -- plus `deleteFiles()`, which unlinks
+            // ONLY what StoredUpload::resolveAll() returned (the two loops it replaced are gone).
+            'app/Models/Utility.php' => 3,
             // GAP-274: ONE removal, and it never takes a path from the database. It removes the
             // TEMPORARY file the variant writer just created in the variants directory it just
             // resolved -- `$directory . '/.' . bin2hex(random_bytes(6)) . '.webp.part'` -- when

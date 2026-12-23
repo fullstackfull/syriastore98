@@ -149,8 +149,8 @@ class PreTransactionStockGiveBackTest extends SecurityTestCase
         );
 
         /*
-         * EXACTLY FOUR GIVE-BACKS IN THE FILE: two pre-transaction and two inside the
-         * transactions. A fifth would mean the same decrements can be returned twice, which ADDS
+         * EXACTLY FIVE GIVE-BACKS IN THE FILE: two pre-transaction, two in the catches of the
+         * transactions, and one that refuses a coupon and returns. A sixth would mean the same decrements can be returned twice, which ADDS
          * stock -- the opposite error and a harder one to notice. A bite that moved the restore
          * below the transaction while leaving the original in place passed the ordering assertion
          * above, because `strpos` finds the first occurrence; this is what closes that.
@@ -191,11 +191,16 @@ class PreTransactionStockGiveBackTest extends SecurityTestCase
         );
 
         $this->assertSame(
-            4,
+            5,
             substr_count($source, 'restoreStockDecrements('),
-            'the number of stock give-backs in this file has changed. Four is the whole set: one'
-            . ' per writer before its transaction, one per writer inside it. A fifth can return the'
-            . ' same decrements twice, which adds stock that was never taken.'
+            'the number of stock give-backs in this file has changed. Five is the whole set: one'
+            . ' per writer before its transaction, one per writer inside it, and one for a coupon whose last use'
+            . ' went to somebody else. A sixth can return the same decrements twice, which adds stock that was never taken.'
+        );
+        $this->assertMatchesRegularExpression(
+            '~refusalForDiscountedOrder\([^\n]+\n\s*\\\\Illuminate\\\\Support\\\\Facades\\\\DB::rollBack\(\);\n\s*\$this->restoreStockDecrements\(\$appliedStockChanges\);\n\s*return ~',
+            $source,
+            'The coupon refusal gives the goods back and leaves at once, so the catch below it cannot do it again.'
         );
     }
 

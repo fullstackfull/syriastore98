@@ -44,7 +44,7 @@
                                                 class="text-red-500">*</span></label>
                                             {!! Form::text('billing_info[firstname]', !empty(Auth::guard('customers')->user()) ? Auth::guard('customers')->user()->first_name : '', [
                                                 'class' => 'form-input',
-                                                'placeholder' => 'John',
+                                                'placeholder' => __('John'),
                                                 'id' => 'first-name',
                                                 'required' => true
                                             ]) !!}
@@ -56,7 +56,7 @@
                                                 class="text-red-500">*</span></label>
                                             {!! Form::text('billing_info[lastname]', !empty(Auth::guard('customers')->user()) ? Auth::guard('customers')->user()->last_name : '', [
                                                 'class' => 'form-input',
-                                                'placeholder' => 'Doe',
+                                                'placeholder' => __('Doe'),
                                                 'id' => 'last-name',
                                                 'required' => true
                                             ]) !!}
@@ -333,6 +333,9 @@
             success: function(response) {
 
                 $(targetElement).html(response.data.html);
+                if (typeof refreshDelivery === 'function') {
+                    refreshDelivery(); // a saved address is already filled in, so nothing changes to ask for its methods
+                }
                 // common_event();
             },
             error: function(xhr, status, error) {

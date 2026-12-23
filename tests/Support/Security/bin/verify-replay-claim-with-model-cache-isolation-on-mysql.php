@@ -22,6 +22,11 @@
  * through `Caching::cache()`. Whether that save still reaches the claim after activation is a
  * different proposition, and it is the one the activation decision rests on.
  *
+ * SINCE 2026-12-22 THE CLAIM IS KEPT WITHOUT THE ISOLATION TOO. `TransactionAwareDatabaseStore::KEPT`
+ * names the keys that no emptying takes, so phases A and D now demand the opposite of what they were
+ * written to reproduce: the claim survives a save with isolation OFF, and an explicit flush. Take
+ * `gateway-return-claim:` out of that list and both go red. What the phases say below is their history.
+ *
  * SO THIS SCRIPT RUNS THE SAME CHAIN TWICE, IN ONE PROCESS, AGAINST ONE DATABASE:
  *
  *   PHASE A — isolation OFF (`laravel-model-caching.store` null, today's shipped default).
@@ -182,7 +187,7 @@ try {
 
     $ttl = 60 * 60 * 24 * 2;   // GATEWAY_RETURN_CLAIM_TTL
 
-    echo "\nPHASE A -- ISOLATION OFF (today's shipped default). The defect must REPRODUCE.\n";
+    echo "\nPHASE A -- ISOLATION OFF (today's shipped default). The store itself must keep the claim.\n";
     echo str_repeat('-', 96) . "\n";
 
     config(['laravel-model-caching.store' => null]);
@@ -205,16 +210,11 @@ try {
     );
     echo "   (one ordinary Setting::updateOrCreate -- not a payment action, not a cache command)\n";
 
-    check(
-        'THE DEFECT REPRODUCES: the claim has been erased by that save',
-        Cache::get(claimKey($refA)) === null,
-        'the claim survived with isolation OFF, so this environment is not reproducing F211 and '
-        . 'PHASE B would prove nothing'
-    );
-    check(
-        'and the same replay is now PERMITTED -- an erased claim is an UN-TAKEN claim',
-        Cache::add(claimKey($refA), 'khalti', $ttl) === true
-    );
+    check('THE CLAIM SURVIVES that save, without any isolation', Cache::get(claimKey($refA)) === 'khalti');
+    check('and the replay is still REFUSED', Cache::add(claimKey($refA), 'khalti', $ttl) === false);
+    Cache::put('ss-probe-ordinary', 1, $ttl);
+    App\Models\Setting::where('name', 'SITE_RTL')->first()->touch();
+    check('the control: an ordinary key is taken by such a save, so the store was really emptied', Cache::get('ss-probe-ordinary') === null);
 
     echo "\nPHASE B -- ISOLATION ON (MODEL_CACHE_STORE=model_cache). The claim must SURVIVE.\n";
     echo str_repeat('-', 96) . "\n";
@@ -279,7 +279,7 @@ try {
         . 'be a worse defect than F211'
     );
 
-    echo "\nPHASE D -- THE BOUNDARY. Activation does NOT make `cache:clear` safe.\n";
+    echo "\nPHASE D -- an explicit flush of the application store, which is what `cache:clear` does.\n";
     echo str_repeat('-', 96) . "\n";
 
     $refD = 'ss-f194d-' . bin2hex(random_bytes(8));
@@ -288,18 +288,8 @@ try {
 
     Cache::store('app_store')->flush();
 
-    check(
-        'an explicit flush of the APPLICATION store still erases it -- F215 is NOT subsumed',
-        Cache::get(claimKey($refD)) === null,
-        'the application flush no longer reaches the claim, which would mean this script is not '
-        . 'measuring the boundary it claims to'
-    );
-    check(
-        'so the replay is permitted again by that route',
-        Cache::add(claimKey($refD), 'khalti', $ttl) === true
-    );
-    echo "   (this is the boundary, not a failure: F215's own fix -- stopping an anonymous GET /\n";
-    echo "    from running `package:seed` -- is what closes that route, and it is already in.)\n";
+    check('it keeps the claim', Cache::get(claimKey($refD)) === 'khalti');
+    check('so the replay is still refused', Cache::add(claimKey($refD), 'khalti', $ttl) === false);
 
 } catch (Throwable $e) {
     fwrite(STDERR, "\nUNEXPECTED: {$e->getMessage()}\n  at {$e->getFile()}:{$e->getLine()}\n");

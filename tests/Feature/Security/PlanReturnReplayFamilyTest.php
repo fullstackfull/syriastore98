@@ -3,6 +3,7 @@
 namespace Tests\Feature\Security;
 
 use App\Models\User;
+use App\Services\PlanPurchaseIntent;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -94,6 +95,14 @@ class PlanReturnReplayFamilyTest extends PlanPaymentTestCase
      */
     private function arrive(User $merchant, int $planId)
     {
+        // Written down when the purchase started; the second time the reference is taken already.
+        foreach (['PTZ-ORDER-REF-1', 'PTZ-FIRST', 'PTZ-SECOND'] as $reference) {
+            PlanPurchaseIntent::create([
+                'provider' => 'PowerTranz', 'reference' => $reference, 'user_id' => $merchant->id, 'plan_id' => $planId,
+                'expected_amount' => '499', 'currency' => 'USD',
+            ]);
+        }
+
         return $this->actingAs($merchant)->get(
             route('plan.get.Powertranz.status', ['plan_id' => $planId])
             . '?SpiToken=' . urlencode('spi-token-for-one-real-payment')
@@ -146,7 +155,7 @@ class PlanReturnReplayFamilyTest extends PlanPaymentTestCase
             . 'the unique plan_orders.order_id column. If that changed — for instance to a minted '
             . '`uniqid()`, matching its five siblings — the rail is now live and needs one of '
             . 'GuardsPlanActivation\'s replay controls. PlanReturnReplayCensusTest::'
-            . 'test_every_engine_refused_rail_still_writes_a_payment_constant_order_id should have '
+            . 'test_powertranz_still_writes_a_payment_constant_order_id should have '
             . 'reddened first and names the change.'
         );
 

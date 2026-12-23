@@ -345,6 +345,7 @@ final class GatewayReference
                 'updated_at' => now(),
             ]) > 0;
         } catch (\Illuminate\Database\QueryException $theRowCouldNotBeWritten) {
+            \App\Support\Database\RetriedTransaction::rethrowIfLost($theRowCouldNotBeWritten);
             /*
              * NEVER FATAL TO THE CALLER. The only caller is on the checkout return, immediately
              * after a PAID order has been saved: a refund reference that cannot be written is a

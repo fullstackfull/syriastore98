@@ -49,6 +49,10 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
      * store-less statement cannot hide behind one.
      */
     private const STORE_LESS_BY_DESIGN = [
+        // R08-3 (2026-12-22): two currency changes of one store wait for each other on the store's own
+        // row. The id IS the store, and the caller resolved it for its principal.
+        "DB::table('stores')->where('id', \$storeId)->lockForUpdate()->value('id')" => 'the row is the store',
+
         /* ---- J330 (2026-12-05): the EXCHANGE-DIFFERENCE COLLECTION RAIL. Five statements, and
            they fall into THREE arguments rather than one, so each is declared on its own terms.
            Every other statement in `ExchangeDifferenceCollection` -- the request insert, the
@@ -1627,7 +1631,9 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
                store_id taken from the resolved store or the order, never request input.
                The two branches' own paragraphs are kept whole above with their own-tree
                figures; this tree's figure is the measured one below. */
-            258,
+            /* 258 -> 260 [2026-12-22, R08-3]: `StoreCurrencyChange`'s lock on the store row and its
+               read of the store's currency setting. 157 + 103 = 260. */
+            260,
             $total,
             "The number of raw query-builder statements in app/Services moved. Every one is "
             . "invisible to every Eloquent global scope, so a new one needs a `store_id` "
@@ -1754,7 +1760,7 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
                            stale); p-d-money's five money-lane statements all PREDICATE on
                            store_id, so the whole +5 lands here and $storeLess is
                            UNCHANGED at 102. 156 + 102 = 258. */
-        $this->assertSame(156, $scoped, 'statements naming store_id');
+        $this->assertSame(157, $scoped, 'statements naming store_id');
         /* 64 -> 70 ON 2026-12-05 [`SUPPORT-001`, lane B, measured at the lane B/G integration]:
            ALL SIX of that lane's new statements land here and `$scoped` did NOT move, which is
            the pair to read. Five are store-less in fact, by CALLER OWNERSHIP, and the sixth only
@@ -1826,7 +1832,7 @@ class ServiceLayerRawQueryInventoryTest extends TestCase
            so this roster is UNCHANGED while $scoped moved 151 -> 156. 156 + 102 = 258.
            Every one of the 102 is still covered by STORE_LESS_BY_DESIGN (the declaration
            test asserts it); the money lane needed no new entry. */
-        $this->assertCount(102, $storeLess, 'statements naming store_id nowhere');
+        $this->assertCount(103, $storeLess, 'statements naming store_id nowhere');
     }
 
     public function test_every_store_less_service_statement_is_declared_with_its_reason(): void

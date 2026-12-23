@@ -97,10 +97,10 @@ MUTATIONS = [
     Mutation(
         name='6. a store the caller STATES is discarded rather than refused',
         path=PROGRAMME,
-        old="            if ($storeId !== null && $storeId > 0 && $storeId !== $ownerStoreId) {\n"
-            "                return 0.0;\n"
-            "            }",
-        new="            // claim discarded",
+        old="        if ($claimedStoreId !== null && $claimedStoreId > 0 && $claimedStoreId !== $ownerStoreId) {\n"
+            "            return null;\n"
+            "        }",
+        new="        // claim discarded",
         test_file=CHAIN,
         filter='test_a_refund_row_naming_another_tenants_order_takes_nothing_here',
     ),
@@ -115,8 +115,8 @@ MUTATIONS = [
     Mutation(
         name='8. a caller that asserts NO store is refused, so an old refund row never reverses',
         path=PROGRAMME,
-        old="            if ($storeId !== null && $storeId > 0 && $storeId !== $ownerStoreId) {",
-        new="            if ($storeId === null || $storeId !== $ownerStoreId) {",
+        old="        if ($claimedStoreId !== null && $claimedStoreId > 0 && $claimedStoreId !== $ownerStoreId) {",
+        new="        if ($claimedStoreId === null || $claimedStoreId !== $ownerStoreId) {",
         test_file=CHAIN,
         filter='test_a_refund_row_with_no_store_still_reverses_from_the_orders_own_store',
     ),
@@ -130,16 +130,16 @@ MUTATIONS = [
     Mutation(
         name='10. a second settlement reverses again, driving the shopper negative',
         path=PROGRAMME,
-        old="            if ($alreadyReversed <= -LoyaltyLedger::EPSILON) {\n                return 0.0;\n            }",
-        new="            // idempotence removed",
+        old="        return max(0.0, round($earned + $takenBack, 2));",
+        new="        return max(0.0, round($earned, 2));",
         test_file=CHAIN,
         filter='test_paying_out_a_refund_twice_takes_the_points_back_once',
     ),
     Mutation(
         name='11. the reversal is not clamped, so spent points become a debt',
         path=PROGRAMME,
-        old="            $take = min($earned, $before);",
-        new="            $take = $earned;",
+        old="        $take = min($owed, $before);",
+        new="        $take = $owed;",
         test_file=CHAIN,
         filter='test_the_reversal_is_clamped_at_what_the_shopper_still_has',
     ),
@@ -162,8 +162,8 @@ MUTATIONS = [
     Mutation(
         name="12b. the ledger's OWN catch is disarmed, so a broken write rolls back the refund",
         path='app/Support/Loyalty/LoyaltyLedger.php',
-        old="        } catch (\\Throwable $e) {\n            report($e);\n\n            return null;\n        }",
-        new="        } catch (\\Nothing\\AtAll $e) {\n            report($e);\n\n            return null;\n        }",
+        old="        } catch (\\Throwable $e) {\n            \\App\\Support\\Database\\RetriedTransaction::rethrowIfLost($e);\n",
+        new="        } catch (\\Nothing\\AtAll $e) {\n            \\App\\Support\\Database\\RetriedTransaction::rethrowIfLost($e);\n",
         test_file=CHAIN,
         # THE THIRD CATCH, AND THE ONE THAT ACTUALLY HOLDS A FAILED WRITE. `LoyaltyLedger::observe()`
         # exists to be the caller that never throws, so the ledger case is held THERE -- not by
@@ -190,8 +190,8 @@ MUTATIONS = [
     Mutation(
         name="12c. `reverseForOrder()`'s catch is disarmed, the other half of the same pair",
         path=PROGRAMME,
-        old="            return round($take, 2);\n        } catch (\\Throwable $e) {",
-        new="            return round($take, 2);\n        } catch (\\Nothing\\AtAll $e) {",
+        old="self::headroomOn($storeId, $orderId), $reason)\n            );\n        } catch (\\Throwable $e) {",
+        new="self::headroomOn($storeId, $orderId), $reason)\n            );\n        } catch (\\Nothing\\AtAll $e) {",
         test_file=CHAIN,
         filter='test_the_refund_still_settles_when_the_ledger_write_fails',
         # SURVIVES FOR THE MIRROR REASON: `observe()` holds the write failure first. Kept as a
@@ -204,18 +204,18 @@ MUTATIONS = [
     # What the merchant is told
     # ---------------------------------------------------------------------------------------------
     Mutation(
-        name='13. the screen goes back to three causes while the ledger has four',
+        name='13. the screen no longer names a refund among the causes',
         path=VIEW,
-        old="'Points are taken back automatically if the order they came from is cancelled, returned, refunded, or stops being paid for.",
-        new="'Points are taken back automatically if the order they came from is cancelled, returned, or stops being paid for.",
+        old="'Points are taken back automatically if the order they came from is cancelled, returned, refunded, stops being paid for, or has part of it exchanged",
+        new="'Points are taken back automatically if the order they came from is cancelled, returned, stops being paid for, or has part of it exchanged",
         test_file=CHAIN,
         filter='test_the_loyalty_screen_names_a_refund_among_the_causes',
     ),
     Mutation(
         name="14. the reversed-points figure's own caption drops the refund",
         path=VIEW,
-        old="'Points taken back after a cancellation, a return, a refund or an unpaid order: :points.'",
-        new="'Points taken back after a cancellation, a return or an unpaid order: :points.'",
+        old="'Points taken back after a cancellation, a return, a refund, an exchange or an unpaid order: :points.'",
+        new="'Points taken back after a cancellation, a return, an exchange or an unpaid order: :points.'",
         test_file=CHAIN,
         filter='test_the_loyalty_screen_names_a_refund_among_the_causes',
     ),

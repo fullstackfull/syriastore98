@@ -649,7 +649,7 @@ class PlanController extends Controller
             $coupon_id = null;
             if (!empty($coupons)) {
                 $usedCoupun = $coupons->used_coupon();
-                if ($coupons->limit == $usedCoupun) {
+                if ($coupons->limit <= $usedCoupun) {
                 } else {
                     $discount_value = ($plan->price / 100) * $coupons->discount;
                     $plan_price = $plan->price - $discount_value;

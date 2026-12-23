@@ -151,10 +151,9 @@ trait RefusesDeferredGateway
      * activate on unverified evidence, and logs it for manual reconciliation.
      *
      * @param  mixed  $plan        the plan being activated
-     * @param  mixed  $couponCode  the coupon, so the server decides the price rather than the caller
      * @param  mixed  $reference   the provider's reference, for the operator log only
      */
-    protected function refuseDeferredGatewayPaidActivation(string $gateway, $plan, $couponCode = null, $reference = null)
+    protected function refuseDeferredGatewayPaidActivation(string $gateway, $plan, $reference = null)
     {
         if (! in_array($gateway, self::DEFERRED_GATEWAYS, true)) {
             return null;
@@ -166,11 +165,10 @@ trait RefusesDeferredGateway
             return null;
         }
 
-        /* THE SERVER DECIDES THE PRICE. Never `$request->amount`: that is the substitution vector
-           this whole family of findings is about. */
-        $price = method_exists($this, 'serverOwnedPlanPrice')
-            ? $this->serverOwnedPlanPrice($plan, $couponCode)
-            : (float) $plan->price;
+        /* THE PLAN'S OWN PRICE, and no coupon. The coupon is a word in the address here, so the name of one that takes
+           100 % off opened this door without a payment. A purchase that a coupon really pays for is finished at the
+           start and never comes back this way. */
+        $price = (float) $plan->price;
 
         if ((float) $price <= 0) {
             /* A genuinely free plan has no payment to verify. Refusing it would protect nothing. */

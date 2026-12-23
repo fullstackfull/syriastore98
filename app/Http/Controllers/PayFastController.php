@@ -5,8 +5,6 @@ namespace App\Http\Controllers;
 use Exception;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Crypt;
-use App\Models\PlanCoupon;
-use App\Models\PlanUserCoupon;
 use App\Models\Plan;
 use App\Models\PlanOrder;
 use Illuminate\Http\Request;
@@ -35,6 +33,8 @@ class PayFastController extends Controller
 
     public function index(Request $request)
     {
+        $this->assertPlanActivationEnabled('payfast');
+
         if (Auth::check()) {
 
             $planID = Crypt::decrypt($request->plan_id);
@@ -49,29 +49,22 @@ class PayFastController extends Controller
                 $order_id = strtoupper(str_replace('.', '', uniqid('', true)));
                 $user = Auth::user();
 
-                if ($request->coupon_code != null) {
-                    $coupons = PlanCoupon::whereRaw('BINARY `code` = ?', [$request->coupon])->first();
+                // The plan page sends it as `coupon_code`.
+                $couponCode = $request->coupon ?? $request->coupon_code;
 
-                    if (!empty($coupons)) {
-                        $userCoupon = new PlanUserCoupon();
-                        $userCoupon->user_id = $user->id;
-                        $userCoupon->coupon_id = $coupons->id;
-                        $userCoupon->order = $order_id;
-                        $userCoupon->save();
-                        $usedCoupun = $coupons->used_coupon();
-                        if ($coupons->limit <= $usedCoupun) {
-                            $coupons->is_active = 0;
-                            $coupons->save();
-                        }
-
-                        $plan_amount = $request->coupon_amount;
+                if (! empty($couponCode)) {
+                    if ($refused = $this->planCouponRefusal($couponCode)) {
+                        return response()->json(['success' => false, 'inputs' => $refused]);
                     }
+
+                    $plan_amount = $this->serverOwnedPlanPrice($plan, $couponCode);
                 }
                 $success = Crypt::encrypt([
                     'plan_id' => $plan->id,
                     'plan_name' => $plan->name,
                     'order_id' => $order_id,
-                    'plan_amount' => $plan_amount
+                    'plan_amount' => $plan_amount,
+                    'coupon_code' => $couponCode,
                 ]);
 
                 $data = array(
@@ -155,6 +148,7 @@ class PayFastController extends Controller
             $order->receipt = '';
             $order->user_id = $user->id;
             $order->save();
+            $this->recordPlanCouponRedemption($this->planCouponForPricing($data['coupon_code'] ?? null), $user, $data['order_id']);
             $assignPlan = $user->assignPlan($data['plan_id']);
 
             if ($assignPlan['is_success']) {

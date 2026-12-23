@@ -60,7 +60,7 @@
 
                         <div class="ss-field">
                             <label class="ss-label" for="hold-product">{{ __('Product') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
-                            <select class="ss-input" id="hold-product" name="product_id" required aria-required="true">
+                            <select class="ss-input" id="hold-product" aria-describedby="hold-product-help" name="product_id" required aria-required="true">
                                 <option value="">{{ __('Choose a product') }}</option>
                                 @foreach ($products as $product)
                                     <option value="{{ $product->id }}">{{ $product->name }}</option>
@@ -95,7 +95,7 @@
 
                         <div class="ss-field">
                             <label class="ss-label" for="hold-holder-id">{{ __('Reference') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
-                            <input type="text" class="ss-input" id="hold-holder-id" name="holder_id"
+                            <input type="text" class="ss-input" id="hold-holder-id" aria-describedby="hold-holder-id-help" name="holder_id"
                                 maxlength="64" required aria-required="true">
                             <x-ss.field-help for="hold-holder-id">
                                 {{ __('The order number, or whatever you will recognise it by. Reserving against the same reference twice replaces the first.') }}
@@ -104,7 +104,7 @@
 
                         <div class="ss-field">
                             <label class="ss-label" for="hold-expires">{{ __('Keep it until') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
-                            <input type="date" class="ss-input" id="hold-expires" name="expires_at"
+                            <input type="date" class="ss-input" id="hold-expires" aria-describedby="hold-expires-help" name="expires_at"
                                 min="{{ now()->addDay()->format('Y-m-d') }}"
                                 max="{{ now()->addDays($maxDays)->format('Y-m-d') }}" required aria-required="true">
                             <x-ss.field-help for="hold-expires">

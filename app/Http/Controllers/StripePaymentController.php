@@ -4,15 +4,16 @@ namespace App\Http\Controllers;
 
 use App\Models\Plan;
 use App\Models\PlanOrder;
-use App\Models\PlanUserCoupon;
-use App\Models\PlanCoupon;
 use App\Payments\RetiredGateways;
+use App\Http\Controllers\Concerns\GuardsPlanActivation;
 use Stripe;
 
 use Illuminate\Http\Request;
 
 class StripePaymentController extends Controller
 {
+    use GuardsPlanActivation;
+
     public function stripe($code)
     {
         try {
@@ -28,7 +29,7 @@ class StripePaymentController extends Controller
                 // resources/views/plans/stripe.blade.php, which is rendered from this same
                 // array. The keys and every stored credential are kept; only the enable
                 // values change, so no `isset()` in either reader starts behaving differently.
-                $admin_payments_details = RetiredGateways::disableIn($admin_payments_details);
+                $admin_payments_details = $this->withoutSwitchedOffPlanGateways(RetiredGateways::disableIn($admin_payments_details));
 
                 if((isset($admin_payments_details['is_stripe_enabled']) && $admin_payments_details['is_stripe_enabled'] == 'on') ||
                     (isset($admin_payments_details['is_paystack_enabled']) && $admin_payments_details['is_paystack_enabled'] == 'on') ||
@@ -99,13 +100,12 @@ class StripePaymentController extends Controller
             try {
                 $price = $plan->price;
                 if (!empty($request->coupon)) {
-                    $coupons = PlanCoupon::whereRaw('BINARY `code` = ?', [$request->coupon])->where('is_active', '1')->first();
+                    $coupons = $this->planCouponForRecording($request->coupon);
                     if (!empty($coupons)) {
                         $usedCoupun     = $coupons->used_coupon();
-                        $discount_value = ($plan->price / 100) * $coupons->discount;
-                        $price          = $plan->price - $discount_value;
+                        $price          = $this->planPriceAfterCoupon($plan, $coupons);
 
-                        if ($coupons->limit == $usedCoupun) {
+                        if ($coupons->limit <= $usedCoupun) {
                             return redirect()->back()->with('error', __('This coupon code has expired.'));
                         }
                     } else {
@@ -113,39 +113,65 @@ class StripePaymentController extends Controller
                     }
                 }
 
-                $orderID = strtoupper(str_replace('.', '', uniqid('', true)));
-                if ($price > 0.0) {
-                    // Prepare the shipping detail
-                    $shippingDetails = [
-                        'name' => $objUser->name ?? 'eCommerceGo',
-                        'address' => [
-                            'line1' => $objUser->address_line_one ?? '510 Townsend St',
-                            'line2' => $objUser->address_line_two ?? '510 Townsend St',
-                            'city' => $objUser->city ?? 'San Francisco',
-                            'state' => $objUser->state ?? 'CA',
-                            'postal_code' => $objUser->postal_code ?? '98140',
-                            'country' => $objUser->country ?? 'US',
-                        ],
-                    ];
+                if ($price <= 0) {
+                    $assignPlan = $this->activatePlanWithoutPayment($objUser, $coupons ?? null, function (string $orderID) use ($objUser, $plan, $currency, $request): array {
+                        $assignPlan = $objUser->assignPlan($plan->id);
 
-                    Stripe\Stripe::setApiKey($admin_payment_setting['stripe_secret_key']);
-                    $data = Stripe\Charge::create(
-                        [
-                        "amount" => (int)($price * 100),
-                            "currency" => $currency,
-                            "source" => $request->stripeToken,
-                            "description" => " Plan - " . $plan->name,
-                            "metadata" => ["order_id" => $orderID],
-                            'shipping' => $shippingDetails,
-                        ]
-                    );
-                } else {
-                    $data['amount_refunded'] = 0;
-                    $data['failure_code']    = '';
-                    $data['paid']            = 1;
-                    $data['captured']        = 1;
-                    $data['status']          = 'succeeded';
+                        if ($assignPlan['is_success']) {
+                            PlanOrder::create([
+                                'order_id' => $orderID,
+                                'name' => $request->name,
+                                'card_number' => null,
+                                'card_exp_month' => null,
+                                'card_exp_year' => null,
+                                'plan_name' => $plan->name,
+                                'plan_id' => $plan->id,
+                                'price' => 0,
+                                'price_currency' => $currency,
+                                'txn_id' => '',
+                                'payment_type' => 'STRIPE',
+                                'payment_status' => 'succeeded',
+                                'receipt' => 'free coupon',
+                                'user_id' => $objUser->id,
+                                'store_id' => getCurrentStore(),
+                            ]);
+                        }
+
+                        return $assignPlan;
+                    });
+
+                    if ($assignPlan['is_success']) {
+                        return redirect()->route('plan.index')->with('success', __('Plan successfully activated.'));
+                    }
+
+                    return redirect()->back()->with('error', __($assignPlan['error']));
                 }
+
+                $orderID = strtoupper(str_replace('.', '', uniqid('', true)));
+                // Prepare the shipping detail
+                $shippingDetails = [
+                    'name' => $objUser->name ?? 'eCommerceGo',
+                    'address' => [
+                        'line1' => $objUser->address_line_one ?? '510 Townsend St',
+                        'line2' => $objUser->address_line_two ?? '510 Townsend St',
+                        'city' => $objUser->city ?? 'San Francisco',
+                        'state' => $objUser->state ?? 'CA',
+                        'postal_code' => $objUser->postal_code ?? '98140',
+                        'country' => $objUser->country ?? 'US',
+                    ],
+                ];
+
+                Stripe\Stripe::setApiKey($admin_payment_setting['stripe_secret_key']);
+                $data = Stripe\Charge::create(
+                    [
+                    "amount" => (int) round((float) \App\Support\Money\StripeMinorUnits::amount($price, $currency)),
+                        "currency" => $currency,
+                        "source" => $request->stripeToken,
+                        "description" => " Plan - " . $plan->name,
+                        "metadata" => ["order_id" => $orderID],
+                        'shipping' => $shippingDetails,
+                    ]
+                );
 
                 if ($data['amount_refunded'] == 0 && empty($data['failure_code']) && $data['paid'] == 1 && $data['captured'] == 1) {
 
@@ -169,19 +195,8 @@ class StripePaymentController extends Controller
                         ]
                     );
 
-                    if (!empty($request->coupon)) {
-                        $userCoupon         = new PlanUserCoupon();
-                        $userCoupon->user_id   = $objUser->id;
-                        $userCoupon->coupon_id = $coupons->id;
-                        $userCoupon->order  = $orderID;
-                        $userCoupon->save();
+                    $this->recordPlanCouponRedemption($coupons ?? null, $objUser, $orderID);
 
-                        $usedCoupun = $coupons->used_coupon();
-                        if ($coupons->limit <= $usedCoupun) {
-                            $coupons->is_active = 0;
-                            $coupons->save();
-                        }
-                    }
                     if ($data['status'] == 'succeeded') {
                         $assignPlan = $objUser->assignPlan($plan->id);
                         if ($assignPlan['is_success']) {

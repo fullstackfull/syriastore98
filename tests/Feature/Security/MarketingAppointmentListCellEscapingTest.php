@@ -352,6 +352,11 @@ final class MarketingAppointmentListCellEscapingTest extends SecurityTestCase
              */
             '{{ __(\'This data is only for current month \') }}'
                 => '{{ __(\'This data is only for current month\') }}',
+            // The two fields' examples were typed past the translator.
+            '$_GET[\'start_date\'] : \'\', [\'class\' => \'form-control \', \'placeholder\' => \'Select Date\']'
+                => '$_GET[\'start_date\'] : \'\', [\'class\' => \'form-control \', \'placeholder\' => __(\'Select Date\')]',
+            '$_GET[\'end_date\'] : \'\', [\'class\' => \'form-control \', \'placeholder\' => \'Select Date\']'
+                => '$_GET[\'end_date\'] : \'\', [\'class\' => \'form-control \', \'placeholder\' => __(\'Select Date\')]',
         ];
 
         $expected = (string) file_get_contents($vendored);

@@ -150,8 +150,8 @@ MUTATIONS = [
     Mutation(
         name='10. INSTRUMENT CONTROL: no points are earned, the other half of the same premise',
         path=PROGRAMME,
-        old="            $points = $programme->pointsFor($orderTotal);",
-        new="            $points = 0.0;",
+        old="        $points = $programme->pointsFor($orderTotal);",
+        new="        $points = 0.0;",
         test_file=NEUTRALITY,
         filter='test_recording_an_exchange_moves_no_reward_at_all',
     ),

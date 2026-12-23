@@ -1050,7 +1050,7 @@ class="text-start ps-3"><b>{{ order_currency_format_with_sym($order['coupon_pric
                                          SIBLING of this label, not nested, so there was no implicit
                                          association either. --}}
                                     {!! Form::label('note', __('Note'), ['class' => 'form-label']) !!}
-                                    <textarea name="note" id="note" rows="3" class="autogrow form-control" placeholder="Enter Message here..."></textarea>
+                                    <textarea name="note" id="note" rows="3" class="autogrow form-control" placeholder="{{ __('Enter Message here...') }}"></textarea>
                                 </div>
                                 <div class="form-group col-md-4">
                                     {!! Form::label('note_type', __('Note Type'), ['class' => 'form-label']) !!}

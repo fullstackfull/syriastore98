@@ -225,7 +225,7 @@
                                 <div class="d-flex align-items-center justify-content-between">
                                     <h3 class="h4 m-0">{{ __('Select Themes') }}</h3>
                                     <div class="col-md-2">
-                                        <input type="text" id="theme-search" placeholder="{{__('Search Themes')}}" class="form-control btn-badge mt-3">
+                                        <input type="text" id="theme-search" aria-label="{{ __('Search Themes') }}" placeholder="{{__('Search Themes')}}" class="form-control btn-badge mt-3">
                                     </div>
                                 </div>
                                 <hr>

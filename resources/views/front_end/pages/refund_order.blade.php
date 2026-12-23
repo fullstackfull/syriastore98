@@ -192,7 +192,7 @@
 
                                 <div class="input-group file-select-set mb-3">
                                     <input type="text" class="form-input p-2 rounded" readonly=""
-                                        placeholder="Choose file" id="attachments">
+                                        placeholder="{{ __('Choose file here') }}" id="attachments">
                                     <input type="file"
                                         class="form-input file-opc {{ $errors->has('attachments') ? ' is-invalid' : '' }}"
                                         name="attachments[]" id="file" aria-label="{{ __('Upload') }}" multiple=""

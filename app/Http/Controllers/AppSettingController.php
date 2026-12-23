@@ -1443,7 +1443,7 @@ if ($mayChangeRouting && $request->enable_domain === 'enable_subdomain') {
                 // CHARGE's own resolution is repeated here, `forPresentedId()` over the same argument
                 // the charge above passes, rather than a second notion of who the owner is.
                 //
-                // AND IT IS RE-READ WITH `User::find()` RATHER THAN HANDED `Auth::user()`. The first
+                // AND IT IS RE-READ BY `giveBack()` RATHER THAN HANDED `Auth::user()`. The first
                 // version of this line was `QuotaOwner::forActor(\Auth::user())`, which returns the
                 // AUTHENTICATED INSTANCE ITSELF for a merchant -- an object loaded before the charge,
                 // so `$owner->storage_limit` still held the PRE-CHARGE figure and `save()` wrote the
@@ -1451,16 +1451,10 @@ if ($mayChangeRouting && $request->enable_domain === 'enable_subdomain') {
                 // 1.000095, caught by `PlatformUploaderDoorsTest::test_a_refused_image_...`. CLAUDE.md
                 // records the general form (two reads of one row ALIAS under `CACHE_STORE=array`); this
                 // is its mirror -- one read that is too OLD rather than two that are the same object.
-                $owner = \App\Models\User::find(
-                    \App\Support\Saas\QuotaOwner::forPresentedId(\Auth::user()->creatorId())
+                \App\Support\Storage\StorageUsage::giveBack(
+                    \App\Support\Saas\QuotaOwner::forPresentedId(\Auth::user()->creatorId()),
+                    $image_size
                 );
-                if ($owner) {
-                    // The fourth site of the same arithmetic; see App\Support\Storage\StorageUsage.
-                    $owner->storage_limit = \App\Support\Storage\StorageUsage::persist(
-                        \App\Support\Storage\StorageUsage::minus($owner->storage_limit, $image_size)
-                    );
-                    $owner->save();
-                }
 
                 return ["error" => true, "data" => $upload['msg']];
             }

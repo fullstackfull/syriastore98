@@ -252,7 +252,9 @@ final class RelayCouponWriterTenancyTest extends SecurityTestCase
         ) + ['coupon_info' => [
             'coupon_id' => $own,
             'coupon_name' => 'FORGED-NAME',
-            'coupon_code' => 'FORGED-CODE',
+            // The real code since 2026-12-22: a code that no coupon has is refused, and a refused coupon is no longer
+            // recorded as used. See the case below.
+            'coupon_code' => 'G410OWN',
             'coupon_discount_type' => 'percentage',
             'coupon_discount_number' => 99.00,
             'coupon_discount_amount' => 0,
@@ -275,5 +277,23 @@ final class RelayCouponWriterTenancyTest extends SecurityTestCase
             . 'Order::returnedAmountOf() and therefore to what a later return subtracts');
         $this->assertEqualsWithDelta(10.0, (float) $detail->coupon_discount_number, 0.005,
             'the caller set the recorded DISCOUNT NUMBER, the other input to that arithmetic');
+    }
+
+    /** The order was written at the full price, and yet the use was counted and the receipt named a discount. */
+    #[Test]
+    public function test_a_coupon_that_took_nothing_off_is_not_recorded_as_used(): void
+    {
+        [, $store, $product] = $this->tenant();
+        $own = $this->coupon($store, 'G410REFUSED');
+        $cookie = $this->basket($store, $product);
+
+        $this->relay($store, $cookie, $this->billing(
+            'g410-refused-' . $this->uniqueFixtureRef() . '@example.test'
+        ) + ['coupon_info' => ['coupon_id' => $own, 'coupon_code' => 'NO-SUCH-CODE']]);
+
+        $order = DB::table('orders')->where('store_id', $store->id)->sole();
+        $this->assertEqualsWithDelta(0.0, (float) $order->coupon_price, 0.005, 'premise: nothing was taken off');
+        $this->assertSame(0, DB::table('user_coupons')->count());
+        $this->assertSame(0, DB::table('order_coupon_details')->count());
     }
 }

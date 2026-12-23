@@ -159,7 +159,8 @@
                 <input type="hidden" name="require_inspection" value="0">
                 <x-ss.switch name="require_inspection" id="require_inspection" value="1"
                              :label="__('Require an inspection before returned items go back on sale')"
-                             :checked="(int) ($order_refunds['require_inspection'] ?? 0) === 1" />
+                             :checked="(int) ($order_refunds['require_inspection'] ?? 0) === 1"
+                             aria-describedby="require_inspection-help" />
                 <x-ss.field-help for="require_inspection">{{ __('When this is on, a returned item stays out of your sellable stock until somebody records its condition as able to go back on sale. The return itself is still recorded either way. Leave it off to keep the current behaviour.') }}</x-ss.field-help>
             </div>
         </div>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Layer 1 of the launch sequence: a flat colour (launch_background in
+     values/colors.xml, generator-owned) with the launch mark centred over it,
+     drawn by the platform before the runtime exists.
+
+     Deliberately flat, because splash tooling does not render gradients
+     consistently, and deliberately not white, which used to flash before the
+     launch screen took over. The mark is a pre-composed image (launch_logo, one
+     file per density) because a splash drawable can draw neither text nor a
+     scaled bitmap; its size and opacity match what the in-app launch screen
+     draws when it takes over. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/launch_background" />
+    <item android:drawable="@drawable/launch_logo" android:gravity="center" />
+</layer-list>

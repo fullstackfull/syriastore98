@@ -62,6 +62,7 @@
 
 
                     } else {
+                        show_toastr("Error", (data.data && data.data.message) || data.message, "error");
                     }
                 }
             });

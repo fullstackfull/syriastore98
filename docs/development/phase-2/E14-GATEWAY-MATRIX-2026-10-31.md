@@ -1,5 +1,9 @@
 # E14 — the per-gateway matrix, as the background run produced it
 
+> **A snapshot of 2026-10-31.** The plan side has changed since: a plan is given and its coupon recorded in one
+> step, a used-up coupon is refused before anybody pays, no payment starts while its return is switched off, and
+> Midtrans no longer writes its order before the payment. See `docs/development/R-FINAL-REVIEW-2026-12-22.md`.
+
 **PRESERVED AT SESSION TRANSFER, 2026-10-31.** An independent background run produced one
 matrix row for each of the nineteen gateway returns the old F220 census named, plus a
 verification of the census itself. The run completed; the rows were in its journal and

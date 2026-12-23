@@ -94,7 +94,7 @@ $is_checkout_login_required = \App\Models\Utility::GetValueByName('is_checkout_l
                         @else
                             <tr>
                                 <td colspan="100%" class="text-center py-4 text-gray-500">
-                                    {{ __('You have no items in your shopping cart.') }}
+                                    <span class="block sticky start-0" style="max-width: 78vw">{{ __('You have no items in your shopping cart.') }}</span>
                                 </td>
                             </tr>
                         @endif

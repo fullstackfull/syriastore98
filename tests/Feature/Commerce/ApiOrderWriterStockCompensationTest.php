@@ -305,7 +305,213 @@ final class ApiOrderWriterStockCompensationTest extends SecurityTestCase
             . 'distinguish a restored decrement from one that never happened');
     }
 
+    // =============================================================================== the basket
+
+    /**
+     * A CHECKOUT THAT FAILS LEAVES THE BASKET AS IT WAS, AND PRESSING AGAIN WORKS.
+     *
+     * Both writers emptied the basket line by line in their stock loop, before the order was written.
+     * The goods were given back when the write failed; the basket was not. The shopper was left with
+     * an error, no order and nothing to order again.
+     *
+     * @dataProvider apiOrderWriters
+     */
+    public function test_a_failed_checkout_leaves_the_basket_as_it_was_and_can_be_repeated(string $path): void
+    {
+        [$store, $customer, $product, $shippingId] = $this->checkout();
+        $this->addToBasket($store, $customer);
+
+        $before = $this->basketOf($customer);
+        $this->assertCount(2, $before, 'the fixture has no two-line basket');
+
+        $failing = true;
+
+        \App\Models\Order::created(static function () use (&$failing): void {
+            if ($failing) {
+                throw new \RuntimeException('simulated failure after the insert, inside the boundary');
+            }
+        });
+
+        $this->placeOrder($path, $store, $customer, $shippingId)->assertStatus(500);
+
+        $this->assertSame(0, (int) DB::table('orders')->where('store_id', $store->id)->count());
+        $this->assertSame(self::OPENING_STOCK, $this->stockOf($product));
+        $this->assertSame($before, $this->basketOf($customer),
+            "`$path` failed, and the shopper has neither an order nor the basket it was to be made from");
+
+        $failing = false;
+
+        $this->assertSame(1, (int) $this->placeOrder($path, $store, $customer, $shippingId)->json('status'),
+            'the same basket could not be ordered again after the failure');
+        $this->assertSame(1, (int) DB::table('orders')->where('store_id', $store->id)->count());
+        $this->assertSame(self::OPENING_STOCK - 2, $this->stockOf($product));
+        $this->assertSame([], $this->basketOf($customer), 'an ordered basket is still in the basket');
+    }
+
+    /**
+     * THE SAME FOR A REFUSAL HALF-WAY THROUGH THE LINES: a product that is deleted while the checkout
+     * runs. The first line was already taken out of the basket when the second one was refused.
+     *
+     * @dataProvider apiOrderWriters
+     */
+    public function test_a_refusal_at_the_second_line_leaves_the_whole_basket_and_can_be_repeated(string $path): void
+    {
+        [$store, $customer, $product, $shippingId] = $this->checkout();
+        $this->addToBasket($store, $customer);
+
+        $before = $this->basketOf($customer);
+        $deleted = null;
+
+        // The lines are read newest first, so the first stock movement belongs to the added product.
+        DB::connection()->beforeExecuting(function (string $sql) use (&$deleted, $product): void {
+            if ($deleted === null && str_starts_with($sql, 'update "products" set "product_stock"')) {
+                $deleted = (array) DB::table('products')->where('id', $product->id)->first();
+                DB::table('products')->where('id', $product->id)->delete();
+            }
+        });
+
+        $answer = $this->placeOrder($path, $store, $customer, $shippingId);
+
+        $this->assertNotNull($deleted, 'the checkout took no stock, so nothing was refused half-way');
+        $answer->assertStatus(200);
+        $this->assertSame(0, (int) $answer->json('status'));
+        $this->assertSame('Product not found .', $answer->json('data.message'));
+        $this->assertSame(0, (int) DB::table('orders')->where('store_id', $store->id)->count());
+        $this->assertSame($before, $this->basketOf($customer),
+            "`$path` refused the second line and threw the first one out of the basket");
+
+        // The product is back, and the shopper presses again at once.
+        DB::table('products')->insert($deleted);
+        (new Product)->flushCache();
+
+        $again = $this->placeOrder($path, $store, $customer, $shippingId);
+
+        $this->assertSame(1, (int) $again->json('status'),
+            'the refused checkout kept its claim, so the next one was taken for a duplicate: '
+            . $again->json('data.message'));
+        $this->assertSame([], $this->basketOf($customer));
+    }
+
+    /**
+     * A BASKET LINE IS ORDERED ONCE.
+     *
+     * Two checkouts can read the same basket before either has written its order: the intake claim
+     * only stops two that are alike, and the same basket sent with another payment method is not. What
+     * the other checkout leaves behind is staged here -- the lines are gone when this one is about to
+     * write -- and the real race is in `verify-checkout-basket-once-on-mysql.php`.
+     *
+     * @dataProvider apiOrderWriters
+     */
+    public function test_a_line_that_left_the_basket_in_the_meantime_is_not_ordered_again(string $path): void
+    {
+        [$store, $customer, $product, $shippingId] = $this->checkout();
+        $gone = false;
+
+        DB::connection()->beforeExecuting(function (string $sql) use (&$gone, $customer): void {
+            if (! $gone && str_starts_with($sql, 'update "products" set "product_stock"')) {
+                $gone = true;
+                DB::table('carts')->where('customer_id', $customer->id)->delete();
+            }
+        });
+
+        $answer = $this->placeOrder($path, $store, $customer, $shippingId);
+
+        $this->assertTrue($gone, 'the checkout took no stock, so nothing was staged');
+        $this->assertSame(0, (int) DB::table('orders')->where('store_id', $store->id)->count(),
+            "`$path` ordered a line that another checkout had already taken out of the basket");
+        $answer->assertStatus(200);
+        $this->assertSame(0, (int) $answer->json('status'));
+        $this->assertSame('Your cart has changed. Please review it and try again.', $answer->json('data.message'));
+        $this->assertSame(self::OPENING_STOCK, $this->stockOf($product), 'the refusal kept the goods');
+
+        // And the refusal holds nothing back: a new basket can be ordered at once.
+        Cart::forceCreate([
+            'customer_id' => $customer->id, 'product_id' => $product->id, 'variant_id' => 0,
+            'qty' => 2, 'price' => 20.00, 'store_id' => $store->id,
+        ]);
+
+        $this->assertSame(1, (int) $this->placeOrder($path, $store, $customer, $shippingId)->json('status'));
+        $this->assertSame(self::OPENING_STOCK - 2, $this->stockOf($product));
+    }
+
+    /**
+     * ONLY THE LINES OF THIS ORDER GO: another shopper's line for the same product stays, and so does
+     * this shopper's own basket in another store.
+     *
+     * @dataProvider apiOrderWriters
+     */
+    public function test_an_order_takes_only_its_own_lines_out_of_the_baskets(string $path): void
+    {
+        [$store, $customer, $product, $shippingId] = $this->checkout();
+        [, $otherStore] = $this->makeTenant();
+
+        $neighbour = Customer::forceCreate([
+            'first_name' => 'Next', 'last_name' => 'Shopper', 'email' => 'next-' . uniqid() . '@example.test',
+            'mobile' => '555' . random_int(100000, 999999), 'password' => bcrypt('not-a-real-password'),
+            'store_id' => $store->id, 'status' => 1, 'register_type' => 'email',
+        ]);
+
+        $line = ['product_id' => $product->id, 'variant_id' => 0, 'qty' => 1, 'price' => 10.00];
+        $stay = [
+            DB::table('carts')->insertGetId($line + ['customer_id' => $neighbour->id, 'store_id' => $store->id]),
+            DB::table('carts')->insertGetId($line + ['customer_id' => $customer->id, 'store_id' => $otherStore->id]),
+        ];
+        (new Cart)->flushCache();
+
+        $this->assertSame(1, (int) $this->placeOrder($path, $store, $customer, $shippingId)->json('status'));
+        $this->assertSame($stay, DB::table('carts')->orderBy('id')->pluck('id')->map(fn ($id) => (int) $id)->all());
+    }
+
+    /**
+     * The name a shopper wants on a cup reaches the merchant's order screen. Only the web checkouts
+     * handed it over; an order from an app left it on a basket line that was gone.
+     *
+     * @dataProvider apiOrderWriters
+     */
+    public function test_what_the_shopper_asked_for_moves_from_the_basket_to_the_order(string $path): void
+    {
+        [$store, $customer, $product, $shippingId] = $this->checkout();
+        $field = \App\Models\ProductCustomisation::forceCreate([
+            'store_id' => $store->id, 'product_id' => $product->id, 'type' => 'text', 'label' => 'Name on the cup',
+            'required' => 0, 'position' => 1, 'status' => 1, 'max_length' => 40,
+        ]);
+        $line = (int) DB::table('carts')->where('customer_id', $customer->id)->value('id');
+        \App\Services\ProductCustomisations::record($store->id, $product->id, $line, [$field->id => 'Omar']);
+        $this->assertCount(1, \App\Services\ProductCustomisations::forCart($store->id, $line), 'premise: the answer is on the basket line');
+
+        $this->placeOrder($path, $store, $customer, $shippingId);
+
+        $order = (int) DB::table('orders')->where('store_id', $store->id)->value('id');
+        $this->assertGreaterThan(0, $order);
+        $this->assertSame(['Omar'], \App\Services\ProductCustomisations::forOrder($store->id, $order)->pluck('value')->all());
+    }
+
     // ============================================================================== the fixture
+
+    /** A second line in the basket, for a product of the same store. */
+    private function addToBasket($store, Customer $customer): Product
+    {
+        $product = Product::forceCreate([
+            'name' => 'd13-second-' . uniqid(), 'slug' => 'd13-second-' . uniqid(),
+            'product_stock' => self::OPENING_STOCK, 'track_stock' => 1, 'variant_product' => 0,
+            'price' => 5.00, 'sale_price' => 5.00,
+            'store_id' => $store->id, 'created_by' => $store->created_by,
+        ]);
+
+        Cart::forceCreate([
+            'customer_id' => $customer->id, 'product_id' => $product->id, 'variant_id' => 0,
+            'qty' => 1, 'price' => 5.00, 'store_id' => $store->id,
+        ]);
+
+        return $product;
+    }
+
+    /** The shopper's basket as the table holds it: `Cart` is both cached and scoped. */
+    private function basketOf(Customer $customer): array
+    {
+        return DB::table('carts')->where('customer_id', $customer->id)->orderBy('id')->get()
+            ->map(fn ($line) => (array) $line)->all();
+    }
 
     /**
      * A store with stock management ON, a customer, a two-unit cart and a shipping row.

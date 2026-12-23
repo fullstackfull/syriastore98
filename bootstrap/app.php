@@ -21,6 +21,12 @@ return Application::configure(basePath: dirname(__DIR__))
             'xss' => \App\Http\Middleware\XSS::class,
             'activeTheme' => \App\Http\Middleware\ActiveTheme::class,
             'custom.auth' => \App\Http\Middleware\CustomAuth::class,
+            // Phase 07 (Amendment 04) — api/v1 customer-commerce API. `v1.store`
+            // resolves the store from the route slug (never request input);
+            // `v1.customer` requires an authenticated customer of that store and
+            // runs AFTER custom.auth (authN) as the authZ control.
+            'v1.store' => \App\Http\Middleware\V1StoreContext::class,
+            'v1.customer' => \App\Http\Middleware\V1CustomerAuth::class,
             'PlanModuleCheck' => \App\Http\Middleware\PlanModuleCheck::class,
             'verified' => \App\Http\Middleware\EmailIsVerified::class,
             'guest' => \App\Http\Middleware\RedirectIfAuthenticated::class,
@@ -167,6 +173,11 @@ return Application::configure(basePath: dirname(__DIR__))
         // That last point corrects an earlier claim here that the auction permissions are not
         // seeded: the MODULE ships its own PermissionTableSeeder and the enable path runs it.
         $middleware->appendToGroup('web', \App\Http\Middleware\ModuleOrderMutationGuard::class);
+        // P1-SEC-103. `/update/database` migrated and seeded for any visitor, and `/install` opened on a server that had
+        // lost `storage/installed`. The routes are a package's. Inert on every other route.
+        $middleware->appendToGroup('web', \App\Http\Middleware\InstallerDoorGuard::class);
+        // P1-SEC-104. Links that give money or a plan away answer only when they are opened from the panel itself.
+        $middleware->appendToGroup('web', \App\Http\Middleware\MoneyLinkGuard::class);
         // P1-SEC-17 F1. Two vendored modules (Donation, LotteryPrizes) return `https://api.telegram.org/
         // bot<TOKEN>/sendMessage` -- the merchant's bot token -- to an anonymous caller from their own
         // `getWhatsappUrl()`. Closed here for the same reasons as the guards above; see the class.

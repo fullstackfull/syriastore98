@@ -4,18 +4,19 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
 use App\Models\AuditLog;
 use App\Models\Plan;
 use App\Models\User;
 use App\Models\PlanOrder;
-use App\Models\PlanCoupon;
-use App\Models\PlanUserCoupon;
 use App\Models\Utility;
+use App\Http\Controllers\Concerns\GuardsPlanActivation;
+use App\Support\Database\RetriedTransaction;
 
 
 class BankTransferController extends Controller
 {
+    use GuardsPlanActivation;
+
     public function planPayWithbank(Request $request)
     {
         if ($request->payment_receipt)
@@ -30,15 +31,17 @@ class BankTransferController extends Controller
         $currency       = $admin_payment_setting['CURRENCY_NAME'];
         $planID         = \Illuminate\Support\Facades\Crypt::decrypt($request->plan_id);
         $plan           = Plan::find($planID);
-        $authuser       = Auth::user();
-        $coupon_id = '';
         $user = Auth::user();
-        $orderID = time();
-        $order = PlanOrder::where('plan_id', $planID)->where('payment_status', 'Pending')->where('user_id', $authuser->id)->first();
-        if ($order)
+        if ($this->transferIsWaiting($user, $planID))
         {
             return redirect()->route('plan.index')->with('error', __('You already send Payment request to this plan.'));
         }
+        // Before the receipt is stored.
+        if ($refusal = $this->planCouponRefusal(trim((string) $request->coupon)))
+        {
+            return redirect()->back()->with('error', $refusal);
+        }
+        $coupon = $request->coupon ? $this->planCouponForRecording(trim((string) $request->coupon)) : null;
         if ($request->payment_receipt)
         {
 
@@ -57,61 +60,54 @@ class BankTransferController extends Controller
                 return redirect()->back()->with('error', __($path['msg']));
             }
             if ($plan) {
-                $plan->discounted_price = false;
-                $price                  = $plan->price;
-                if (isset($request->coupon) && !empty($request->coupon)) {
-                    $request->coupon = trim($request->coupon);
-                    $coupons         = PlanCoupon::whereRaw('BINARY `code` = ?', [$request->coupon])->where('is_active', '1')->first();
-                    if (!empty($coupons)) {
-                        $usedCoupun             = $coupons->used_coupon();
-                        $discount_value         = ($price / 100) * $coupons->discount;
-                        $plan->discounted_price = $price - $discount_value;
-                        if ($usedCoupun >= $coupons->limit) {
-                            return Utility::error(['message' => __('This coupon code has expired.')]);
-                        }
-                        $price = $price - $discount_value;
-                        $coupon_id = $coupons->id;
-                    } else {
-                        return Utility::error(['message' => __('This coupon code is invalid or has expired.')]);
+                // One at a time for an account: two requests at once, a double click for instance, left two transfers
+                // waiting for one payment, and approving both gives the plan twice.
+                $refusal = RetriedTransaction::run(function () use ($request, $user, $plan, $coupon, $currency, $payment_receipt): ?string {
+                    User::disableCache()->whereKey($user->id)->lockForUpdate()->first();
+
+                    if ($this->transferIsWaiting($user, $plan->id)) {
+                        return __('You already send Payment request to this plan.');
                     }
+
+                    if ($coupon !== null && ! $this->planCouponHasAUseLeft($coupon)) {
+                        return __('This coupon code has expired.');
+                    }
+
+                    // Not the time in seconds: two merchants who sent theirs in the same second had one number, and
+                    // the second of them was answered with an error page.
+                    $orderID = strtoupper(str_replace('.', '', uniqid('', true)));
+
+                    $order                 = new PlanOrder();
+                    $order->order_id       = $orderID;
+                    $order->name           = $user->name;
+                    $order->card_number    = '';
+                    $order->card_exp_month = '';
+                    $order->card_exp_year  = '';
+                    $order->plan_name      = $plan->name;
+                    $order->plan_id        = $plan->id;
+                    $order->price          = $coupon === null ? $plan->price : $this->planPriceAfterCoupon($plan, $coupon);
+                    $order->price_currency = $currency;
+                    $order->txn_id         = isset($request->TXNID) ? $request->TXNID : '';
+                    $order->payment_type   = 'Bank Transfer';
+                    $order->payment_status = 'Pending';
+                    $order->receipt        = $payment_receipt;
+                    $order->user_id        = $user->id;
+                    $order->save();
+
+                    $this->recordPlanCouponRedemption($coupon, $user, $orderID);
+
+                    return null;
+                });
+
+                if ($refusal !== null) {
+                    return redirect()->back()->with('error', $refusal);
                 }
 
-                if ($request->has('coupon') && $request->coupon != '') {
-                    $coupons = PlanCoupon::whereRaw('BINARY `code` = ?', [$request->coupon])->first();
-                    $discount_value         = ($plan->price / 100) * $coupons->discount;
-                    $discounted_price = $plan->price - $discount_value;
-                    if (!empty($coupons)) {
-                        $userCoupon         = new PlanUserCoupon();
-                        $userCoupon->user_id   = $user->id;
-                        $userCoupon->coupon_id = $coupons->id;
-                        $userCoupon->order  = $orderID;
-                        $userCoupon->save();
-                        $usedCoupun = $coupons->used_coupon();
-                        if ($coupons->limit <= $usedCoupun) {
-                            $coupons->is_active = 0;
-                            $coupons->save();
-                        }
-                    }
-                }
-                $order                 = new PlanOrder();
-                $order->order_id       = $orderID;
-                $order->name           = $user->name;
-                $order->card_number    = '';
-                $order->card_exp_month = '';
-                $order->card_exp_year  = '';
-                $order->plan_name      = $plan->name;
-                $order->plan_id        = $plan->id;
-                $order->price          = isset($coupons) ? $plan->discounted_price : $plan->price;
-                $order->price_currency = $currency;
-                $order->txn_id         = isset($request->TXNID) ? $request->TXNID : '';
-                $order->payment_type   = 'Bank Transfer';
-                $order->payment_status = 'Pending';
-                $order->receipt        = $payment_receipt;
-                $order->user_id        = $user->id;
-                $order->save();
                 return redirect()->route('plan.index')->with('success', __('Plan payment request send successfully!'));
             }
         }
+
+        return redirect()->back()->with('error', __('Something is wrong'));
     }
 
     public function show(PlanOrder $order, $id)
@@ -142,6 +138,12 @@ class BankTransferController extends Controller
      *     between them left an order marked Approved with no plan granted.
      *   - Nothing was audited, on the one surface that converts money into entitlement.
      */
+    /** Whether a transfer of this account for this plan still waits for the operator. */
+    private function transferIsWaiting(User $user, $planId): bool
+    {
+        return PlanOrder::disableCache()->where('plan_id', $planId)->where('payment_status', 'Pending')->where('user_id', $user->id)->exists();
+    }
+
     /**
      * REFUSE ANYTHING THAT IS NOT THE PLATFORM OPERATOR. GAP-307.
      *
@@ -177,41 +179,51 @@ class BankTransferController extends Controller
             return $refusal;
         }
 
-        $order = PlanOrder::find($id);
+        // Decided on the locked row. Two answers at once both found the order open: approved twice it gave two periods,
+        // and approved while it was being rejected it read 'Rejected' with the plan given.
+        return RetriedTransaction::run(function () use ($id) {
+            $order = PlanOrder::disableCache()->whereKey($id)->lockForUpdate()->first();
 
-        if (! $order) {
-            return redirect()->back()->with('error', __('Something is wrong'));
-        }
+            if (! $order) {
+                return redirect()->back()->with('error', __('Something is wrong'));
+            }
 
-        if ($order->payment_status === 'Approved') {
-            return redirect()->back()->with('error', __('This order has already been approved.'));
-        }
+            if ($order->payment_status === 'Approved') {
+                return redirect()->back()->with('error', __('This order has already been approved.'));
+            }
 
-        $user = User::find($order->user_id);
-        $plan = Plan::find($order->plan_id);
+            // A rejected transfer, or an order that a gateway settled, is not waiting for an answer: approving it gave
+            // a plan, or one more period, that nobody paid for.
+            if ($order->payment_status !== 'Pending') {
+                return redirect()->back()->with('error', $order->payment_status === 'Rejected'
+                    ? __('This order has already been rejected.')
+                    : __('Something is wrong'));
+            }
 
-        if (! $user || ! $plan) {
-            return redirect()->back()->with('error', __('Something is wrong'));
-        }
+            $user = User::disableCache()->whereKey($order->user_id)->lockForUpdate()->first();
+            $plan = Plan::find($order->plan_id);
 
-        $previousStatus = $order->payment_status;
+            if (! $user || ! $plan) {
+                return redirect()->back()->with('error', __('Something is wrong'));
+            }
 
-        DB::transaction(function () use ($order, $user, $plan) {
+            $previousStatus = $order->payment_status;
+
             $order->payment_status = 'Approved';
             $order->save();
 
             $user->assignPlan($order->plan_id, $plan->duration);
+
+            AuditLog::record('plan_order_approved', $order, [
+                'payment_status' => $previousStatus,
+            ], [
+                'payment_status' => 'Approved',
+                'plan_id'        => $order->plan_id,
+                'beneficiary_id' => $user->id,
+            ]);
+
+            return redirect()->back()->with('success', __('Order Successfully Approved'));
         });
-
-        AuditLog::record('plan_order_approved', $order, [
-            'payment_status' => $previousStatus,
-        ], [
-            'payment_status' => 'Approved',
-            'plan_id'        => $order->plan_id,
-            'beneficiary_id' => $user->id,
-        ]);
-
-        return redirect()->back()->with('success', __('Order Successfully Approved'));
     }
 
     /**
@@ -229,32 +241,40 @@ class BankTransferController extends Controller
             return $refusal;
         }
 
-        $order = PlanOrder::find($id);
+        // On the locked row, for the reason given in orderapprove().
+        return RetriedTransaction::run(function () use ($id) {
+            $order = PlanOrder::disableCache()->whereKey($id)->lockForUpdate()->first();
 
-        if (! $order) {
-            return redirect()->back()->with('error', __('Something is wrong'));
-        }
+            if (! $order) {
+                return redirect()->back()->with('error', __('Something is wrong'));
+            }
 
-        if ($order->payment_status === 'Approved') {
-            return redirect()->back()->with('error', __('An approved order cannot be rejected. Use the refund flow instead.'));
-        }
+            if ($order->payment_status === 'Approved') {
+                return redirect()->back()->with('error', __('An approved order cannot be rejected. Use the refund flow instead.'));
+            }
 
-        if ($order->payment_status === 'Rejected') {
-            return redirect()->back()->with('error', __('This order has already been rejected.'));
-        }
+            if ($order->payment_status === 'Rejected') {
+                return redirect()->back()->with('error', __('This order has already been rejected.'));
+            }
 
-        $previousStatus = $order->payment_status;
+            // What a gateway settled is paid, whatever word it wrote; only a waiting transfer can be turned down.
+            if ($order->payment_status !== 'Pending') {
+                return redirect()->back()->with('error', __('Something is wrong'));
+            }
 
-        $order->payment_status = 'Rejected';
-        $order->save();
+            $previousStatus = $order->payment_status;
 
-        AuditLog::record('plan_order_rejected', $order, [
-            'payment_status' => $previousStatus,
-        ], [
-            'payment_status' => 'Rejected',
-        ]);
+            $order->payment_status = 'Rejected';
+            $order->save();
 
-        return redirect()->back()->with('success', __('Order Successfully Rejected'));
+            AuditLog::record('plan_order_rejected', $order, [
+                'payment_status' => $previousStatus,
+            ], [
+                'payment_status' => 'Rejected',
+            ]);
+
+            return redirect()->back()->with('success', __('Order Successfully Rejected'));
+        });
     }
 
     /*

@@ -267,7 +267,7 @@
                     }
                     }
                     @endphp
-                    <iframe src="{{ 'https://www.youtube.com/embed/' }}{{ $video_url }}" title="YouTube video player"
+                    <iframe src="{{ 'https://www.youtube.com/embed/' }}{{ $video_url }}" title="{{ __('YouTube video player') }}"
                         frameborder="0"
                         allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                         allowfullscreen></iframe>
@@ -287,7 +287,7 @@
                     @php
                     $video_url = $product->preview_content;
                     @endphp
-                    <iframe src="{{ $video_url }}" title="Video player" frameborder="0"
+                    <iframe src="{{ $video_url }}" title="{{ __('Video player') }}" frameborder="0"
                         allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                         allowfullscreen></iframe>
                     @endif
@@ -305,7 +305,7 @@
                     }
                     @endphp
                     <iframe src="https://www.youtube.com/embed/{{ $iframe_url }}"
-                        title="YouTube video player" frameborder="0"
+                        title="{{ __('YouTube video player') }}" frameborder="0"
                         allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                         allowfullscreen></iframe>
                     @elseif(str_contains($product->preview_content, 'vimeo'))
@@ -324,7 +324,7 @@
                     @php
                     $iframe_url = $product->preview_content;
                     @endphp
-                    <iframe src="{{ $iframe_url }}" title="Video player" frameborder="0"
+                    <iframe src="{{ $iframe_url }}" title="{{ __('Video player') }}" frameborder="0"
                         allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                         allowfullscreen></iframe>
                     @endif

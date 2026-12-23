@@ -77,14 +77,14 @@
             @csrf
             @method('PUT')
             <label class="form-label" for="ss-note-text-{{ $note->id }}">{{ __('Note') }}</label>
-            <textarea class="form-control ss-input" id="ss-note-text-{{ $note->id }}"
+            <textarea class="form-control ss-input" id="ss-note-text-{{ $note->id }}" aria-describedby="ss-note-text-{{ $note->id }}-help"
                       name="note" rows="3" maxlength="5000">{{ $note->notes }}</textarea>
             {{-- The scope of the correction, stated, because the control that is NOT here is the
                  one a merchant will look for. Who can see a note is `note_type`, and this form
                  does not accept it: flipping a note between private and customer-visible is a
                  disclosure or a retraction of something the shopper may already have read, not a
                  correction of wording. `OrderNoteController::update()` writes one column. --}}
-            <small class="text-muted d-block mt-1">
+            <small class="text-muted d-block mt-1" id="ss-note-text-{{ $note->id }}-help">
                 {{ __('Only the wording changes. To change who can see a note, delete it and write a new one.') }}
             </small>
             {{-- `ss-btn--primary` and not `ss-btn` alone: the design system declares

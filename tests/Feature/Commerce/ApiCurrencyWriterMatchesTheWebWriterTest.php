@@ -7,6 +7,8 @@ use App\Models\Setting;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use PHPUnit\Framework\Attributes\DataProvider;
+use RuntimeException;
 use Tests\Feature\Security\SecurityTestCase;
 
 /**
@@ -338,9 +340,8 @@ final class ApiCurrencyWriterMatchesTheWebWriterTest extends SecurityTestCase
         ]);
 
         $this->assertSame(100.0, (float) Product::withoutGlobalScopes()->find($product)->price,
-            'Re-saving the SAME currency converted the catalogue. The web writer only converts '
-            . 'when `$oldCurrency !== $newCurrency`, and a settings save that silently restates '
-            . 'every price is worse than one that does nothing.');
+            'Re-saving the SAME currency converted the catalogue. A settings save that silently '
+            . 'restates every price is worse than one that does nothing.');
         $this->assertSame(500.0, (float) DB::table('store_wallets')->where('store_id', $store->id)->value('available_balance'));
     }
 
@@ -506,5 +507,89 @@ final class ApiCurrencyWriterMatchesTheWebWriterTest extends SecurityTestCase
 
         $this->assertSame('SYP', $this->read((int) $store->id, 'defult_currancy'));
         $this->assertSame('SYP', $this->read((int) $store->id, 'CURRENCY_NAME'));
+    }
+
+    // ---------------------------------------------------------------------------------------
+    //  6. ONE CHANGE, ONE CONVERSION
+    // ---------------------------------------------------------------------------------------
+
+    /** @return array<string, array{0: string}> */
+    public static function doors(): array
+    {
+        return ['in the merchant app' => ['app'], 'on the web screen' => ['web']];
+    }
+
+    /**
+     * A DOUBLE CLICK. Both requests read "this store is on USD", and the second one converted the
+     * amounts that the first had already converted: 100 USD became 16,900,000,000 SYP. Here the
+     * first one is saved exactly when the second one is about to write. The two requests at once are
+     * run on a real server by `verify-merchant-double-click-on-mysql.php`.
+     */
+    #[DataProvider('doors')]
+    public function test_a_second_click_does_not_convert_the_amounts_once_more(string $door): void
+    {
+        [$merchant, $store, $product] = $this->aShopWithMoney();
+        $landed = 0;
+        DB::connection()->beforeStartingTransaction(function () use ($store, &$landed): void {
+            if ($landed === 0) {
+                $landed = 1;
+                DB::table('products')->where('store_id', $store->id)->update(['price' => 1300000, 'sale_price' => 1300000, 'cost_price' => 650000]);
+                DB::table('store_wallets')->where('store_id', $store->id)->update(['available_balance' => 6500000, 'total_income' => 6500000, 'currency_code' => 'SYP']);
+                DB::table('settings')->where('store_id', $store->id)->whereIn('name', ['defult_currancy', 'CURRENCY_NAME'])->update(['value' => 'SYP']);
+            }
+        });
+
+        $this->switchToSyp($door, $merchant, (int) $store->id);
+
+        $this->assertSame(1, $landed, 'premise: the first click was never saved, so nothing was in between');
+        $this->assertSame([1300000.0, 6500000.0, 'SYP', 'SYP'], $this->amounts((int) $store->id, $product));
+    }
+
+    /** The amounts and the name of their currency are saved together, or neither is. */
+    #[DataProvider('doors')]
+    public function test_a_change_whose_settings_cannot_be_saved_converts_nothing(string $door): void
+    {
+        [$merchant, $store, $product] = $this->aShopWithMoney();
+        $asked = 0;
+        Setting::saving(function () use (&$asked): void {
+            $asked++;
+
+            throw new RuntimeException('as planned');
+        });
+
+        $this->switchToSyp($door, $merchant, (int) $store->id);
+
+        $this->assertSame(1, $asked, 'premise: the change came as far as its settings');
+        $this->assertSame([100.0, 500.0, 'USD', 'USD'], $this->amounts((int) $store->id, $product));
+    }
+
+    /** @return array{0: User, 1: \App\Models\Store, 2: int} a store on USD with a product of 100 and 500 in its wallet */
+    private function aShopWithMoney(): array
+    {
+        [$merchant, $store] = $this->arrange();
+        $this->rate((int) $store->id, 'SYP', 13000, 'ل.س');
+        $this->wallet((int) $store->id, 'USD', 500.00);
+
+        return [$merchant, $store, $this->productIn($store, $merchant, 100.00)];
+    }
+
+    private function switchToSyp(string $door, User $merchant, int $storeId): void
+    {
+        $door === 'web'
+            ? $this->sendWebChange($merchant, 'ل.س-SYP')
+            : $this->sendChange($merchant, ['store_id' => $storeId, 'defult_currancy' => 'SYP', 'defult_currancy_symbol' => 'ل.س']);
+    }
+
+    /** @return array{0: float, 1: float, 2: string, 3: string} the price, the wallet, the wallet's currency, the store's */
+    private function amounts(int $storeId, int $product): array
+    {
+        $wallet = DB::table('store_wallets')->where('store_id', $storeId)->first();
+
+        return [
+            (float) DB::table('products')->where('id', $product)->value('price'),
+            (float) $wallet->available_balance,
+            (string) $wallet->currency_code,
+            (string) DB::table('settings')->where('store_id', $storeId)->where('name', 'defult_currancy')->value('value'),
+        ];
     }
 }

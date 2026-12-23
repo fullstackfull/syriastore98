@@ -23,7 +23,7 @@ class ProductVariant extends Model
 
     public function getOriginalPriceAttribute()
     {
-        return SetNumber(!empty($this->variation_price)?$this->variation_price: $this->price);
+        return SetNumber((float) (!empty($this->variation_price) ? $this->variation_price : $this->price)); // a string would lose its cents: GAP-1424
     }
 
     public function getDiscountPriceAttribute()

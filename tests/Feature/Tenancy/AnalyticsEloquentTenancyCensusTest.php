@@ -122,7 +122,9 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
            two statements, same request-sourced `$storeId`, and BOTH handlers call
            `$this->resolveOwnedStore($storeId)` before the read -- measured at :9083 before
            :9150, and :11711 before :11786. See that shape's disposition. */
-        'request' => 9,
+        /* 9 -> 8 [2026-12-22, R08-7]: `createStoreApi()` saves its store through
+           `PlanEntitlements::saveOneMore()`, so its `Store::create()` is gone. */
+        'request' => 8,
         /* 75 -> 76 on 2026-11-30 [ORD-008]: one more bare `Order::find()`, in the fulfilment-stage
            write endpoint. See that shape's disposition for why it reads as unvouched here while
            being gated by `OrderPolicy::updateStatus`. */
@@ -189,7 +191,7 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
         'none' => 79,
     ];
 
-    private const TOTAL_SITES = 330;   // 327 -> 330 [2026-12-19, P05-19 integration reconciliation]: +3 principal reads (one merchant-analytics admin-API door + two now-watched TaxMethod reads), all store-scoped. PRIOR: 330 -> 327 [2026-12-07, p-h-saas integration]: DashboardController refactor removed 3 vouched ownership_checked reads; RE-MEASURED, not summed.
+    private const TOTAL_SITES = 329;   // 330 -> 329 [2026-12-22, R08-7]: `createStoreApi()`'s `Store::create()` left. PRIOR: 327 -> 330 [2026-12-19, P05-19 integration reconciliation]: +3 principal reads (one merchant-analytics admin-API door + two now-watched TaxMethod reads), all store-scoped. PRIOR: 330 -> 327 [2026-12-07, p-h-saas integration]: DashboardController refactor removed 3 vouched ownership_checked reads; RE-MEASURED, not summed.
                                        // 329 -> 330 [2026-12-06, p-f-storefront integration]:
                                        // RE-MEASURED on the merged tree. CUST-003 routed storefront
                                        // brand selection through `StorefrontProductQuery::ids($request->get('product_brand'))`,
@@ -320,8 +322,6 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
             'resolveOwnedStore()/resolveChangeableOrder() gate present in the handler'],
         'app/Http/Controllers/Api/DashboardController.php|ProductVariant::withoutGlobalScopes|ownership_checked' => [2,
             'resolveOwnedStore()/resolveChangeableOrder() gate present in the handler'],
-        'app/Http/Controllers/Api/DashboardController.php|Store::create|request' => [1,
-            'NOT VOUCHED FOR: request-sourced at the predicate itself with no gate in the same expression; a gate ELSEWHERE in the handler is NOT established either way'],
         'app/Http/Controllers/Api/DashboardController.php|Store::find|none' => [4,
             'NOT VOUCHED FOR: no store predicate in the window and no gate token in the handler'],
         'app/Http/Controllers/Api/DashboardController.php|Store::query|none' => [1,
@@ -1083,7 +1083,8 @@ final class AnalyticsEloquentTenancyCensusTest extends SecurityTestCase
            request-derived rather than a recognised principal token -- so it is the same honest
            under-vouching as the `Gate::forUser(` row above. The reconciliation identity below
            closes on the live scalars: 330 - 161 = 109 + 60 = 169. */
-        $this->assertSame(60, $declared, 'the declared-but-unvouched count moved');
+        // 60 -> 59 [2026-12-22, R08-7]: `createStoreApi()`'s `Store::create()` left.
+        $this->assertSame(59, $declared, 'the declared-but-unvouched count moved');
         $this->assertSame(
             self::TOTAL_SITES - self::TOTALS['principal'],
             $vouched + $declared,

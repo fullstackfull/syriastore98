@@ -78,7 +78,7 @@
                 <div class=" d-flex align-items-center justify-content-between gap-2 mb-3">
                     {!! Form::label('', __('Theme'), ['class' => 'form-label mb-0']) !!}
                     <div class="col-md-2">
-                        <input type="text" id="theme-search" placeholder="{{ __('Search Themes') }}" class="mt-3 form-control">
+                        <input type="text" id="theme-search" aria-label="{{ __('Search Themes') }}" placeholder="{{ __('Search Themes') }}" class="mt-3 form-control">
                     </div>
                 </div>
                 <div class="uploaded-pics p-3" id="theme-list">
@@ -105,15 +105,18 @@
         @if (auth()->user()->type == 'super admin')
             <div class="form-group col-md-12">
                 {!! Form::label('name', __('Name'), ['class' => 'form-label']) !!}
-                {!! Form::text('name', null, ['class' => 'form-control', 'id' => 'name', 'placeholder' => __('Enter Name')]) !!}
+                {!! Form::text('name', null, ['class' => 'form-control', 'id' => 'name', 'placeholder' => __('Enter Name'), 'aria-describedby' => 'name-help']) !!}
+                <x-ss.field-help for="name" context="store" />
             </div>
             <div class="form-group col-md-12">
                 {!! Form::label('email', __('Email'), ['class' => 'form-label']) !!}
-                {!! Form::email('email', null, ['class' => 'form-control', 'id' => 'email', 'placeholder' => __('Enter Email')]) !!}
+                {!! Form::email('email', null, ['class' => 'form-control', 'id' => 'email', 'placeholder' => __('Enter Email'), 'aria-describedby' => 'email-help']) !!}
+                <x-ss.field-help for="email" />
             </div>
             <div class="form-group col-md-12">
                 {!! Form::label('password', __('Password'), ['class' => 'form-label']) !!}
-                {{ Form::password('password', ['class' => 'form-control', 'id' => 'password', 'placeholder' => __('Enter Password')]) }}
+                {{ Form::password('password', ['class' => 'form-control', 'id' => 'password', 'placeholder' => __('Enter Password'), 'aria-describedby' => 'password-help']) }}
+                <x-ss.field-help for="password" />
             </div>
         @endif
 

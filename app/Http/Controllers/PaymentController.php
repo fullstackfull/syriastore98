@@ -2189,7 +2189,7 @@ public function handlePaymeraTrigger00($orderId)
         // Process shipping. The cart's server-computed tax is handed in so the
         // posted `tax_price` never reaches the total.
         $shippingData = $this->processShipping($request, $plan, $slug, $cartData['tax_price'] ?? 0);
-        $delivery_price = $shippingData['delivery_price'];
+        if ($ssMethodRefusal = $this->shippingMethodRefusal($request, $plan, $store, $cartData, ! empty($couponData['coupon_info']))) { return redirect()->back()->with('error', $ssMethodRefusal); } $delivery_price = $shippingData['delivery_price'];
         $tax_price = $shippingData['tax_price'];
 
         // Prepare final request data. A refusal here means the checkout cannot be priced from the
@@ -5510,7 +5510,7 @@ public function handlePaymeraTrigger00($orderId)
 
             throw $ssPreTransactionFailure;
         }
-        \Illuminate\Support\Facades\DB::beginTransaction();
+        $attachments = module_is_active('CheckoutAttachment'); \Illuminate\Support\Facades\DB::beginTransaction(); // asked first: the answer is kept in the shared cache table, and written in here it would stay locked for every shop until the commit
 
         try {
             $order->save();
@@ -5567,7 +5567,7 @@ public function handlePaymeraTrigger00($orderId)
 
 
             // add in  Order table end
-            if (module_is_active('CheckoutAttachment')) {
+            if ($attachments) {
                 \Workdo\CheckoutAttachment\app\Models\CheckoutAttachment::CheckoutAttachment($order, $slug, $request);
             }
             // Utility::paymentWebhook($order);
@@ -6460,6 +6460,12 @@ $result = app(\App\Services\StoreNotificationService::class)
 
         Session::forget('request_data');
 
+        // The page that calls this posts neither the address nor the delivery method, so a guest's
+        // order was written without the delivery charge the checkout had shown.
+        if ($hasStoredState) {
+            $this->adoptStoredCheckoutState($request, $storedState);
+        }
+
         /*
          * THE ORDER'S OWNER. See point 2 in the method docblock. An authenticated shopper is
          * themselves; otherwise it is whatever the SERVER stored at initiation -- '' for a real
@@ -6835,6 +6841,15 @@ $result = app(\App\Services\StoreNotificationService::class)
                    identically to the figure above, for the same reason. */
                 $ssCouponFinalAmount = $hasStoredState ? (float) $apply_coupon['final_price'] : null;
                 $order_array['coupon']['status'] = true;
+            }
+        }
+
+        if ($planShippingMethod == 'on') {
+            $ssRefusedMethod = \App\Services\Commerce\OfferedShippingMethods::refusal(
+                $store, (array) $billing, $cartlist, ! empty($order_array['coupon']['status']), $request->method_id
+            );
+            if ($ssRefusedMethod) {
+                return $this->error(['message' => $ssRefusedMethod['message']]);
             }
         }
 
@@ -7477,16 +7492,24 @@ $result = app(\App\Services\StoreNotificationService::class)
 
             throw $ssPreTransactionFailure;
         }
-        \Illuminate\Support\Facades\DB::beginTransaction();
+        $attachments = module_is_active('CheckoutAttachment'); \Illuminate\Support\Facades\DB::beginTransaction(); // asked first: the answer is kept in the shared cache table, and written in here it would stay locked for every shop until the commit
 
         try {
+        // The last use of a coupon goes to one shopper. Nothing has been paid yet, so the others can be told.
+        if ($ssCouponGone = app(\App\Services\CouponRedemptionGuard::class)->refusalForDiscountedOrder($store, $order->coupon_price, ['coupon_code' => $request->coupon_code] + $requests_data, auth('customers')->id())) {
+            \Illuminate\Support\Facades\DB::rollBack();
+            $this->restoreStockDecrements($appliedStockChanges);
+
+            return $this->error(['message' => $ssCouponGone]);
+        }
+
         $order->save();
         /* F237: phase two of the two-phase attribution -- point this request's
            movements at the order that now exists. Inside the transaction on purpose: a
            rollback must undo the attribution, not the movement. */
         $this->attributeStockEvidenceTo($order);
         // add in  Order table end
-        if (module_is_active('CheckoutAttachment')) {
+        if ($attachments) {
             \Workdo\CheckoutAttachment\app\Models\CheckoutAttachment::CheckoutAttachmentOrderStore($order, $slug);
         }
         // Utility::paymentWebhook($order);
@@ -7527,8 +7550,8 @@ $result = app(\App\Services\StoreNotificationService::class)
         $OrderBillingDetail->delivery_state = !empty($billing['delivery_state']) ? $billing['delivery_state'] : '';
         $OrderBillingDetail->save();
 
-        // add in Order Coupon Detail table start
-        if (!empty($requests_data['coupon_info'])) {
+        // add in Order Coupon Detail table start, for a coupon that took something off: one that was refused is no use of it
+        if (!empty($requests_data['coupon_info']) && $order_array['coupon']['status']) {
             $coupon_data = $requests_data['coupon_info'];
             $Coupon = !empty($coupon_data['coupon_id'])
                 ? Coupon::where('id', $coupon_data['coupon_id'])->where('store_id', $store->id)->first()
@@ -7639,7 +7662,7 @@ $result = app(\App\Services\StoreNotificationService::class)
             $order_array['coupon']['code'] = $coupon_data['coupon_code'] ?? null;
             $order_array['coupon']['discount_string'] = $discount_string;
             $order_array['coupon']['price'] = SetNumber($coupon_data['coupon_final_amount'] ?? 0);
-        } elseif (!empty($requests_data['cartlist']['coupon_code'])) {
+        } elseif (!empty($requests_data['cartlist']['coupon_code']) && ($order_array['coupon']['status'] ?? false)) {
             /* `GAP-410` R1: the enclosing `elseif` tests `coupon_code`, the SIBLING key, so this read
                was `Undefined array key "coupon_info"` -- on the relay a 500 AFTER `$order->save()`
                and after the billing row, i.e. order and stock written with no response. The origin
@@ -8009,5 +8032,22 @@ $result = app(\App\Services\StoreNotificationService::class)
                 ]);
             }
         }
+    }
+
+    /** Why the web checkout may not go on with this choice of delivery method, or null. */
+    private function shippingMethodRefusal(Request $request, $plan, $store, array $cartData, bool $hasCoupon): ?string
+    {
+        // Paying the rest of an order already placed delivers nothing new.
+        // Only a signed-in shopper can have such an order.
+        $settling = $request->input('partial_payment_type') === 'pending_payment' && auth('customers')->check() && module_is_active('PartialPayments');
+        if (! $plan || $plan->shipping_method != 'on' || $settling) {
+            return null;
+        }
+        $cart = json_decode(json_encode($cartData['cartlist'] ?? []), true) ?: [];
+        $cart['product_list'] = json_decode(json_encode($cartData['products'] ?? []), true) ?: [];
+
+        return \App\Services\Commerce\OfferedShippingMethods::refusal(
+            $store, (array) $request->input('billing_info'), $cart, $hasCoupon, $request->input('method_id')
+        )['message'] ?? null;
     }
 }

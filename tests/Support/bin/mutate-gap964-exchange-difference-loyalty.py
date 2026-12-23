@@ -99,38 +99,38 @@ MUTATIONS = [
     Mutation(
         name='5. `reverseForOrder()` refuses outright when any adjusting row exists (its pre-GAP-964 idempotency)',
         path=PROGRAMME,
-        old="            return self::takeBack($storeId, $customerId, $orderId, self::headroomOn($storeId, $orderId), $reason);",
-        new="            if (DB::table('loyalty_point_transactions')\n"
-            "                ->where('store_id', $storeId)\n"
-            "                ->where('order_id', $orderId)\n"
-            "                ->where('source', self::SOURCE)\n"
-            "                ->where('kind', LoyaltyLedger::ADJUST)\n"
-            "                ->exists()) {\n"
-            "                return 0.0;\n"
-            "            }\n\n"
-            "            return self::takeBack($storeId, $customerId, $orderId, self::headroomOn($storeId, $orderId), $reason);",
+        old="                fn (): float => self::takeBack($storeId, $customerId, $orderId, self::headroomOn($storeId, $orderId), $reason)",
+        new="                fn (): float => DB::table('loyalty_point_transactions')\n"
+            "                    ->where('store_id', $storeId)\n"
+            "                    ->where('order_id', $orderId)\n"
+            "                    ->where('source', self::SOURCE)\n"
+            "                    ->where('kind', LoyaltyLedger::ADJUST)\n"
+            "                    ->exists()\n"
+            "                    ? 0.0\n"
+            "                    : self::takeBack($storeId, $customerId, $orderId, self::headroomOn($storeId, $orderId), $reason)",
         test_file=GAP964,
         filter='test_a_later_full_refund_takes_the_rest_and_not_nothing',
     ),
     Mutation(
         name='6. the exchange limb\'s idempotency is keyed on the ORDER rather than on the exchange',
         path=PROGRAMME,
-        old="            if (self::alreadyReversedForExchange($ownerStoreId, $orderId, $exchangeId)) {",
-        new="            if (self::headroomOn($ownerStoreId, $orderId) < LoyaltyLedger::EPSILON\n"
+        old="            return RetriedTransaction::forOrder($orderId, fn (): float => self::alreadyReversedForExchange($ownerStoreId, $orderId, $exchangeId)\n                ? 0.0",
+        new="            return RetriedTransaction::forOrder($orderId, fn (): float => (self::headroomOn($ownerStoreId, $orderId) < LoyaltyLedger::EPSILON\n"
             "                || DB::table('loyalty_point_transactions')\n"
             "                    ->where('store_id', $ownerStoreId)\n"
             "                    ->where('order_id', $orderId)\n"
             "                    ->where('source', self::SOURCE)\n"
             "                    ->where('kind', LoyaltyLedger::ADJUST)\n"
-            "                    ->exists()) {",
+            "                    ->exists())\n"
+            "                ? 0.0",
         test_file=GAP964,
         filter='test_a_second_exchange_on_the_same_order_takes_its_own_points',
     ),
     Mutation(
         name='7. the idempotency check is removed, so a settlement recorded twice debits twice',
         path=PROGRAMME,
-        old="            if (self::alreadyReversedForExchange($ownerStoreId, $orderId, $exchangeId)) {\n                return 0.0;\n            }",
-        new='',
+        old="            return RetriedTransaction::forOrder($orderId, fn (): float => self::alreadyReversedForExchange($ownerStoreId, $orderId, $exchangeId)\n                ? 0.0",
+        new="            return RetriedTransaction::forOrder($orderId, fn (): float => false\n                ? 0.0",
         test_file=GAP964,
         filter='test_a_settlement_recorded_twice_moves_the_points_once',
     ),
@@ -234,6 +234,7 @@ MUTATIONS = [
         name='17. the limb may throw into a settled refund (the catch is removed)',
         path=PROGRAMME,
         old="""        } catch (\\Throwable $e) {
+            RetriedTransaction::rethrowIfLost($e);
             report($e);
 
             return 0.0;
@@ -285,8 +286,8 @@ MUTATIONS = [
     Mutation(
         name='20. INSTRUMENT CONTROL: no points are earned, so every "the balance moved" figure is vacuous',
         path=PROGRAMME,
-        old="            $points = $programme->pointsFor($orderTotal);",
-        new="            $points = 0.0;",
+        old="        $points = $programme->pointsFor($orderTotal);",
+        new="        $points = 0.0;",
         test_file=GAP964,
         filter='test_the_points_taken_back_are_the_rule_applied_to_the_settled_difference',
     ),

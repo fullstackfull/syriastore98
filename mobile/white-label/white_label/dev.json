@@ -1,0 +1,12 @@
+{
+  "$comment": "Developer profile for `flutter run --dart-define-from-file=white_label/dev.json`: the neutral TEMPLATE identity, inert by design (an API host that never resolves, Firebase unconfigured, no store). Point API_BASE_URL at a development backend of your own to run against one. A merchant build never uses this file: the source generator writes white_label/merchant.defines.json from the merchant manifest. This profile fails every release rule on purpose.",
+  "APP_ENV": "development",
+  "APP_NAME": "White Label App",
+  "APP_SLOGAN": "",
+  "APP_VERSION": "1.0.0",
+  "API_BASE_URL": "https://api.template.invalid",
+  "ANDROID_APPLICATION_ID": "com.example.whitelabel",
+  "IOS_BUNDLE_ID": "com.example.whitelabel",
+  "URL_SCHEME": "whitelabelapp",
+  "MERCHANT_CONFIG_ASSET": ""
+}

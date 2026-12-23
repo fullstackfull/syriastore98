@@ -3,7 +3,7 @@
      to the `-` at the end -- no invoice link, no slip, no explanation. --}}
 <span class="d-flex gap-1 justify-content-center">
     @if ($order->receipt != 'free coupon' && $order->payment_type == 'STRIPE')
-        <a href="{{ $order->receipt }}" title="Invoice" target="_blank"
+        <a href="{{ $order->receipt }}" title="{{ __('Invoice') }}" target="_blank"
         data-bs-toggle="tooltip" title="{{ __('Invoice') }}" class=""><i class="fas fa-file-invoice"></i> </a>
     @elseif($order->receipt == 'free coupon')
         <p>{{ __('Used') . '100 %' . __('discount coupon code.') }}</p>

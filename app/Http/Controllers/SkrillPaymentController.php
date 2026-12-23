@@ -74,62 +74,59 @@ class SkrillPaymentController extends Controller
             if(isset($request->coupon) && !empty($request->coupon))
             {
                 $request->coupon = trim($request->coupon);
-                $coupons         = PlanCoupon::whereRaw('BINARY `code` = ?', [$request->coupon])->where('is_active', '1')->first();
+                $coupons         = $this->planCouponForRecording($request->coupon);
                 if(!empty($coupons))
                 {
                     $usedCoupun             = $coupons->used_coupon();
-                    $discount_value         = ($price / 100) * $coupons->discount;
-                    $plan->discounted_price = $price - $discount_value;
+                    $plan->discounted_price = $this->planPriceAfterCoupon($plan, $coupons);
                     $coupons_id             = $coupons->id;
                     if($usedCoupun >= $coupons->limit)
                     {
                         return redirect()->back()->with('error', __('This coupon code has expired.'));
                     }
-                    $price = $price - $discount_value;
+                    $price = $plan->discounted_price;
                 }
                 else
                 {
                     return redirect()->back()->with('error', __('This coupon code is invalid or has expired.'));
                 }
             }
-            if($price <= 0)
-            {
-                $authuser->plan = $plan->id;
-                $authuser->save();
+            if ($price <= 0) {
+                $assignPlan = $this->activatePlanWithoutPayment($authuser, $coupons ?? null, function (string $orderID) use ($authuser, $plan, $currency): array {
+                    $assignPlan = $authuser->assignPlan($plan->id);
 
-                $assignPlan = $authuser->assignPlan($plan->id);
+                    if ($assignPlan['is_success']) {
+                        PlanOrder::create(
+                            [
+                                'order_id' => $orderID,
+                                'name' => null,
+                                'email' => null,
+                                'card_number' => null,
+                                'card_exp_month' => null,
+                                'card_exp_year' => null,
+                                'plan_name' => $plan->name,
+                                'plan_id' => $plan->id,
+                                'price' => 0,
+                                'price_currency' => !empty($currency) ? $currency : 'USD',
+                                'txn_id' => '',
+                                'payment_type' => 'Skrill',
+                                'payment_status' => 'succeeded',
+                                'receipt' => null,
+                                'user_id' => $authuser->id,
+                            ]
+                        );
+                    }
 
-                if($assignPlan['is_success'] == true && !empty($plan))
-                {
+                    return $assignPlan;
+                });
 
-                    $orderID = time();
-                    PlanOrder::create(
-                        [
-                            'order_id' => $orderID,
-                            'name' => null,
-                            'email' => null,
-                            'card_number' => null,
-                            'card_exp_month' => null,
-                            'card_exp_year' => null,
-                            'plan_name' => $plan->name,
-                            'plan_id' => $plan->id,
-                            'price' => $price == null ? 0 : $price,
-                            'price_currency' => !empty($currency) ? $currency : 'USD',
-                            'txn_id' => '',
-                            'payment_type' => 'Skrill',
-                            'payment_status' => 'succeeded',
-                            'receipt' => null,
-                            'user_id' => $authuser->id,
-                        ]
-                    );   // P1-PLT-02: a plan sale is a plan_orders row; Order::create wrote a blank host order with store_id NULL
-
+                if ($assignPlan['is_success']) {
                     return redirect()->route('plan.index')->with('success', __('Plan activated Successfully!'));
                 }
-                else
-                {
-                    return redirect()->back()->with('error', __('Plan fail to upgrade.'));
-                }
+
+                return redirect()->back()->with('error', __($assignPlan['error']));
             }
+            $this->assertPlanActivationEnabled('skrill');
             $tran_id             = md5(date('Y-m-d') . strtotime('Y-m-d H:i:s') . 'user_id');
             $skill               = new SkrillRequest();
             $skill->pay_to_email = $this->email;

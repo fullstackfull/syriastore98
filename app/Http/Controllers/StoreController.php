@@ -33,6 +33,7 @@ use App\DataTables\StoreDataTable;
 use App\Models\StoreWallet;
 use App\Models\CurrencyRate;
 use App\Models\AuditLog;
+use App\Support\Saas\PlanEntitlements;
 
 class StoreController extends Controller
 {
@@ -125,42 +126,23 @@ class StoreController extends Controller
 
         $user = auth()->user();
 
-        $total_store = $user->countStore();
-
-        $plan = Plan::find($user->plan_id);
+        $store = new Store([
+            'name' => $request->storename,
+            'email' => $user->email,
+            'theme_id' => $request->theme_id ?? 'stylique',
+            'default_language' => $user->default_language ?? 'en',
+            'created_by' => $user->id,
+        ]);
 
         /*
-         * SAAS-001. `$plan` IS NULLABLE AND THE LIMIT CHECK BELOW DEREFERENCED IT.
+         * SAAS-001. Counted and saved in one step: of two requests at the same moment only one gets the last place,
+         * and two that both fit do not get the same address.
          *
-         * Two row shapes make it null and both are real in this schema: `users.plan_id` is
-         * nullable, so a merchant can hold no plan at all; and `PlanController::destroy()` calls
-         * `$plan->delete()` without repointing its subscribers, so a stored `plan_id` can dangle.
-         * `PlatformRevenueFiguresTest` has a case for each (`test_a_merchant_with_no_plan_is_in_no
-         * _bucket`, `test_a_subscription_pointing_at_a_missing_plan_is_counted_as_unreadable`), and
-         * `PlanAssignmentCascadeSafetyTest::test_a_dangling_old_plan_id_does_not_throw_before_the
-         * _entitlement_is_saved` records the same shape costing a captured payment elsewhere.
-         *
-         * Reading `->max_stores` on null is a PHP warning that Laravel promotes to an
-         * `ErrorException`, so this door answered HTTP 500 instead of enforcing the limit. Driven,
-         * both shapes, by `tests/Feature/Saas/UsageLimitWithoutAPlanTest.php`.
-         *
-         * NO ALLOWANCE IS INVENTED HERE. `SAAS-001` names usage limits but does not say what
-         * "no plan" is allowed, and that is an owner decision -- so a merchant without a readable
-         * plan gets the refusal this handler already has for an exhausted allowance. That is the
-         * conservative answer and it changes nothing for any merchant who has a plan.
+         * A merchant without a readable plan gets the same refusal (`users.plan_id` is nullable, and it can name a
+         * plan that was deleted). `SAAS-001` does not say what "no plan" is allowed, and that is an owner decision.
+         * Driven, both shapes, by `tests/Feature/Saas/UsageLimitWithoutAPlanTest.php`.
          */
-        if ($plan && ($total_store < $plan->max_stores || $plan->max_stores == -1)) {
-
-            $slug = User::slugs($request->storename);
-
-            $store = Store::create([
-                'name' => $request->storename,
-                'email' => $user->email,
-                'theme_id' => $request->theme_id ?? 'stylique',
-                'slug' => $slug,
-                'default_language' => $user->default_language ?? 'en',
-                'created_by' => $user->id,
-            ]);
+        if (PlanEntitlements::forOwner($user)->saveOneMore(PlanEntitlements::STORES, $store, fn () => $store->slug = User::slugs($request->storename))) {
 
             /*
              * GAP-264 -- A MERCHANT WHO HAD NO STORE NOW HAS THIS ONE SELECTED.

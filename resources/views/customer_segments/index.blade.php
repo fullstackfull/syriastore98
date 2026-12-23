@@ -225,20 +225,23 @@
                             <div class="row g-2">
                                 <div class="col-sm-4">
                                     <label class="ss-field__label" for="tier_public_name">{{ __('Name shoppers see') }}</label>
-                                    <input class="form-control" type="text" id="tier_public_name" name="tier_public_name"
+                                    <input class="form-control" type="text" id="tier_public_name" aria-describedby="tier_public_name-help" name="tier_public_name"
                                            maxlength="60" placeholder="{{ __('e.g. Gold members') }}">
+                                    <x-ss.field-help for="tier_public_name">{{ __('Your own name for this group stays private. This is the one its members read.') }}</x-ss.field-help>
                                 </div>
 
                                 <div class="col-sm-5">
                                     <label class="ss-field__label" for="tier_benefit">{{ __('What this tier gives') }}</label>
-                                    <input class="form-control" type="text" id="tier_benefit" name="tier_benefit"
+                                    <input class="form-control" type="text" id="tier_benefit" aria-describedby="tier_benefit-help" name="tier_benefit"
                                            maxlength="255" placeholder="{{ __('e.g. Free delivery on every order.') }}">
+                                    <x-ss.field-help for="tier_benefit">{{ __('Shown to members as you write it. It is a description only and does not change any price.') }}</x-ss.field-help>
                                 </div>
 
                                 <div class="col-sm-3">
                                     <label class="ss-field__label" for="tier_rank">{{ __('Order in the ladder') }}</label>
-                                    <input class="form-control ss-num" type="number" id="tier_rank" name="tier_rank"
+                                    <input class="form-control ss-num" type="number" id="tier_rank" aria-describedby="tier_rank-help" name="tier_rank"
                                            min="0" step="1" placeholder="{{ __('Higher wins') }}">
+                                    <x-ss.field-help for="tier_rank">{{ __('A shopper who belongs to more than one tier is shown the one with the highest number.') }}</x-ss.field-help>
                                 </div>
                             </div>
 

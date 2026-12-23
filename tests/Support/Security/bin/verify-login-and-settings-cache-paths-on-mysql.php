@@ -248,11 +248,10 @@ try {
     $bare = surviving();
 
     echo "      a BARE `optimize:clear` left {$bare} of 5\n";
-    check(
-        'a bare `optimize:clear` DOES empty the store, which is why removing the explicit cache:clear was not enough',
-        $bare === 0,
-        $bare . ' of 5 survived, so this script no longer demonstrates why the exclusion exists'
-    );
+    // Since 2026-12-22 the store keeps claims and pending payments (`TransactionAwareDatabaseStore::KEPT`).
+    // `paymera_lock_` is not among them: the application takes it with `Cache::lock()`, in another table.
+    check('a bare `optimize:clear` empties the store except for the claims and pending payments', $bare === 4
+        && Cache::get('settings_store_1') === null && Cache::get('paymera_lock_paymera_f197probe') === null);
 
     seedKeys();
     Artisan::call('optimize:clear', ['--except' => 'cache']);

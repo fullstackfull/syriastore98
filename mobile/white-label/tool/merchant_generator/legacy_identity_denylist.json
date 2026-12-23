@@ -1,0 +1,551 @@
+{
+ "schema": 1,
+ "algorithm": "sha256",
+ "normalization": "trim, lower-case, single spaces; length in UTF-16 code units",
+ "entries": [
+  {
+   "id": "host_api",
+   "category": "api_host",
+   "scope": "hard",
+   "hash": "04b849b90c267004499a1b7f932dd943f87bca37af9db964d2c8ecbab4654f8f",
+   "length": 14,
+   "mask": "phar…"
+  },
+  {
+   "id": "app_store_id",
+   "category": "app_store_id",
+   "scope": "hard",
+   "hash": "c2198ddf4effefb666454003c53e315df56ab60c40b5ced2fd941cce401a6eb2",
+   "length": 10,
+   "mask": "6758…"
+  },
+  {
+   "id": "apple_team",
+   "category": "apple_team_id",
+   "scope": "hard",
+   "hash": "aa8590af9e93f4b326394b37e9ead64b9018dcdbfda49af5f6ffd20bc709b3fd",
+   "length": 10,
+   "mask": "2LM4…"
+  },
+  {
+   "id": "host_brand_site_1",
+   "category": "brand_host",
+   "scope": "hard",
+   "hash": "c3dead5a9ec391e6f5ae2049630bc778eb89e93536e7413132853f00d3fb53eb",
+   "length": 14,
+   "mask": "phar…"
+  },
+  {
+   "id": "host_brand_site_2",
+   "category": "brand_host",
+   "scope": "hard",
+   "hash": "e2a78f89743df072710c07e9cb7fd0be1b9d50f1181a79fe52a2f7737e5f87a2",
+   "length": 17,
+   "mask": "syri…"
+  },
+  {
+   "id": "brand_name_01",
+   "category": "brand_name",
+   "scope": "hard",
+   "hash": "26368a90c767d341650df4cd89b162b869ea7bcf0d896a067b5ce0d9fa5cef2e",
+   "length": 13,
+   "mask": "سوري…"
+  },
+  {
+   "id": "brand_name_02",
+   "category": "brand_name",
+   "scope": "hard",
+   "hash": "8f13f22152685feb2404c5d7f29044ab814a739b0f35a2773c108e24a6fc4437",
+   "length": 12,
+   "mask": "صيدل…"
+  },
+  {
+   "id": "brand_name_03",
+   "category": "brand_name",
+   "scope": "hard",
+   "hash": "7147851a089e3644ace526b28a82b7076b45a590a42f4b276d350cfc182559f1",
+   "length": 13,
+   "mask": "egp …"
+  },
+  {
+   "id": "brand_name_04",
+   "category": "brand_name",
+   "scope": "hard",
+   "hash": "017f4a4a87d36e35381a3caa861dc66197b45d73a74dc1e797ef07a5de8ad602",
+   "length": 11,
+   "mask": "phar…"
+  },
+  {
+   "id": "brand_name_05",
+   "category": "brand_name",
+   "scope": "hard",
+   "hash": "0042cb7d8a4393169c56ebb1ef3ae124af45a1939565c6ea557b03f86a4829f5",
+   "length": 20,
+   "mask": "phar…"
+  },
+  {
+   "id": "brand_name_06",
+   "category": "brand_name",
+   "scope": "hard",
+   "hash": "4c5880fa5f2bf84c37447f9c11eb46c70b5ff3784ce84963d2cc3d3c6d5c5829",
+   "length": 25,
+   "mask": "sy c…"
+  },
+  {
+   "id": "brand_name_07",
+   "category": "brand_name",
+   "scope": "hard",
+   "hash": "83cdbca4fdef0e34157a440f97ceacda9423cad7dfe88466575b79fc10170ae4",
+   "length": 15,
+   "mask": "syri…"
+  },
+  {
+   "id": "brand_name_08",
+   "category": "brand_name",
+   "scope": "hard",
+   "hash": "893bea9d5f2e0ff05139b2ade6806a465feb777db6ccb9150101043b93b90aa3",
+   "length": 14,
+   "mask": "syri…"
+  },
+  {
+   "id": "brand_name_09",
+   "category": "brand_name",
+   "scope": "hard",
+   "hash": "6dbead7c3a470bf4c5dbb50506f9c08f982c3b2da62f4c41fcef2dc1cc6447a8",
+   "length": 17,
+   "mask": "a wo…"
+  },
+  {
+   "id": "contact_email",
+   "category": "contact",
+   "scope": "hard",
+   "hash": "306576ac10a0c8d92705fea7bb617d1ca44be16cda0855c67987562ccbc59b1d",
+   "length": 19,
+   "mask": "info…"
+  },
+  {
+   "id": "contact_phone",
+   "category": "contact",
+   "scope": "hard",
+   "hash": "7e7cc194f97955593286de103c89df8347f196c3788c32344a75f507a1e4d181",
+   "length": 9,
+   "mask": "9678…"
+  },
+  {
+   "id": "host_assoc_domain",
+   "category": "deep_link_host",
+   "scope": "hard",
+   "hash": "1d2858e6104d8ecf8e756d17507c55b69fbe1fe2a55c98e81ae6090344ce99c4",
+   "length": 26,
+   "mask": "6val…"
+  },
+  {
+   "id": "canva_brand",
+   "category": "developer_identity",
+   "scope": "hard",
+   "hash": "47b97fc56c9deb764faded3da6175df7883576e7d5c7f03e3dca79c3444138e5",
+   "length": 11,
+   "mask": "فصل …"
+  },
+  {
+   "id": "canva_doc_id",
+   "category": "developer_identity",
+   "scope": "hard",
+   "hash": "1aa61786cf4f30714163a2421c2017cb785cf239be238c4426662a6a6bda0b77",
+   "length": 11,
+   "mask": "DAHK…"
+  },
+  {
+   "id": "canva_user_id",
+   "category": "developer_identity",
+   "scope": "hard",
+   "hash": "b590e5c14f053b1fc9345e9185c79ac5c209c46b7e66ff99d8ade539b47ed755",
+   "length": 11,
+   "mask": "UAFm…"
+  },
+  {
+   "id": "dev_name_xmp",
+   "category": "developer_identity",
+   "scope": "hard",
+   "hash": "cf6917124915e01a205ef6ba89a904302d4126aa673872e8897627572b7b45d9",
+   "length": 13,
+   "mask": "mahm…"
+  },
+  {
+   "id": "fb_app_id",
+   "category": "facebook_app_id",
+   "scope": "hard",
+   "hash": "2211fe3d979ebecd07a6e12859163a61d5f93d859840344309609e4670c198a2",
+   "length": 15,
+   "mask": "9065…"
+  },
+  {
+   "id": "fb_client_token",
+   "category": "facebook_client_token",
+   "scope": "hard",
+   "hash": "e4cb0773b1b0780c459429e25095123b56a2f4ccc029b5860f7985fe6ed24906",
+   "length": 32,
+   "mask": "7743…"
+  },
+  {
+   "id": "fb_login_scheme",
+   "category": "facebook_scheme",
+   "scope": "hard",
+   "hash": "852a3a92a758055095b627351d01a67d2af614f45758bd9217c17e33fc876d2b",
+   "length": 17,
+   "mask": "fb90…"
+  },
+  {
+   "id": "fb_api_key_current",
+   "category": "firebase_api_key",
+   "scope": "hard",
+   "hash": "f44ad135b6ec97cb5051825de99e384cd25252e71c078f199dadec0ff6659f5b",
+   "length": 39,
+   "mask": "AIza…"
+  },
+  {
+   "id": "fb_api_key_retired",
+   "category": "firebase_api_key",
+   "scope": "hard",
+   "hash": "9d14d8b2f9558a125492062101a32f88e89633947b4191b3430acc5aae0b2b42",
+   "length": 39,
+   "mask": "AIza…"
+  },
+  {
+   "id": "fb_app_id_android_current",
+   "category": "firebase_app_id",
+   "scope": "hard",
+   "hash": "2a77fae3ad0af88e468ebf965220ca3785535b69e50601452234bf8dbae0f922",
+   "length": 44,
+   "mask": "1:85…"
+  },
+  {
+   "id": "fb_app_id_android_retired",
+   "category": "firebase_app_id",
+   "scope": "hard",
+   "hash": "526c56d6ae5d3063bd77b6d320b5d827a35cc7cbc5bd911437db919e5a36b418",
+   "length": 45,
+   "mask": "1:22…"
+  },
+  {
+   "id": "fb_app_id_ios_current",
+   "category": "firebase_app_id",
+   "scope": "hard",
+   "hash": "426179f3251ef6722c44e56d2b14494c2e349153b2d5b0b81735f9e20ab17f75",
+   "length": 40,
+   "mask": "1:85…"
+  },
+  {
+   "id": "fb_app_id_ios_retired",
+   "category": "firebase_app_id",
+   "scope": "hard",
+   "hash": "f7ff5a94381e66aaa10c1144b294edb096cdb2d5b626f7f4c629a1d6af142f6d",
+   "length": 41,
+   "mask": "1:22…"
+  },
+  {
+   "id": "appid_hex_android_current",
+   "category": "firebase_app_id_part",
+   "scope": "hard",
+   "hash": "4cd0436a0e4661dda264cd569bfc8a4c3b7c5375e1b7710b6693e9c667fcf271",
+   "length": 22,
+   "mask": "71e5…"
+  },
+  {
+   "id": "appid_hex_android_retired",
+   "category": "firebase_app_id_part",
+   "scope": "hard",
+   "hash": "7795dbc3bf3705d290d73610e04e69e09de5eb88558994939d418f184e8ac512",
+   "length": 22,
+   "mask": "305f…"
+  },
+  {
+   "id": "appid_hex_ios_retired",
+   "category": "firebase_app_id_part",
+   "scope": "hard",
+   "hash": "206e59d87453169ba5c950a4fedc8078b37f3f9704796d78c66b72945c1fc007",
+   "length": 22,
+   "mask": "c0d5…"
+  },
+  {
+   "id": "fb_project_id_current",
+   "category": "firebase_project_id",
+   "scope": "hard",
+   "hash": "d214fef2a9d356d46cab6d5b6030e7a637ebe633ad75e4f1193fe9989c28bba5",
+   "length": 11,
+   "mask": "phar…"
+  },
+  {
+   "id": "fb_project_id_retired",
+   "category": "firebase_project_id",
+   "scope": "hard",
+   "hash": "e90e4f4f05d95e5fca0dc0052e1acf2c971218f4dbe9cd78263454e0d8a52d0f",
+   "length": 20,
+   "mask": "syri…"
+  },
+  {
+   "id": "fb_project_number_current",
+   "category": "firebase_project_number",
+   "scope": "hard",
+   "hash": "17aabd1d6677f78099b500dc455213c3a084107876c33d51832f1b853a6a1396",
+   "length": 11,
+   "mask": "8519…"
+  },
+  {
+   "id": "fb_project_number_retired",
+   "category": "firebase_project_number",
+   "scope": "hard",
+   "hash": "914ec43c3a7f1a483b9553b7f10f654fcd1bba5ed696179732952db20f982452",
+   "length": 12,
+   "mask": "2258…"
+  },
+  {
+   "id": "fb_bucket_current",
+   "category": "firebase_storage_bucket",
+   "scope": "hard",
+   "hash": "c07a01c61541d288f73500695c7e7dea32fa03541f3192e197f941451f988d69",
+   "length": 31,
+   "mask": "phar…"
+  },
+  {
+   "id": "fb_bucket_retired",
+   "category": "firebase_storage_bucket",
+   "scope": "hard",
+   "hash": "a4eb5d2bb5a8d871c079e8b88e6054b7d188246a29b218d0a7cea154b2db41c0",
+   "length": 40,
+   "mask": "syri…"
+  },
+  {
+   "id": "oauth_android_1",
+   "category": "oauth_client_id",
+   "scope": "hard",
+   "hash": "1d9dcea2c4c23c450691ff6c929a2a2b408403e02c2f36526c3ab77dd49229d4",
+   "length": 44,
+   "mask": "8519…"
+  },
+  {
+   "id": "oauth_android_2",
+   "category": "oauth_client_id",
+   "scope": "hard",
+   "hash": "4a0df5f44023db5992b9c0d0e0764a6fac189f13d28b4a9d532776c8097ce217",
+   "length": 44,
+   "mask": "8519…"
+  },
+  {
+   "id": "oauth_android_3",
+   "category": "oauth_client_id",
+   "scope": "hard",
+   "hash": "04ac8d4124b173ad198d794c85808ed408d87e5e1c39beae9636da9e13775d08",
+   "length": 44,
+   "mask": "8519…"
+  },
+  {
+   "id": "oauth_ios_appinvite",
+   "category": "oauth_client_id",
+   "scope": "hard",
+   "hash": "e0cf3b225b7cc05edfc38da81ff8e8aa77eaf44fce7e77b21914d769ec6b6941",
+   "length": 44,
+   "mask": "8519…"
+  },
+  {
+   "id": "oauth_retired_android",
+   "category": "oauth_client_id",
+   "scope": "hard",
+   "hash": "b45f243db4998cf425781272e1ff0c9eb8b5a0ef803df09cfa21e4c0caae119a",
+   "length": 45,
+   "mask": "2258…"
+  },
+  {
+   "id": "oauth_retired_ios",
+   "category": "oauth_client_id",
+   "scope": "hard",
+   "hash": "69e8f84847e63511766268f3228dfbfef17c21f9ae456f1325549917c4050195",
+   "length": 45,
+   "mask": "2258…"
+  },
+  {
+   "id": "oauth_retired_server",
+   "category": "oauth_client_id",
+   "scope": "hard",
+   "hash": "34b7ee46cb132836622bdb9fa8096757f089ba92082edc1289487c8a344a0630",
+   "length": 45,
+   "mask": "2258…"
+  },
+  {
+   "id": "oauth_web_ios_current",
+   "category": "oauth_client_id",
+   "scope": "hard",
+   "hash": "089113e9de47590cd50161f089ce7d0491c7d7f079e696d77148dbcd8a3b8095",
+   "length": 44,
+   "mask": "8519…"
+  },
+  {
+   "id": "oauth_reversed_current",
+   "category": "oauth_reversed_client_id",
+   "scope": "hard",
+   "hash": "abf8b79dee733df306b0f61aeecd9ccc771dfc2097e57c2ec097222dbf66a3d2",
+   "length": 71,
+   "mask": "com.…"
+  },
+  {
+   "id": "oauth_reversed_retired",
+   "category": "oauth_reversed_client_id",
+   "scope": "hard",
+   "hash": "a0060219f96552179ef9e6fb45d1f5f77a53052908f8db246a47489627d75d3e",
+   "length": 72,
+   "mask": "com.…"
+  },
+  {
+   "id": "pkg_current",
+   "category": "package_bundle_id",
+   "scope": "hard",
+   "hash": "bd6c84f81fd980e88b485b7f1cf3aa4eb7d2fb3d3f6b8c61dd63e4e2e107bef2",
+   "length": 18,
+   "mask": "com.…"
+  },
+  {
+   "id": "pkg_retired_ios",
+   "category": "package_bundle_id",
+   "scope": "hard",
+   "hash": "feeab19f7f52831129787b873369fbd94c2c065bb9d91e5a789d44dea6154819",
+   "length": 21,
+   "mask": "com.…"
+  },
+  {
+   "id": "pkg_vendor_app",
+   "category": "package_bundle_id",
+   "scope": "hard",
+   "hash": "631a9acdd902dbcdd7f3fcf6278abe6a33d8d9f3176676d416dd0000b092467b",
+   "length": 24,
+   "mask": "com.…"
+  },
+  {
+   "id": "kotlin_dir",
+   "category": "package_path",
+   "scope": "hard",
+   "hash": "7828dca541ac38b3865d3087e893a77782b79d8a3ae1d63faedcf488ce81eedf",
+   "length": 18,
+   "mask": "com/…"
+  },
+  {
+   "id": "old_pubspec_name",
+   "category": "project_name",
+   "scope": "hard",
+   "hash": "c540e9d1e3aa6363e10aaee012e3fa27e494829136fb7b3fe9a28f5733435dd1",
+   "length": 22,
+   "mask": "flut…"
+  },
+  {
+   "id": "apple_profile",
+   "category": "provisioning_profile",
+   "scope": "hard",
+   "hash": "6317de873b05fa76aee16b42c70167961bcee80855ad1166571adc2229e3e649",
+   "length": 20,
+   "mask": "crea…"
+  },
+  {
+   "id": "push_topic",
+   "category": "push_topic",
+   "scope": "hard",
+   "hash": "b476159bc5bd7c9cf9963f6f5955d9780988373e2d16f0f4fdf75dda1200e6f0",
+   "length": 9,
+   "mask": "sixv…"
+  },
+  {
+   "id": "cert_sha1_1",
+   "category": "signing_cert_sha1",
+   "scope": "hard",
+   "hash": "efa4e96a8f3673a8f1124112cd2e51fd5208ee360525a4f4b254f535e3b01d68",
+   "length": 40,
+   "mask": "5047…"
+  },
+  {
+   "id": "cert_sha1_2",
+   "category": "signing_cert_sha1",
+   "scope": "hard",
+   "hash": "4fbb0a553c9260d5689737d6e62e31a3161899cf5557107c2e9056c9a32422ca",
+   "length": 40,
+   "mask": "7bf1…"
+  },
+  {
+   "id": "cert_sha1_3",
+   "category": "signing_cert_sha1",
+   "scope": "hard",
+   "hash": "edc6a6fa091f54c5fe0f6e1ec738f591cfb60b54e03c9efd828c10966b148c39",
+   "length": 40,
+   "mask": "c18c…"
+  },
+  {
+   "id": "url_scheme_01",
+   "category": "url_scheme",
+   "scope": "hard",
+   "hash": "d133806b654fc73e8a185d744ab9cf88e7d24fa6d8ee8e3c0a4380dee70e8feb",
+   "length": 14,
+   "mask": "syri…"
+  },
+  {
+   "id": "url_scheme_02",
+   "category": "url_scheme",
+   "scope": "hard",
+   "hash": "7f97eede552f80597850062416a7876945162b87c59b3f5f9416b8a6615e96d9",
+   "length": 11,
+   "mask": "syri…"
+  },
+  {
+   "id": "host_vendor_domain",
+   "category": "vendor_domain",
+   "scope": "hard",
+   "hash": "2174ad8e10f030f6701fef1edcc44f9320bb3a782f1911f20591b56fdf0eae0f",
+   "length": 10,
+   "mask": "6amd…"
+  },
+  {
+   "id": "tv_brand_a",
+   "category": "template_vendor",
+   "scope": "soft",
+   "hash": "7a9858921115adad829d0fc7999f1a148b8fd9666f5ac429930cebcf54f06a27",
+   "length": 7,
+   "mask": "6val…"
+  },
+  {
+   "id": "tv_brand_a_ar",
+   "category": "template_vendor",
+   "scope": "soft",
+   "hash": "b8eeb52d43dd5292e14936efe9708422e3c42e8a85b9f7e4387a21422680a030",
+   "length": 6,
+   "mask": "6 فا…"
+  },
+  {
+   "id": "tv_brand_a_bn",
+   "category": "template_vendor",
+   "scope": "soft",
+   "hash": "24866a35c5a5d2476f5b94065b41877f8f4f82d82b217a2c19886fc9ac0d8a6b",
+   "length": 7,
+   "mask": "6ভ্য…"
+  },
+  {
+   "id": "tv_brand_a_es",
+   "category": "template_vendor",
+   "scope": "soft",
+   "hash": "2ddda1f833a445044110b460329cb4abd70972cabf6ed7788764166fef261a27",
+   "length": 6,
+   "mask": "6val…"
+  },
+  {
+   "id": "tv_vendor_b",
+   "category": "template_vendor",
+   "scope": "soft",
+   "hash": "3b38de76a10cbfa2630fdc6ace2dbe56f192e832ea43a9b5932cf590c613e3ce",
+   "length": 7,
+   "mask": "6amt…"
+  },
+  {
+   "id": "tv_vendor_c",
+   "category": "template_vendor",
+   "scope": "soft",
+   "hash": "6a98ca3bb92162763fd48e63bd65c1e94a0611326cffc44f2745808b87d95f35",
+   "length": 9,
+   "mask": "insp…"
+  }
+ ]
+}

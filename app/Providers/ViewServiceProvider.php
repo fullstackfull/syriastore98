@@ -289,7 +289,7 @@ class ViewServiceProvider extends ConcreteViewServiceProvider
                 'currentTheme' => $currentTheme,
                 'currantLang' => $currantLang,
                 'store' => $store,
-                'themeSettings' => $themeSettings,
+                'themeSettings' => \App\Support\Theme\ShippedThemeText::forShopper($themeSettings, $store->theme_id), // GAP-259
                 'slug' => $slug,
                 'search_products' => $search_products,
                 'MainCategoryList'=> $CategoryList,

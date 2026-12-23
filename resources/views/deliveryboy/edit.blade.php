@@ -3,11 +3,13 @@
     <div class="row">
         <div class="form-group col-md-12">
             {{Form::label('name',__('Name'),array('class'=>'form-label'))}}<span class="ss-label__required" aria-hidden="true">*</span>
-            {{Form::text('name',null,array('class'=>'form-control','placeholder'=>__('Enter Name'),'required'=>'required'))}}
+            {{Form::text('name',null,array('class'=>'form-control','placeholder'=>__('Enter Name'),'required'=>'required','aria-describedby'=>'name-help'))}}
+            <x-ss.field-help for="name" />
         </div>
         <div class="form-group col-md-12">
             {{ Form::label('Email',__('Email'),array('class'=>'form-label')) }}<span class="ss-label__required" aria-hidden="true">*</span>
-            {{ Form::email('email',null,array('class'=>'form-control','placeholder'=>__('Enter Email'),'required'=>'required')) }}
+            {{ Form::email('email',null,array('class'=>'form-control','placeholder'=>__('Enter Email'),'required'=>'required','aria-describedby'=>'email-help')) }}
+            <x-ss.field-help for="email" />
         </div>
         <div class="form-group col-md-12">
             {{ Form::label('Contact',__('Contact'),array('class'=>'form-label')) }}

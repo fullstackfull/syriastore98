@@ -24,7 +24,7 @@
     <button type="button" class="btn btn-sm btn-danger show_confirm"  data-confirm="{{ __('Are You Sure?') }}"
     data-text="{{ __('This action can not be undone. Do you want to continue?') }}" data-text-yes="{{ __('Yes') }}" data-text-no="{{ __('No') }}" >
         <i class="ti ti-trash text-white py-1" data-bs-toggle="tooltip"
-            title="Delete"></i>
+            title="{{ __('Delete') }}"></i>
     </button>
     {!! Form::close() !!}
     @endif
@@ -97,14 +97,14 @@
                             <div class="tab-pane fade show active" id="lang1" role="tabpanel" aria-labelledby="home-tab4">
                                 <div class="tab-content" id="myTabContent">
                                     <div class="tab-pane fade show active" id="home" role="tabpanel" aria-labelledby="home-tab">
-                                        <form method="post" action="{{route('store.language.data',[$currantLang,$module])}}">
+                                        <form method="post" action="{{route('store.language.data',[$currantLang,$module])}}" id="language-words">
                                             @csrf
                                             <div class="row">
                                                 @foreach($arrLabel as $label => $value)
                                                     <div class="col-md-6">
                                                         <div class="form-group">
-                                                            <label class="form-label" for="example3cols1Input">{{$label}} </label>
-                                                            <input type="text" class="form-control" name="label[{{$label}}]" value="{{$value}}">
+                                                            <label class="form-label" for="language-word-{{ $loop->index }}">{{$label}} </label>
+                                                            <input type="text" class="form-control" id="language-word-{{ $loop->index }}" name="label[{{$label}}]" value="{{$value}}">
                                                         </div>
                                                     </div>
                                                 @endforeach
@@ -202,6 +202,14 @@
 
 @push('custom-script')
     <script>
+        /* Only the changed words are sent: PHP takes a limited number of fields, and there is one for every word. */
+        document.getElementById('language-words')?.addEventListener('formdata', function (event) {
+            this.querySelectorAll('input[name^="label["]').forEach(function (word) {
+                if (word.value === word.defaultValue) {
+                    event.formData.delete(word.name);
+                }
+            });
+        });
         $(document).on('change','#disable_lang',function(){
         var val = $(this).prop("checked");
         if(val == true){

@@ -191,18 +191,18 @@
                                 </label><span class="ss-label__required" aria-hidden="true">*</span>
                                 <input class="form-control ss-num" type="number" min="1"
                                        max="{{ $automationMaxHours }}" step="1"
-                                       id="min_interval_hours" name="min_interval_hours"
+                                       id="min_interval_hours" aria-describedby="min_interval_hours-help" name="min_interval_hours"
                                        value="{{ $automation->minIntervalHours }}" required>
-                                <p class="ss-stat__hint">{{ __('Between two messages to the same shopper.') }}</p>
+                                <p class="ss-stat__hint" id="min_interval_hours-help">{ __('Between two messages to the same shopper.') }}</p>
                             </div>
 
                             <div class="col-sm-3">
                                 <label class="ss-field__label" for="daily_cap">{{ __('At most per day') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
                                 <input class="form-control ss-num" type="number" min="1"
                                        max="{{ $automationMaxCap }}" step="1"
-                                       id="daily_cap" name="daily_cap"
+                                       id="daily_cap" aria-describedby="daily_cap-help" name="daily_cap"
                                        value="{{ $automation->dailyCap }}" required>
-                                <p class="ss-stat__hint">{{ __('Follow-up messages from this store, in total.') }}</p>
+                                <p class="ss-stat__hint" id="daily_cap-help">{ __('Follow-up messages from this store, in total.') }}</p>
                             </div>
 
                             <div class="col-sm-3">

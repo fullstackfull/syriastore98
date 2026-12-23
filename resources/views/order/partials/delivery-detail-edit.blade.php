@@ -74,14 +74,14 @@
                     </div>
                     <div class="col-12 mb-3">
                         <label class="form-label" for="ss-delivery-comment">{{ __('Delivery Instructions') }}</label>
-                        <textarea class="form-control ss-input" id="ss-delivery-comment"
+                        <textarea class="form-control ss-input" id="ss-delivery-comment" aria-describedby="ss-delivery-comment-help"
                                   name="delivery_comment" rows="3" maxlength="5000"
                                   >{{ $ssDeliveryEditValues['delivery_comment'] ?? '' }}</textarea>
                         {{-- Said because it is not obvious and the handler really does it: an
                              empty field CLEARS the stored value, since clearing a wrong
                              instruction is itself a correction. `changesFrom()` uses
                              `array_key_exists` rather than `filled` for exactly that. --}}
-                        <small class="text-muted">{{ __('Leave a field empty to clear it.') }}</small>
+                        <small class="text-muted" id="ss-delivery-comment-help">{{ __('Leave a field empty to clear it.') }}</small>
                     </div>
                 </div>
                 {{-- `ss-btn--primary` AND NOT `ss-btn` ALONE. The design system declares

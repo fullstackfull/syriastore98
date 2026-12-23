@@ -44,11 +44,12 @@ use Illuminate\Support\Facades\DB;
  * {@see claim()} is called **inside the order writer's own transaction, before the ORDER is
  * written** -- and that qualifier is load-bearing, because the first version of this sentence said
  * "before anything is written" and a reviewer found three give-backs missing behind it (F1,
- * 2026-12-06). The storefront writers decrement stock, delete the shopper's cart lines and take a
- * 120-second duplicate-submission claim **before** they open the transaction, all in autocommit,
- * so a caller refusing on this guard's verdict must compensate those three itself:
- * `DB::rollBack()` is correct and reaches none of them. See
- * `Api\ApiController::ssCompensateCouponCapRefusal()`. It takes `lockForUpdate()` on the `coupons` row, so every concurrent redemption of
+ * 2026-12-06). The storefront writers decrement stock and take a 120-second duplicate-submission
+ * claim **before** they open the transaction, both in autocommit, so a caller refusing on this
+ * guard's verdict must compensate those two itself: `DB::rollBack()` is correct and reaches
+ * neither of them. See `Api\ApiController::ssCompensateRefusedOrder()`. (The third was the shopper's
+ * basket; since 2026-12-22 it is emptied inside the transaction and needs no give-back.) It takes
+ * `lockForUpdate()` on the `coupons` row, so every concurrent redemption of
  * ONE coupon is serialised behind the first one to arrive, re-counts the caps inside that window,
  * and answers a verdict. The lock is released when the caller's transaction ends, which is after
  * the redemption row is inserted -- so the next caller counts a table that already holds it.
@@ -312,6 +313,34 @@ class CouponRedemptionGuard
         ]);
 
         return $verdict;
+    }
+
+    /**
+     * For an order writer that has taken no money yet: why an order that carries a discount may no longer be written,
+     * or null. Called first thing inside the transaction that writes the order.
+     *
+     * A coupon that is spent when the checkout begins is left off and the order is written without it; that rule
+     * stands. This is for the shoppers who were all granted the last use at the same moment: 13 of 13 single-use
+     * coupons were taken more than once that way. The order in hand holds a discounted price, so it is not written,
+     * and the shopper is told rather than handed a price they have not seen. Their basket is untouched, and the next
+     * attempt goes through at the full price.
+     *
+     * @param  array<string, mixed>  $input  what the writer was handed, for the code of the coupon
+     */
+    public function refusalForDiscountedOrder(Store $store, mixed $discount, array $input, ?int $customerId): ?string
+    {
+        if ((float) $discount <= 0) {
+            return null;
+        }
+
+        $code = ! empty($input['coupon_code']) ? $input['coupon_code'] : (((array) ($input['cartlist'] ?? []))['coupon_code'] ?? null);
+        $email = ((array) ($input['billing_info'] ?? []))['email'] ?? null;
+
+        return match ($this->claim($store, is_scalar($code) ? (string) $code : null, $customerId, is_scalar($email) ? (string) $email : null)) {
+            self::TOTAL_SPENT => __('This coupon has been fully redeemed.'),
+            self::USER_SPENT => __("Sorry, you've exceeded the usage limit for this coupon. Please choose another coupon or proceed without applying one."),
+            default => null,
+        };
     }
 
     /**

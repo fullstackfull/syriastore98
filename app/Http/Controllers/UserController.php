@@ -134,10 +134,8 @@ class UserController extends Controller
              * `J29` is answered there: no readable plan grants no NEW resource and the refusal says
              * which of the two causes it is.
              *
-             * THE SUBJECT IS THE SEAT COUNT THIS HANDLER ALREADY TOOK, passed in, so the answer is
-             * about the figure this handler will report and not about a second count taken a
-             * moment later. For a plan that exists the behaviour is byte-identical to the
-             * expression this replaces: `$total_users < $plan->max_users || $plan->max_users == -1`.
+             * This is the first answer, on the seat count this handler already took. `saveOneMore()`
+             * below counts again while it saves: two requests can find the last seat free here.
              */
             $ssEntitlements = \App\Support\Saas\PlanEntitlements::forOwner($user);
 
@@ -205,7 +203,9 @@ class UserController extends Controller
                 // authenticator secret: the creator's phone generated the sub-user's codes. A new user starts without two-factor and enrols their
                 // own seed (behaviour change, recorded on the task).
 
-                $user->save();
+                if (! $ssEntitlements->saveOneMore(\App\Support\Saas\PlanEntitlements::STAFF, $user)) {
+                    return redirect()->back()->with('error', $ssEntitlements->refusal(\App\Support\Saas\PlanEntitlements::STAFF));
+                }
 
                 $user->addRole($role_r);
 

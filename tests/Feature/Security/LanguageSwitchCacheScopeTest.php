@@ -177,29 +177,17 @@ class LanguageSwitchCacheScopeTest extends TestCase
         $merchant = $this->merchant();
 
         /*
-         * THE STALE ENTRY IS SEEDED EXPLICITLY, AND THE PREMISE THAT IT SHADOWS IS ASSERTED.
-         *
-         * Letting `GetValByName()` populate itself does NOT produce a shadowing entry, and that
-         * cut of this case passed its bite — removing the handler's forget left it green. The
-         * reason is a defect in `GetValByName()` itself: it caches under the store-wide key
-         * `settings_store_<id>` but its closure queries `where('name', $name)` only, so the entry
-         * holds at most the ONE name first asked for. With no `defult_language` row yet, that
-         * entry is `[]`, the `!empty($settings) && isset($settings[$name])` test fails, and the
-         * read falls through to `Utility::Setting()` — an uncached path. So nothing shadowed, and
-         * the case could not tell the forget from its absence.
-         *
-         * (That one-name-per-store-key behaviour is a live defect in its own right — a second
-         * setting read for the same store misses and silently takes the utility default. Recorded
-         * in the ledger under F188; it is not this slice's to fix.)
+         * A LEFT-OVER ENTRY IS SEEDED, AND MUST NOT BE SERVED. `GetValByName()` used to keep a
+         * permanent entry under `settings_store_<id>`; since 2026-12-22 it reads the settings
+         * directly (that entry held one name and was never refreshed). A deployment still has such
+         * entries in its cache table, so the reader ignoring them is part of the fix.
          */
-        Cache::forever('settings_store_' . getCurrentStore(), ['defult_language' => 'en']);
+        Cache::forever('settings_store_' . getCurrentStore(), ['defult_language' => 'stale-entry']);
 
-        $this->assertSame(
-            'en',
+        $this->assertNotSame(
+            'stale-entry',
             Utility::GetValByName('defult_language'),
-            'the premise failed: the seeded entry is not being served, so this case cannot tell'
-            . ' whether the handler invalidates anything. The reader\'s key has moved away from'
-            . ' `settings_store_<id>`.'
+            '`GetValByName()` serves the permanent `settings_store_<id>` entry again, so a saved setting is not seen.'
         );
 
         $this->actingAs($merchant)->get(route('change.language', 'ar'));
@@ -209,11 +197,7 @@ class LanguageSwitchCacheScopeTest extends TestCase
         $this->assertSame(
             'ar',
             Utility::GetValByName('defult_language'),
-            'the switch wrote `defult_language = ar` and the settings cache still serves "en".'
-            . ' `settings_store_<id>` is `rememberForever` and nothing else in the codebase forgets'
-            . ' it, so a reader going through `GetValByName()` would keep the old value forever.'
-            . ' (No renderer of direction or labels does — see the class docblock — so this is a'
-            . ' correctness assertion about the invalidation, not about a broken layout.)'
+            'the switch wrote `defult_language = ar` and the reader does not return it.'
         );
     }
 

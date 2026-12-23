@@ -17,7 +17,7 @@
         {{-- `for="category"` because the select's explicit `'id' => 'category'` wins in
              getIdAttribute(); ten JS references depend on it. --}}
         {!! Form::label('category', __('Type'), ['class' => 'form-label']) !!}
-        {!! Form::select('coupon_type', ['percentage' => 'Percentage', 'flat' => 'Flat' , 'fixed product discount' =>'Fixed product discount'], null, ['class' => 'form-control','id' => 'category']) !!}
+        {!! Form::select('coupon_type', ['percentage' => __('Percentage'), 'flat' => __('Flat'), 'fixed product discount' => __('Fixed product discount')], null, ['class' => 'form-control','id' => 'category']) !!}
     </div>
     <div class="form-group col-md-6 format">
         {!! Form::label('applied_product', __('Products'), ['class' => 'form-label']) !!}
@@ -66,7 +66,7 @@
         {{-- P02-D9 / P02-I2 -- a date field whose meaning (inclusive last day, not first
              day refused) is not in its label. --}}
         {{ Form::label('coupon_expiry_date', __('Expiry Date'), ['class' => 'form-label']) }}<span class="ss-label__required" aria-hidden="true">*</span>
-        {{ Form::date('coupon_expiry_date', null, ['class' => 'form-control', 'required' => 'required', 'placeholder' => 'Select date', 'aria-describedby' => 'coupon_expiry_date-help']) }}
+        {{ Form::date('coupon_expiry_date', null, ['class' => 'form-control', 'required' => 'required', 'placeholder' => __('Select Date'), 'aria-describedby' => 'coupon_expiry_date-help']) }}
         <x-ss.field-help for="coupon_expiry_date">{{ __('The last day the coupon works. Customers cannot use it after this date.') }}</x-ss.field-help>
     </div>
     <div class="form-group">

@@ -86,6 +86,16 @@ final class PlanIntentAttachmentCensusTest extends TestCase
             . 'attachOrder(\'Mollie\', $mollieReference, $planorder->id) after the session key is '
             . 'cleared on the successful-assignPlan branch, so a Mollie plan purchase is linked to '
             . 'its order rather than drowning unreconciled() in its own successes.',
+        'app/Http/Controllers/PaypalPaymentController.php' =>
+            'planGetPaymentStatus() -- 2026-12-22. The plan comes from the recorded purchase, and the finished one is tied to its order.',
+        'app/Http/Controllers/PaynowController.php' =>
+            'planGetPaynowStatus() -- 2026-12-22. The plan comes from the recorded purchase, and the finished one is tied to its order.',
+        'app/Http/Controllers/PowertranzPaymentController.php' =>
+            'planGetPowertranzStatus() -- 2026-12-22. The plan comes from the recorded purchase, and the finished one is tied to its order.',
+        'app/Http/Controllers/CinetPayController.php' =>
+            'return_url() -- 2026-12-22. The plan comes from the recorded purchase, and the finished one is tied to its order.',
+        'app/Http/Controllers/MyFatoorahController.php' =>
+            'paymentCallback() -- 2026-12-22. The plan comes from the recorded purchase, and the finished one is tied to its order.',
     ];
 
     /** The file that DECLARES the method. Not a rail, and not a call site. */

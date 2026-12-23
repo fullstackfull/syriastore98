@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The adaptive launcher icon (P3-6). Without this file every launcher since
+     Android 8.0 masks the legacy bitmap of mipmap-*dpi, which crops or shrinks
+     the mark; minSdk here is 24, so that is nearly every device.
+
+     The background is a flat colour, not a bitmap, so one merchant value
+     (branding.adaptive_icon_background, defaulting to its launch background)
+     changes it; the foreground is the merchant's own transparent artwork at the
+     adaptive 108dp canvas. A merchant that supplies no adaptive foreground has
+     this file REMOVED from its export, so Android falls back to that merchant's
+     legacy bitmaps and never to the template's neutral mark.
+
+     No <monochrome> layer on purpose: Android 13 tints that layer by alpha
+     alone, which turns a merchant logo that relies on colour into a flat
+     silhouette. Themed icons are cosmetic and opt-in; a wrong silhouette is a
+     visible branding defect. A dedicated monochrome slot can add it later. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_launcher_background" />
+    <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+</adaptive-icon>

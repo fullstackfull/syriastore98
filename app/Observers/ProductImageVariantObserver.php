@@ -5,6 +5,7 @@ namespace App\Observers;
 use App\Models\Product;
 use App\Models\ProductImage;
 use App\Services\ImageVariants;
+use Illuminate\Support\Facades\DB;
 
 /**
  * WHERE RESPONSIVE VARIANTS ARE GENERATED: AT THE MOMENT THE PATH IS PERSISTED.  GAP-274.
@@ -105,7 +106,7 @@ final class ProductImageVariantObserver
     private function generateFor(Product|ProductImage $model): void
     {
         if ($model instanceof Product) {
-            ImageVariants::generate($model->cover_image_path, self::storeOf($model->store_id));
+            self::generate($model->cover_image_path, self::storeOf($model->store_id));
 
             return;
         }
@@ -121,7 +122,13 @@ final class ProductImageVariantObserver
         $store = self::storeOf($model->store_id)
             ?? self::storeOf(Product::withoutGlobalScopes()->whereKey($model->product_id)->value('store_id'));
 
-        ImageVariants::generate($model->image_path, $store);
+        self::generate($model->image_path, $store);
+    }
+
+    /** Once the row is committed: five resizes take too long for a transaction that others are waiting for. */
+    private static function generate(?string $path, ?int $store): void
+    {
+        DB::afterCommit(static fn () => ImageVariants::generate($path, $store));
     }
 
     /** A store id that is actually a store id, or null -- `generate()` treats null as "do not check the folder's owner". */

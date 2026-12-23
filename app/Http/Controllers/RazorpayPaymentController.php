@@ -51,16 +51,15 @@ class RazorpayPaymentController extends Controller
             $price = $plan->price;
             if (isset($request->coupon) && !empty($request->coupon)) {
                 $request->coupon = trim($request->coupon);
-                $coupons         = PlanCoupon::whereRaw('BINARY `code` = ?', [$request->coupon])->where('is_active', '1')->first();
+                $coupons         = $this->planCouponForRecording($request->coupon);
                 if (!empty($coupons)) {
                     $usedCoupun             = $coupons->used_coupon();
-                    $discount_value         = ($price / 100) * $coupons->discount;
-                    $plan->discounted_price = $price - $discount_value;
+                    $plan->discounted_price = $this->planPriceAfterCoupon($plan, $coupons);
 
                     if ($usedCoupun >= $coupons->limit) {
                         return redirect()->back()->with('error', __('This coupon code has expired.'));
                     }
-                    $price     = $price - $discount_value;
+                    $price     = $plan->discounted_price;
                     $coupon_id = $coupons->id;
                 } else {
                     return redirect()->back()->with('error', __('This coupon code is invalid or has expired.'));
@@ -68,41 +67,44 @@ class RazorpayPaymentController extends Controller
             }
 
             if ($price <= 0) {
-                $authuser->plan = $plan->id;
-                $authuser->save();
+                $assignPlan = $this->activatePlanWithoutPayment($authuser, $coupons ?? null, function (string $orderID) use ($authuser, $plan, $currency): array {
+                    $assignPlan = $authuser->assignPlan($plan->id);
 
-                $assignPlan = $authuser->assignPlan($plan->id);
+                    if ($assignPlan['is_success']) {
+                        PlanOrder::create(
+                            [
+                                'order_id' => $orderID,
+                                'name' => null,
+                                'email' => null,
+                                'card_number' => null,
+                                'card_exp_month' => null,
+                                'card_exp_year' => null,
+                                'plan_name' => $plan->name,
+                                'plan_id' => $plan->id,
+                                'price' => 0,
+                                'price_currency' => $currency,
+                                'txn_id' => '',
+                                'payment_type' => 'Razorpay',
+                                'payment_status' => 'succeeded',
+                                'receipt' => null,
+                                'user_id' => $authuser->id,
+                            ]
+                        );
+                    }
 
-                if ($assignPlan['is_success'] == true && !empty($plan)) {
+                    return $assignPlan;
+                });
 
-                    $orderID = strtoupper(str_replace('.', '', uniqid('', true)));
-                    PlanOrder::create(
-                        [
-                            'order_id' => $orderID,
-                            'name' => null,
-                            'email' => null,
-                            'card_number' => null,
-                            'card_exp_month' => null,
-                            'card_exp_year' => null,
-                            'plan_name' => $plan->name,
-                            'plan_id' => $plan->id,
-                            'price' => $price == null ? 0 : $price,
-                            'price_currency' =>$currency,
-                            'txn_id' => '',
-                            'payment_type' => 'Razorpay',
-                            'payment_status' => 'succeeded',
-                            'receipt' => null,
-                            'user_id' => $authuser->id,
-                        ]
-                    );   // P1-PLT-02: a plan sale is a plan_orders row; Order::create wrote a blank host order with store_id NULL
-                    $res['msg']  = __("Plan successfully upgraded.");
+                if ($assignPlan['is_success']) {
+                    $res['msg'] = __("Plan successfully upgraded.");
                     $res['flag'] = 2;
 
                     return $res;
-                } else {
-                    return Utility::error(['message' => __('Plan fail to upgrade.')]);
                 }
+
+                return Utility::error(['message' => __($assignPlan['error'])]);
             }
+            $this->assertPlanActivationEnabled('razorpay');
 
             $res_data['email']       = Auth::user()->email;
             $res_data['total_price'] = $price;

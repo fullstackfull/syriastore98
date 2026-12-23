@@ -60,7 +60,8 @@
 <div class="row">
     <div class="ss-field col-md-12">
         {!! Form::label('name', __('Title'), ['class' => 'ss-label']) !!}
-        {!! Form::text('name', null, ['class' => 'ss-input']) !!}
+        {!! Form::text('name', null, ['class' => 'ss-input', 'aria-describedby' => 'name-help']) !!}
+        <x-ss.field-help for="name" />
     </div>
     <div class="ss-field col-md-12">
         <label class="ss-label" for="parent_id">{{ __('Parents Category') }}</label>
@@ -129,8 +130,9 @@
 
         <div class="form-check form-switch">
             <input type="hidden" name="trending" value="0">
-            <input type="checkbox" name="trending" class="form-check-input input-primary" id="customCheckdef1trending" value="1">
+            <input type="checkbox" name="trending" class="form-check-input input-primary" id="customCheckdef1trending" value="1" aria-describedby="trending-help">
             <label class="ss-label form-check-label" for="customCheckdef1trending">{{ __('Trending') }}</label>
+            <x-ss.field-help for="trending" />
         </div>
     </div>
     <div class="ss-field col-md-4">
@@ -138,8 +140,9 @@
         <div class="form-check form-switch">
             <input type="hidden" name="status" value="0">
             <input type="checkbox" class="form-check-input status" name="status"
-                id="status" value="1">
+                id="status" value="1" aria-describedby="status-help">
             <label class="ss-label form-check-label" for="status">{{ __('Status') }}</label>
+            <x-ss.field-help for="status" />
         </div>
     </div>
     <div class="ss-dialog__footer modal-footer pb-0">

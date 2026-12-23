@@ -1093,8 +1093,8 @@ GROUPS = [
             # now goes through `StorageUsage`, and the mutant says the same thing against it.
             ('PU70 Store Setting screen, seventh site: a refused file stays charged to the plan', [
                 ('app/Http/Controllers/AppSettingController.php',
-                 '                    $owner->storage_limit = \\App\\Support\\Storage\\StorageUsage::persist(',
-                 '                    $owner->storage_limit = $owner->storage_limit; $unusedP06 = (string) ('),
+                 '                \\App\\Support\\Storage\\StorageUsage::giveBack(\n                    \\App\\Support\\Saas\\QuotaOwner::forPresentedId(\\Auth::user()->creatorId()),\n                    $image_size\n                );\n',
+                 ''),
             ]),
             ("PU71 updateStoreOwnerInfo: the invoice logo keeps the client's name", [
                 ('app/Http/Controllers/Api/DashboardController.php',

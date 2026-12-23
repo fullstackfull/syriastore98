@@ -28,9 +28,14 @@ use Illuminate\Support\Facades\Log;
  * `App\Services\OrderReplacement::cancelAndReplace()`, deliberately does NOT restore -- a cancel
  * plus a reissue must net -N -- and is pinned by
  * `tests/Feature/Commerce/OrderReplacementTest::test_the_pair_moves_the_stock_once_and_the_lines_say_why`.
- * It calls `Order::order_status_change()` directly, which is exactly why this loop must stay in the
- * CALLERS and must never be moved into that method: a restore at that "single choke point" would
- * drag the replacement path in with it.
+ * It calls `Order::order_status_change()` directly, which is why a restore is never that method's own
+ * decision: a restore at that "single choke point" would drag the replacement path in with it. A door
+ * that wants its goods back hands this loop to the method, which runs it once the cancel is saved.
+ *
+ * THE CANCEL AND ITS GOODS ARE ONE TRANSACTION. The loop used to run after the cancel was committed, in
+ * a transaction of its own. Two orders for the same goods can block each other there, and MySQL then
+ * ends one of them: that order stayed cancelled, its goods were never credited, and because a cancelled
+ * order cannot be cancelled again no door could repair it.
  *
  * WHAT MOVING THE LOOP REQUIRED, and it is the part worth reading. With one caller the loop needed no
  * idempotency of its own: a replayed storefront cancel is refused by `Order::order_status_change()`
@@ -54,19 +59,27 @@ trait RestoresCancelledOrderStock
     /**
      * Credit back every line of a cancelled order whose goods are not already accounted for.
      *
-     * @param  array<int|string, mixed>  $lines  the order's lines; `Order::order_detail()`'s derived
-     *                                           copy or a `json_decode($order->product_json)` -- the
-     *                                           marker check reads the stored lines either way
+     * Call it in the transaction that cancels the order, through `Order::order_status_change()` or
+     * `Order::saveUnlessMoved()`.
      */
-    protected function restoreCancelledOrderStock(Order $order, array $lines): void
+    protected function restoreCancelledOrderStock(Order $order): void
     {
-        if ($lines === []) {
-            return;
-        }
+        DB::transaction(function () use ($order) {
+            /* The row is locked before its lines and markers are read. Two doors cancelling at once would
+               otherwise both find the goods still out, and both would credit them. */
+            $order->reloadForUpdate();
+            $alreadyAccounted = $this->linesAlreadyAccountedFor($order);
 
-        $alreadyAccounted = $this->linesAlreadyAccountedFor($order);
+            /*
+             * THE SAME QUANTITY UNDER TWO NAMES. A shopper's order stores `qty`. An order the merchant
+             * typed in and one imported from a sales channel store `quantity`, and only the web doors
+             * read that: cancelled in the merchant app or by the courier, such an order lost its goods.
+             *
+             * A TILL SALE STORES `quantity` TOO AND STAYS OUT. Its goods were handed over at the
+             * counter, so a cancel does not say that they are back, and no door has ever credited them.
+             */
+            $soldAtTheTill = $order->wasSoldAtTheTill();
 
-        DB::transaction(function () use ($lines, $order, $alreadyAccounted) {
             /*
              * THE SAME "ALREADY BACK IN" MARKER THE RETURN PATH WRITES.
              *
@@ -79,14 +92,13 @@ trait RestoresCancelledOrderStock
              * and on production the record does not exist at all. The marker is the control
              * that already spans both doors. Raised by independent review.
              *
-             * Collected as (product_id, variant_id) pairs and stamped after the loop, because
-             * `$order_detail['product']` is a derived copy rather than the stored lines.
+             * Collected as (product_id, variant_id) pairs and stamped after the loop.
              */
             $restoredLines = [];
 
-            foreach ($lines as $item) {
-                $productId = $item['product_id'] ?? null;
-                $qty = $item['qty'] ?? null;
+            foreach ($this->linesInLockOrder($order) as $item) {
+                $productId = $item['product_id'] ?? $item['id'] ?? null;
+                $qty = $item['qty'] ?? ($soldAtTheTill ? null : $item['quantity'] ?? null);
 
                 if ($productId === null || !is_numeric($qty) || (int) $qty <= 0) {
                     Log::warning('Order cancellation skipped a line with an unusable product id or quantity', [
@@ -122,11 +134,6 @@ trait RestoresCancelledOrderStock
                  *                        so cancelling a replacement order through any restoring
                  *                        door credited goods that had never been on the shelf.
                  *                        Found by independent review of the P4-4 tests.
-                 *
-                 * Keyed on (product_id, variant_id) against the STORED lines rather than read
-                 * off `$item`, for the same reason `markCancelledLinesRestored()` is:
-                 * `Order::order_detail()` hands callers a DERIVED copy whose keys and extra
-                 * fields are not promised to match `product_json`.
                  */
                 $variantKey = empty($item['variant_id']) || $item['variant_id'] == 0
                     ? ''
@@ -271,6 +278,32 @@ trait RestoresCancelledOrderStock
     }
 
     /**
+     * The order's stored lines, by product and variant.
+     *
+     * Every credit locks a stock row until the whole cancel is saved. Two orders for the same goods whose
+     * lines stand in opposite order would each hold the row the other one needs.
+     *
+     * @return list<mixed>
+     */
+    private function linesInLockOrder(Order $order): array
+    {
+        $lines = json_decode((string) $order->product_json, true);
+
+        if (! is_array($lines)) {
+            return [];
+        }
+
+        /* One object instead of a list is one line, as `Order::order_detail()` reads it. That is a lottery
+           prize: it names no quantity, because it never took anything off the shelf. */
+        $lines = isset($lines['id']) || isset($lines['product_id']) ? [$lines] : array_values($lines);
+
+        usort($lines, static fn ($a, $b) => [(int) ($a['product_id'] ?? 0), (int) ($a['variant_id'] ?? 0)]
+            <=> [(int) ($b['product_id'] ?? 0), (int) ($b['variant_id'] ?? 0)]);
+
+        return $lines;
+    }
+
+    /**
      * The (product_id, variant_id) keys of the stored lines whose goods are already accounted for --
      * either credited back already, or carried from a replaced original and never taken out at all.
      *
@@ -314,11 +347,10 @@ trait RestoresCancelledOrderStock
     /**
      * Stamp `Order::LINE_STOCK_RESTORED` on the stored lines a cancellation really did credit.
      *
-     * Keyed on (product_id, variant_id) rather than on the array index, because
-     * `Order::order_detail()` returns a DERIVED copy of the lines and its keys are not promised to
-     * match the stored `product_json`. A line that was skipped — the record says it never took
-     * stock out, or its product or variant did not resolve — is deliberately NOT stamped: the
-     * marker means "these goods are already back in", and claiming it for goods that never came
+     * Keyed on (product_id, variant_id) rather than on the array index, because the loop walks the
+     * lines in another order than they are stored in. A line that was skipped — the record says it
+     * never took stock out, or its product or variant did not resolve — is deliberately NOT stamped:
+     * the marker means "these goods are already back in", and claiming it for goods that never came
      * back would block a legitimate return credit later.
      *
      * @param list<array{0:int,1:int|null}> $restoredLines

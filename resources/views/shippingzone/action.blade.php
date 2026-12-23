@@ -1,6 +1,6 @@
 <span class="d-flex gap-1 justify-content-end">
 <a aria-label="{{__('Show Shipping Zone')}}" href="{{ route('shipping-zone.show',$shippingZone->id) }}" class="ss-btn ss-btn--sm ss-btn--icon ss-btn--ghost" data-title="{{__('Show Shipping Zone')}}">
-    <i class="ti ti-eye" aria-hidden="true" data-bs-toggle="tooltip" title="" data-bs-original-title="{{ __('Show')}}" aria-label="Show Shipping Zone"></i>
+    <i class="ti ti-eye" aria-hidden="true" data-bs-toggle="tooltip" title="" data-bs-original-title="{{ __('Show')}}" aria-label="{{ __('Show Shipping Zone') }}"></i>
 </a>
 <button aria-label="{{ __('Edit :thing', ['thing' => __('Shipping Zone')]) }}" class="ss-btn ss-btn--sm ss-btn--icon ss-btn--ghost" data-url="{{ route('shipping-zone.edit', $shippingZone->id) }}" data-size="md"
     data-ajax-popup="true" data-title="{{ __('Edit') }}"  data-bs-toggle="tooltip"

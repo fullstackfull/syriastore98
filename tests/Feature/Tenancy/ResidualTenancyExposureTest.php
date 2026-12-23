@@ -521,6 +521,8 @@ class ResidualTenancyExposureTest extends TestCase
             // contains no `self::getRelatedSlugs(` caller, unlike the four below. Dead code --
             // which is why the one model in this group that IS now scoped has no live bypass.
             'app/Models/Customer.php::getRelatedSlugs() -> return DB::table($table)->select()->where(\'slug\', \'like\', $slug . \'%\')->where(\'id\', \'<>\', $id)->get();',
+            // 2026-12-22, R08: the one row the model was loaded from, by its key, locked and read again.
+            'app/Models/Order.php::reloadForUpdate() -> $row = \Illuminate\Support\Facades\DB::table(\'orders\')',
             'app/Models/Product.php::getRelatedSlugs() -> return DB::table($table)->select()->where(\'slug\', \'like\', $slug . \'%\')->where(\'id\', \'<>\', $id)->get();',
             'app/Models/ProductAttribute.php::getRelatedSlugs() -> return DB::table($table)->select()->where(\'slug\', \'like\', $slug . \'%\')->where(\'id\', \'<>\', $id)->get();',
             'app/Models/Tag.php::getRelatedSlugs() -> return \DB::table($table)->select()->where(\'slug\', \'like\', $slug . \'%\')->where(\'id\', \'<>\', $id)->get();',

@@ -15,6 +15,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Security\SecurityTestCase;
 
 /**
@@ -891,6 +892,140 @@ class MerchantCancelRestockTest extends SecurityTestCase
         $this->assertSame(7, $this->stockOf($product),
             'api/{slug}/order-cancel writes delivered_status = 2 directly and never gave the 3 '
             . 'units back.');
+    }
+
+    // =============================================================================================
+    //  ORDERS THAT DO NOT COME FROM THE CART
+    // =============================================================================================
+
+    /** @return array<string, array{0: string}> every door that cancels an order and brings its goods back */
+    public static function cancelDoors(): array
+    {
+        return [
+            'the order screen' => ['web'],
+            'the merchant app' => ['app'],
+            'the merchant app, status change' => ['app-status'],
+            'the shop app' => ['shop-status'],
+            'the shop app, cancel' => ['shop-cancel'],
+            'the courier' => ['courier'],
+            'the shopper on the website' => ['shopper'],
+        ];
+    }
+
+    /**
+     * An order typed in by the merchant, and one imported from a sales channel, store `quantity` and no `qty`.
+     * Five of these doors read only `qty` and gave nothing back.
+     */
+    #[DataProvider('cancelDoors')]
+    public function test_an_order_the_merchant_typed_in_gets_its_goods_back(string $door): void
+    {
+        $product = $this->productIn(4);
+        $variant = $this->variantIn($this->productIn(0, ['variant_product' => 1]), 1);
+        $order = $this->orderWith([
+            $this->typedLine($product->id, 3),
+            $this->typedLine($variant->product_id, 2, $variant->id),
+        ], ['order_source' => Order::SOURCE_MANUAL]);
+
+        $this->cancelThrough($door, $order);
+
+        $this->assertSame(7, $this->stockOf($product));
+        $this->assertSame(3, $this->variantStockOf($variant));
+    }
+
+    /**
+     * A till sale stores `quantity` as well, and its goods left with the buyer at the counter. No door has ever
+     * credited them: whether they are back on the shelf is for the merchant to say, and a cancel does not say it.
+     * The shopper cannot cancel it at all: the goods are at home and paid for.
+     */
+    #[DataProvider('cancelDoors')]
+    public function test_a_till_sale_puts_nothing_back_by_itself(string $door): void
+    {
+        $product = $this->productIn(4);
+        $order = $this->orderWith([], [
+            'product_json' => json_encode([$product->id => $this->typedLine($product->id, 3) + ['id' => $product->id, 'originalquantity' => 7]]),
+            'product_id' => (string) $product->id,
+            'payment_type' => 'POS',
+            'order_source' => Order::SOURCE_POS,
+        ]);
+
+        if ($door === 'shopper') {
+            $this->assertStringContainsString('This action is not available.', $this->cancelAsTheShopper($order)->getContent());
+            $this->assertSame(0, (int) $this->orderRow($order->id)->delivered_status);
+        } else {
+            $this->cancelThrough($door, $order);
+        }
+
+        $this->assertSame(4, $this->stockOf($product));
+    }
+
+    /**
+     * A lottery prize is an order whose `product_json` is one product and names no quantity. The prize never took
+     * anything off the shelf, and the website invented one unit when it was cancelled.
+     */
+    #[DataProvider('cancelDoors')]
+    public function test_a_cancelled_prize_invents_no_goods(string $door): void
+    {
+        $product = $this->productIn(4);
+        $order = $this->orderWith([], [
+            'product_json' => json_encode($product),
+            'product_id' => (string) $product->id,
+            'payment_type' => 'Lottery Product',
+        ]);
+
+        $this->cancelThrough($door, $order);
+
+        $this->assertSame(4, $this->stockOf($product));
+    }
+
+    /** @return array<string, mixed> one line as `OrderController::store()` and the channel import write it */
+    private function typedLine(int $productId, int $quantity, int $variantId = 0): array
+    {
+        return ['product_id' => $productId, 'name' => 'typed', 'quantity' => $quantity, 'price' => 100, 'variant_id' => $variantId, 'return' => false];
+    }
+
+    private function cancelThrough(string $door, Order $order): void
+    {
+        $asMerchant = fn (string $url, array $body) => $this->withHeader(
+            'Authorization',
+            'Bearer ' . $this->merchant->createToken('auth_token')->plainTextToken
+        )->postJson($url, $body);
+
+        $answer = match ($door) {
+            'web' => $this->cancelAsMerchant($order),
+            'app' => $this->cancelThroughTheFlutterApp($order),
+            'app-status' => $asMerchant('/api/admin/status-change', ['id' => $order->id, 'delivered' => 'cancel']),
+            'shop-status' => $asMerchant("/api/{$this->store->slug}/order-status-change", ['order_id' => $order->id, 'order_status' => 'cancel']),
+            'shop-cancel' => $asMerchant("/api/{$this->store->slug}/order-cancel", ['order_id' => $order->id]),
+            'courier' => $this->cancelAsTheCourier($order),
+            'shopper' => $this->cancelAsTheShopper($order),
+        };
+
+        $this->assertSame(self::DELIVERED_CANCELLED, (int) $this->orderRow($order->id)->delivered_status,
+            'premise: the cancel landed. Answer: ' . $answer->getContent());
+    }
+
+    private function cancelAsTheCourier(Order $order)
+    {
+        $secret = 'courier-' . uniqid('', false);
+        $this->merchant->forceFill(['deliverysyria_secret' => $secret])->save();
+
+        return $this->withHeaders(['X-Platform' => 'deliverysyria', 'Authorization' => 'Bearer ' . $secret])
+            ->postJson('/api/delivery-syria/orders/update-status', [
+                'product_order_id' => $order->product_order_id,
+                'status' => self::DELIVERED_CANCELLED,
+            ]);
+    }
+
+    private function cancelAsTheShopper(Order $order)
+    {
+        $shopper = $this->shopper();
+        $order->forceFill(['customer_id' => $shopper->id, 'is_guest' => 0])->save();
+        Auth::guard('customers')->login($shopper);
+
+        $request = Request::create("/{$this->store->slug}/status-cancel", 'POST', ['order_id' => $order->id, 'order_status' => 'cancel']);
+        $request->setLaravelSession(app('session.store'));
+
+        return (new OrderController())->status_cancel($request, $this->store->slug);
     }
 
     private function cancelAsMerchant(Order $order)

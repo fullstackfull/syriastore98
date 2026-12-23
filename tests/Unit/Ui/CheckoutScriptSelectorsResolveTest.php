@@ -228,4 +228,21 @@ final class CheckoutScriptSelectorsResolveTest extends TestCase
             . 'guard that never withholds (`null !== undefined` is always true) and one is the '
             . 'release branch that fires once. A change in the count means the mechanism moved.');
     }
+
+    /**
+     * The delivery methods exist only once the page has asked for them. A saved address arrives
+     * already filled in and changes nothing, and a redrawn summary comes back without its list, so
+     * both have to ask. `tests/Support/bin/web-checkout-journey.cjs` buys this way in a browser.
+     */
+    public function test_a_saved_address_and_a_redrawn_summary_ask_for_the_delivery_methods(): void
+    {
+        $script = (string) file_get_contents(base_path('public/assets/js/front-theme.js'));
+        $form = (string) file_get_contents(base_path('resources/views/front_end/pages/checkout.blade.php'));
+
+        $cart = strstr($script, "\nfunction get_cartlist(");
+        $cart = substr($cart, 0, strpos($cart, "\n}"));
+        $this->assertStringContainsString('refreshDelivery();', $cart);
+        $this->assertMatchesRegularExpression('/\$\(targetElement\)\.html\(response\.data\.html\);\s+if [^\n]+\s+refreshDelivery\(\);/', $form);
+        $this->assertStringContainsString("on('change', '.delivery_list'", $script);
+    }
 }

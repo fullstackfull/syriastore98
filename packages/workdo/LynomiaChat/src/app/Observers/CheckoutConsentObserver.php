@@ -39,6 +39,7 @@ class CheckoutConsentObserver
         try {
             $this->capture->capture($order, request());
         } catch (\Throwable $e) {
+            \App\Support\Database\RetriedTransaction::rethrowIfLost($e);
             Log::warning('[LynomiaChat] checkout opt-in not recorded for order ' . $order->id . ': ' . $e::class);
         }
     }

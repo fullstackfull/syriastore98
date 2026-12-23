@@ -3,7 +3,8 @@
 <div id="kt_docs_repeater_basic" >
     <div class="form-group col-md-12">
         {!! Form::label('topic', __('Topic'), ['class' => 'form-label']) !!}
-        {!! Form::text('topic', null, ['class' => 'form-control']) !!}
+        {!! Form::text('topic', null, ['class' => 'form-control', 'aria-describedby' => 'topic-help']) !!}
+        <x-ss.field-help for="topic" />
     </div>
     <!--begin::Form group-->
     <div class="form-group">

@@ -1,0 +1,168 @@
+{
+  "android": {
+    "application_id": "com.acme.shop",
+    "maps_api_key": "AIzaSyACMEMAPSACMEMAPSACMEMAPSACMEMAPS0"
+  },
+  "api": {
+    "base_url": "https://shop.acme-store.test"
+  },
+  "app": {
+    "build_number": 14,
+    "description": "The Acme Shop customer app.",
+    "launch_wordmark": "ACME",
+    "name": "Acme Shop",
+    "slogan": "Everything for your shop",
+    "version": "2.1.0"
+  },
+  "branding": {
+    "assets": {
+      "adaptive_icon_android": "branding/adaptive",
+      "app_icon_ios": "branding/ios_icon",
+      "app_logo": "branding/logo.png",
+      "app_logo_white": "branding/logo_white.png",
+      "launch_mark": "branding/launch_mark.svg",
+      "launcher_icon_android": "branding/launcher",
+      "notification_icon_android": "branding/notification",
+      "onboarding_1": "branding/onboarding1.png",
+      "onboarding_2": "branding/onboarding2.png",
+      "onboarding_3": "branding/onboarding3.png",
+      "splash_android": "branding/splash_android",
+      "splash_ios": "branding/splash_ios"
+    },
+    "launch_background": "#1455AC"
+  },
+  "firebase": {
+    "android_client_file": "firebase/google-services.json",
+    "ios_client_file": "firebase/GoogleService-Info.plist"
+  },
+  "integrations": {
+    "vendor_portal": {
+      "android_package": "com.acme.vendor",
+      "app_scheme": "acmevendor",
+      "registration_url": "https://vendors.acme-store.test/join"
+    }
+  },
+  "ios": {
+    "bundle_id": "com.acme.shop",
+    "maps_api_key": "AIzaSyACMEMAPSACMEMAPSACMEMAPSACMEMAPS0",
+    "push_environment": "production",
+    "usage_descriptions": {
+      "camera": {
+        "ar": "يستخدم متجر أكمي الكاميرا لصورة ملفك الشخصي.",
+        "en": "Acme Shop uses the camera for your profile photo."
+      },
+      "face_id": "Acme Shop unlocks your saved cards with Face ID.",
+      "location_when_in_use": "Acme Shop uses your location to fill in a delivery address.",
+      "photo_library": "Acme Shop uses your photos to set your profile picture."
+    }
+  },
+  "links": {
+    "deep_link_hosts": [
+      "shop.acme-store.test"
+    ],
+    "path_prefixes": [
+      "/product/",
+      "/track-order"
+    ],
+    "url_scheme": "acmeshop"
+  },
+  "meta": {
+    "id": "mf_acme_0001",
+    "revision": 3
+  },
+  "notifications": {
+    "accent_color": "#FF8800",
+    "broadcast_topic": "acme_shop",
+    "default_channel": {
+      "id": "acme_shop_default",
+      "name": "Acme Shop"
+    }
+  },
+  "publishing": {
+    "android": {
+      "application_id": "com.acme.shop",
+      "upload_certificate_sha256": "5A:1C:9E:03:B7:44:D2:F8:6B:90:0E:71:A5:3D:C4:18:E2:7F:59:AB:06:D3:8C:21:F4:6E:B8:12:9D:07:35:CA",
+      "upload_key_alias": "acme-upload",
+      "upload_keystore_ref": "secret:acme/android-upload-keystore"
+    },
+    "ios": {
+      "bundle_id": "com.acme.shop",
+      "provisioning_profile_name": "Acme Shop App Store",
+      "push_environment": "production",
+      "signing_ref": "secret:acme/ios-distribution",
+      "team_id": "K3M9P2Q7ZX"
+    },
+    "schema": 1
+  },
+  "runtime": {
+    "api": {
+      "base_url": "https://shop.acme-store.test",
+      "min_app_version": "2.1.0"
+    },
+    "branding": {
+      "primary_color": "#1455AC",
+      "secondary_color": "#FF8800",
+      "theme_mode": "system"
+    },
+    "contact": {
+      "email": "support@acme-store.test",
+      "phone": "+10000000001"
+    },
+    "currencies": {
+      "default": "USD",
+      "supported": [
+        {
+          "code": "USD",
+          "decimals": 2,
+          "position": "before",
+          "symbol": "$"
+        }
+      ]
+    },
+    "features": {
+      "multi_vendor": false
+    },
+    "locales": {
+      "default": "ar",
+      "supported": [
+        {
+          "code": "ar",
+          "country": "SY",
+          "name": "العربية",
+          "rtl": true
+        },
+        {
+          "code": "en",
+          "country": "US",
+          "name": "English",
+          "rtl": false
+        }
+      ]
+    },
+    "schema_version": 1,
+    "social_links": {
+      "instagram": "https://instagram.com/acme-shop"
+    },
+    "store": {
+      "display_name": "Acme Shop",
+      "display_names": {
+        "ar": "متجر أكمي",
+        "en": "Acme Shop"
+      },
+      "key": "st_01HZACME0001",
+      "slug": "acme-shop"
+    }
+  },
+  "schema_version": 1,
+  "sign_in": {
+    "apple": {
+      "enabled": true
+    },
+    "google": {
+      "server_client_id": "482915037264-webfakeclient.apps.googleusercontent.com"
+    }
+  },
+  "store": {
+    "key": "st_01HZACME0001"
+  }
+}

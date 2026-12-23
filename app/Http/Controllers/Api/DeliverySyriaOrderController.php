@@ -6,10 +6,10 @@ use App\Events\OrderPaymentStatus;
 use App\Http\Controllers\Controller;
 use App\Models\Order;
 use App\Services\DeliverySyriaCredential;
+use App\Support\Database\RetriedTransaction;
 use App\Support\Orders\FulfilmentStateMachine;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 
@@ -273,7 +273,7 @@ class DeliverySyriaOrderController extends Controller
         |
         | THE RAW COLUMN VALUE IS PASSED, NOT `$oldStatus`, AND THE DIFFERENCE IS OBSERVABLE.
         | `$oldStatus` is `(int) $order->delivered_status` and the cast changes the machine's
-        | answer: `Api\ApiController:10616` writes the literal `-` into this column on SQLite, and on MySQL with the production `strict => false` the same write may coerce to 0 -- the live column type was NOT measured, so what matters here is only that the machine documents ANY value outside 0..8 as ungoverned
+        | answer: `Api\ApiController::ordersave()` writes the literal `-` into this column on SQLite, and on MySQL with the production `strict => false` the same write may coerce to 0 -- the live column type was NOT measured, so what matters here is only that the machine documents ANY value outside 0..8 as ungoverned
         | (`!empty($request->delivered_status) ? $request->delivered_status : '-'`, so a storefront
         | order placed without one carries it), and under PHP 8 `(int) '-'` is `0` while `'-' == 0`
         | is FALSE. So the machine refuses `cancel` out of such a row -- exactly as
@@ -389,12 +389,13 @@ class DeliverySyriaOrderController extends Controller
         |--------------------------------------------------------------------------
         */
         try {
-            DB::transaction(function () use (
-                $order,
-                $newStatus,
-                $oldStatus,
-                $request
-            ) {
+            $applied = RetriedTransaction::run(function () use ($order, $newStatus, $oldStatus, $request): bool {
+                /* The refusals above were decided on the order as it was read. If another request
+                   has moved it since, nothing is written and this one is judged again, below. */
+                if (! $order->lockForJudgedMove()) {
+                    return false;
+                }
+
                 $order->delivered_status = $newStatus;
 
                 switch ($newStatus) {
@@ -425,13 +426,12 @@ class DeliverySyriaOrderController extends Controller
                          * (`Order::order_status_change()` refuses a cancel from any non-pending
                          * state, app/Models/Order.php:702), so the webhook and the merchant screen
                          * now agree about which cancels are legitimate. The trait's per-line
-                         * markers bound it a second time.
+                         * markers bound it a second time. Two orders for the same goods can block
+                         * each other in the stock table; MySQL then ends this whole transaction,
+                         * and it is run once more from its start.
                          */
                         if ($oldStatus === 0) {
-                            $this->restoreCancelledOrderStock(
-                                $order,
-                                is_array($cancelLines = json_decode((string) $order->product_json, true)) ? $cancelLines : []
-                            );
+                            $this->restoreCancelledOrderStock($order);
 
                             /*
                              * P4-F124 -- THE MONEY, under the SAME `$oldStatus === 0` guard as the
@@ -510,7 +510,28 @@ class DeliverySyriaOrderController extends Controller
                 }
 
                 $order->save();
-            });
+
+                return true;
+            }, $order);
+
+            if (! $applied && ! $request->attributes->has('order_moved')) {
+                $request->attributes->set('order_moved', true);
+
+                return $this->updateStatus($request);
+            }
+
+            if (! $applied) {
+                return response()->json([
+                    'success' => false,
+                    'message' => __('This order was just updated. Please review it and try again.'),
+                    'data' => [
+                        'order_id' => $order->id,
+                        'product_order_id' => $order->product_order_id,
+                        'status' => $order->delivered_status,
+                        'status_name' => $this->statusName((int) $order->delivered_status),
+                    ],
+                ], 409);
+            }
 
             /*
              * تحديث النسخة بعد الحفظ.

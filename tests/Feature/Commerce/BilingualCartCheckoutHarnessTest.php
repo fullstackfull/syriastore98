@@ -606,8 +606,8 @@ class BilingualCartCheckoutHarnessTest extends SecurityTestCase
         $this->assertSame([
             'Add Comments About Your Order', 'Additional Notes', 'Billing Information',
             'Checkout Page', 'Create an account for faster checkout and to track your orders',
-            'Create an account?', 'Customer Information', 'Description', 'Email Address',
-            'Enter Your Phone Number', 'Example', 'First Name', 'Last Name', 'Order Notes',
+            'Create an account?', 'Customer Information', 'Description', 'Doe', 'Email Address',
+            'Enter Your Phone Number', 'Example', 'First Name', 'John', 'Last Name', 'Order Notes',
             /* `Payment receipt` joined on 2026-12-01, from ANOTHER LANE, and this census is how
                this file found out -- which is the census working rather than a nuisance. The
                storefront accessibility work added
@@ -1180,56 +1180,36 @@ class BilingualCartCheckoutHarnessTest extends SecurityTestCase
     }
 
     // -------------------------------------------------------------------------------------------
-    // THE DEFECT THIS HARNESS FOUND. Characterisation -- invert it when the views are fixed.
+    // THE DEFECT THIS HARNESS FOUND, and that is gone.
     // -------------------------------------------------------------------------------------------
 
     /**
-     * GAP-128 FINDING: THE CART AND CHECKOUT CHROME IS SHIPPED ENGLISH ON AN ARABIC STOREFRONT.
-     *
-     * Nine labels are printed `{{ $themeSettings['x'] ?? __('y') }}` and every theme ships a value
-     * for `x`, so `__()` is dead and the English default is what an Arabic shopper reads — beside
-     * table headers that ARE Arabic, and beside the slide-out panel, which prints the same words
-     * from an unshadowed `__()` and comes out Arabic. `resources/lang/ar.json` has all nine
-     * translations.
-     *
-     * THIS CASE ASSERTS THE DEFECT, because the fix is a Blade edit and this agent was instructed
-     * to report rather than make one. It is written so it CANNOT be satisfied by the correct
-     * behaviour: fixing the views turns it red, by name, with the key that moved. Invert it then —
-     * do not relax it.
+     * GAP-128 found that these labels were English on an Arabic shop: they are printed
+     * `{{ $themeSettings['x'] ?? __('y') }}`, and every theme ships an English value for `x`. This case held that
+     * until 2026-12-22. An unchanged shipped text now reaches the shopper in their own language (GAP-259,
+     * `ShippedThemeText::forShopper()`), so it holds the opposite.
      */
     #[Test]
-    public function the_chrome_a_theme_setting_shadows_is_shipped_english_in_both_languages(): void
+    public function the_chrome_a_theme_setting_shadows_is_in_the_shoppers_language(): void
     {
         $arabic = $this->storeSpeaking('ar');
         $text = $this->cartFragmentText($arabic);
 
-        /* Six of the cart page's seven shadows. The seventh, `cart_tax`, sits behind
-           `@if(($response->data->tax_price ?? 0) > 0 || $is_inclusive_tax)` and this fixture
-           configures no tax, so it is not on the page to be measured; the view census above is
-           what pins that one. */
-        $onTheCartPage = [
-            'Clear Cart', 'Continue Shopping', 'Order Summary', 'Proceed to Checkout',
-            'Subtotal', 'Total',
+        /* Six of the cart page's seven. The seventh, `cart_tax`, sits behind a condition on the tax and this
+           fixture configures none, so it is not on the page to be measured. */
+        $printed = [
+            'checkout_html' => ['Clear Cart', 'Continue Shopping', 'Order Summary', 'Proceed to Checkout', 'Subtotal', 'Total'],
+            'checkout_html_2' => ['Place Order'],
         ];
 
-        foreach ($onTheCartPage as $key) {
-            $this->assertStringContainsString(trans($key, [], 'en'), $text['checkout_html'], sprintf(
-                'GAP-128 finding: `%s` is no longer shipped-English on the Arabic cart. If the '
-                . 'theme-setting shadow has been fixed, INVERT this case -- assert the Arabic '
-                . 'rendering and move the key out of SHADOWED_BY_A_THEME_SETTING.',
-                $key
-            ));
+        foreach ($printed as $page => $keys) {
+            foreach ($keys as $key) {
+                $this->assertStringContainsString(trans($key, [], 'ar'), $text[$page], $key);
+                $this->assertStringNotContainsString(trans($key, [], 'en'), $text[$page], $key);
+            }
         }
 
-        /* The checkout's submit button, whose shadow substitutes a DIFFERENT English string:
-           `__('Complete Order')` is never printed because `checkout_button` defaults to
-           'Place Order'. Both are English on an Arabic shop. */
-        $this->assertStringContainsString('Place Order', $text['checkout_html_2'],
-            'GAP-128 finding: the checkout submit button is no longer the shipped English '
-            . '`Place Order` on an Arabic storefront -- invert this case.');
-
-        /* THE CONTRAST THAT MAKES IT A DEFECT AND NOT A POLICY: the same four words, printed from
-           an unshadowed `__()` in the slide-out panel, ARE Arabic in the same response. */
+        /* And in the slide-out panel of the same response, which prints them without a setting. */
         foreach (['Subtotal', 'Tax', 'Total', 'Continue Shopping', 'Proceed to Checkout'] as $key) {
             $this->assertStringContainsString(trans($key, [], 'ar'), $text['html'], sprintf(
                 'the slide-out cart panel no longer prints `%s` in Arabic, so the contrast this '
@@ -1245,11 +1225,8 @@ class BilingualCartCheckoutHarnessTest extends SecurityTestCase
                 (string) $this->get('/' . $arabic->slug . '/' . $page)->getContent()
             );
 
-            $this->assertStringContainsString($shipped, $readable, sprintf(
-                'GAP-128 finding: the %s banner on an Arabic storefront no longer reads the '
-                . 'shipped English `%s` -- invert this case.',
-                $page, $shipped
-            ));
+            $this->assertStringContainsString(trans($shipped, [], 'ar'), $readable, $page);
+            $this->assertStringNotContainsString($shipped, $readable, $page);
         }
     }
 

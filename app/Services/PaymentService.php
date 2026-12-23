@@ -840,7 +840,7 @@ private function processPaymera00000($request, $slug)
                     'XOF',
                     'XPF',
                 ]
-            ) ? number_format($totalprice, 2, '.', '') : number_format($totalprice, 2, '.', '') * 100;
+            ) ? number_format($totalprice, 2, '.', '') : \App\Support\Money\StripeMinorUnits::nonZeroDecimalAmount($totalprice, $CURRENCY_NAME);
 
             $return_url_parameters = function ($return_type) {
                 return '&return_type=' . $return_type . '&payment_processor=stripe';
@@ -3917,13 +3917,21 @@ $products_weight_array[] = [
         // behaviour, reported rather than hidden.
         //
         // The exception is RE-THROWN, so the failure response is unchanged.
-        \Illuminate\Support\Facades\DB::beginTransaction();
+        $attachments = module_is_active('CheckoutAttachment'); \Illuminate\Support\Facades\DB::beginTransaction(); // asked first: the answer is kept in the shared cache table, and written in here it would stay locked for every shop until the commit
 
         try {
+            // The last use of a coupon goes to one shopper. Nothing has been paid yet, so the others can be told.
+            if ($ssCouponGone = app(\App\Services\CouponRedemptionGuard::class)->refusalForDiscountedOrder($store, $order->coupon_price, $requests_data, auth('customers')->id())) {
+                \Illuminate\Support\Facades\DB::rollBack();
+                $this->restoreStockDecrements($appliedStockChanges);
+
+                return redirect()->back()->with('error', $ssCouponGone);
+            }
+
             $order->save();
        
             // add in  Order table end
-            if (module_is_active('CheckoutAttachment')) {
+            if ($attachments) {
                 \Workdo\CheckoutAttachment\app\Models\CheckoutAttachment::CheckoutAttachment($order, $slug, $request);
             }
             // Utility::paymentWebhook($order);
@@ -6124,7 +6132,7 @@ private function webhook(
                     'XOF',
                     'XPF',
                 ]
-            ) ? number_format($totalprice, 2, '.', '') : number_format($totalprice, 2, '.', '') * 100;
+            ) ? number_format($totalprice, 2, '.', '') : \App\Support\Money\StripeMinorUnits::nonZeroDecimalAmount($totalprice, $CURRENCY_NAME);
 
             $return_url_parameters = function ($return_type) {
                 return '&return_type=' . $return_type . '&payment_processor=stripe';
@@ -6302,7 +6310,7 @@ private function webhook(
 
         $currency = \App\Models\Utility::GetValueByName('CURRENCY_NAME', $store->id);
 
-        $orderId = $request->customer_id . date('YmdHis');
+        $orderId = $request->customer_id . date('YmdHis') . strtoupper(bin2hex(random_bytes(4))); // unique: the way back compares it
 
         $cartlist_final_price = $request->cartlist_final_price;
 
@@ -6350,7 +6358,7 @@ private function webhook(
 
             $MyFatoorahSession = [
                 'slug' => $slug,
-                'store_id' => $store->id,
+                'store_id' => $store->id, 'order_id' => $orderId,
             ];
             $request->session()->put('MyFatoorahSession', $MyFatoorahSession);
 

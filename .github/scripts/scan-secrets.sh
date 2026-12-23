@@ -131,6 +131,21 @@ if [[ ${#FILES[@]} -eq 0 ]]; then
     exit 0
 fi
 
+# Whole values only -- see NARROWING 0. Every key spells out a word where a real key has entropy;
+# the JWT decodes to {"alg":"ES256"} . {"iss":"abc"} . "signature".
+KNOWN_NOT_SECRET=(
+    'AIzaSyFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE0'
+    'AIzaSyACMEMAPSACMEMAPSACMEMAPSACMEMAPS0'
+    'AIzaSyBRAVOMAPSBRAVOMAPSBRAVOMAPSBRAVOM'
+    'AIzaSyBRAVOBRAVOBRAVOBRAVOBRAVOBRAVOBRA'
+    'AIzaSyOTHEROTHEROTHEROTHEROTHEROTHEROTH'
+    'AIzaSyOLDSHOPOLDSHOPOLDSHOPOLDSHOPOLDSH'
+    'eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJhYmMifQ.c2lnbmF0dXJl'
+    # Pixels: base64 image data inside assets/lottie/page3.json. The rules match case-insensitively
+    # and Google's real prefix is `AIza`, which this is not.
+    'AizaL0FG2nWa2zk0uhfzzKyayXZHlhdSpZUsMjV'
+)
+
 HITS=0
 
 for file in "${FILES[@]}"; do
@@ -157,6 +172,23 @@ for file in "${FILES[@]}"; do
 
         while IFS=$'\t' read -r lineno content; do
             [[ -z "${lineno}" ]] && continue
+
+            # NARROWING 0: EXACT non-secret values of the imported white-label template, by value and
+            # not by rule, by path or by a word like FAKE.
+            #
+            # `mobile/white-label/` carries a generator whose tests must feed it key-shaped values to
+            # prove that it places a merchant's own key and refuses a leaked one. Each value in
+            # KNOWN_NOT_SECRET is removed from the line and the rule is asked again about WHAT IS
+            # LEFT, so a real key on the same line, or a value one character off, is still a finding.
+            # No rule is narrowed: a path or a keyword would let a real key through by living in the
+            # right directory or by containing the right letters, and a literal cannot.
+            remaining="${content}"
+            for synthetic in "${KNOWN_NOT_SECRET[@]}"; do
+                remaining="${remaining//"${synthetic}"/}"
+            done
+            if [[ "${remaining}" != "${content}" ]] && ! grep -Eqi -e "${regex}" <<<"${remaining}"; then
+                continue
+            fi
 
             # Skip obvious placeholders -- but ONLY for the low-confidence rule.
             #
@@ -237,6 +269,11 @@ for file in "${FILES[@]}"; do
             # assertion 250 lines away and failing a control it had nothing to do with.
             # So: structural for the test tree, vocabulary everywhere else.
             if [[ "${name}" == 'generic-assigned-secret' && "${file}" == tests/* ]]; then
+                continue
+            fi
+            # The imported Flutter template has its own test tree (Dart keeps it in `test/`), and
+            # the same reasoning holds there for the same rule.
+            if [[ "${name}" == 'generic-assigned-secret' && "${file}" == mobile/white-label/test/* ]]; then
                 continue
             fi
 

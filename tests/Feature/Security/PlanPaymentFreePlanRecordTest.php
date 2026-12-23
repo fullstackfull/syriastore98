@@ -51,14 +51,6 @@ class PlanPaymentFreePlanRecordTest extends SecurityTestCase
         DB::table('settings')->insert(['name' => 'CURRENCY_NAME', 'value' => 'USD', 'created_by' => $operator->id, 'store_id' => 1, 'created_at' => now(), 'updated_at' => now()]);
         \Illuminate\Support\Facades\Cache::forget('super_admin_details');
 
-        // Mercado and Skrill assign `$authuser->plan` (alongside the real assignPlan()) before the order is written. No migration in this
-        // repository declares a `users.plan` column; whether production has one is unverified (GATE F class). The fixture adds it so the
-        // branch is REACHED here -- a handler that dies on that line never gets as far as the order, and the assertions below would
-        // pass without testing anything. Recorded in the ledger as an operator check.
-        if (! \Illuminate\Support\Facades\Schema::hasColumn('users', 'plan')) {
-            \Illuminate\Support\Facades\Schema::table('users', fn ($table) => $table->unsignedBigInteger('plan')->nullable());
-        }
-
         $hostOrdersBefore = DB::table('orders')->count();
 
         $response = $this->actingAs($merchant->fresh())->post($uri, ['plan_id' => Crypt::encrypt($plan->id)]);

@@ -72,8 +72,8 @@ use ReflectionClass;
  *     AOV      -> متوسط قيمة الطلب   a customers-table column title whose four siblings
  *                                    (`Order Value`, `Payments Collected`, `Net Retained`,
  *                                    `Status`) are all Arabic -- `CustomerDataTable:298`
- *     QTY      -> كمية                a POS table header beside `الاسم` / `الضريبة` / `السعر`;
- *                                    `Qty`, `Quantity` and `QUANTITY` already all read `كمية`,
+ *     QTY      -> الكمية              a POS table header beside `الاسم` / `الضريبة` / `السعر`;
+ *                                    `Qty`, `Quantity` and `QUANTITY` all read `الكمية` too,
  *                                    so this is the file's own word, not a new one
  *     S3 URL   -> عنوان S3            the fourth field of one settings panel whose other four
  *                                    read `مفتاح S3`, `منطقة S3`, `دلو S3`, `نقطة نهاية S3`,
@@ -791,7 +791,7 @@ final class ArabicInventoryRatchetTest extends TestCase
 
         $closed = [
             'AOV' => 'متوسط قيمة الطلب',
-            'QTY' => 'كمية',
+            'QTY' => 'الكمية', // a column title is definite in Arabic, like its neighbours (R06, 2026-12-22)
             'S3 URL' => 'عنوان S3',
         ];
 
@@ -801,7 +801,7 @@ final class ArabicInventoryRatchetTest extends TestCase
             $this->assertSame($arabic, $ar[$key] ?? null, sprintf(
                 'The Arabic value for "%s" is no longer %s. These three were the only rows '
                 . 'P03-ACC-02 genuinely closed -- each was chosen from the house style already in '
-                . 'the file (`Qty`/`Quantity` already read `كمية`; the S3 panel\'s other fields '
+                . 'the file (`Qty`/`Quantity` read `الكمية` too; the S3 panel\'s other fields '
                 . 'read `مفتاح S3` / `منطقة S3` / `دلو S3`). Do not revert one without a reason.',
                 $key,
                 $arabic

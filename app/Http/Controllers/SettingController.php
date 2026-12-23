@@ -1980,13 +1980,6 @@ $u->save();
 
     $storeId = getCurrentStore();
 
-    /*
-     * العملة الحالية قبل الحفظ
-     */
-    $oldCurrency = Setting::where('store_id', $storeId)
-        ->where('name', 'defult_currancy')
-        ->value('value') ?? 'USD';
-
     $post = $request->all();
 
     unset($post['_token']);
@@ -2036,7 +2029,7 @@ $u->save();
 
     $newCurrency = $post['defult_currancy'] ?? null;
 
-    if ($ssCurrencyNamed ?? true) {
+    if ($ssCurrencyNamed) {
 /*
  * FIN-CUR: the rate lookup, the "is it available" refusal, the P1-SEC-80 round 4 rate check and
  * the P1-SEC-80 round 4 symbol now live in `StoreCurrencyChange::prepare()`, so that the admin
@@ -2061,13 +2054,6 @@ if (! $decision['ok']) {
  */
 $post['defult_currancy'] = $post['CURRENCY_NAME'] = $newCurrency = $decision['currency'];
 $post['defult_currancy_symbol'] = $post['CURRENCY'] = $decision['symbol'];
-    /*
-     * إذا العملة تغيرت فعلاً
-     * نحول القيم الحالية قبل حفظ العملة الجديدة.
-     */
-    // FIN-CUR: the same one-line call the admin API makes; `apply()` holds the
-    // "only when it really changes" test both writers need.
-    \App\Services\StoreCurrencyChange::apply((int) $storeId, $oldCurrency, $newCurrency);
     } // GAP-291: end of "only when the request actually named a currency"
 
     if (isset($post['site_currency_symbol_position'])) {
@@ -2081,23 +2067,31 @@ $post['defult_currancy_symbol'] = $post['CURRENCY'] = $decision['symbol'];
     /*
      * حفظ إعدادات العملة الجديدة للمتجر
      */
-    $settingQuery = Setting::query();
+    $save = function () use ($post, $storeId): void {
+        $settingQuery = Setting::query();
 
-    foreach ($post as $key => $data) {
+        foreach ($post as $key => $data) {
 
-        (clone $settingQuery)->updateOrCreate(
-            [
-                'name' => $key,
-                'store_id' => $storeId,
-            ],
-            [
-                'value' => $data,
-                'name' => $key,
-                'store_id' => $storeId,
-                'created_by' => auth()->user()->id,
-            ]
-        );
-    }
+            (clone $settingQuery)->updateOrCreate(
+                [
+                    'name' => $key,
+                    'store_id' => $storeId,
+                ],
+                [
+                    'value' => $data,
+                    'name' => $key,
+                    'store_id' => $storeId,
+                    'created_by' => auth()->user()->id,
+                ]
+            );
+        }
+    };
+
+    // FIN-CUR: the same call the admin API makes. The amounts are converted if the currency really
+    // changes, and saved together with its name.
+    $ssCurrencyNamed
+        ? \App\Services\StoreCurrencyChange::apply((int) $storeId, $newCurrency, $save)
+        : $save();
 
     return redirect()->back()->with(
         'success',

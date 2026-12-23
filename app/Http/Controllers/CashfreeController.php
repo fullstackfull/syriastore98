@@ -24,8 +24,6 @@ use App\Models\Order;
 use App\Models\OrderBillingDetail;
 use App\Models\OrderCouponDetail;
 use App\Models\OrderTaxDetail;
-use App\Models\PlanCoupon;
-use App\Models\PlanUserCoupon;
 use App\Models\ProductVariant;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Crypt;
@@ -70,55 +68,57 @@ class CashfreeController extends Controller
             $get_amount = $plan->price;
             try {
                 if (!empty($request->coupon)) {
-                    $coupons = PlanCoupon::whereRaw('BINARY `code` = ?', [$request->coupon])->where('is_active', '1')->first();
+                    $coupons = $this->planCouponForRecording($request->coupon);
                     if (!empty($coupons)) {
                         $usedCoupun = $coupons->used_coupon();
-                        $discount_value = ($plan->price / 100) * $coupons->discount;
-                        $get_amount = $plan->price - $discount_value;
+                        $get_amount = $this->planPriceAfterCoupon($plan, $coupons);
 
-                        if ($coupons->limit == $usedCoupun) {
+                        if ($coupons->limit <= $usedCoupun) {
                             return redirect()->back()->with('error', __('This coupon code has expired.'));
                         }
                         if ($get_amount <= 0) {
                             $authuser = \Auth::user();
-                            $authuser->plan = $plan->id;
-                            $authuser->save();
-                            $assignPlan = $authuser->assignPlan($plan->id);
-                            if ($assignPlan['is_success'] == true && !empty($plan)) {
-                                if (!empty($authuser->payment_subscription_id) && $authuser->payment_subscription_id != '') {
-                                    try {
-                                        $authuser->cancel_subscription($authuser->id);
-                                    } catch (\Exception $exception) {
-                                        \Log::debug($exception->getMessage());
-                                    }
+                            $assignPlan = $this->activatePlanWithoutPayment($authuser, $coupons ?? null, function (string $orderID) use ($authuser, $plan, $payment_setting): array {
+                                $assignPlan = $authuser->assignPlan($plan->id);
+
+                                if ($assignPlan['is_success']) {
+                                    PlanOrder::create(
+                                        [
+                                            'order_id' => $orderID,
+                                            'name' => null,
+                                            'email' => null,
+                                            'card_number' => null,
+                                            'card_exp_month' => null,
+                                            'card_exp_year' => null,
+                                            'plan_name' => $plan->name,
+                                            'plan_id' => $plan->id,
+                                            'price' => 0,
+                                            'price_currency' => !empty($payment_setting['CURRENCY_NAME']) ? $payment_setting['CURRENCY_NAME'] : 'USD',
+                                            'txn_id' => '',
+                                            'payment_type' => 'Cashfree',
+                                            'payment_status' => 'success',
+                                            'receipt' => null,
+                                            'user_id' => $authuser->id,
+                                        ]
+                                    );
                                 }
-                                $orderID = strtoupper(str_replace('.', '', uniqid('', true)));
-                                $userCoupon = new PlanUserCoupon();
-                                $userCoupon->user_id = $authuser->id;
-                                $userCoupon->coupon_id = $coupons->id;
-                                $userCoupon->order = $orderID;
-                                $userCoupon->save();
-                                PlanOrder::create(
-                                    [
-                                        'order_id' => $orderID,
-                                        'name' => null,
-                                        'email' => null,
-                                        'card_number' => null,
-                                        'card_exp_month' => null,
-                                        'card_exp_year' => null,
-                                        'plan_name' => $plan->name,
-                                        'plan_id' => $plan->id,
-                                        'price' => $get_amount == null ? 0 : $get_amount,
-                                        'price_currency' => !empty($payment_setting['CURRENCY_NAME']) ? $payment_setting['CURRENCY_NAME'] : 'USD',
-                                        'txn_id' => '',
-                                        'payment_type' => 'Cashfree',
-                                        'payment_status' => 'success',
-                                        'receipt' => null,
-                                        'user_id' => $authuser->id,
-                                    ]
-                                );
-                                return redirect()->route('plan.index')->with('success', __('Plan Successfully Activated'));
+
+                                return $assignPlan;
+                            });
+
+                            if (! $assignPlan['is_success']) {
+                                return redirect()->back()->with('error', __($assignPlan['error']));
                             }
+
+                            if (!empty($authuser->payment_subscription_id) && $authuser->payment_subscription_id != '') {
+                                try {
+                                    $authuser->cancel_subscription($authuser->id);
+                                } catch (\Exception $exception) {
+                                    \Log::debug($exception->getMessage());
+                                }
+                            }
+
+                            return redirect()->route('plan.index')->with('success', __('Plan Successfully Activated'));
                         }
                     } else {
                         return redirect()->back()->with('error', __('This coupon code is invalid or has expired.'));
@@ -244,18 +244,7 @@ class CashfreeController extends Controller
         $this->paymentConfig();
         $user = \Auth::user();
         $plan = Plan::find($request->plan_id);
-        $couponCode = $request->coupon;
-        // Server-owned: was `$request->amount`. Cashfree IS verified on this path
-        // ($info->payment_status == "SUCCESS"), so only the RECORDED price changes.
-        $getAmount = $plan ? $this->serverOwnedPlanPrice($plan, $couponCode) : 0;
         $orderID = strtoupper(str_replace('.', '', uniqid('', true)));
-        // Portable and case-exact; see GuardsPlanActivation::findPlanCouponExact(). Also no
-        // longer dereferences ->id on a miss: upstream read $coupons->id unconditionally, so an
-        // unknown coupon code 500ed here.
-        $coupons = $this->planCouponForRecording($couponCode);
-        if ($coupons !== null) {
-            $request['coupon_id'] = $coupons->id;
-        }
 
         /*
          * ONE CASHFREE ORDER, ONE PLAN ACTIVATION. Same shape as Benefit: `plan_id` is a raw
@@ -338,7 +327,6 @@ class CashfreeController extends Controller
 
         $couponCode = $ssIntent->coupon_code;
         $getAmount = $this->serverOwnedPlanPrice($plan, $couponCode);
-        $coupons = $this->planCouponForRecording($couponCode);
 
 
         try {
@@ -399,21 +387,7 @@ class CashfreeController extends Controller
                     $order->user_id = $user->id;
                     $order->save();
                     $assignPlan = $user->assignPlan($plan->id);
-                    $coupons = PlanCoupon::find($request->coupon_id);
-                    if (!empty($request->coupon_id)) {
-                        if (!empty($coupons)) {
-                            $userCoupon = new PlanUserCoupon();
-                            $userCoupon->user_id = $user->id;
-                            $userCoupon->coupon_id = $coupons->id;
-                            $userCoupon->order = $orderID;
-                            $userCoupon->save();
-                            $usedCoupun = $coupons->used_coupon();
-                            if ($coupons->limit <= $usedCoupun) {
-                                $coupons->is_active = 0;
-                                $coupons->save();
-                            }
-                        }
-                    }
+                    $this->recordPlanCouponRedemption($this->planCouponForPricing($couponCode), $user, $orderID);
 
                     if ($assignPlan['is_success']) {
                         /*

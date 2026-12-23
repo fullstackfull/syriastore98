@@ -7,10 +7,8 @@ use App\Models\User;
 use App\Models\Order;
 use App\Models\Plan;
 use App\Models\PlanOrder;
-use App\Models\PlanCoupon;
 use App\Models\Coupon;
 use App\Events\AddAdditionalFields;
-use App\Models\PlanUserCoupon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Http\Request;
 use App\Services\PaymentService;
@@ -99,38 +97,56 @@ class KhaltiPaymnetController extends Controller
                 if (!empty($request->coupon_code))
                 {
 
-                    $coupons = PlanCoupon::whereRaw('BINARY `code` = ?', [$request->coupon_code])->where('is_active', '1')->first();
-                    if ($coupons) {
-                        $coupon_code = $coupons->code;
-                        $usedCoupun     = $coupons->used_coupon();
-                        if ($coupons->limit == $usedCoupun) {
-                            $res_data['error'] = __('This coupon code has expired.');
-                        } else {
-                            $discount_value = ($plan->price / 100) * $coupons->discount;
-                            $price  = $price - $discount_value;
-                            if ($price < 0) {
-                                $price = $plan->price;
-                            }
-                            $coupon_id = $coupons->id;
-                        }
-                    }else {
-                        return redirect()->back()->with('error', __('This coupon code is invalid or has expired.'));
+                    $coupons = $this->planCouponForRecording($request->coupon_code);
+
+                    if (! $coupons) {
+                        return response()->json(['error' => __('This coupon code is invalid or has expired.')]);
+                    }
+
+                    if ($coupons->limit <= $coupons->used_coupon()) {
+                        return response()->json(['error' => __('This coupon code has expired.')]);
+                    }
+
+                    $price = $this->planPriceAfterCoupon($plan, $coupons);
+                    if ($price < 0) {
+                        $price = $plan->price;
                     }
                 }
                 $authuser       = \Auth::user();
                 if($price <= 0){
-                    $assignPlan = $authuser->assignPlan($plan->id);
-                    if($assignPlan['is_success']){
-                        $amount = $price;
-                        return $amount;
-                    }else{
-                        return response()->json([
-                            'success' => true,
-                            'inputs' => __('Something into warning.'),
-                        ]);
+                    $assignPlan = $this->activatePlanWithoutPayment($authuser, $coupons ?? null, function (string $orderID) use ($authuser, $plan, $currency): array {
+                        $assignPlan = $authuser->assignPlan($plan->id);
+
+                        if ($assignPlan['is_success']) {
+                            PlanOrder::create([
+                                'order_id' => $orderID,
+                                'name' => null,
+                                'email' => null,
+                                'card_number' => null,
+                                'card_exp_month' => null,
+                                'card_exp_year' => null,
+                                'plan_name' => $plan->name,
+                                'plan_id' => $plan->id,
+                                'price' => 0,
+                                'price_currency' => $currency,
+                                'txn_id' => '',
+                                'payment_type' => 'Khalti',
+                                'payment_status' => 'success',
+                                'receipt' => null,
+                                'user_id' => $authuser->id,
+                            ]);
+                        }
+
+                        return $assignPlan;
+                    });
+
+                    if (! $assignPlan['is_success']) {
+                        return response()->json(['error' => __($assignPlan['error'])]);
                     }
+
+                    return $price;
                 }
-                $secret = !empty($payment_setting['khalti_secret_key'])?$payment_setting['khalti_secret_key']:'';
+                $this->rememberStartedPlanCoupon($plan, $coupons ?? null); $secret = !empty($payment_setting['khalti_secret_key'])?$payment_setting['khalti_secret_key']:'';
 
 
                 $amount = $price;
@@ -167,28 +183,8 @@ class KhaltiPaymnetController extends Controller
          * server's own figure; nothing between here and there reads `$response`.
          */
 
-        if (!empty($request->coupon_code))
-        {
-
-            $coupons = PlanCoupon::whereRaw('BINARY `code` = ?', [$request->coupon_code])->where('is_active', '1')->first();
-            if ($coupons) {
-                $coupon_code = $coupons->code;
-                $usedCoupun     = $coupons->used_coupon();
-                if ($coupons->limit == $usedCoupun) {
-                    $res_data['error'] = __('This coupon code has expired.');
-                } else {
-                    $discount_value = ($plan->price / 100) * $coupons->discount;
-                    $price  = $price - $discount_value;
-                    if ($price < 0) {
-                        $price = $plan->price;
-                    }
-                    $coupon_id = $coupons->id;
-                }
-            }else {
-                // return redirect()->back()->with('error', __('This coupon code is invalid or has expired.'));
-            }
-        }
-        $coupanCode = $request->coupon_code;
+        // The shopper was already asked for the discounted price: a coupon used up since then still counts.
+        $price = $this->serverOwnedPlanPrice($plan, $couponCode = $this->planCouponOnTheWayBack($plan, $request->coupon_code));
         $user = \Auth::user();
 
         /*
@@ -289,19 +285,8 @@ class KhaltiPaymnetController extends Controller
             $order->save();
             $type = 'Subscription';
 
-            $coupons = PlanCoupon::whereRaw('BINARY `code` = ?', [$coupanCode])->where('is_active', '1')->first();
-            if (!empty($coupons)) {
-                $userCoupon         = new PlanUserCoupon();
-                $userCoupon->user_id   = $user->id;
-                $userCoupon->coupon_id = $coupons->id;
-                $userCoupon->order  = $order->order_id;
-                $userCoupon->save();
-                $usedCoupun = $coupons->used_coupon();
-                if ($coupons->limit <= $usedCoupun) {
-                    $coupons->is_active = 0;
-                    $coupons->save();
-                }
-            }
+            $this->recordPlanCouponRedemption($this->planCouponForPricing($couponCode), $user, $order->order_id);
+            $this->forgetStartedPlanCoupon($plan);
             $assignPlan = $user->assignPlan($plan->id);
             if ($assignPlan['is_success'])
             {

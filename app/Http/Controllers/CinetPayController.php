@@ -15,14 +15,12 @@ use App\Models\User;
 use App\Models\Order;
 use App\Models\Plan;
 use App\Models\PlanOrder;
-use App\Models\PlanCoupon;
 use App\Models\Coupon;
 use App\Models\Customer;
 use App\Models\OrderBillingDetail;
 use App\Models\OrderCouponDetail;
 use App\Models\OrderNote;
 use App\Models\OrderTaxDetail;
-use App\Models\PlanUserCoupon;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\Setting;
@@ -93,16 +91,16 @@ class CinetPayController extends Controller
 
                     $price = $plan->price;
                     if (!empty($request->coupon)) {
-                        $coupons = PlanCoupon::whereRaw('BINARY `code` = ?', [$request->coupon])->where('is_active', '1')->first();
+                        $coupons = $this->planCouponForRecording($request->coupon);
                         if ($coupons) {
                             $coupon_code = $coupons->code;
                             $usedCoupun = $coupons->used_coupon();
-                            if ($coupons->limit == $usedCoupun) {
-                                $res_data['error'] = __('This coupon code has expired.');
+                            if ($coupons->limit <= $usedCoupun) {
+                                return redirect()->back()->with('error', __('This coupon code has expired.'));
                             } else {
                                 $discount_value = ($plan->price / 100) * $coupons->discount;
                                 $price = $price - $discount_value;
-                                if ($price < 0) {
+                                if ($price < -0.005) {
                                     $price = $plan->price;
                                 }
                                 $coupon_id = $coupons->id;
@@ -131,6 +129,10 @@ class CinetPayController extends Controller
                         'customer_name' => $user->name,
                         'customer_email' => $user->email,
                     ];
+
+                    if (! $this->planPurchaseIsWrittenDown('CinetPay', $transaction_id, $user, $plan, $coupons ?? null, $price, $currency)) {
+                        return redirect()->route('plan.index')->with('error', __('Transaction Unsuccesfull'));
+                    }
 
                     $curl = curl_init();
 
@@ -350,10 +352,12 @@ class CinetPayController extends Controller
              *
              * Driven by `tests/Feature/Security/PlanActivationRailguardTest`.
              */
-            $coupanCode = $request->coupon_code;
             $user = \Auth::user();
-            $plan = Plan::find($request->plan_id);
             $cinetpayReference = $request->transaction_id;
+            // CinetPay brings back the transaction and nothing else, so the plan is the one written down for it.
+            $purchase = $this->planPurchaseWrittenDown('CinetPay', $cinetpayReference);
+            $plan = Plan::find($purchase->plan_id ?? null);
+            $coupanCode = $purchase->coupon_code ?? null;
 
             $planActivationReplay = $this->refusePlanActivationReplay(
                 'CinetPay',
@@ -364,6 +368,10 @@ class CinetPayController extends Controller
 
             if ($planActivationReplay !== null) {
                 return $planActivationReplay;
+            }
+
+            if (($refusal = $this->refuseUnknownPlanPurchase('CinetPay', $cinetpayReference, $purchase, $plan, $user)) !== null) {
+                return $refusal;
             }
 
             // appel fonction de requête pour récupérer le statut chez CinetPay
@@ -383,13 +391,16 @@ class CinetPayController extends Controller
             // provider check above answers "did somebody pay this transaction", never "has this
             // transaction already been spent" -- so re-opening this URL activated the plan again,
             // every time. The replay half is now closed by refusePlanActivationReplay() above.
-            // What is STILL open on this rail: the transaction is bound to neither the plan nor
-            // the amount, so paying once for the cheapest plan and naming the dearest on the
-            // FIRST return still succeeds (F228/J5, and the trait declines a blind amount
-            // comparison on purpose).
-            $getAmount = $plan ? $this->serverOwnedPlanPrice($plan, $coupanCode) : 0;
+            // AND THE PLAN IS BOUND TO THE TRANSACTION since 2026-12-22: it comes from the row
+            // planPayWithCinetpay() wrote before CinetPay was contacted, so paying for the
+            // cheapest plan and naming the dearest on the first return no longer works.
+            $getAmount = $this->serverOwnedPlanPrice($plan, $coupanCode);
             $orderID = strtoupper(str_replace('.', '', uniqid('', true)));
             if ($response_body['code'] == '00') {
+                if (($refusal = $this->refuseSpentPlanPurchase('CinetPay', $purchase, $user, $cinetpayReference)) !== null) {
+                    return $refusal;
+                }
+
                 $order = new PlanOrder();
                 $order->order_id = $orderID;
                 $order->name = $user->name;
@@ -423,22 +434,12 @@ class CinetPayController extends Controller
                 $order->user_id = $user->id;
                 $order->save();
 
-                $coupons = PlanCoupon::whereRaw('BINARY `code` = ?', [$coupanCode])->where('is_active', '1')->first();
-                if (!empty($coupons)) {
-                    $userCoupon = new PlanUserCoupon();
-                    $userCoupon->user_id = $user->id;
-                    $userCoupon->coupon_id = $coupons->id;
-                    $userCoupon->order = $order->order_id;
-                    $userCoupon->save();
-                    $usedCoupun = $coupons->used_coupon();
-                    if ($coupons->limit <= $usedCoupun) {
-                        $coupons->is_active = 0;
-                        $coupons->save();
-                    }
-                }
+                $this->recordPlanCouponRedemption($this->planCouponForPricing($coupanCode), $user, $order->order_id);
 
                 $assignPlan = $user->assignPlan($plan->id);
                 if ($assignPlan['is_success']) {
+                    \App\Services\PlanPurchaseIntent::attachOrder('CinetPay', $purchase->reference, $order->id);
+
                     return redirect()->route('plan.index')->with('success', __('Plan activated Successfully.'));
                 } else {
                     return redirect()->route('plan.index')->with('error', __($assignPlan['error']));

@@ -2,6 +2,9 @@
 
 namespace App\Support\Storage;
 
+use App\Models\User;
+use App\Support\Database\RetriedTransaction;
+
 /**
  * THE ONE PLACE THAT DECIDES HOW STORAGE USAGE IS COMPUTED AND HOW IT IS PERSISTED.
  *
@@ -218,5 +221,32 @@ final class StorageUsage
     public static function minus(mixed $stored, int|float $bytes): float
     {
         return max(0.0, self::stored($stored) - self::mebibytes($bytes));
+    }
+
+    /**
+     * Hands $change the account as it is stored now, one request of this account at a time.
+     *
+     * Two uploads that both read the old figure would each write their own sum, and one of the two would be free.
+     *
+     * @template T
+     * @param callable(?User): T $change
+     * @return T
+     */
+    public static function onAccount(mixed $accountId, callable $change): mixed
+    {
+        return RetriedTransaction::run(
+            fn () => $change(User::disableCache()->whereKey($accountId)->lockForUpdate()->first())
+        );
+    }
+
+    /** The account no longer keeps $bytes it was charged for. */
+    public static function giveBack(mixed $accountId, int|float $bytes): void
+    {
+        self::onAccount($accountId, function (?User $account) use ($bytes): void {
+            if ($account) {
+                $account->storage_limit = self::persist(self::minus($account->storage_limit, $bytes));
+                $account->save();
+            }
+        });
     }
 }

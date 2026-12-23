@@ -10,7 +10,6 @@ use Carbon\Carbon;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Crypt;
-use Illuminate\Support\Facades\Schema;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Feature\Security\PlanPaymentTestCase;
 
@@ -57,9 +56,9 @@ use Tests\Feature\Security\PlanPaymentTestCase;
  * -------------------------------------------------------------------------------------------------
  *
  * **`SSLCommerzPaymentController::planGetSSLCommerzStatus()`** is the only one of the ten whose
- * double call is not downstream of the `$user->plan = $plan->id` write — the stray assignment to a
- * column no migration creates, pinned repo-wide by
- * `PlanPaymentFailClosedTest::test_the_free_plan_shortcut_writes_a_users_column_that_no_migration_creates`.
+ * double call was not downstream of the `$user->plan = $plan->id` write — the stray assignment to a
+ * column no migration creates, gone since 2026-12-22 and kept out by
+ * `PlanPaymentFailClosedTest::test_no_controller_writes_a_users_column_that_no_migration_creates`.
  * So it is the door that needs no schema surgery to reach. Its activation is fail-closed
  * (`config/payments.php` defaults `sslcommerz` to false), and `enableProvider()` opens it in memory
  * exactly as the owner would with an env key — which is what that helper exists for, so that the
@@ -67,12 +66,8 @@ use Tests\Feature\Security\PlanPaymentTestCase;
  *
  * **`MolliePaymentController::planPayWithMollie()`** is the instance the owner verified by hand, so
  * it is driven too. It is one of the eight with no `config/payments.php` entry at all — nothing
- * fail-closes it — and its free branch dies at that stray `users.plan` write on a schema without
- * the column. `PlanPaymentFailClosedTest`'s pin already records that the production schema cannot
- * be inspected from here and may well have it, so this case adds the column for the duration of
- * the test and measures what such an install does. **That is the honest shape: the column's
- * presence is the reachability condition, and it is stated in the fixture rather than assumed in
- * either direction.**
+ * fail-closes it. Its free branch died at that stray write until 2026-12-22, so this case used to
+ * add the column first.
  *
  * The other eight share one mechanism and are covered structurally by
  * `AssignPlanCallSiteCensusTest`, which is the right instrument for them: driving eight gateway
@@ -214,20 +209,7 @@ final class OnePurchaseGrantsOnePeriodTest extends PlanPaymentTestCase
 
     /**
      * THE OWNER'S OWN INSTANCE, driven: `MolliePaymentController::planPayWithMollie()`'s
-     * `if ($price <= 0)` branch, on an install whose `users` table HAS the `plan` column.
-     *
-     * THE COLUMN IS THE REACHABILITY CONDITION AND IT IS IN THE FIXTURE RATHER THAN IN A CLAIM.
-     * `$authuser->plan = $plan->id; $authuser->save();` stands three lines above the first
-     * `assignPlan()` and writes a column no migration under `database/` or `packages/` creates, so
-     * on this schema the branch raises *"no such column: plan"* before any entitlement is granted —
-     * which is why the eight ungated free-branch doors are not reachable in the suite as it ships.
-     * `PlanPaymentFailClosedTest::test_the_free_plan_shortcut_writes_a_users_column_that_no_migration_creates`
-     * owns that fact, names the fifteen sites, and records that a customised production copy may
-     * have the column and that resolving it is an owner decision. This case therefore does not
-     * guess: it builds the install where the branch runs and measures it.
-     *
-     * NOTHING HERE PROPOSES THE COLUMN. `Schema::table()` lives inside this test and `RefreshDatabase`
-     * discards it; no migration is added, and the stray assignment is left exactly as it is.
+     * `if ($price <= 0)` branch.
      */
     #[Test]
     public function test_one_activation_through_the_mollie_door_grants_exactly_one_period(): void
@@ -235,9 +217,6 @@ final class OnePurchaseGrantsOnePeriodTest extends PlanPaymentTestCase
         $this->freezeClock();
 
         try {
-            /* The install the eight free-branch doors are live on. See this method's docblock. */
-            Schema::table('users', fn ($table) => $table->string('plan')->nullable());
-
             $this->seedSuperAdminCurrency();
 
             $plan = $this->monthlyPlan();

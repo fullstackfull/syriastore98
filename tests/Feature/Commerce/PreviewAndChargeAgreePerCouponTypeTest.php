@@ -293,7 +293,7 @@ class PreviewAndChargeAgreePerCouponTypeTest extends SecurityTestCase
             . 'enumeration read nothing');
 
         preg_match_all(
-            "/'([^']+)'\s*=>\s*'[^']*'/",
+            "/'([^']+)'\s*=>\s*(?:__\()?'[^']*'/",
             substr($source, $open, $close - $open + 1),
             $matches
         );

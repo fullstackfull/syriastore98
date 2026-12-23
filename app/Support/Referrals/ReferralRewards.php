@@ -7,6 +7,7 @@ use App\Models\Customer;
 use App\Models\Order;
 use App\Scopes\StoreScope;
 use App\Services\SettledOrderRule;
+use App\Support\Database\RetriedTransaction;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -128,8 +129,8 @@ use Illuminate\Support\Facades\Schema;
  *      → *"unrecognized service"*), so the real-engine behaviour is stated as a property of the
  *      declared type and NOT as a measurement, and the evidence script says so itself.
  *   - **THERE IS NO UNIQUE KEY ON `(store_id, order_id)`** (`GAP-961`), so this class's idempotence
- *      is a predicate rather than a constraint — weaker under concurrency. Adding the key would
- *      diverge from the module's schema.
+ *      is a predicate rather than a constraint. Adding the key would diverge from the module's
+ *      schema; two requests for one order are kept apart by {@see RetriedTransaction::forOrder()}.
  *   - **`affiliate_settings.percentage` IS AN `integer`**, so a merchant cannot set 2.5%. Same
  *      reason, same finding.
  *   - **AND THE INTEGER COLUMN'S CONSEQUENCE FOR THE LEDGER, which `GAP-962` did not state and an
@@ -412,8 +413,8 @@ final class ReferralRewards
     /**
      * `MKT-005`'s EARN PATH. Credit the referrer for one order, once.
      *
-     * Returns the amount credited, or `0.0` when nothing was. Never throws: see the class docblock on
-     * why a post-commit throw here is worse than a missing commission.
+     * Returns the amount credited, or `0.0` when nothing was. Throws only a transaction that MySQL ended, and
+     * only inside the caller's own: see the class docblock on why a post-commit throw is worse than no commission.
      *
      * @param  object  $order   the order row or model; `id`, `store_id`, `final_price` are read
      * @param  object  $buyer   the authenticated shopper, NEVER a request value. Measured across
@@ -439,8 +440,18 @@ final class ReferralRewards
     public static function grantFor($order, $buyer): float
     {
         try {
-            return self::grant($order, $buyer);
+            return RetriedTransaction::forOrder((int) ($order->id ?? 0), function () use ($order, $buyer): float {
+                /* One shopper is rewarded for a limited number of orders, so one of their orders at a time too. */
+                DB::table('customers')
+                    ->where('store_id', (int) ($buyer->store_id ?? 0))
+                    ->where('id', (int) ($buyer->id ?? 0))
+                    ->lockForUpdate()
+                    ->value('id');
+
+                return self::grant($order, $buyer);
+            });
         } catch (\Throwable $e) {
+            RetriedTransaction::rethrowIfLost($e);
             report($e);
 
             return 0.0;
@@ -568,8 +579,8 @@ final class ReferralRewards
          * rewarded, in whichever tenant happened to hold the row. Per-order is what "one reward per
          * referred order" means, and it is also what makes the reversal's arithmetic answerable.
          *
-         * THIS IS A PREDICATE AND NOT A CONSTRAINT (`GAP-961`): the table has no unique key, so two
-         * simultaneous confirmations of one order could both pass. Stated rather than implied.
+         * THIS IS A PREDICATE AND NOT A CONSTRAINT (`GAP-961`): the table has no unique key. What stops
+         * two simultaneous confirmations of one order is that {@see self::grantFor()} locks the order.
          */
         $already = DB::table('affiliate_transactions')
             ->where('store_id', $storeId)
@@ -707,8 +718,9 @@ final class ReferralRewards
     public static function reverseFor($order, string $reason): float
     {
         try {
-            return self::reverse($order, $reason);
+            return RetriedTransaction::forOrder((int) ($order->id ?? 0), fn (): float => self::reverse($order, $reason));
         } catch (\Throwable $e) {
+            RetriedTransaction::rethrowIfLost($e);
             report($e);
 
             return 0.0;
@@ -732,11 +744,12 @@ final class ReferralRewards
     public static function reverseForOrderId(int $orderId, string $reason, ?int $storeId = null): float
     {
         try {
-            return self::reverse((object) array_filter(
+            return RetriedTransaction::forOrder($orderId, fn (): float => self::reverse((object) array_filter(
                 ['id' => $orderId, 'store_id' => $storeId],
                 static fn ($value): bool => $value !== null
-            ), $reason);
+            ), $reason));
         } catch (\Throwable $e) {
+            RetriedTransaction::rethrowIfLost($e);
             report($e);
 
             return 0.0;
@@ -897,7 +910,12 @@ final class ReferralRewards
             return 0.0;
         }
 
-        $balance = (float) ($referrer->commission_amount ?? 0);
+        /* Locked: two orders cancelled at once must not both take their commission from the same money. */
+        $balance = (float) DB::table('customers')
+            ->where('store_id', $storeId)
+            ->where('id', $referrer->id)
+            ->lockForUpdate()
+            ->value('commission_amount');
         $paidOut = self::paidOutTo($storeId, (int) $referrer->id);
 
         /*
@@ -964,8 +982,8 @@ final class ReferralRewards
          * the whole clamped amount, which is the same reading error `GAP-1142` records in the other
          * direction.
          *
-         * IT NESTS, AND IN PRODUCTION IT ALWAYS DOES. Every caller is already inside a transaction
-         * of its own — `Order::product_return()` wraps its whole workflow, `OrderRefundController::
+         * IT NESTS, AND IT ALWAYS DOES. The order lock opens a transaction around this method, and
+         * most callers have one of their own — `Order::product_return()` wraps its whole workflow, `OrderRefundController::
          * RefundAmonut()` wraps the settlement the refund observer fires from, and
          * `OrderController::order_return_request()` wraps the approval — so the framework opens a
          * SAVEPOINT here rather than a transaction. A throw then rolls back only this reversal and

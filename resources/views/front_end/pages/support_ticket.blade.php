@@ -111,7 +111,7 @@
                                                         </button>
                                                         {!! Form::open(['method' => 'GET', 'route' => ['destroy.ticket', $slug, $ticket->id], 'class' => 'd-inline']) !!}
                                                             <button type="submit" class="btn px-2 py-1 btn-primary text-danger">
-                                                                <i class="fas fa-trash text-white py-1 " data-id="{{ $ticket->id }}" data-bs-toggle="tooltip" title="delete"></i>
+                                                                <i class="fas fa-trash text-white py-1 " data-id="{{ $ticket->id }}" data-bs-toggle="tooltip" title="{{ __('Delete') }}"></i>
                                                             </button>
                                                         {!! Form::close() !!}
                                                 </div>

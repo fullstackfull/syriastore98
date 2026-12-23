@@ -69,7 +69,7 @@
               <form action="{{ route('newsletter.store', $slug) }}" method="post" class="mt-4">
                   @csrf
                   <div class="flex">
-                  <input name="email" type="email" placeholder="{{ __('Your email address') }}"
+                  <input name="email" type="email" aria-label="{{ __('Your email address') }}" placeholder="{{ __('Your email address') }}"
                       class="px-4 py-2 w-full rounded-l-lg rtl:rounded-r-lg rtl:rounded-l-none outline-none text-gray-900" />
                   {{-- M2-E a11y: newsletter submit, icon only (axe button-name, critical). --}}
                   <button type="submit" aria-label="{{ __('Subscribe') }}" class="bg-[var(--primary-color)] px-4 py-2 rounded-r-lg rtl:rounded-l-lg rtl:rounded-r-none hover:bg-opacity-90">

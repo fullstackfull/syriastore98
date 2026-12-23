@@ -106,7 +106,7 @@ use Illuminate\Support\Facades\Schema;
  * `PaymentService`'s Delivery Syria dispatch, which accepts a declared identity **in addition to**
  * its own name test rather than instead of it.
  *
- * **NINE SITES IN `app/` STILL COMPARE `method_name` TO A LITERAL (1 + 8 below), and they are
+ * **ONE SITE IN `app/` STILL COMPARES `method_name` TO A LITERAL, and the converted ones are
  * listed because a half-swept family is how this project's defects survive** (P4-F013(b),
  * F-SEC-09: the fix goes to the handler under review and the siblings are not looked at). Counted
  * with a tokenizer over
@@ -124,14 +124,11 @@ use Illuminate\Support\Facades\Schema;
  *     the identity a driver is paid on is this class's, not a string literal's. Read that method's
  *     docblock before touching either gate: the conversion is NOT byte-neutral and the earlier note
  *     here, which said it was, was WRONG in the direction that costs a driver money.
- *   * `CartController::get_shipping_data()`'s eight `== "Free shipping"` checks (8), which decide
- *     which methods the shopper is OFFERED and whether the free-shipping condition applies.
- *     **Reported, not converted**, and the reason is a measurement rather than a preference: for the
- *     `free_shipping` kind this class introduces NO new reachable state. Declaring it changes
- *     neither the price (the default arm already answers 0) nor the listing, so nothing here is left
- *     incoherent by leaving them. They are the same defect class and a byte-neutral conversion —
- *     the literal is exactly this map's key — for whoever owns that handler, which is the subject of
- *     a separate open finding about zone resolution.
+ *   * `CartController::get_shipping_data()`'s eight `== "Free shipping"` checks (0) — **CONVERTED,
+ *     2026-12-22.** The list the shopper is offered comes from
+ *     `App\Services\Commerce\OfferedShippingMethods`, which asks {@see of()}. Every undeclared row
+ *     answers as before. A row DECLARED free shipping under a name of the merchant's own now keeps
+ *     the minimum amount or coupon the merchant set on it; it used to be offered without them.
  */
 final class ShippingMethodKind
 {

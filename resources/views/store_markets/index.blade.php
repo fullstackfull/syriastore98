@@ -140,12 +140,12 @@
                         <div class="row g-2 align-items-end">
                             <div class="col-sm-4">
                                 <label class="ss-field__label" for="market_name">{{ __('Market') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
-                                <input class="form-control" type="text" id="market_name" name="name" maxlength="120" required>
+                                <input class="form-control" type="text" id="market_name" aria-describedby="market-names-help" name="name" maxlength="120" required>
                             </div>
 
                             <div class="col-sm-4">
                                 <label class="ss-field__label" for="market_code">{{ __('Handle') }}</label><span class="ss-label__required" aria-hidden="true">*</span>
-                                <input class="form-control" type="text" id="market_code" name="code" maxlength="40" required>
+                                <input class="form-control" type="text" id="market_code" aria-describedby="market-names-help" name="code" maxlength="40" required>
                             </div>
 
                             <div class="col-sm-4">
@@ -163,7 +163,7 @@
                             <label class="form-check-label" for="market_is_active">{{ __('Active') }}</label>
                         </div>
 
-                        <p class="ss-muted mt-2">
+                        <p class="ss-muted mt-2" id="market-names-help">
                             {{ __('The market name is what shoppers see. The handle is a short, stable key — letters, numbers and hyphens — used when prices are imported or exported, so keep it even if you rename the market.') }}
                         </p>
                     </form>

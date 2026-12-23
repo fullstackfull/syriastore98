@@ -889,7 +889,13 @@ jobs:
           # job: one advisory of headroom, not twenty-one. The step's closing notice will keep
           # asking for 37, and 37 is correct the moment a head carries this lock unchanged
           # against its base.
-          AUDIT_CEILING: '38'
+          #
+          # LOWERED 38 -> 2 on 2026-12-22. Advisories published on 2026-12-16 took the count over the
+          # ceiling; eleven packages were updated inside their own major version (laravel/framework
+          # 12.78, symfony 7.4.27, guzzle, psr7, commonmark, phpseclib). One is left, of low severity:
+          # `openai-php/client`, whose fix is ten minor versions away and changes its interface. The
+          # head-room of one is for the lock rule explained above; it can go to 1 once this is in `main`.
+          AUDIT_CEILING: '2'
         run: |
           set -o pipefail
           composer audit --locked --format=plain > audit.txt 2>&1 && rc=0 || rc=$?

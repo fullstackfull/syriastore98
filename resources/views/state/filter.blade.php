@@ -15,7 +15,7 @@
                     <td class="text-end">
                         <button class="btn btn-sm btn-primary me-2" data-url="{{ route('city.edit', $city['id']) }}" data-size="md"
                             data-ajax-popup="true" data-title="{{ __('Edit City') }}">
-                            <i class="ti ti-pencil py-1" data-bs-toggle="tooltip" data-bs-placement="top" title="edit"></i>
+                            <i class="ti ti-pencil py-1" data-bs-toggle="tooltip" data-bs-placement="top" title="{{ __('Edit') }}"></i>
                         </button>
 
                         {!! Form::open([

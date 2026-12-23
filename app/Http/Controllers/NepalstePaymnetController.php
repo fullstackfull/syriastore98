@@ -17,6 +17,8 @@ class NepalstePaymnetController extends Controller
     //
     public function planPayWithnepalste(Request $request)
     {
+        $this->assertPlanActivationEnabled('nepalste');
+
         $payment_setting = getSuperAdminAllSetting();
         $api_key = isset($payment_setting['nepalste_public_key']) ? $payment_setting['nepalste_public_key'] : '';
         $nepalste_mode = isset($payment_setting['nepalste_mode']) ? $payment_setting['nepalste_mode'] : '';
@@ -35,12 +37,12 @@ class NepalstePaymnetController extends Controller
                 if ($coupons) {
                     $coupon_code = $coupons->code;
                     $usedCoupun     = $coupons->used_coupon();
-                    if ($coupons->limit == $usedCoupun) {
-                        $res_data['error'] = __('This coupon code has expired.');
+                    if ($coupons->limit <= $usedCoupun) {
+                        return redirect()->back()->with('error', __('This coupon code has expired.'));
                     } else {
                         $discount_value = ($plan->price / 100) * $coupons->discount;
                         $price  = $plan->price - $discount_value;
-                        if ($price < 0) {
+                        if ($price < -0.005) {
                             $price = $plan->price;
                         }
                         $coupon_id = $coupons->id;

@@ -104,7 +104,7 @@
                                     <div class="form-group col-md-7" id="StoreLink">
                                         <div class="input-group">
                                             <input type="text" value="{{ url('/api/' . $slug) }}" id="AppInput"
-                                                class="form-control d-inline-block" aria-label="Recipient's username"
+                                                class="form-control d-inline-block" aria-label="{{ __('Recipient\'s username') }}"
                                                 aria-describedby="button-addon2" readonly>
                                             <div class="input-group-append">
                                                 <button class="btn btn-outline-primary" type="button"
@@ -176,7 +176,7 @@
                                     <div class="row">
                                         <div class="col-lg-9 col-md-8 col-sm-8 form-group">
                                             {!! Form::label('fcm_Key', __('FCM Key'), ['class' => 'form-label']) !!}
-                                            {!! Form::text('fcm_Key', $fcm_Key, ['class' => 'form-control', 'placeholder' => 'Enter FCM Key']) !!}
+                                            {!! Form::text('fcm_Key', $fcm_Key, ['class' => 'form-control', 'placeholder' => __('Enter FCM Key')]) !!}
                                         </div>
                                     </div>
 

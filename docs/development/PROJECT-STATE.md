@@ -1,5 +1,41 @@
 # Store Syria — canonical project state
 
+> ## FINAL REVIEW, 2026-12-22 (READ FIRST)
+> The owner's final engineering review ran on `claude/focused-shannon-23zfkl`, which carries everything before it.
+> What was found, what was fixed, what only the owner can decide and what the two human reviews must look at is in
+> **`docs/development/R-FINAL-REVIEW-2026-12-22.md`**. In short:
+> - Several requests at once broke stock, refunds, rewards, coupons, plans and currency changes. Fixed, each with a test that fails on the old code and with races on a real MariaDB. **All of it is on the list for the financial review (H2).**
+> - Two doors of the server were open to anybody: `/update/database` and, on a server without its marker file, `/install` (`P1-SEC-103`). Closed on the branch. **The live server gets that only with an update; block both there now.**
+> - The white-label customer app and its generator live in `mobile/white-label/`, and App Builder builds from there. `app-unlock` is the backup.
+> - `deployment/` holds the server package: `SERVER-SETUP.md`, backup, check, deploy and rollback, tried on an empty machine.
+> - Requirements: the review promoted none, because what is left needs people. The counts stay those of `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md`.
+> - **`main` already holds Phases 01 to 06 up to 2026-12-20:** the owner merged #144 and #153 on 2026-12-15 and #154 on 2026-12-20, and `StoreSyria_app98` #13. Read with GitHub on 2026-12-22. Sentences below that call #144 waiting are history. What is not in `main` is Phase 07 and this review.
+> - A generated customer app now completes a purchase against a real server, and payment claims survive a save without any setting on the server (F194, D-28a).
+> - Open and ready, not merged: `fullstackfull/syriastore98#155`, then `fullstackfull/StoreSyria_app98#14`. Order and blockers: `INTEGRATION-MAP-2026-12-22.md`; versions and contracts: `COMPATIBILITY-MATRIX-2026-12-22.md`.
+> - The owner's report in Arabic: `FINAL-REPORT-2026-12-23-AR.md`.
+> **Next:** the human security review (H1) and financial review (H2), the owner's answers in the review document, then the merge of this branch to `main`. No assistant may do or record either review.
+>
+> ## MASTER-PLAN CONTINUATION — VERIFY-FIRST SWEEP, 2026-12-21 (READ FIRST; no code changed)
+> A session asked to "continue the Master Plan" after Phase 07 B-FINAL ran a verify-first sweep of the
+> roadmap's remaining executable rows on the integration head **`e6c1ae744`** (`claude/focused-shannon-23zfkl`
+> = `claude/admiring-goldberg-74e7u4`). **Finding: the remaining open requirements are overwhelmingly gated on
+> Wave-10 human acceptance / owner decisions, NOT unbuilt engineering.** Measured this session, nothing merging
+> into the worktree, one `php artisan test` at a time:
+> - `tests/Feature/Storefront` + `tests/Feature/Tenancy` = **1,478 passed / 13,876 assertions / 0 failed** (exit 0). Storefront tenancy family (GAP-233/234/235/238/280) green.
+> - `tests/Feature/Reports` + `tests/Feature/Analytics` = **772 passed / 5,770 assertions / 0 failed** (exit 0). Latent report-500s (GAP-1399/1438) + metric layer green.
+> - `tests/Feature/Security` corroborated green (640 class groups, 9,785 checks, 0 reds in a run the 30-min background limit cut during Saas; not a fail — no red in 11,222 lines).
+> - **INV-006 clause (ii)** (shopper-facing promised-date display) is **already built** — roadmap row + gap register were STALE: `resources/views/front_end/partials/cart-line-availability.blade.php` (cart/checkout/basket) + `product-detail.blade.php`, information-only, DS-token colours. Residual = human acceptance (W10).
+> - **P05-09** campaign management: all engineering + every security limb (P1-SEC-69/76/95/96/97/98/101) done; sole residual = **D-N37** (owner: which surface is the supported campaign-management surface).
+> - **P05-05**: predicate-repoint landed; 53 surfaces gated on owner **D1/D2**; the only remnant is a behavior-preserving money→metric-layer refactor (no requirement-status effect) — deferred per CLAUDE.md §2 (not a speculative money refactor).
+> **No code was changed this session; this block is an attestation.** Further Master-Plan progress now depends on
+> Wave-10 owner decisions (D-N37, D1/D2, FLOAT_PRECISION/J24, CI-MySQL) and human acceptance/financial/security
+> reviews — all separately identified in `MASTER-PLAN-REQUIREMENT-TRACEABILITY.md` and the handoff below. The
+> top NEXT EXECUTABLE ACTION (the #144→main merge) remains the human/owner gate it always was.
+>
+> **OWNER DECISIONS TAKEN 2026-12-22 (recorded in `docs/development/phase-5/PHASE-05-OWNER-DECISION-REGISTER.md`):**
+> - **D-N37 = (b) Lynomia** is the supported campaign-management surface. SELECTED, NOT ENABLED — realization is held by `D-N27`, a SECURITY precondition (`config/lynomia.php` `enabled` stays false until the owner clears the APP_KEY / secret-exposure prerequisite and supplies non-prod test credentials; owner/production-gated, uncleared). The kill switch was not flipped. **BEHIND-THE-GATE READINESS DONE 2026-12-22 (commit `06bc22237`):** the Lynomia campaign surface was already built + journey-tested (`LynomiaCampaignTest`, 50 cases), but a TDD probe found the `enabled` kill switch did NOT inert the shared merchant proxy path for a STALE link — campaign create/preview/list returned 200 and would reach Lynomia while disabled. Fixed with a fail-closed guard at the top of `ProxiesToLynomia::proxy()` (refuses `KIND_DISABLED`→503 before any client is built), covering all five merchant surfaces (Campaign/Audience/Template/Inbox/Automation). Evidence: `LynomiaCampaignInertWhileDisabledTest` (3/9, bite-checked), tenant-authz-reviewer clean, full `tests/Feature/{Lynomia,Marketing}` regression 1,853 passed / 0 failed. No merchant enabled; switch stays false; first-party LynomiaChat only.
+> - **D1/D2 (P05-05 report-revenue payment-status rule) = keep placed (all).** The 53 report money surfaces keep counting all placed orders as today; NO figure changes and NO new financial semantics. The standing instruction ("do not reuse SUM(final_price) as *settled revenue*") is honoured by keeping figures basis-DISCLOSED (not relabelled as settled revenue), which the `ReportFigureNote` pattern already does. This closes P05-05's inclusion-rule question as an owner decision; its only remaining remnant is the optional behaviour-preserving money→metric-layer refactor.
+>
 > ## ACCOUNT-TRANSFER HANDOFF — 2026-12-12 (READ FIRST)
 > Full handoff: **`docs/development/handover/CONTINUATION-POINT-2026-12-12.md`**.
 > - Laravel `main` `4e878b8df` (UNCHANGED). **PR #144** (`claude/affectionate-mendel-298yrd` @ `12f65c659`) carries the full **Laravel-12 consolidation** — waves 1–5 + PRICE-002 + PRD-002 + all consolidation fixes; #145–#152 and the L12 PR #146 are closed as merged into it.
@@ -2863,7 +2899,8 @@ rolled-back value while the raw table was already `NULL`, because `ThemeCustomiz
 The fourth time this phase a theme test read the cache and thought it was reading the table. A
 consequence for **D-28a**: both opt-in model-cache stores would keep that phantom value after a
 rollback, and no flush repairs it, so `F194-MODEL-CACHE-ISOLATION-RUNBOOK.md` §10 now carries it
-with an added post-activation check.
+with an added post-activation check. (**Since 2026-12-22** the `database` and `model_cache`
+stores do not keep a row that is read inside a transaction, `TransactionAwareDatabaseStore`; `model_cache_file` still does.)
 
 *Recorded, not fixed, and corrected after measuring:*
 `ProductCompare/.../pages/compare.blade.php:9` indexes `$themeSettings['compare_banner_status']`

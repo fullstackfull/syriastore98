@@ -662,12 +662,27 @@ class OrderExchange
         $engine = app(RefundIntegrityService::class);
 
         try {
-            $exchangeId = DB::transaction(function () use (
+            $exchangeId = \App\Support\Database\RetriedTransaction::run(function () use (
                 $storeId, $original, $lines, $productId, $variantId, $replacement, $units,
                 $quoted, $replacementShipping, $engine, $actor, $input
             ) {
                 /*
-                 * THE LOCK. `order_exchanges` rows for this order, taken first so the credit is
+                 * THE ORDER ROW FIRST, as at every other order door. A refund of the same line that
+                 * is being accepted or rejected at this moment waits for the same lock, so one of
+                 * the two sees the other. If the order moved, or its lines were rewritten, since
+                 * they were read above, then what came back was judged on old lines: record nothing.
+                 */
+                $judgedOn = [(int) $original->delivered_status, (string) $original->product_json];
+
+                if (! $original->reloadForUpdate()
+                    || [(int) $original->delivered_status, (string) $original->product_json] !== $judgedOn
+                ) {
+                    $original->flushCache(); // the copy it was judged on may have come from there
+                    throw new \RuntimeException(self::REFUSED_WRITE_FAILED);
+                }
+
+                /*
+                 * THE SECOND LOCK. `order_exchanges` rows for this order, so the credit is
                  * computed against a set no concurrent create can extend underneath it. On SQLite
                  * `lockForUpdate()` is a no-op and the whole transaction is serialised anyway,
                  * which is why this is reasoned from the engine rather than asserted by a test --
@@ -1021,7 +1036,7 @@ class OrderExchange
                     'created_at' => now(),
                     'updated_at' => now(),
                 ]);
-            });
+            }, $original);
         } catch (\Throwable $theExchangeFailed) {
             return self::refusalFor($theExchangeFailed, $storeId, $original, $productId);
         }
@@ -2145,6 +2160,7 @@ class OrderExchange
             self::REFUSED_ENTITLEMENT_UNREADABLE => 'what is already committed against this order could not be read',
             self::REFUSED_REFUND_IN_FLIGHT => 'a refund on this order is approved and not yet settled; settle or cancel it first',
             self::REFUSED_REPLACEMENT_UNAVAILABLE => 'the replacement goods are not available in the quantity asked for',
+            self::REFUSED_WRITE_FAILED => 'the order was changed while the exchange was being recorded',
         ] as $state => $sentence) {
             if ($reason === $state) {
                 return [$state, null, $sentence];

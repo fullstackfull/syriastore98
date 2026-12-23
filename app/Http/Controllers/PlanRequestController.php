@@ -8,6 +8,8 @@ use App\Models\Plan;
 use App\Models\User;
 use App\Models\PlanOrder;
 use App\Models\PlanRequest;
+use App\Support\Database\RetriedTransaction;
+use Illuminate\Support\Facades\DB;
 use App\DataTables\PlanRequestDataTable;
 
 class PlanRequestController extends Controller
@@ -94,17 +96,29 @@ class PlanRequestController extends Controller
             $plan = Plan::find($planID);
 
             if (!empty($planID) && $plan !== null && $this->periodIsBillable($plan)) {
-                PlanRequest::create([
-                    'user_id' => $objUser->id,
-                    'plan_id' => $planID,
-                    'duration' => $plan->duration,
+                // One request at a time, asked again on the locked row: a double click left two of them waiting, and
+                // each could be accepted.
+                $sent = RetriedTransaction::run(function () use ($objUser, $planID, $plan): bool {
+                    $locked = User::disableCache()->whereKey($objUser->id)->lockForUpdate()->first();
 
-                ]);
+                    if (! $locked || $locked->requested_plan != 0) {
+                        return false;
+                    }
 
-                // Update User Table
-                //$objUser->update(['requested_plan' => $planID]);
-                $objUser['requested_plan'] = $planID;
-                $objUser->update();
+                    PlanRequest::create([
+                        'user_id' => $locked->id,
+                        'plan_id' => $planID,
+                        'duration' => $plan->duration,
+                    ]);
+
+                    $locked->requested_plan = $planID;
+
+                    return $locked->save();
+                });
+
+                if (! $sent) {
+                    return redirect()->back()->with('error', __('You already send request to another plan.'));
+                }
 
                 return redirect()->back()->with('success', __('Request Send Successfully.'));
             }
@@ -193,13 +207,25 @@ class PlanRequestController extends Controller
 
     public function acceptRequest($id, $response)
     {
-        if (auth()->user() && auth()->user()->type == 'super admin') {
-            $plan_request = PlanRequest::find($id);
+        if (! auth()->user() || auth()->user()->type != 'super admin') {
+            return redirect()->back()->with('error', __('Permission Denied.'));
+        }
+
+        // A request is decided once. Two answers at once, a double click for instance, both found it still open: the
+        // plan was given twice and two paid orders were recorded. The second now waits here, and finds it gone.
+        return RetriedTransaction::run(function () use ($id, $response) {
+            $plan_request = PlanRequest::disableCache()->whereKey($id)->lockForUpdate()->first();
             $setting = getSuperAdminAllSetting();
             if (!empty($plan_request)) {
-                $user = User::find($plan_request->user_id);
+                $user = User::disableCache()->whereKey($plan_request->user_id)->lockForUpdate()->first();
 
                 if ($response == 1) {
+                    $plan = Plan::find($plan_request->plan_id);
+
+                    if (! $user || ! $plan) {
+                        return redirect()->back()->with('error', __('Plan fail to upgrade.'));
+                    }
+
                     /*
                      * `$user->plan_id = $plan_request->plan_id;` USED TO SIT HERE AND IS GONE —
                      * owner ruling `J28`, 2026-12-02.
@@ -228,9 +254,7 @@ class PlanRequestController extends Controller
                     $user->	requested_plan = '0';
                     $user->save();
 
-                    $plan = Plan::find($plan_request->plan_id);
                     $assignPlan = $user->assignPlan($plan_request->plan_id, $plan_request->duration);
-                    $price = $plan->{$plan_request->duration . '_price'};
 
                     if ($assignPlan['is_success'] == true && !empty($plan)) {
 
@@ -368,12 +392,14 @@ class PlanRequestController extends Controller
                        both read, and its new method writes in the MERCHANT'S language rather than
                        the operator's. A null plan row is fine -- the notice then names no plan
                        rather than inventing one. */
+                    // After the commit: it also calls the push service, and a request that was not declined tells nobody.
+                    DB::afterCommit(fn () =>
                     app(\App\Services\StoreNotificationService::class)->planRequestDeclined(
                         $user,
                         $plan_request->plan_id === null ? null : (int) $plan_request->plan_id,
                         Plan::find($plan_request->plan_id)?->name,
                         $reason
-                    );
+                    ));
 
                     $plan_request->delete();
 
@@ -382,9 +408,7 @@ class PlanRequestController extends Controller
             } else {
                 return redirect()->back()->with('error', __('Something went wrong.'));
             }
-        } else {
-            return redirect()->back()->with('error', __('Permission Denied.'));
-        }
+        });
 
     }
 

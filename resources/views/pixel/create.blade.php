@@ -12,11 +12,11 @@
                 A placeholder is not a name and neither is a nearby caption; the `for` has to
                 match. --}}
             {{ Form::label('platform', __('Platform'), ['class' => 'col-form-label']) }}<span class="ss-label__required" aria-hidden="true">*</span>
-            {{ Form::select('platform', $pixel_plateforms,null, ['class' => 'form-control', 'placeholder'=>'Please Select','required'=>'required']) }}
+            {{ Form::select('platform', $pixel_plateforms,null, ['class' => 'form-control', 'placeholder'=>__('Please Select'),'required'=>'required']) }}
         </div>
         <div class="form-group">
             {{  Form::label('pixel_id',__('Pixel Id'),['class'=>'col-form-label'])  }}<span class="ss-label__required" aria-hidden="true">*</span>
-            {{ Form::text('pixel_id','',array('class'=>'form-control','placeholder'=>'Enter Pixel Id','required'=>'required')) }}
+            {{ Form::text('pixel_id','',array('class'=>'form-control','placeholder'=>__('Enter Pixel Id'),'required'=>'required')) }}
         </div>
     </div>
 </div>

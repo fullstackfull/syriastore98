@@ -192,7 +192,7 @@
 
                                 <div class="col-sm-3">
                                     <label class="ss-field__label" for="pl_group">{{ __('Customer group') }}</label>
-                                    <select class="form-control" id="pl_group" name="customer_group_id">
+                                    <select class="form-control" id="pl_group" aria-describedby="pl_group-help" name="customer_group_id">
                                         <option value="">{{ __('All customers') }}</option>
                                         @foreach ($segments as $segment)
                                             <option value="{{ $segment->id }}">{{ $segment->name }}</option>
@@ -203,7 +203,7 @@
                                 @if (count($markets) > 0)
                                     <div class="col-sm-3">
                                         <label class="ss-field__label" for="pl_market">{{ __('Market') }}</label>
-                                        <select class="form-control" id="pl_market" name="market_id">
+                                        <select class="form-control" id="pl_market" aria-describedby="pl_market-help" name="market_id">
                                             <option value="">{{ __('All markets') }}</option>
                                             @foreach ($markets as $market)
                                                 <option value="{{ $market->id }}">{{ $market->name }}</option>
@@ -235,12 +235,12 @@
                                 <label class="form-check-label" for="pl_active">{{ __('Active') }}</label>
                             </div>
 
-                            <p class="ss-muted mt-2">
+                            <p class="ss-muted mt-2" id="pl_group-help">
                                 {{ __('A customer group is one of your customer segments. Leave it as “All customers” for a price everyone in your store pays. A group price is charged only to a signed-in customer who is a member of that segment.') }}
                             </p>
 
                             @if (count($markets) > 0)
-                                <p class="ss-muted">
+                                <p class="ss-muted" id="pl_market-help">
                                     {{ __('A market is a region a shopper chooses in your storefront. Leave it as “All markets” for a price that applies everywhere you sell. When two prices could apply, a customer group wins over a market — so a price you agreed with a group is never replaced by a regional one.') }}
                                 </p>
                             @else

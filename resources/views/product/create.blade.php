@@ -152,7 +152,7 @@
                         {!! Form::select('tax_status', $Tax_status, array_key_exists('tax_status', $ssTpl) ? $ssTpl['tax_status'] : null, [
                             'class' => 'form-control',
                             'data-role' => 'tagsinput',
-                            'id' => 'tax_id',
+                            'id' => 'tax_id', 'aria-label' => __('Tax Status'),
                         ]) !!}
                       </div>
                       <div class=" col-sm-6 col-12" data_val='0'>

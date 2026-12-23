@@ -1,0 +1,153 @@
+name: flutter-ci
+
+# Minimal regression gate for the Flutter customer app.
+# Scope is deliberately small: dependency resolution from the committed lock,
+# the analyzer (errors fatal; the inherited warning/info baseline is tracked
+# in docs/discovery/08-TEST-BASELINE.md), formatting of code introduced by the
+# white-label work, and the unit/widget test suite. No signing, no stores,
+# no secrets. Android/iOS builds are a later step (BUILD-AND-RELEASE-STRATEGY).
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+# The job only reads the repository; do not rely on the repository default.
+permissions:
+  contents: read
+
+concurrency:
+  group: flutter-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: '3.47.7'
+          channel: stable
+          cache: true
+
+      - name: Toolchain
+        run: flutter --version
+
+      - name: Resolve dependencies from the committed lockfile
+        run: flutter pub get --enforce-lockfile
+
+      # Licence policy (D-021): every package that ships must be permissive or
+      # carry a documented exception, and docs/legal/THIRD-PARTY-LICENSES.md
+      # must be current (regenerate with --write).
+      - name: Licence inventory (unit tests and policy check)
+        run: |
+          python3 -m unittest discover -s tool/licenses -p 'test_*.py'
+          python3 tool/licenses/license_inventory.py --check
+          # The asset evidence list (OI-041): generated from the tree, so it
+          # goes stale the moment an asset is added or removed, and a stale
+          # list is the wrong list to put in front of whoever answers for the
+          # template licence. Refresh with --write.
+          python3 tool/asset_evidence.py
+          # The Gradle half of the dependency surface (OI-064): the page is
+          # rendered from docs/legal/native-dependencies.json, which is written
+          # on a machine that has actually built the app (--from-gradle-cache).
+          # This check needs neither Gradle nor a network.
+          python3 tool/native_dependency_inventory.py
+
+      - name: Analyze (errors fatal, inherited warnings tolerated)
+        run: flutter analyze --no-fatal-warnings --no-fatal-infos
+
+      - name: Format check (new code only)
+        run: dart format --output=none --set-exit-if-changed lib/core/config lib/data/local/cache_header_sanitizer.dart test/core test/legacy_endpoint_catalogue_test.dart test/cache_header_sanitizer_test.dart test/cache_credential_migration_test.dart test/remember_me_credentials_test.dart lib/data/local/public_cache_prefixes.dart lib/features/auth/domain/services/session_teardown.dart lib/features/auth/widgets/session_reset_listener.dart test/session_teardown_test.dart test/session_local_cache_test.dart test/session_reset_listener_test.dart tool/validate_build_config.dart tool/probe_release_environment.dart lib/core/firebase test/core/firebase lib/core/network lib/features/splash/domain/services/legacy_config_adapter.dart test/features/splash lib/data/datasource/remote/dio/api_response_cache.dart lib/data/datasource/remote/dio/multipart_upload.dart test/data test/helpers lib/core/licensing test/core/licensing test/features/chat test/features/profile test/features/refund test/features/review test/features/support test/transport_guard_test.dart test/logging_guard_test.dart test/features/order_details test/push_notification test/features/product_details/syncfusion_pdf_preview_test.dart test/tool_validate_build_config_test.dart test/date_filter_flow_test.dart test/licensing_guard_test.dart test/ci_supply_chain_test.dart tool/merchant_generator tool/generate_merchant_source.dart tool/template_identity.dart tool/verify_merchant_export.dart tool/scan_legacy_identity.dart test/generator test/docs test/native lib/core/store_syria_v1 lib/core/security lib/services/tracking_startup.dart test/features/auth/facebook_login_gate_test.dart test/features/auth/otp_social_separator_test.dart test/features/auth/social_login_gates_test.dart test/features/more/become_merchant_screen_test.dart test/push_notification/notification_channel_test.dart test/services/meta_tracking_gate_test.dart test/services/tracking_startup_test.dart tool/build_legacy_denylist.dart test/tool_scan_legacy_identity_test.dart test/features/auth/login_separator_test.dart test/services/tracking_permission_helper_test.dart lib/theme test/theme lib/features/more/widgets/merchant_contact_sheet.dart lib/features/more/widgets/more_entry_rules.dart test/features/merchant_consumers_test.dart lib/push_notification/block_message.dart test/push_notification/block_message_test.dart test/session_reset_controllers_test.dart lib/push_notification/notification_routing.dart test/push_notification/notification_routing_test.dart lib/core/config/merchant_typography.dart tool/merchant_generator/sample_bundle.dart tool/generate_sample_bundle.dart test/tool_generate_sample_bundle_test.dart lib/common/basewidget/merchant_logo.dart test/common/merchant_logo_test.dart lib/common/basewidget/date_range_picker.dart lib/features/more/domain/vendor_portal.dart lib/features/product_details/widgets/native_pdf_preview.dart lib/features/product_details/widgets/platform_pdf_preview.dart test/common/date_range_picker_test.dart test/features/auth/device_token_guard_test.dart test/features/auth/phone_otp_guard_test.dart test/features/more/vendor_portal_test.dart test/features/product_details/native_pdf_preview_test.dart test/features/product_details/platform_pdf_preview_test.dart test/features/restock/restock_topics_test.dart tool/generate_parity_fixtures.dart test/features/upload_failure_test.dart test/features/product_details/syncfusion_bounded_pdf_test.dart test/features/tracking/tracking_order_number_test.dart lib/store_syria test/store_syria test_e2e
+
+      # The neutral-art provenance tests (tool/generate_template_assets.py,
+      # tool/generate_launch_assets.py) need Pillow. They fail, not skip, when
+      # CI cannot import it. A virtual environment keeps the system Python
+      # untouched (PEP 668 images refuse a system-wide pip install).
+      - name: Python libraries for the art tests and the PDF corpus check
+        run: |
+          python3 -m venv "$RUNNER_TEMP/art-venv"
+          "$RUNNER_TEMP/art-venv/bin/pip" install --disable-pip-version-check Pillow==12.3.0 pypdf==6.17.0
+          echo "$RUNNER_TEMP/art-venv/bin" >> "$GITHUB_PATH"
+
+      # The device PDF corpus (LIC-3 / OI-047): seven generated documents whose
+      # digests, page counts and encryption flags are pinned in
+      # test/fixtures/pdf/index.json. A fixture that drifts sends a tester
+      # chasing a defect that is in the fixture, not in the app. The check needs
+      # pypdf only; regenerating (--write) also needs reportlab and Pillow with
+      # raqm, which is why it is not done here.
+      - name: PDF fixture corpus
+        run: python3 tool/generate_pdf_fixtures.py
+
+      - name: Test
+        run: flutter test --reporter expanded
+
+      # Fail-closed release configuration (OI-030, BLD-2). The example merchant
+      # defines must pass the release rules, the developer defaults must keep
+      # failing them, and a release-mode binary must resolve to production
+      # (and keep the TLS bypass off) whatever APP_ENV says.
+      - name: Release configuration rules
+        run: |
+          dart run tool/validate_build_config.dart --release --strict \
+            --firebase-android test/fixtures/firebase/acme.google-services.json \
+            --firebase-ios test/fixtures/firebase/acme.GoogleService-Info.plist \
+            --publishing test/fixtures/publishing/acme.publishing.json \
+            white_label/release.example.json
+          if dart run tool/validate_build_config.dart --release white_label/dev.json; then
+            echo "white_label/dev.json must NOT pass the release rules"; exit 1
+          fi
+
+      - name: Release binary resolves to production (AOT)
+        run: ./tool/test_release_environment.sh
+
+      # The reusable core carries no identifier of a former merchant or of the
+      # template vendor (D-023). The denylist is hashed; a finding prints the
+      # entry id, the file and the line, never the value.
+      - name: Legacy identity scan
+        run: dart run tool/scan_legacy_identity.dart
+
+  # Working tree AND history, with the gitleaks release pinned by checksum in
+  # the script. Findings already in the public history are recorded, redacted,
+  # in .gitleaks-baseline.json; anything new fails the job.
+  secret-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Secret scan
+        run: ./tool/scan_secrets.sh
+
+  # The Android SDK is not needed to test the release-signing guard: the script
+  # runs the guard block from android/app/build.gradle.kts in a toy Gradle
+  # project. Gradle ships on GitHub's ubuntu runners; if that ever stops being
+  # true the script exits 3 and the job FAILS, so the guard cannot silently go
+  # untested.
+  release-signing-guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Release-signing guard scenarios
+        run: ./tool/test_release_signing_guard.sh
+
+      # Same technique, no Android SDK: the merchant-config block (properties
+      # loader and application-id validator) of android/app/build.gradle.kts
+      # runs in a toy Gradle project. Exit 3 (no Gradle) fails the job.
+      - name: Merchant-config block scenarios
+        run: ./tool/test_merchant_properties_block.sh
+
+      # No network: a curl shim feeds the installer a local archive.
+      - name: Installer archive-checksum scenarios
+        run: ./tool/test_setup_checksum.sh

@@ -18,7 +18,7 @@
                     data-size="md" data-ajax-popup="true"
                     data-title="{{ __('Edit State') }}">
                     <i class="ti ti-pencil py-1" data-bs-toggle="tooltip"
-                        data-bs-placement="top" title="edit"></i>
+                        data-bs-placement="top" title="{{ __('Edit') }}"></i>
                 </button>
 
                 {!! Form::open([

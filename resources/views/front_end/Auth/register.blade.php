@@ -39,7 +39,7 @@
                                     <label for="first-name" class="block mb-2 font-medium">{{ $themeSettings['register_first_name'] ??  __('First Name') }} <span
                                             class="text-red-500">*</span></label>
                                     <input id="first-name" name="first_name" type="text" value="{{ old('first_name') }}" class="form-input"
-                                        placeholder="John" required="">
+                                        placeholder="{{ __('John') }}" required="">
                                 </div>
 
                                 <!-- Last Name -->
@@ -47,7 +47,7 @@
                                     <label for="last-name" class="block mb-2 font-medium">{{ $themeSettings['register_last_name'] ?? __('Last Name') }} <span
                                             class="text-red-500">*</span></label>
                                     <input id="last-name" name="last_name" type="text" value="{{ old('last_name') }}" class="form-input"
-                                        placeholder="Doe" required="">
+                                        placeholder="{{ __('Doe') }}" required="">
                                 </div>
                             </div>
                         </div>

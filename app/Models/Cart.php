@@ -790,8 +790,8 @@ class Cart extends Model
                     $cart_array['product_list'][$key]['image'] = !empty($cart_product_data->cover_image_path) ? $cart_product_data->cover_image_path : ' ';
                 }
                 $cart_array['product_list'][$key]['name'] = !empty($cart_product_data->name) ? $cart_product_data->name : ' ';
-                $cart_array['product_list'][$key]['orignal_price'] = SetNumber($product_orignal_price);
-                $cart_array['product_list'][$key]['total_orignal_price'] = SetNumber($total_product_orignal_price);
+                $cart_array['product_list'][$key]['orignal_price'] = SetNumber((float) $product_orignal_price);
+                $cart_array['product_list'][$key]['total_orignal_price'] = SetNumber((float) $total_product_orignal_price);
                 // $cart_array['product_list'][$key]['per_product_discount_price'] = SetNumber($per_product_discount_price);
                 // $cart_array['product_list'][$key]['discount_price'] = SetNumber($product_discount_price);
                 $cart_array['product_list'][$key]['final_price'] = SetNumber($final_price);

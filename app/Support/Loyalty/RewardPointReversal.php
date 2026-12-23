@@ -5,6 +5,7 @@ namespace App\Support\Loyalty;
 use App\Models\AuditLog;
 use App\Models\Customer;
 use App\Models\Order;
+use App\Support\Database\RetriedTransaction;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -145,8 +146,9 @@ final class RewardPointReversal
     public static function reverseFor($order, string $reason): float
     {
         try {
-            return self::reverse($order, $reason);
+            return RetriedTransaction::forOrder((int) ($order->id ?? 0), fn (): float => self::reverse($order, $reason));
         } catch (\Throwable $e) {
+            RetriedTransaction::rethrowIfLost($e);
             report($e);
 
             return 0.0;
@@ -166,11 +168,12 @@ final class RewardPointReversal
     public static function reverseForOrderId(int $orderId, string $reason, ?int $storeId = null): float
     {
         try {
-            return self::reverse((object) array_filter(
+            return RetriedTransaction::forOrder($orderId, fn (): float => self::reverse((object) array_filter(
                 ['id' => $orderId, 'store_id' => $storeId],
                 static fn ($value): bool => $value !== null
-            ), $reason);
+            ), $reason));
         } catch (\Throwable $e) {
+            RetriedTransaction::rethrowIfLost($e);
             report($e);
 
             return 0.0;
@@ -311,27 +314,20 @@ final class RewardPointReversal
         array &$details,
     ): float {
         /*
-         * THE CACHE IS FLUSHED BEFORE THE BALANCE IS READ, and this is not defensive noise.
-         * `Customer` is `Cachable`. The balance may have been moved earlier in this same request by
-         * the vendored listener, whose write goes through Eloquent and therefore flushes — but a
-         * reversal also runs from a console path and an observer, where the instance this read
-         * returns may have been cached by an earlier read in the same process. A debit computed
-         * from a stale balance clamps against a figure nobody holds.
+         * READ FROM THE TABLE AND LOCKED, never from the model cache: the new balance is computed from this one,
+         * and two orders of one customer can be cancelled at the same moment.
+         *
+         * THE STORE IS STATED: `StoreScope` adds no predicate when no tenant resolves — the state of an
+         * observer and a console command. A SOFT-DELETED customer is reached on purpose: a closed account's
+         * points are still points, and its ledger rows do not disappear either.
          */
-        (new Customer)->flushCache();
-
-        /*
-         * `withoutGlobalScopes()` AND AN EXPLICIT STORE PREDICATE. `Customer` IS one of the eleven
-         * models whose `StoreScope` really filters, but `null_tenant => 'open'` means it adds no
-         * predicate at all when no tenant resolves — the state of an observer and a console command
-         * — and `customers.id` values are reused across tenants. Dropping the scopes also reaches a
-         * SOFT-DELETED customer, which is right: a closed account's points are still points, and
-         * its ledger rows do not disappear either.
-         */
-        $customer = Customer::withoutGlobalScopes()
+        $row = DB::table('customers')
             ->where('store_id', $storeId)
-            ->whereKey($customerId)
+            ->where('id', $customerId)
+            ->lockForUpdate()
             ->first();
+
+        $customer = $row === null ? null : (new Customer)->newFromBuilder($row);
 
         $before = $customer === null ? null : LoyaltyBalance::observedOn($customer);
 

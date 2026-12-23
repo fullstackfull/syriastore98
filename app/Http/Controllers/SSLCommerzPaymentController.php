@@ -21,6 +21,8 @@ class SSLCommerzPaymentController extends Controller
 
     public function planPayWithSSLCommerz(Request $request)
 {
+        $this->assertPlanActivationEnabled('sslcommerz');
+
     $user                   = Auth::user();
     $planID                 = \Illuminate\Support\Facades\Crypt::decrypt($request->plan_id);
     $plan                   = Plan::find($planID);
@@ -41,7 +43,7 @@ class SSLCommerzPaymentController extends Controller
                 if ($coupons) {
                     $coupon_code = $coupons->code;
                     $usedCoupun = $coupons->used_coupon();
-                    if ($coupons->limit == $usedCoupun) {
+                    if ($coupons->limit <= $usedCoupun) {
                         return redirect()->route('plan.index')->with('error', __('This coupon code has expired.'));
                     } else {
                         $discount_value = ($plan->price / 100) * $coupons->discount;

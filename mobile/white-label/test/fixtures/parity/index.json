@@ -1,0 +1,36 @@
+{
+  "canonical_json_version": 1,
+  "cases": [
+    {
+      "bytes": 4513,
+      "canonical": "../manifests/acme.canonical.json",
+      "input": "../manifests/acme.manifest.json",
+      "name": "acme-manifest",
+      "note": "a whole merchant manifest, as the platform will store it; the bytes belong to test/fixtures/manifests/",
+      "sha256": "6589f5becab82173af9ab63beaf6c7073c3c380e254c8b586b842a105ccfef39"
+    },
+    {
+      "bytes": 3255,
+      "canonical": "../manifests/bravo.canonical.json",
+      "input": "../manifests/bravo.manifest.json",
+      "name": "bravo-manifest",
+      "note": "a second merchant: proves nothing of the first leaks into the bytes",
+      "sha256": "4b2868ca3909ac866b08d1f984265ad2faf8e5b1225886b0a25b696cc800fab7"
+    },
+    {
+      "bytes": 702,
+      "canonical": "canonical/edge-shapes.json",
+      "input": "input/edge-shapes.json",
+      "name": "edge-shapes",
+      "note": "one value per documented rule (sorting, escapes, integers, empties)",
+      "sha256": "851b010aa34b6f1656945cf7698c34ace83d7f6b4b4d39e32f16815fdb992eff"
+    }
+  ],
+  "rules": [
+    "object keys sorted by UTF-16 code unit, two-space indent, LF line ends, one trailing newline",
+    "strings: escape only \" \\ and the five control characters as \\b \\t \\n \\f \\r; every other character below U+0020 as \\u00xx with lower-case hex; everything else, including / and non-ASCII, written as it is",
+    "numbers: only integers of magnitude at most 2^53, plain decimal digits with an optional minus; any other number is refused rather than rewritten",
+    "true, false and null as literals"
+  ],
+  "what": "Canonical-JSON parity corpus (P3-7). A PHP implementation reads each case's input, canonicalises it, and must produce the committed bytes exactly. Paths are relative to this file; the two merchant cases point into test/fixtures/manifests/, which owns those bytes. The other half of the contract, the export tree hash, is per template version and is not fixtured here: every export carries its own source_tree_sha256 in merchant-export.json, and tool/verify_merchant_export.dart checks it (--expected-tree-sha256 pins an expected one). Regenerate with dart run tool/generate_parity_fixtures.dart --write"
+}

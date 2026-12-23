@@ -33,11 +33,11 @@
             data-size="xs" data-title="Edit Address"
             data-url="{{ route('edit.address.form',[$slug,'id'=>$address->id]) }}" data-toggle="tooltip"
             title="{{ __('Edit Address') }}">
-            <i class="ti ti-eye text-white py-1 edit_address"  data-id="{{ $address->id }}" data-bs-toggle="tooltip" title="edit"></i>
+            <i class="ti ti-eye text-white py-1 edit_address"  data-id="{{ $address->id }}" data-bs-toggle="tooltip" title="{{ __('Edit') }}"></i>
         </a>
 
 <a href="javascript:void(0)" class="btn btn-sm btn-primary me-2 ">
-                        <i class="ti ti-trash text-white py-1 delete_address" data-id="{{ $address->id }}" data-bs-toggle="tooltip" title="delete"></i></a>
+                        <i class="ti ti-trash text-white py-1 delete_address" data-id="{{ $address->id }}" data-bs-toggle="tooltip" title="{{ __('Delete') }}"></i></a>
                     </td>
                 </tr>
             @endforeach

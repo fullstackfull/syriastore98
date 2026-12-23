@@ -5,14 +5,16 @@ namespace App\Http\Controllers;
 use Illuminate\Http\Request;
 use App\Models\Plan;
 use App\Models\PlanOrder;
-use App\Models\PlanUserCoupon;
-use App\Models\PlanCoupon;
+use App\Http\Controllers\Concerns\GuardsPlanActivation;
 use Dipesh79\LaravelEsewa\LaravelEsewa as eSewa;
 
 class ESewaPaymentController extends Controller
 {
-    //
+    use GuardsPlanActivation;
+
     public function addpayment(Request $request){
+        $this->assertPlanActivationEnabled('esewa');
+
         $objUser               = \Auth::user();
         $planID                = \Illuminate\Support\Facades\Crypt::decrypt($request->plan_id);
         $plan                  = Plan::find($planID);
@@ -26,21 +28,13 @@ class ESewaPaymentController extends Controller
         $currency = $admin_payment_setting['CURRENCY_NAME'];
         if ($plan) {
             try {
-                $price = $plan->price;
-                if (!empty($request->coupon)) {
-                    $coupons = PlanCoupon::where('code', strtoupper($request->coupon))->where('is_active', '1')->first();
-                    if (!empty($coupons)) {
-                        $usedCoupun     = $coupons->used_coupon();
-                        $discount_value = ($plan->price / 100) * $coupons->discount;
-                        $price          = $plan->price - $discount_value;
+                $couponRefusal = $this->planCouponRefusal($request->coupon);
 
-                        if ($coupons->limit == $usedCoupun) {
-                            return redirect()->back()->with('error', __('This coupon code has expired.'));
-                        }
-                    } else {
-                        return redirect()->back()->with('error', __('This coupon code is invalid or has expired.'));
-                    }
+                if ($couponRefusal !== null) {
+                    return redirect()->back()->with('error', $couponRefusal);
                 }
+
+                $price = $this->serverOwnedPlanPrice($plan, $request->coupon);
 
                 $orderID = strtoupper(str_replace('.', '', uniqid('', true)));
 
@@ -49,7 +43,7 @@ class ESewaPaymentController extends Controller
                     'esewa.env' => ucfirst(isset($admin_payment_setting['esewa_mode']) ? $admin_payment_setting['esewa_mode'] : 'Sandbox'),
                 ]);
                 $payment    = new eSewa();
-                $successURL = route('plan.esewa.payment.success', ['plan_id' => $planID,'coupon_code'=>$request->coupon_code,'amount' => $price,'plan' => $plan->id, 'status' => 'success']);
+                $successURL = route('plan.esewa.payment.success', ['plan_id' => $planID,'coupon_code'=>$request->coupon,'amount' => $price,'plan' => $plan->id, 'status' => 'success']);
                 $faildURL   = route('plan.esewa.payment.failure', ['status' => 'faild']);
                 $pay        =  $payment->esewaCheckout($price, 0, 0, 0, $planID, $successURL, $faildURL);
 
@@ -63,6 +57,8 @@ class ESewaPaymentController extends Controller
     }
 
     public function success(Request $request){
+        $this->assertPlanActivationEnabled('esewa', $request->plan_id);
+
         $admin_payment_setting = getSuperAdminAllSetting();
         $plan           = Plan::find($request->plan_id);
 
@@ -76,27 +72,8 @@ class ESewaPaymentController extends Controller
         // priceFromPlanOrFail() for the bypass this closes.
         $serverPrice = $this->priceFromPlanOrFail($plan, $request);
         $user = \Auth::user();
-        $couponCode = $request->coupon;
         $orderID = strtoupper(str_replace('.', '', uniqid('', true)));
         if ($request->status == 'success') {
-            if($request->has('coupon_code') && $request->coupon_code != '')
-            {
-                    $coupons = PlanCoupon::where('code', strtoupper($couponCode))->where('is_active', '1')->first();
-                    if(!empty($coupons))
-                    {
-                        $userCoupon         = new PlanUserCoupon();
-                        $userCoupon->user_id   = $user->id;
-                        $userCoupon->coupon_id = $coupons->id;
-                        $userCoupon->order  = $orderID;
-                        $userCoupon->save();
-                        $usedCoupun = $coupons->used_coupon();
-                        if($coupons->limit <= $usedCoupun)
-                        {
-                            $coupons->is_active = 0;
-                            $coupons->save();
-                    }
-                }
-            }
             $order                 = new PlanOrder();
             $order->order_id       = $orderID;
             $order->name           = $user->name;
@@ -114,22 +91,9 @@ class ESewaPaymentController extends Controller
             $order->user_id        = $user->id;
             $order->save();
 
-            if(!empty($request->coupon))
-            {
-                $userCoupon         = new PlanUserCoupon();
-                $userCoupon->user   = $user->id;
-                $userCoupon->coupon = $coupons->id;
-                $userCoupon->order  = $orderID;
-                $userCoupon->save();
+            // The money is here: a coupon used up in the meantime is recorded, it refuses nothing.
+            $this->recordPlanCouponRedemption($this->planCouponForPricing($request->coupon_code), $user, $orderID);
 
-                $usedCoupun = $coupons->used_coupon();
-                if($coupons->limit <= $usedCoupun)
-                {
-                    $coupons->is_active = 0;
-                    $coupons->save();
-                }
-
-            }
             $assignPlan = $user->assignPlan($plan->id);
             if($assignPlan['is_success'])
             {
@@ -175,23 +139,13 @@ class ESewaPaymentController extends Controller
      * The coupon still has to exist, so this cannot be used to invent a discount.
      *
      * WHAT THIS DOES NOT DO, AND MUST NOT BE READ AS DOING: it does not verify that any
-     * money moved. No provider is reachable from this environment, so the gateway contract
-     * is unverified and that finding stays open. This closes the zero-cost replay; it does
-     * not make the integration trustworthy.
+     * money moved. A URL that states the plan's own price passes it, and for five weeks that was
+     * a free plan. Since 2026-12-22 `assertPlanActivationEnabled()` refuses both doors until the
+     * payment is asked about at the provider; see config/payments.php for the conditions.
      */
     private function priceFromPlanOrFail(Plan $plan, Request $request): float
     {
-        $price = (float) $plan->price;
-
-        if ($request->filled('coupon_code')) {
-            $coupon = PlanCoupon::where('code', strtoupper($request->coupon_code))->first();
-
-            if (! empty($coupon)) {
-                $price = $price - (((float) $plan->price / 100) * (float) $coupon->discount);
-            }
-        }
-
-        $price = round(max($price, 0.0), 2);
+        $price = $this->serverOwnedPlanPrice($plan, $request->coupon_code);
 
         if ($request->has('amount')) {
             $claimed = round((float) $request->amount, 2);

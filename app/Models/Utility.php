@@ -241,27 +241,27 @@ class Utility extends Model
         $return = '';
 
         if (!empty($name)) {
-            // Create a unique cache key based on store_id and theme_id
-            $cacheKey = "settings_store_{$store_id}";
+            // NOT CACHED HERE (R-FINAL 2026-12-22). This was a rememberForever() under the
+            // store-wide key `settings_store_<id>` whose closure loaded ONE name, so the entry held
+            // only whichever name was asked for first. Every other name fell through to the
+            // defaults, and nothing forgot the entry when a merchant saved a setting. MEASURED on
+            // api/v1/{slug}/config: a dinar store answered {code: KD, name: USD}.
+            // `Setting` is a cached model that flushes on write, which is all the caching needed.
+            //
+            // No store, no row: without the predicate every store's rows matched and the last one won,
+            // so a payment page could show another store's logo. The platform's own value is used below.
+            $stored = empty($store_id) ? [] : Setting::query()
+                ->where('name', $name)
+                ->where('store_id', $store_id)
+                ->pluck('value', 'name')
+                ->toArray();
 
-            // Retrieve the settings from cache or store them if not already cached
-            $settings = Cache::rememberForever($cacheKey, function () use ($name, $store_id) {
-                // Initialize the query
-                $query = Setting::where('name', $name);
-
-                // Apply store_id condition if it's not empty
-                if (!empty($store_id)) {
-                    $query->where('store_id', $store_id);
-                }
-
-                // Fetch the settings and convert to array
-                return $query->pluck('value', 'name')->toArray();
-            });
-            // Check if the setting is found, otherwise check utility setting
-            if (!empty($settings) && isset($settings[$name])) {
-                $return = $settings[$name];
+            // Not found: this store's defaults. With no argument Setting() answers a guest with store
+            // 1's rows, so a store with no currency row reported store 1's currency.
+            if (isset($stored[$name])) {
+                $return = $stored[$name];
             } else {
-                $utility_setting = Self::Setting();
+                $utility_setting = Self::Setting($store_id ?: null);
                 if (!empty($utility_setting[$name])) {
                     $return = $utility_setting[$name];
                 }
@@ -965,31 +965,28 @@ class Utility extends Model
     {
         $createdId = \App\Support\Saas\QuotaOwner::forPresentedId($createdId);
 
-        $user   = User::find($createdId);
-        if ($user) {
-            $plan = Plan::find($user->plan_id);
-            $total_storage = \App\Support\Storage\StorageUsage::plus($user->storage_limit, $image_size);
-            if (isset($plan) && (float) $plan->storage_limit <= $total_storage && (float) $plan->storage_limit != -1) {
-                $error = __('Plan storage limit is over so please upgrade the plan.');
-                return $error;
-            } else {
-                $user->storage_limit = \App\Support\Storage\StorageUsage::persist($total_storage);
+        return \App\Support\Storage\StorageUsage::onAccount($createdId, function ($user) use ($image_size) {
+            if ($user) {
+                $plan = Plan::find($user->plan_id);
+                $total_storage = \App\Support\Storage\StorageUsage::plus($user->storage_limit, $image_size);
+                if (isset($plan) && (float) $plan->storage_limit <= $total_storage && (float) $plan->storage_limit != -1) {
+                    $error = __('Plan storage limit is over so please upgrade the plan.');
+                    return $error;
+                } else {
+                    $user->storage_limit = \App\Support\Storage\StorageUsage::persist($total_storage);
+                }
+
+                $user->save();
             }
 
-            $user->save();
-        }
-
-
-        return 1;
+            return 1;
+        });
     }
 
     public static function  changeStorageLimit($createdId, $file_path)
     {
         $files = \App\Services\StoredUpload::resolveAll($file_path, $createdId); // P1-SEC-18 F6: one literal file inside this tenant's uploads/ -- never a glob of a stored value
-        $fileSize = 0;
-        foreach ($files as $file) {
-            $fileSize += \File::size($file);
-        }
+        $fileSize = self::deleteFiles($files);
 
         /*
          * THE CREDIT-BACK, and it has to use the same arithmetic as the charge or usage drifts on
@@ -1004,21 +1001,32 @@ class Utility extends Model
          * store folder may this path name) and `StoredUpload` already applies the operator-acting
          * rule to it itself, under P1-SEC-67d. Two questions, two resolutions, one shape.
          */
-        $user   = User::find(\App\Support\Saas\QuotaOwner::forPresentedId($createdId));
-        if ($user) {
-            $total_storage = \App\Support\Storage\StorageUsage::minus($user->storage_limit, $fileSize);
-            $user->storage_limit = \App\Support\Storage\StorageUsage::persist($total_storage);
-            $user->save();
-        }
-
-        $status = false;
-        foreach ($files as $key => $file) {
-            if (\File::exists($file)) {
-                $status = \File::delete($file);
-            }
-        }
+        \App\Support\Storage\StorageUsage::giveBack(
+            \App\Support\Saas\QuotaOwner::forPresentedId($createdId),
+            $fileSize
+        );
 
         return true;
+    }
+
+    /**
+     * Deletes $files and answers how many bytes went.
+     *
+     * Two requests can ask for the same file at the same moment: one blog post deleted twice, or one product saved
+     * twice with a new cover. Only the request that really removed the file counts it. If both did, the account got
+     * its bytes back twice, and a merchant could bring the figure down to 0 with the files still there.
+     *
+     * @param  list<string>  $files  real paths, as `StoredUpload::resolveAll()` answers them
+     */
+    private static function deleteFiles(array $files): int
+    {
+        $bytes = 0;
+        foreach ($files as $file) {
+            $size = @filesize($file);
+            $bytes += \File::delete($file) ? (int) $size : 0;
+        }
+
+        return $bytes;
     }
 
     public static function cookies()
@@ -1060,10 +1068,7 @@ class Utility extends Model
                 $files = array_merge($files, $files1);
             }
         }
-        $fileSize = 0;
-        foreach ($files as $file) {
-            $fileSize += \File::size($file);
-        }
+        $fileSize = self::deleteFiles($files);
         /*
          * The product credit-back -- the same arithmetic as `changeStorageLimit()` above, for the
          * same reason. `$user` is dereferenced unguarded here and that is PRE-EXISTING: this method
@@ -1076,18 +1081,13 @@ class Utility extends Model
          * names a row (the caller's own, or the input unchanged), so the unguarded dereference below
          * is no more exposed than it was.
          */
-        $user   = User::find(\App\Support\Saas\QuotaOwner::forPresentedId($company_id));
-        $total_storage = \App\Support\Storage\StorageUsage::minus($user->storage_limit, $fileSize);
+        $companyId = \App\Support\Saas\QuotaOwner::forPresentedId($company_id);
+        \App\Support\Storage\StorageUsage::onAccount($companyId, function ($user) use ($fileSize) {
+            $total_storage = \App\Support\Storage\StorageUsage::minus($user->storage_limit, $fileSize);
 
-        $user->storage_limit = \App\Support\Storage\StorageUsage::persist($total_storage);
-        $user->save();
-
-        $status = false;
-        foreach ($files as $key => $file) {
-            if (\File::exists($file)) {
-                $status = \File::delete($file);
-            }
-        }
+            $user->storage_limit = \App\Support\Storage\StorageUsage::persist($total_storage);
+            $user->save();
+        });
 
         return true;
     }

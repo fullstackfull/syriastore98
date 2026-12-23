@@ -966,17 +966,33 @@ class RelayChannelOrderGateTest extends SecurityTestCase
         $found = [];
 
         foreach (Route::getRoutes()->getRoutes() as $route) {
-            if ($route->getActionName() === 'App\Http\Controllers\Api\ApiController@place_order') {
+            if (in_array($route->getActionName(), [
+                'App\Http\Controllers\Api\ApiController@place_order',
+                'App\Http\Controllers\Api\V1\CheckoutController@place',   // ends in the same method
+            ], true)) {
                 $found[$route->uri()] = $route->gatherMiddleware();
             }
         }
 
+        // THREE since Phase 07 (Amendment 04, Stream A): the two legacy storefront uris plus the
+        // api/v1 `checkout` door, whose CheckoutController@place ends in this same place_order().
+        // The v1 door is registered first (its group precedes the legacy block in routes/api.php),
+        // so it sorts first here. The DOOR 4 drives below exercise place_order through the legacy
+        // uris; the v1 door reaches the identical handler and is STRICTLY more-guarded (custom.auth
+        // + v1.store + v1.customer refuse a non-Customer before the handler), so the handler-level
+        // classification the drives establish (writes `Unpaid`, consults no resolver) is unchanged
+        // on the v1 door. Added here WITH the route so the gate measures the live surface.
         $this->assertSame(
-            ['api/{slug}/place-order', 'api/{slug}/place-order-guest'],
+            ['api/v1/{slug}/checkout', 'api/{slug}/place-order', 'api/{slug}/place-order-guest'],
             array_keys($found),
             'the storefront API order writer is reachable by a different set of uris than the gate '
             . 'was measured against, so a drive below may be missing a door entirely'
         );
+
+        $this->assertContains('v1.customer', $found['api/v1/{slug}/checkout']);
+        $this->assertStringContainsString('->place_order($request, $slug)',
+            (string) file_get_contents(app_path('Http/Controllers/Api/V1/CheckoutController.php')),
+            'the app\'s checkout no longer ends in place_order(), so nothing below describes it');
 
         foreach ($found as $uri => $middleware) {
             $this->assertContains('custom.auth', $middleware,

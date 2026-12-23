@@ -5,6 +5,8 @@ namespace App\Services;
 use App\Models\Store;
 use App\Models\User;
 use App\Policies\UserPolicy;
+use App\Support\Saas\QuotaOwner;
+use App\Support\Storage\StorageUsage;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
 
@@ -173,6 +175,18 @@ final class StoredUpload
         $real = self::resolve($relativePath, $ownerId, $confineTo);
 
         return $real !== null && File::delete($real);
+    }
+
+    /**
+     * An upload that was charged and that no row will name: the account gets its bytes back and the files go.
+     */
+    public static function discard($ownerId, int|float $chargedBytes, ?string ...$paths): void
+    {
+        StorageUsage::giveBack(QuotaOwner::forPresentedId($ownerId), $chargedBytes);
+
+        foreach ($paths as $path) {
+            self::delete($path, $ownerId);
+        }
     }
 
     /**

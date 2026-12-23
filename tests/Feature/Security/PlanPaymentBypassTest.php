@@ -38,6 +38,15 @@ class PlanPaymentBypassTest extends PlanPaymentTestCase
     // PlanPaymentTestCase, so this file and PlanPaymentFailClosedTest cannot drift apart on the
     // currency fixture that decides whether a positive test is real or vacuous.
 
+    /** Both are switched off as shipped. The amount and the token are looked at once somebody switches them on. */
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->enableProvider('esewa');
+        $this->enableProvider('sofort');
+    }
+
     // =====================================================================================
     //  eSewa
     // =====================================================================================

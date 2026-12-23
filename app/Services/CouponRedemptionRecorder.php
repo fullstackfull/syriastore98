@@ -100,6 +100,7 @@ final class CouponRedemptionRecorder
      *                                     reader on its pre-existing arithmetic. See
      *                                     App\Support\Commerce\AppliedCouponDiscount for the two
      *                                     API writers' figures and why they differ.
+     * @param bool        $openedFreeDelivery the coupon took nothing off, and was what made delivery free: a use
      *
      * @return OrderCouponDetail|null the row written, or null when there was nothing to record
      */
@@ -111,9 +112,10 @@ final class CouponRedemptionRecorder
         float $finalAmount,
         ?int $customerId = null,
         ?float $appliedDiscount = null,
+        bool $openedFreeDelivery = false,
     ): ?OrderCouponDetail {
         // The server granted nothing, so there is nothing to record. This is F135's whole fix.
-        if ($discountAmount <= 0.0) {
+        if ($discountAmount <= 0.0 && ! $openedFreeDelivery) {
             return null;
         }
 

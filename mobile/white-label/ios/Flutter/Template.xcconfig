@@ -1,0 +1,69 @@
+// Template.xcconfig: the neutral, committed defaults of the white-label iOS template.
+//
+// Layering (see Debug.xcconfig and Release.xcconfig; Profile builds with Release):
+//   Pods-Runner.<config>.xcconfig, Generated.xcconfig (Flutter), Template.xcconfig, Merchant.xcconfig
+// A later definition wins, so Merchant.xcconfig, which the template generator
+// writes whole for one merchant, overrides everything in this file.
+//
+// Nothing here belongs to a merchant (owner directive D-023). The identity is
+// the synthetic one of lib/core/config/template_identity.dart, which every
+// release gate refuses, and every other value is empty, which means "not
+// configured": the template builds and runs with no team, no signing profile,
+// no Google, Facebook or Maps value and no deep-link host.
+//
+// Rules for the variables below:
+//  - project.pbxproj, Info.plist and Runner.entitlements read them as $(NAME);
+//    none of those files may carry a literal for the same setting, because a
+//    target-level literal would shadow this layer.
+//  - They are defined unconditionally. A conditional definition here could not
+//    be overridden by an unconditional one in Merchant.xcconfig (the
+//    conditional is the more specific), so a merchant that wants a value per
+//    configuration writes NAME[config=Release] = value itself.
+//  - A value is the rest of the line: no quotes, and never "//" (it starts a
+//    comment).
+//  - An undefined or empty $(NAME) expands to the empty string in a plist,
+//    never to "absent". Keys that must be absent when a capability is off
+//    (Google sign-in, Facebook) are therefore not in the committed Info.plist;
+//    the generator writes them, referencing the variables named here, only when
+//    the merchant enables the capability.
+//
+// Consumers of the variables that the template files do not use themselves:
+//  - GOOGLE_IOS_CLIENT_ID      Info.plist GIDClientID (generator, Google on)
+//  - GOOGLE_SERVER_CLIENT_ID   Info.plist GIDServerClientID (generator, Google on)
+//  - GOOGLE_REVERSED_CLIENT_ID an extra CFBundleURLSchemes entry (generator, Google on)
+//  - FACEBOOK_APP_ID           Info.plist FacebookAppID and the fb<id> URL scheme (generator, Facebook on)
+//  - FACEBOOK_CLIENT_TOKEN     Info.plist FacebookClientToken (generator, Facebook on)
+//  - DEEP_LINK_HOST            the applinks: associated domain in Runner.entitlements (generator, only when set)
+
+// Code signing is a template constant, not a merchant variable, and
+// project.pbxproj carries no CODE_SIGN_STYLE or CODE_SIGN_IDENTITY. Debug signs
+// automatically with the merchant's team (APPLE_TEAM_ID). Release and Profile
+// sign manually with the distribution identity and the provisioning profile
+// named by PROVISIONING_PROFILE_NAME, which is the combination that
+// ios/ExportOptions.plist.template expects. The sdk-specific lines repeat the
+// plain ones on purpose: Flutter's project-level CODE_SIGN_IDENTITY[sdk=iphoneos*]
+// must not outrank the target's choice for a device build.
+CODE_SIGN_IDENTITY = Apple Development
+CODE_SIGN_IDENTITY[sdk=iphoneos*] = Apple Development
+CODE_SIGN_IDENTITY[config=Profile] = Apple Distribution
+CODE_SIGN_IDENTITY[config=Profile][sdk=iphoneos*] = Apple Distribution
+CODE_SIGN_IDENTITY[config=Release] = Apple Distribution
+CODE_SIGN_IDENTITY[config=Release][sdk=iphoneos*] = Apple Distribution
+CODE_SIGN_STYLE = Automatic
+CODE_SIGN_STYLE[config=Profile] = Manual
+CODE_SIGN_STYLE[config=Release] = Manual
+
+// Merchant variables, neutral defaults.
+APPLE_TEAM_ID =
+APP_DISPLAY_NAME = White Label App
+APS_ENVIRONMENT = development
+DEEP_LINK_HOST =
+FACEBOOK_APP_ID =
+FACEBOOK_CLIENT_TOKEN =
+GMS_API_KEY =
+GOOGLE_IOS_CLIENT_ID =
+GOOGLE_REVERSED_CLIENT_ID =
+GOOGLE_SERVER_CLIENT_ID =
+IOS_BUNDLE_ID = com.example.whitelabel
+PROVISIONING_PROFILE_NAME =
+URL_SCHEME = whitelabelapp

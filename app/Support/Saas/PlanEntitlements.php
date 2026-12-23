@@ -6,7 +6,10 @@ use App\Models\Plan;
 use App\Models\Product;
 use App\Models\Store;
 use App\Models\User;
+use App\Support\Database\RetriedTransaction;
 use App\Support\Storage\StorageUsage;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
 
 /**
  * SAAS-001 — «حدود الاستخدام» : THE ONE PLACE THAT ANSWERS "MAY THIS ACCOUNT HAVE ONE MORE?"
@@ -104,7 +107,8 @@ use App\Support\Storage\StorageUsage;
  * decides the ANSWER; `refusal()` is offered for a door that has no wording of its own, which today
  * is the staff seat and the merchant's own billing screen.
  *
- * It writes nothing. Every method is a read.
+ * It writes nothing, with one exception: `saveOneMore()` saves the new row a door hands it, because
+ * counting and saving have to be one step or two requests both get the last place.
  *
  * -------------------------------------------------------------------------------------------------
  * `D-30` ADDED A SECOND QUESTION: NOT ONLY "HOW MANY", BUT "HOW MANY OF WHAT".
@@ -333,7 +337,7 @@ final class PlanEntitlements
 
         switch ($quota) {
             case self::STORES:
-                return (float) Store::where('created_by', '=', $ownerId)->count();
+                return (float) Store::disableCache()->where('created_by', '=', $ownerId)->count();
 
             case self::PRODUCTS:
                 /* An unresolved store would count the whole tenant's catalogue, which is a
@@ -349,7 +353,7 @@ final class PlanEntitlements
                 return (float) $this->countProductsAgainstQuota($storeId);
 
             case self::STAFF:
-                return (float) User::where('type', '!=', 'super admin')
+                return (float) User::disableCache()->where('type', '!=', 'super admin')
                     ->where('type', '!=', 'admin')
                     ->where('created_by', '=', $ownerId)
                     ->count();
@@ -387,7 +391,7 @@ final class PlanEntitlements
      *
      *   ProductController::store()            first party
      *   ProductController::update()           first party
-     *   Api\DashboardController::addProduct() first party, the admin app
+     *   Api\DashboardController::AddProduct() first party, the admin app: asks here directly, for the store it was given
      *   WoocomProductController::show()       first party, the import preview
      *   ShopifyProductController::show()      first party, the import preview
      *   AuctionProduct  (two sites)           VENDORED -- `packages/workdo/`, not ours to edit
@@ -429,7 +433,7 @@ final class PlanEntitlements
             return 0;
         }
 
-        $query = Product::where('created_by', '=', $this->owner->getKey());
+        $query = Product::disableCache()->where('created_by', '=', $this->owner->getKey());
 
         if ($this->quotaScope() === QuotaScope::STORE) {
             $query->where('store_id', $storeId);
@@ -463,6 +467,39 @@ final class PlanEntitlements
         }
 
         return $current < $limit;
+    }
+
+    /**
+     * Saves $new if the plan still has room for it, one request of this account at a time.
+     *
+     * A door looks at the count before it starts working. Two requests that looked at the same moment both found
+     * the last place free, so the count is taken again here, while the other request waits.
+     *
+     * $finish is called right before the save, for a value that must differ from what is stored already.
+     */
+    public function saveOneMore(string $quota, Model $new, ?callable $finish = null): bool
+    {
+        if (! $this->owner instanceof User) {
+            return false;
+        }
+
+        return RetriedTransaction::run(function () use ($quota, $new, $finish): bool {
+            DB::table('users')->where('id', $this->owner->getKey())->lockForUpdate()->value('id');
+
+            $used = $quota === self::PRODUCTS
+                ? (float) $this->countProductsAgainstQuota($new->getAttribute('store_id'))
+                : $this->usedInStore($quota, null);
+
+            if (! $this->allowsOneMore($quota, $used)) {
+                return false;
+            }
+
+            if ($finish !== null) {
+                $finish();
+            }
+
+            return $new->save();
+        }, $new);
     }
 
     /**

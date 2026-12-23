@@ -1074,19 +1074,14 @@ class PlanPaymentVerificationInventoryTest extends TestCase
      * deactivates a coupon at its limit, so filtering would recompute a HIGHER price than the
      * server advertised and refuse a paying customer).
      *
-     * eSewa and Sofort are exempt: they were repaired in the previous phase with their own
-     * priceFromPlanOrFail(), which ADDITIONALLY refuses a return whose claimed amount disagrees
-     * -- safe there because this server builds their success_url, so the units are known. Those
-     * two are proven by seven tests in PlanPaymentBypassTest and were deliberately left alone
-     * rather than refactored during a closure cycle.
+     * eSewa and Sofort price through it too, inside priceFromPlanOrFail(), which ADDITIONALLY
+     * refuses a return whose claimed amount disagrees (PlanPaymentBypassTest).
      */
     public function test_every_newly_repaired_handler_uses_the_one_shared_pricing_rule(): void
     {
-        $exempt = ['ESewaPaymentController', 'SofortController'];
-
         // SenangPay keeps its session price (see the census above), so it does not price through
         // the helper -- but it must still carry the guard, which PlanPaymentPostureTest asserts.
-        $exempt[] = 'SenangPayController';
+        $exempt = ['SenangPayController'];
 
         // SSLCommerz writes NO price at all: planGetSSLCommerzStatus UPDATES an existing
         // PlanOrder (found by tran_id) and flips its payment_status. There is nothing for a

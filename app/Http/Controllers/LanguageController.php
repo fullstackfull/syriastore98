@@ -49,9 +49,9 @@ class LanguageController extends Controller
      *
      * WHAT REPLACES IT, AND WHAT THE FLUSH WAS AND WAS NOT FOR -- both corrected after review.
      *
-     * `Utility::GetValByName()` caches each store's settings under `settings_store_<id>` with
-     * `Cache::rememberForever()` (`Utility.php:245-259`) and nothing in the codebase forgets that
-     * key -- a tree-wide search finds the string only at its own definition. So the forget below is
+     * `Utility::GetValByName()` USED TO cache each store's settings under `settings_store_<id>` with
+     * `Cache::rememberForever()` (removed 2026-12-22: it kept only the first name asked for). Entries
+     * written before that may still sit in a live cache table, so the forget below stays. It is
      * that one key, for the one store being changed, and it is ordered AFTER the `updateOrCreate`
      * calls, which the flush was not: the flush ran first, so a read landing in the gap re-cached
      * the OLD value *forever*. That ordering is a real improvement and it stands on its own.
@@ -426,7 +426,15 @@ class LanguageController extends Controller
 
             if(isset($request->label) && !empty($request->label))
             {
-                file_put_contents($jsonFile, json_encode($request->label));
+                /* THE WORDS SENT ARE LAID OVER THE FILE, NEVER PUT IN ITS PLACE [2026-12-22, R06]. The page has a field for
+                   each of the more than 8,000 words, and PHP drops all fields after `max_input_vars` (1,000 by default)
+                   without an error, so one press of Save threw away most of the translations of the whole platform. */
+                $words = is_file($jsonFile) ? json_decode((string) file_get_contents($jsonFile), true) : [];
+                $sent = array_filter((array) $request->label, fn ($word) => $word === null || is_string($word));
+                if (! is_array($words)) {
+                    return redirect()->back()->with('error', __('The language file cannot be read, so nothing was saved.'));
+                }
+                file_put_contents($jsonFile, json_encode(array_replace($words, $sent), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), LOCK_EX);
             }
 
             $langFolder = $dir . "/" . $currantLang;

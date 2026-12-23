@@ -1951,6 +1951,263 @@ class AdminApiCensusVerdictCoverageGateTest extends TestCase
                 . '`not_found`. READ ONLY; every refusal is `status: 0` at HTTP 200 and anything but '
                 . '401.',
         ],
+
+        /* PHASE 07 APP BUILDER (Amendment 04, owner-authorised 2026-12-21). The App Builder's seven
+           admin-API doors arrived across waves AB-03..AB-06, long after the four behavioural
+           censuses were written, so none is named by one — they land here, each redirecting to the
+           three legs in its own dedicated door test rather than excusing itself. The App Builder
+           principal model is NOT `Manage Order`-style permission: `resolve()` requires a `User`
+           instance and a store (merchant or operator-with-store), so the VERDICT leg is a principal
+           that passes `custom.auth` but is not a merchant (a shopper/driver/non-merchant), refused
+           HTTP 200 `status:0` `not_authorised` — never 401, which the shipped Flutter app would
+           force-logout on. The TENANCY leg is either project-level isolation (a second merchant
+           sees only its own) or the `AdminApiStore::forPrincipal()` limb that refuses a
+           caller-supplied `?store_id` — the one control every write door shares. */
+        'app-studio' => [
+            'file' => 'tests/Feature/AppStudio/AppStudioApiDoorTest.php',
+            'class' => \Tests\Feature\AppStudio\AppStudioApiDoorTest::class,
+            'verdict' => 'test_a_shoppers_token_is_refused_200_not_401',
+            'owner' => 'test_a_merchant_creates_and_reads_its_own_project',
+            'tenancy' => 'test_a_second_merchant_sees_only_its_own_project',
+            'reason' => '2026-12-21. AB-04 the project READ door (`show`). Verdict: a shopper token '
+                . 'passes `custom.auth` and is refused `not_authorised` at the SHOW path (a driver '
+                . 'token is driven the same way in the sibling case). Owner: the merchant creates '
+                . 'and reads back its own project. Tenancy: merchant B reads SHOW and receives its '
+                . 'OWN `not_created` state, never A\'s project key — project isolation rests on '
+                . '`AdminApiStore::forPrincipal()` resolving the store from the principal, with '
+                . '`null_tenant => open` making an explicit ownership check mandatory. Read only.',
+        ],
+        'app-studio/project' => [
+            'file' => 'tests/Feature/AppStudio/AppStudioApiDoorTest.php',
+            'class' => \Tests\Feature\AppStudio\AppStudioApiDoorTest::class,
+            'verdict' => 'test_a_shoppers_token_is_refused_200_not_401',
+            'owner' => 'test_a_merchant_creates_and_reads_its_own_project',
+            'tenancy' => 'test_a_caller_supplied_foreign_store_id_cannot_widen_the_resolved_store',
+            'reason' => '2026-12-21. AB-04 the project CREATE door (`storeProject`). Verdict: a '
+                . 'shopper token is refused `not_authorised` at the CREATE path (the same case also '
+                . 'drives DRAFT). Owner: the merchant posts CREATE and reads its own project back. '
+                . 'Tenancy: merchant A sends `?store_id=<B\'s store>` to the door; the ownership '
+                . 'query returns no row, `forPrincipal()` limb 1 resolves null and short-circuits '
+                . 'rather than falling through to A\'s own store, and B\'s key never appears in the '
+                . 'refusal body — the guard-class trap\'s direct refutation. Never 401.',
+        ],
+        'app-studio/draft' => [
+            'file' => 'tests/Feature/AppStudio/AppStudioApiDoorTest.php',
+            'class' => \Tests\Feature\AppStudio\AppStudioApiDoorTest::class,
+            'verdict' => 'test_a_shoppers_token_is_refused_200_not_401',
+            'owner' => 'test_draft_saves_read_back_and_optimistic_lock_refuses_a_stale_version',
+            'tenancy' => 'test_a_caller_supplied_foreign_store_id_cannot_widen_the_resolved_store',
+            'reason' => '2026-12-21. AB-04 the draft SAVE door (`saveDraft`). Verdict: a shopper '
+                . 'token posts DRAFT and is refused `not_authorised`. Owner: the merchant saves a '
+                . 'secret-free draft, reads it back, and a stale `row_version` is refused with '
+                . '`conflict` rather than silently overwriting (optimistic lock). Tenancy REDIRECTS '
+                . 'to the shared control, honestly: a draft is written only onto the project '
+                . '`forPrincipal()` resolves for the caller, so the foreign-`store_id` case — which '
+                . 'proves that limb cannot be widened by caller input — is the draft\'s cross-tenant '
+                . 'control; project-level isolation is the sibling `test_a_second_merchant_sees_'
+                . 'only_its_own_project`. Never 401.',
+        ],
+        'app-studio/assets' => [
+            'file' => 'tests/Feature/AppStudio/AppStudioApiDoorTest.php',
+            'class' => \Tests\Feature\AppStudio\AppStudioApiDoorTest::class,
+            'verdict' => 'test_a_non_merchant_cannot_upload_or_list_assets',
+            'owner' => 'test_a_merchant_uploads_an_image_and_lists_it',
+            'tenancy' => 'test_a_second_merchant_does_not_see_the_first_stores_assets',
+            'reason' => '2026-12-21. AB-04 v3 the asset LIST+UPLOAD door (`assets`/`uploadAsset`, '
+                . 'one path, method-agnostic gate). Verdict: a non-merchant principal can neither '
+                . 'upload nor list. Owner: the merchant uploads an image and lists it back (a '
+                . 'Firebase client file is summarised WITHOUT its key, and a file carrying server '
+                . 'credentials is refused — the secret-free invariant). Tenancy: merchant B does '
+                . 'not see merchant A\'s assets. Assets are content-addressed on a private disk and '
+                . 'keyed to the caller\'s own resolved project. Never 401.',
+        ],
+        'app-studio/validate' => [
+            'file' => 'tests/Feature/AppStudio/AppStudioApiDoorTest.php',
+            'class' => \Tests\Feature\AppStudio\AppStudioApiDoorTest::class,
+            'verdict' => 'test_a_non_merchant_cannot_validate',
+            'owner' => 'test_validate_passes_a_complete_configured_draft_with_an_icon',
+            'tenancy' => 'test_a_caller_supplied_foreign_store_id_cannot_widen_the_resolved_store',
+            'reason' => '2026-12-21. AB-04 v4 the SIMULATED validation-preview door '
+                . '(`validateDraft`, read-only, labelled simulated). Verdict: a non-merchant '
+                . 'principal cannot validate. Owner: a complete configured draft with an icon passes '
+                . '(and a draft with a blocking error reports it). Tenancy REDIRECTS to the shared '
+                . 'control: validate reads only the caller\'s OWN draft, resolved through '
+                . '`forPrincipal()`, so the foreign-`store_id` case is its cross-tenant control. '
+                . 'Computes nothing a merchant could not already see of its own draft; never 401.',
+        ],
+        'app-studio/capabilities' => [
+            'file' => 'tests/Feature/AppStudio/AppStudioApiDoorTest.php',
+            'class' => \Tests\Feature\AppStudio\AppStudioApiDoorTest::class,
+            'verdict' => 'test_a_non_merchant_cannot_read_the_capability_menu',
+            'owner' => 'test_the_capability_menu_defaults_until_the_merchant_chooses',
+            'tenancy' => 'test_a_second_merchant_does_not_see_the_first_stores_capability_choices',
+            'reason' => '2026-12-21. AB-04 v5 the template capability-MENU READ door '
+                . '(`capabilities`, read-only). Verdict: a non-merchant principal cannot read the '
+                . 'menu. Owner: the menu shows template defaults until the merchant chooses, a saved '
+                . 'choice shows selected, and a locked capability ignores a toggle. Tenancy: '
+                . 'merchant B does not see merchant A\'s capability choices — the choices live in '
+                . 'the caller\'s own draft, resolved by `forPrincipal()`. The menu invents no '
+                . 'capability or default; it composes the operator/template registry with the '
+                . 'caller\'s own saved choices. Never 401.',
+        ],
+        'app-studio/operator/overview' => [
+            'file' => 'tests/Feature/AppStudio/AppStudioOperatorDoorTest.php',
+            'class' => \Tests\Feature\AppStudio\AppStudioOperatorDoorTest::class,
+            'verdict' => 'test_a_merchant_is_refused_the_operator_overview',
+            'owner' => 'test_an_operator_sees_the_platform_wide_overview',
+            'tenancy' => 'test_a_shopper_is_refused_the_operator_overview',
+            'reason' => '2026-12-21. AB-06 the operator ops-overview door (`operatorOverview`, '
+                . 'read-only, operator-only). THIS DOOR INVERTS THE USUAL TENANCY LEG: it is '
+                . 'DELIBERATELY platform-wide, because the operator role already spans tenants, so '
+                . 'there is no foreign-tenant-refused leg to carry. The three legs are read '
+                . 'accordingly: verdict = a MERCHANT (the non-operator principal with a panel '
+                . 'login) is refused, gated operator-first on `UserPolicy::isOperator()` because '
+                . '`isAbleTo()` alone refuses the operator; owner = the operator sees the '
+                . 'platform-wide overview (the positive control); tenancy = a SHOPPER token, which '
+                . 'passes `custom.auth`, is refused — the storefront-side principal cannot reach the '
+                . 'cross-tenant view (a driver token is refused the same way in the sibling case). '
+                . 'The one deliberate cross-tenant read in the service is operator-gated here; it '
+                . 'returns aggregate counts, never another store\'s data. Never 401.',
+        ],
+        'app-studio/generate' => [
+            'file' => 'tests/Feature/AppStudio/AppStudioExportDoorTest.php',
+            'class' => \Tests\Feature\AppStudio\AppStudioExportDoorTest::class,
+            'verdict' => 'test_a_shoppers_token_is_refused_200_not_401',
+            'owner' => 'test_a_merchant_enqueues_a_build_and_a_second_press_dedupes',
+            'tenancy' => 'test_a_second_merchant_cannot_see_the_first_builds',
+            'reason' => '2026-12-21. AB-04 v6 the generation-request door (`generate`), added after '
+                . 'the four censuses were written, which is why it lands here. Verdict: a shopper '
+                . 'token passes `custom.auth` and is refused `not_authorised` at the generate path (a '
+                . 'driver token is driven the same way in the sibling case). Owner: the merchant '
+                . 'enqueues a build and a second press on an unchanged draft folds into the SAME live '
+                . 'export (reused revision + the existing dedupe key). Tenancy: merchant B sees none '
+                . 'of A\'s builds, and a caller-supplied foreign `store_id` cannot widen A\'s resolved '
+                . 'store — the door only enqueues, runs no generator, and carries no secret. Never 401.',
+        ],
+        'app-studio/exports' => [
+            'file' => 'tests/Feature/AppStudio/AppStudioExportDoorTest.php',
+            'class' => \Tests\Feature\AppStudio\AppStudioExportDoorTest::class,
+            'verdict' => 'test_a_shoppers_token_is_refused_200_not_401',
+            'owner' => 'test_build_history_and_detail_report_state_events_and_checksums',
+            'tenancy' => 'test_a_second_merchant_cannot_see_the_first_builds',
+            'reason' => '2026-12-21. AB-04 v6 the build-HISTORY door (`exports`, read-only). Verdict: '
+                . 'a shopper token is refused `not_authorised` at the exports path (a driver token in '
+                . 'the sibling case). Owner: the merchant reads its own build history with each '
+                . 'build\'s state and secret-free checksum block. Tenancy: merchant B\'s history is '
+                . 'empty — it never sees A\'s exports — and the foreign-`store_id` case proves the '
+                . 'resolved store cannot be widened by caller input. Secret-free: hashes, sizes and '
+                . 'states only, never the archive path or manifest bytes. Never 401.',
+        ],
+        'app-studio/exports/{export}' => [
+            'file' => 'tests/Feature/AppStudio/AppStudioExportDoorTest.php',
+            'class' => \Tests\Feature\AppStudio\AppStudioExportDoorTest::class,
+            'verdict' => 'test_a_shoppers_token_is_refused_200_not_401',
+            'owner' => 'test_build_history_and_detail_report_state_events_and_checksums',
+            'tenancy' => 'test_a_second_merchant_cannot_see_the_first_builds',
+            'reason' => '2026-12-21. AB-04 v6 the build job-progress + verified-artifact DETAIL door '
+                . '(`exportShow`, read-only). The export id is a numeric ROUTE parameter authorised '
+                . 'THROUGH the caller\'s own resolved project. Verdict: a shopper token is refused '
+                . '`not_authorised`. Owner: the merchant reads its own build\'s state, append-only '
+                . 'progress events and checksums. Tenancy: merchant B asking for A\'s export id '
+                . 'receives a SINGLE `not_found` (HTTP 200 `status:0`) — a cross-project id collapses '
+                . 'to one outcome with no 403/404 existence oracle and no 401. Secret-free.',
+        ],
+        'app-studio/exports/{export}/download' => [
+            'file' => 'tests/Feature/AppStudio/AppStudioExportDoorTest.php',
+            'class' => \Tests\Feature\AppStudio\AppStudioExportDoorTest::class,
+            'verdict' => 'test_a_shoppers_token_is_refused_200_not_401',
+            'owner' => 'test_an_enabled_internal_download_streams_a_verified_artifact',
+            'tenancy' => 'test_a_second_merchant_cannot_download_the_first_stores_artifact',
+            'reason' => '2026-12-21. AB-04 v6 / AB-05 the INTERNAL authorized download door '
+                . '(`download`). It is gated behind `app_studio.internal_download_enabled` which '
+                . 'DEFAULTS OFF (source redistribution / commercial activation stay disabled, '
+                . 'Amendment 04 §5): off, it refuses `download_disabled` and streams nothing. Verdict: '
+                . 'a shopper token is refused `not_authorised` BEFORE the flag is even read — the '
+                . 'principal gate precedes the feature gate. Owner: with the flag on, the merchant '
+                . 'downloads its OWN verified artifact, re-verified against its recorded identity '
+                . 'before a byte is streamed (no success before verification) and the download '
+                . 'recorded. Tenancy: merchant B driving A\'s export id gets a single `not_found` and '
+                . 'no bytes. A tampered or unfinished artifact is refused even when enabled. Never 401.',
+        ],
+        /*
+         * 2026-12-21. AB-06 the SUPER ADMIN App Builder operations doors (operator-only, platform-wide),
+         * siblings of `operator/overview` above and INVERTING THE TENANCY LEG the same way: there is no
+         * owning store, so no foreign-tenant-refused leg exists. The three legs are read as the overview
+         * entry reads them — verdict = a MERCHANT (non-operator panel login) refused, gated operator-first
+         * on `UserPolicy::isOperator()`; owner = the operator is served (the positive control); tenancy = a
+         * SHOPPER token (passes `custom.auth`, `auth('web')` null) refused — and a DRIVER token is refused
+         * in the parallel data-set case. Every refusal is 200 `status:0` `not_authorised`, never 401. The
+         * verdict and tenancy cases are the shared data-provider methods that drive EVERY door; the owner
+         * case is the per-door operator positive. Renaming any of them reddens this file.
+         */
+        'app-studio/operator/template-versions' => [
+            'file' => 'tests/Feature/AppStudio/AppStudioSuperAdminOpsTest.php',
+            'class' => \Tests\Feature\AppStudio\AppStudioSuperAdminOpsTest::class,
+            'verdict' => 'test_a_merchant_is_refused_every_operator_door',
+            'owner' => 'test_an_operator_lists_template_versions_with_status',
+            'tenancy' => 'test_a_shopper_is_refused_every_operator_door',
+            'reason' => '2026-12-21. AB-06 operator template-version registry (read). Operator-only, '
+                . 'platform-wide; tenancy leg inverted (see the block above). Driver refused in the '
+                . 'parallel data-set case.',
+        ],
+        'app-studio/operator/template-versions/{templateVersion}' => [
+            'file' => 'tests/Feature/AppStudio/AppStudioSuperAdminOpsTest.php',
+            'class' => \Tests\Feature\AppStudio\AppStudioSuperAdminOpsTest::class,
+            'verdict' => 'test_a_merchant_is_refused_every_operator_door',
+            'owner' => 'test_an_operator_marks_a_draft_version_supported',
+            'tenancy' => 'test_a_shopper_is_refused_every_operator_door',
+            'reason' => '2026-12-21. AB-06 operator template-version status change (forward-only, I-6). '
+                . 'Operator-only, platform-wide; the version id is a platform resource, not a tenant. '
+                . 'Driver refused in the parallel data-set case.',
+        ],
+        'app-studio/operator/health' => [
+            'file' => 'tests/Feature/AppStudio/AppStudioSuperAdminOpsTest.php',
+            'class' => \Tests\Feature\AppStudio\AppStudioSuperAdminOpsTest::class,
+            'verdict' => 'test_a_merchant_is_refused_every_operator_door',
+            'owner' => 'test_the_health_door_reports_queue_depth_and_in_flight',
+            'tenancy' => 'test_a_shopper_is_refused_every_operator_door',
+            'reason' => '2026-12-21. AB-06 operator generator health + queue/worker monitoring (read). '
+                . 'Operator-only, platform-wide; tenancy leg inverted. Driver refused in the parallel '
+                . 'data-set case.',
+        ],
+        'app-studio/operator/jobs' => [
+            'file' => 'tests/Feature/AppStudio/AppStudioSuperAdminOpsTest.php',
+            'class' => \Tests\Feature\AppStudio\AppStudioSuperAdminOpsTest::class,
+            'verdict' => 'test_a_merchant_is_refused_every_operator_door',
+            'owner' => 'test_the_jobs_door_reports_failure_class_without_leaking_internals',
+            'tenancy' => 'test_a_shopper_is_refused_every_operator_door',
+            'reason' => '2026-12-21. AB-06 operator export job history + failure diagnostics (read; no '
+                . 'stack trace or secret). Operator-only, platform-wide. Driver refused in the parallel '
+                . 'data-set case.',
+        ],
+        'app-studio/operator/artifacts' => [
+            'file' => 'tests/Feature/AppStudio/AppStudioSuperAdminOpsTest.php',
+            'class' => \Tests\Feature\AppStudio\AppStudioSuperAdminOpsTest::class,
+            'verdict' => 'test_a_merchant_is_refused_every_operator_door',
+            'owner' => 'test_the_artifacts_door_reports_retention_and_counts',
+            'tenancy' => 'test_a_shopper_is_refused_every_operator_door',
+            'reason' => '2026-12-21. AB-06 operator artifact retention / prune status (read, counts only). '
+                . 'Operator-only, platform-wide. Driver refused in the parallel data-set case.',
+        ],
+        'app-studio/operator/audit' => [
+            'file' => 'tests/Feature/AppStudio/AppStudioSuperAdminOpsTest.php',
+            'class' => \Tests\Feature\AppStudio\AppStudioSuperAdminOpsTest::class,
+            'verdict' => 'test_a_merchant_is_refused_every_operator_door',
+            'owner' => 'test_a_template_status_change_appears_in_the_audit_history',
+            'tenancy' => 'test_a_shopper_is_refused_every_operator_door',
+            'reason' => '2026-12-21. AB-06 operator App Builder audit history (read). Operator-only, '
+                . 'platform-wide. Driver refused in the parallel data-set case.',
+        ],
+        'app-studio/operator/commercial-activation' => [
+            'file' => 'tests/Feature/AppStudio/AppStudioSuperAdminOpsTest.php',
+            'class' => \Tests\Feature\AppStudio\AppStudioSuperAdminOpsTest::class,
+            'verdict' => 'test_a_merchant_is_refused_every_operator_door',
+            'owner' => 'test_commercial_activation_is_off_by_default',
+            'tenancy' => 'test_a_shopper_is_refused_every_operator_door',
+            'reason' => '2026-12-21. AB-06 the server-side commercial-activation gate (GET state + POST '
+                . 'attempt). Operator-only, platform-wide; OFF by default and refused server-side while '
+                . 'the operator-set entitlement flag is off. Driver refused in the parallel data-set case.',
+        ],
     ];
 
     /* --------------------------------------------------------------------------------------- */

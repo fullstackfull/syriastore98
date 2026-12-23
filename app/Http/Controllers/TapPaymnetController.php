@@ -6,7 +6,6 @@ use App\Models\User;
 use App\Models\Order;
 use App\Models\Plan;
 use App\Models\PlanOrder;
-use App\Models\PlanCoupon;
 use App\Models\Coupon;
 use App\Models\PlanUserCoupon;
 use Illuminate\Http\Request;
@@ -79,12 +78,12 @@ class TapPaymnetController extends Controller
                     if ($coupons) {
                         $coupon_code = $coupons->code;
                         $usedCoupun     = $coupons->used_coupon();
-                        if ($coupons->limit == $usedCoupun) {
-                            $res_data['error'] = __('This coupon code has expired.');
+                        if ($coupons->limit <= $usedCoupun) {
+                            return redirect()->back()->with('error', __('This coupon code has expired.'));
                         } else {
                             $discount_value = ($plan->price / 100) * $coupons->discount;
                             $price  = $price - $discount_value;
-                            if ($price < 0) {
+                            if ($price < -0.005) {
                                 $price = $plan->price;
                             }
                             $coupon_id = $coupons->id;
@@ -200,28 +199,7 @@ class TapPaymnetController extends Controller
                     'user_id' => $user->id ?? null,
                     'plan_id' => $plan->id,
                     'coupon_id' => isset($coupon_id) ? $coupon_id : null,
-                    /*
-                     * THE COUPON CODE IS RECORDED ONLY WHEN IT WAS APPLIED, and the difference is a
-                     * recorded-price defect this binding would otherwise carry forward.
-                     *
-                     * `$coupon_id` is set only on the branch that actually took the discount. A
-                     * coupon that has reached its usage limit sets `$res_data['error']` — a variable
-                     * **nothing reads** — and then falls through WITHOUT discounting, so the buyer
-                     * is charged the full price. Recording the code anyway meant the return
-                     * recomputed `serverOwnedPlanPrice()` WITH that coupon (the pricing lookup does
-                     * not require `is_active`, deliberately), so `plan_orders.price` was the
-                     * DISCOUNTED figure for a FULL-price charge.
-                     *
-                     * That divergence is not new — before `J23` the return read the same code out of
-                     * `$request->coupon_code`, which the initiator put in the return URL from the
-                     * same variable — so this is the pre-existing shape, fixed here rather than
-                     * propagated into the intent. **The charge is unaffected either way**: the
-                     * amount sent to tap is `$price`, computed above, and the comparison on the
-                     * return uses the intent's `expected_amount`, which is that same figure. Only
-                     * the RECORDED price changes, and it changes to the amount actually charged.
-                     *
-                     * The sibling rails still carry the old shape; that is reported, not swept in.
-                     */
+                    // Only a coupon that took something off. A used-up one is refused above, so nobody pays the full price for it.
                     'coupon_code' => isset($coupon_id) ? $request->coupon : null,
                     'expected_amount' => (string) $price,
                     'currency' => $currency,

@@ -37,7 +37,7 @@
                 @permission('Edit Products')
                     <form method="POST" action="{{ route('backorder-policy.default') }}">
                         @csrf
-                        <fieldset class="ss-field">
+                        <fieldset class="ss-field" aria-describedby="backorder-default-help">
                             <legend class="ss-label">{{ __('Allow BackOrders:') }}</legend>
 
                             {{-- THE THREE WORDS COME FROM `BackorderPolicy::CHOICES` and are not
@@ -61,7 +61,7 @@
                             @endforeach
                         </fieldset>
 
-                        <x-ss.field-help for="choice-{{ \App\Support\Commerce\BackorderPolicy::NOT_ALLOW }}">
+                        <x-ss.field-help for="backorder-default">
                             {{ __('This does not change the products you already have. Each product keeps its own choice.') }}
                         </x-ss.field-help>
 

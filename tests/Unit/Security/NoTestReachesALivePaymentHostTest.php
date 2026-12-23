@@ -157,7 +157,6 @@ class NoTestReachesALivePaymentHostTest extends TestCase
     private const TESTS_THAT_DECLARE_AN_OUTBOUND_HOST = [
         'tests/Feature/Commerce/CrossRailCheckoutAdoptionTest.php',
         'tests/Feature/Commerce/GatewayReturnTrustBoundaryTest.php',
-        'tests/Feature/Security/PlanCouponRefusalPersistsNothingTest.php',
         /*
          * `PlanPaymentNewlyGuardedTest` LEFT THIS SET ON 2026-12-05 and the reason is the one
          * this message asks for. It declared `api.razorpay.com` for a VERIFICATION written as a

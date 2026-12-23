@@ -21,7 +21,7 @@
                         <form method="POST" action="{{ route('user.whatsapp',$slug) }}" class="payment-method-form">
                             @csrf
                             <div class="form-group mt-3 w-100">
-                                <input name="wts_number" class="phone-number" value="{{ old('wts_number') }}"  id="wts_number" type="text" placeholder="Enter Your Phone Number">
+                                <input name="wts_number" class="phone-number" value="{{ old('wts_number') }}"  id="wts_number" type="text" placeholder="{{ __('Enter Your Phone Number') }}">
                             </div>
 
                         </form>
@@ -33,10 +33,10 @@
                     @endif
                     @if($payment_data->name == 'Paiementpro')
                         <div class="form-group col-md-6" id="mobile_div">
-                            <input type="text" name="mobile_number" value="{{ old('mobile_number') }}"  class="form-control font-style mobile_number" id="mobile_number" placeholder="Enter Your Phone Number">
+                            <input type="text" name="mobile_number" value="{{ old('mobile_number') }}"  class="form-control font-style mobile_number" id="mobile_number" placeholder="{{ __('Enter Your Phone Number') }}">
                         </div>
                         <div class="form-group col-md-6" id="channel_div">
-                            <input type="text" name="channel" value="{{ old('channel') }}"  class="form-control font-style channel" id="channel" placeholder="Enter Your channel number">
+                            <input type="text" name="channel" value="{{ old('channel') }}"  class="form-control font-style channel" id="channel" placeholder="{{ __('Enter Your channel number') }}">
                             <small class="text-danger">Example : OMCIV2,MOMO,CARD,FLOOZ ,PAYPAL</small>
                         </div>
                     @endif
@@ -47,7 +47,7 @@
     @endif
     <div class="form-group">
         <label>{{ __('Add Comments About Your Order') }}:</label>
-        <textarea class="form-control" name="payment_comment" placeholder="Description" rows="8"></textarea>
+        <textarea class="form-control" name="payment_comment" placeholder="{{ __('Description') }}" rows="8"></textarea>
     </div>
 
     @stack('CustomFieldView')

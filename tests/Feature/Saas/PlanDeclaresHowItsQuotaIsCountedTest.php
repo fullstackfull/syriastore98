@@ -11,6 +11,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Schema;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Feature\Security\SecurityTestCase;
+use Tests\Support\ScansPhpMethods;
 use Tests\Support\StripsSourceComments;
 
 /**
@@ -32,8 +33,10 @@ use Tests\Support\StripsSourceComments;
  * -------------------------------------------------------------------------------------------------
  *
  *  1. *One place computes the quota, asked by all the doors, so a seventh cannot disagree.*
- *     `test_every_product_quota_door_takes_its_count_from_the_one_counter` — a SAFE-SET census, and
- *     `test_the_import_door_refuses_on_the_account_basis` drives one real door over HTTP.
+ *     `test_every_product_quota_door_takes_its_count_from_the_one_counter` — a SAFE-SET census,
+ *     `test_every_door_that_makes_a_limited_thing_counts_and_saves_it_in_one_step` — the same for
+ *     stores and staff, and `test_the_import_door_refuses_on_the_account_basis` drives one real
+ *     door over HTTP.
  *  2. *The operator's plan form says in words which scope it is selling, in both languages.*
  *     `test_the_operator_form_says_which_basis_it_is_selling_in_both_languages`.
  *  3. *A merchant's own screen says which applies to them.*
@@ -65,23 +68,50 @@ use Tests\Support\StripsSourceComments;
 final class PlanDeclaresHowItsQuotaIsCountedTest extends SecurityTestCase
 {
     use RefreshDatabase;
+    use ScansPhpMethods;
     use StripsSourceComments;
 
     /**
-     * Every first-party site that enforces or reports the product cap.
+     * Every first-party method that makes a product.
      *
-     * A SAFE SET, NOT A LIST OF SUSPECTS (CLAUDE.md §3). The rule asserted below is *"a site that
-     * compares against `max_products` takes its count from `User::countProducts()`"*, so a NEW
-     * door that builds its own `Product::where(...)->count()` fails this without anybody having
-     * thought of its spelling in advance.
+     * A SAFE SET, NOT A LIST OF SUSPECTS (CLAUDE.md §3). The rule asserted below is *"a method that
+     * makes a product takes its count from the one counter"*, over every method in `app/`, so a NEW
+     * door that builds its own `Product::where(...)->count()`, or counts nothing at all, fails this
+     * without anybody having thought of its spelling in advance.
      *
      * @var list<string>
      */
     private const FIRST_PARTY_DOORS = [
-        'app/Http/Controllers/ProductController.php',
-        'app/Http/Controllers/Api/DashboardController.php',
-        'app/Http/Controllers/WoocomProductController.php',
-        'app/Http/Controllers/ShopifyProductController.php',
+        'app/Http/Controllers/Api/DashboardController.php::AddProduct',
+        'app/Http/Controllers/ProductController.php::store',
+        'app/Http/Controllers/ShopifyProductController.php::show',
+        'app/Http/Controllers/WoocomProductController.php::show',
+    ];
+
+    /** Methods that name `max_products` and compare nothing with it: a column of a list, a sentence, the operator's form. */
+    private const LIMIT_ONLY_SHOWN_OR_TYPED = [
+        'app/DataTables/PlanRequestDataTable.php::dataTable' => true,
+        'app/DataTables/PlanRequestDataTable.php::getColumns' => true,
+        'app/Http/Controllers/PlanController.php::store' => true,
+        'app/Http/Controllers/PlanController.php::update' => true,
+        'app/Support/Platform/PlatformCapabilities.php::planHighlights' => true,
+    ];
+
+    /** The other things a plan limits, and the methods that make one for a merchant. */
+    private const STORE_AND_STAFF_DOORS = [
+        'app/Http/Controllers/Api/DashboardController.php::createStoreApi',
+        'app/Http/Controllers/StoreController.php::store',
+        'app/Http/Controllers/UserController.php::store',
+    ];
+
+    /** Methods that hold a new Product, Store or User and yet take no place in any plan. */
+    private const NO_PLACE_TAKEN = [
+        'app/Http/Controllers/Auth/RegisteredUserController.php::store' => 'registration: the account itself and its first store',
+        'app/Http/Controllers/OperatorStaffController.php::store' => "the platform's own staff, who are in no merchant's plan",
+        'app/Http/Controllers/SubscriptionController.php::limitsOf' => 'a user that is asked a question and never saved',
+        'app/Models/Product.php::slugs' => 'an empty model, for its table name',
+        'app/Models/User.php::slugs' => 'an empty model, for its table name',
+        'app/Services/Payments/Reconciliation/PlanPurchaseSettlement.php::flushTheEntitlementCacheAfterCommit' => 'an empty model, to empty the model cache',
     ];
 
     // ------------------------------------------------------------------ premises
@@ -223,34 +253,93 @@ final class PlanDeclaresHowItsQuotaIsCountedTest extends SecurityTestCase
     #[Test]
     public function test_every_product_quota_door_takes_its_count_from_the_one_counter(): void
     {
-        /* THE RULING'S FIRST CONDITION, ASSERTED AS A SAFE SET. Every site that compares a figure
-           against `max_products` must have taken that figure from `User::countProducts()`, which
-           is the one place the basis is applied. A door that counted for itself would be the
-           "seventh door" the condition exists to prevent, whatever spelling it used. */
-        $checked = 0;
+        /* THE RULING'S FIRST CONDITION, ASSERTED AS A SAFE SET. Every method that makes a product
+           must have taken its figure from `countProductsAgainstQuota()`, which is the one place the
+           basis is applied, or from `User::countProducts()`, which only calls it. A door that
+           counted for itself would be the "seventh door" the condition exists to prevent, whatever
+           spelling it used. */
+        $makers = array_diff_key($this->methodsThatMake('Product'), self::NO_PLACE_TAKEN);
 
-        foreach (self::FIRST_PARTY_DOORS as $path) {
-            $source = $this->sourceWithoutComments(base_path($path));
+        $this->assertSame(self::FIRST_PARTY_DOORS, array_keys($makers),
+            'another method makes products, or one of the known ones does no longer. A new one has '
+            . "to ask the merchant's plan first; add it here when it does.");
 
-            if (! str_contains($source, 'max_products')) {
-                continue;
-            }
+        foreach ($makers as $door => $body) {
+            $this->assertMatchesRegularExpression('/->countProducts(?:AgainstQuota)?\(/', $body,
+                "{$door} makes a product without taking its count from the one counter, so it can "
+                . 'disagree with the basis the plan was sold on.');
+        }
 
-            $checked++;
+        $readers = array_diff_key($this->methodsMatching('/max_products/'), self::LIMIT_ONLY_SHOWN_OR_TYPED);
 
-            $this->assertStringContainsString('countProducts()', $source,
-                "{$path} compares against max_products without taking its count from "
+        $this->assertArrayHasKey('app/Http/Controllers/ProductController.php::store', $readers,
+            'PREMISE: a method that is known to compare against max_products was not found, so the loop below looks '
+            . 'at nothing.');
+
+        foreach ($readers as $site => $body) {
+            $this->assertMatchesRegularExpression('/->countProducts\(\)|\bPlanEntitlements\b/', $body,
+                "{$site} compares against max_products without taking its count from "
                 . 'User::countProducts(), so it can disagree with the basis the plan was sold on.');
+        }
 
-            $this->assertStringNotContainsString("Product::where('created_by'", $source,
+        foreach (array_unique(array_map(fn ($door) => strstr($door, '::', true), self::FIRST_PARTY_DOORS)) as $path) {
+            $this->assertStringNotContainsString("Product::where('created_by'", $this->sourceWithoutComments(base_path($path)),
                 "{$path} builds its own product count. The basis lives in one place "
                 . '(PlanEntitlements::countProductsAgainstQuota) and a second count cannot be '
                 . 'kept in step with it.');
         }
+    }
 
-        $this->assertGreaterThanOrEqual(4, $checked,
-            'PREMISE: fewer doors were inspected than are known to exist, so this census is '
-            . 'reading the wrong files and would pass over any number of disagreeing doors.');
+    /**
+     * Two requests at the same moment both find the last place free, whatever they count with, unless the count
+     * and the save are one step.
+     */
+    #[Test]
+    public function test_every_door_that_makes_a_limited_thing_counts_and_saves_it_in_one_step(): void
+    {
+        $makers = $this->methodsThatMake('Product|Store|User');
+        $doors = array_diff_key($makers, self::NO_PLACE_TAKEN);
+
+        $expected = [...self::FIRST_PARTY_DOORS, ...self::STORE_AND_STAFF_DOORS];
+        sort($expected);
+
+        $this->assertSame($expected, array_keys($doors),
+            'another method makes a product, a store or a user. If a merchant gets one more of what their plan '
+            . 'limits, it has to go through PlanEntitlements::saveOneMore().');
+
+        foreach ($doors as $door => $body) {
+            $this->assertStringContainsString('->saveOneMore(', $body,
+                "{$door} counts first and saves later: two requests at the same moment both get the last place.");
+        }
+
+        $this->assertSame([], array_keys(array_diff_key(self::NO_PLACE_TAKEN, $makers)),
+            'these methods hold no new Product, Store or User any more, so nothing has to be said about them here.');
+    }
+
+    /** @return array<string, string> as methodsMatching() */
+    private function methodsThatMake(string $models): array
+    {
+        return $this->methodsMatching('/\bnew\s+\\\\?(?:App\\\\Models\\\\)?(?:' . $models . ')\b'
+            . '|\b(?:' . $models . ')::(?:query\(\)->)?(?:create|forceCreate|insert|insertGetId|firstOrCreate|firstOrNew|updateOrCreate|make)\s*\('
+            . '|\btable\(\s*[\'"](?:products|stores|users)[\'"]\s*\)[^;]*->(?:insert|insertGetId|insertOrIgnore|updateOrInsert|upsert)\s*\(/');
+    }
+
+    /** @return array<string, string> `file::method` => its source without comments, sorted by name */
+    private function methodsMatching(string $pattern): array
+    {
+        $found = [];
+
+        foreach ($this->applicationFiles() as $file) {
+            foreach ($this->methodsIn($file) as $method) {
+                if (preg_match($pattern, $method['body'])) {
+                    $found[$file . '::' . $method['name']] = $method['body'];
+                }
+            }
+        }
+
+        ksort($found);
+
+        return $found;
     }
 
     #[Test]

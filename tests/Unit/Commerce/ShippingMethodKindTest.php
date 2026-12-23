@@ -370,7 +370,7 @@ final class ShippingMethodKindTest extends TestCase
     /**
      * THE RESIDUAL CENSUS IS ACCURATE, IN BOTH DIRECTIONS.
      *
-     * `ShippingMethodKind`'s own docblock states that ELEVEN sites in `app/` still compare
+     * `ShippingMethodKind`'s own docblock states how many sites in `app/` still compare
      * `method_name` to a literal, and names which. CLAUDE.md's standing rule is that **a duplicated
      * figure is only safe if something checks it** — eleven docblocks once carried a stale
      * model-caching figure that nothing asserted. This is that check.
@@ -401,19 +401,17 @@ final class ShippingMethodKindTest extends TestCase
         ksort($found);
 
         $this->assertSame([
-            'app/Http/Controllers/CartController.php' => 8,
             'app/Services/PaymentService.php' => 1,
         ], $found, "the set of sites still deciding something from a shipping method's NAME has "
             . "changed. If one was removed, update ShippingMethodKind's residual paragraph with it. "
             . 'If one was ADDED, it is a new copy of GAP-262 — route it through '
-            . 'ShippingMethodKind::of() instead, and read that paragraph on why the eight in '
-            . 'get_shipping_data() were left. THE TWO DRIVER-COMMISSION GATES WERE CONVERTED under '
+            . 'ShippingMethodKind::of() instead. THE TWO DRIVER-COMMISSION GATES WERE CONVERTED under '
             . 'GAP-1421 on 2026-12-14 and must not come back: they ask '
             . 'ShippingMethodKind::ofForDriverCommission() now, and a name literal reappearing in '
             . 'either file is a driver-payment regression.');
 
-        $this->assertSame(9, array_sum($found),
-            'and the total the class docblock states is nine');
+        $this->assertSame(1, array_sum($found),
+            'and the total the class docblock states is one');
     }
 
     /** Every first-party PHP file under `app/`. */

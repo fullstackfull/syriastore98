@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Concerns;
 
+use App\Support\Database\RetriedTransaction;
+
 /**
  * APPLYING A CART'S STOCK CHANGES, AND GIVING THEM BACK.
  * =============================================================================================
@@ -114,7 +116,9 @@ trait AppliesCartStockChanges
      *
      * It must not throw. It runs after the order is persisted, on paths that have already taken
      * money; an exception here would roll the order back and lose a paid order, which would be a
-     * change to approved payment behaviour introduced by a bookkeeping call. So nothing propagates.
+     * change to approved payment behaviour introduced by a bookkeeping call. So nothing propagates,
+     * except that the database has ended the transaction: the order is gone then, and going on
+     * leaves its billing row behind without it.
      *
      * THE LEVEL IS `warning`, NOT `error`, AND THE INVENTORY SETTLES WHICH.
      * `docs/security/P01-OBSERVABILITY-INVENTORY.md:32-35` states the taxonomy this repository
@@ -236,6 +240,8 @@ trait AppliesCartStockChanges
                 ]
             );
         } catch (\Throwable $theAttributionFailed) {
+            RetriedTransaction::rethrowIfLost($theAttributionFailed);
+
             /* Never fail a persisted order over bookkeeping — but never go quiet either. */
             \Illuminate\Support\Facades\Log::warning('stock evidence not attributed: the attempt threw', [
                 'reason' => $theAttributionFailed->getMessage(),

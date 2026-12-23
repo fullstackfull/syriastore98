@@ -137,29 +137,29 @@
                                     {!! strip_tags($plan->description) !!}<br />
                                 </p>
                             @endif
-                            <div class="row mb-0">
-                                <div class="col-4 text-start">
+                            <div class="row mb-0 gx-2 justify-content-between">
+                                <div class="col-auto text-start">
                                     @if ($plan->max_products == '-1')
-                                        <span class="h5 mb-0 ss-text-strong">{{ __('Unlimited') }}</span>
+                                        <span class="h5 mb-0 ss-text-strong"><span class="small">{{ __('Unlimited') }}</span></span>
                                     @else
                                         <span class="h5 mb-0 ss-text-strong">{{ $plan->max_products }}</span>
                                     @endif
                                     <span class="d-block text-sm"><span class="ss-muted">{{ __('Products') }}</span></span>
                                 </div>
-                                <div class="col-4 text-start">
+                                <div class="col-auto text-start">
                                     <span class="h5 mb-0 ss-text-strong">
                                         @if ($plan->max_stores == '-1')
-                                            <span class="h5 mb-0 ss-text-strong">{{ __('Unlimited') }}</span>
+                                            <span class="h5 mb-0 ss-text-strong"><span class="small">{{ __('Unlimited') }}</span></span>
                                         @else
                                             <span class="h5 mb-0 ss-text-strong">{{ $plan->max_stores }}</span>
                                         @endif
                                     </span>
                                     <span class="d-block text-sm"><span class="ss-muted">{{ __('Store') }}</span></span>
                                 </div>
-                                <div class="col-4 text-start">
+                                <div class="col-auto text-start">
                                     <span class="h5 mb-0 ss-text-strong">
                                         @if ($plan->max_users == '-1')
-                                            <span class="h5 mb-0 ss-text-strong">{{ __('Unlimited') }}</span>
+                                            <span class="h5 mb-0 ss-text-strong"><span class="small">{{ __('Unlimited') }}</span></span>
                                         @else
                                             <span class="h5 mb-0 ss-text-strong">{{ $plan->max_users }}</span>
                                         @endif
@@ -179,7 +179,7 @@
                                         <li class="d-flex align-items-center">
                                             <span class="theme-avtar">
                                                 <i
-                                                    class="ss-text-danger ti ti-circle-plus"></i></span><span class="ss-text-danger">{{ __('Custom Domain') }}</span>
+                                                    class="ss-text-danger ti ti-circle-x" role="img" aria-label="{{ __('Not included') }}"></i></span><span class="ss-text-danger">{{ __('Custom Domain') }}</span>
                                         </li>
                                     @endif
                                     @if ($plan->enable_subdomain == 'on')
@@ -190,7 +190,7 @@
                                     @else
                                         <li class="d-flex align-items-center">
                                             <span class="theme-avtar">
-                                                <i class="ss-text-danger ti ti-circle-plus"></i></span><span class="ss-text-danger">{{ __('Sub Domain') }}</span>
+                                                <i class="ss-text-danger ti ti-circle-x" role="img" aria-label="{{ __('Not included') }}"></i></span><span class="ss-text-danger">{{ __('Sub Domain') }}</span>
                                         </li>
                                     @endif
                                     @if ($plan && $plan->enable_chatgpt == 'on')
@@ -201,7 +201,7 @@
                                     @else
                                         <li class="d-flex align-items-center">
                                             <span class="theme-avtar">
-                                                <i class="ss-text-danger ti ti-circle-plus"></i></span><span class="ss-text-danger">{{ __('Chatgpt') }}</span>
+                                                <i class="ss-text-danger ti ti-circle-x" role="img" aria-label="{{ __('Not included') }}"></i></span><span class="ss-text-danger">{{ __('Chatgpt') }}</span>
                                         </li>
                                     @endif
                                     @if ($plan && $plan->pwa_store == 'on')
@@ -214,7 +214,7 @@
                                         <li class="d-flex align-items-center">
                                             <span class="theme-avtar">
                                                 <i
-                                                    class="ss-text-danger ti ti-circle-plus"></i></span><span class="ss-text-danger">{{ __('Progressive Web App (PWA)') }}</span>
+                                                    class="ss-text-danger ti ti-circle-x" role="img" aria-label="{{ __('Not included') }}"></i></span><span class="ss-text-danger">{{ __('Progressive Web App (PWA)') }}</span>
                                         </li>
                                     @endif
                                     @if ($plan && $plan->shipping_method == 'on')
@@ -227,7 +227,7 @@
                                         <li class="d-flex align-items-center">
                                             <span class="theme-avtar">
                                                 <i
-                                                    class="ss-text-danger ti ti-circle-plus"></i></span><span class="ss-text-danger">{{ __('Shipping Method') }}</span>
+                                                    class="ss-text-danger ti ti-circle-x" role="img" aria-label="{{ __('Not included') }}"></i></span><span class="ss-text-danger">{{ __('Shipping Method') }}</span>
                                         </li>
                                     @endif
                                     @if ($plan && $plan->enable_tax == 'on')
@@ -238,20 +238,20 @@
                                     @else
                                         <li class="d-flex align-items-center">
                                             <span class="theme-avtar">
-                                                <i class="ss-text-danger ti ti-circle-plus"></i></span><span class="ss-text-danger">{{ __('Enable Tax') }}</span>
+                                                <i class="ss-text-danger ti ti-circle-x" role="img" aria-label="{{ __('Not included') }}"></i></span><span class="ss-text-danger">{{ __('Enable Tax') }}</span>
                                         </li>
                                     @endif
                                     @if ($plan && $plan->storage_limit != '0.00')
                                         <li class="d-flex align-items-center">
                                             <span class="theme-avtar">
                                                 <i class="text-primary ti ti-circle-plus"></i></span>
-                                            <span class="ss-text-strong">{{ $plan->storage_limit }}{{ __('MB Storage') }}</span>
+                                            <span class="ss-text-strong">{{ (float) $plan->storage_limit === -1.0 ? __('Unlimited storage') : $plan->storage_limit . __('MB Storage') }}</span>
                                         </li>
                                     @else
                                         <li class="d-flex align-items-center">
                                             <span class="theme-avtar">
                                                 <i
-                                                    class="ss-text-danger ti ti-circle-plus"></i></span><span class="ss-text-danger">{{ __('0 MB Storage') }}</span>
+                                                    class="ss-text-danger ti ti-circle-x" role="img" aria-label="{{ __('Not included') }}"></i></span><span class="ss-text-danger">{{ __('0 MB Storage') }}</span>
                                         </li>
                                     @endif
                                 </ul>

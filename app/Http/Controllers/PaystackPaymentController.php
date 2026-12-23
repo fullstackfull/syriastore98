@@ -7,7 +7,6 @@ use App\Models\Order;
 use App\Models\Plan;
 use App\Models\Utility;
 use App\Models\PlanOrder;
-use App\Models\PlanUserCoupon;
 use App\Models\PlanCoupon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Http\Request;
@@ -188,12 +187,11 @@ class PaystackPaymentController extends Controller
         if ($plan) {
             $price = $plan->price;
             if (!empty($request->coupon)) {
-                $coupons = PlanCoupon::whereRaw('BINARY `code` = ?', [$request->coupon])->where('is_active', '1')->first();
+                $coupons = $this->planCouponForRecording($request->coupon);
                 if (!empty($coupons)) {
                     $usedCoupun     = $coupons->used_coupon();
-                    $discount_value = ($plan->price / 100) * $coupons->discount;
-                    $price          = $plan->price - $discount_value;
-                    if ($coupons->limit == $usedCoupun) {
+                    $price          = $this->planPriceAfterCoupon($plan, $coupons);
+                    if ($coupons->limit <= $usedCoupun) {
                         return redirect()->back()->with('error', __('This coupon code has expired.'));
                     }
                     $coupon_id = $coupons->id;
@@ -203,43 +201,45 @@ class PaystackPaymentController extends Controller
             }
 
             if ($price <= 0) {
-                $authuser->plan = $plan->id;
-                $authuser->save();
+                $assignPlan = $this->activatePlanWithoutPayment($authuser, $coupons ?? null, function (string $orderID) use ($authuser, $plan, $currency): array {
+                    $assignPlan = $authuser->assignPlan($plan->id);
 
-                $assignPlan = $authuser->assignPlan($plan->id);
+                    if ($assignPlan['is_success']) {
+                        PlanOrder::create(
+                            [
+                                'order_id' => $orderID,
+                                'name' => null,
+                                'email' => null,
+                                'card_number' => null,
+                                'card_exp_month' => null,
+                                'card_exp_year' => null,
+                                'plan_name' => $plan->name,
+                                'plan_id' => $plan->id,
+                                'price' => 0,
+                                'price_currency' => $currency,
+                                'txn_id' => '',
+                                'payment_type' => 'Paystack',
+                                'payment_status' => 'succeeded',
+                                'receipt' => null,
+                                'user_id' => $authuser->id,
+                            ]
+                        );
+                    }
 
-                if ($assignPlan['is_success'] == true && !empty($plan)) {
+                    return $assignPlan;
+                });
 
-
-                    $orderID = strtoupper(str_replace('.', '', uniqid('', true)));
-                    PlanOrder::create(
-                        [
-                            'order_id' => $orderID,
-                            'name' => null,
-                            'email' => null,
-                            'card_number' => null,
-                            'card_exp_month' => null,
-                            'card_exp_year' => null,
-                            'plan_name' => $plan->name,
-                            'plan_id' => $plan->id,
-                            'price' => $price,
-                            'price_currency' => $currency,
-                            'txn_id' => '',
-                            'payment_type' => 'Paystack',
-                            'payment_status' => 'succeeded',
-                            'receipt' => null,
-                            'user_id' => $authuser->id,
-                        ]
-                    );   // P1-PLT-02: a plan sale is a plan_orders row; Order::create wrote a blank host order with store_id NULL
-                    $res['msg']  = __("Plan successfully upgraded.");
+                if ($assignPlan['is_success']) {
+                    $res['msg'] = __("Plan successfully upgraded.");
                     $res['flag'] = 2;
 
                     return $res;
-                } else {
-                    return redirect()->route('plan.index')->with('error', __('Plan fail to upgrade.'));
                 }
+
+                return redirect()->route('plan.index')->with('error', __($assignPlan['error']));
             }
 
+            $this->rememberStartedPlanCoupon($plan, $coupons ?? null);
             $res_data['email']       = \Auth::user()->email;
             $res_data['total_price'] = $price;
             $res_data['currency']    = $currency;
@@ -425,7 +425,7 @@ class PaystackPaymentController extends Controller
                          * introduced, and `serverOwnedPlanPrice()` applies the same
                          * `price - (price/100)*discount` formula the initiator used at :111-112.
                          */
-                        $paystackCouponCode = optional(PlanCoupon::find($request->coupon_id))->code;
+                        $paystackCouponCode = $this->planCouponOnTheWayBack($plan, optional(PlanCoupon::find($request->coupon_id))->code);
                         $paystackServerPrice = $this->serverOwnedPlanPrice($plan, $paystackCouponCode);
                         $paystackServerMinor = (int) round($paystackServerPrice * 100);
                         $paystackCapturedMinor = (int) round((float) ($paystackPayload['amount'] ?? 0));
@@ -453,25 +453,6 @@ class PaystackPaymentController extends Controller
                             return redirect()->route('plan.index')->with('error', __('Transaction Unsuccesfull'));
                         }
 
-                        if($request->has('coupon_id') && $request->coupon_id != '')
-                        {
-                            $coupons = PlanCoupon::find($request->coupon_id);
-                            if(!empty($coupons))
-                            {
-                                $userCoupon         = new PlanUserCoupon();
-                                $userCoupon->user_id   = $user->id;
-                                $userCoupon->coupon_id = $coupons->id;
-                                $userCoupon->order  = $orderID;
-                                $userCoupon->save();
-                                $usedCoupun = $coupons->used_coupon();
-                                if($coupons->limit <= $usedCoupun)
-                                {
-                                    $coupons->is_active = 0;
-                                    $coupons->save();
-                            }
-                        }
-                    }
-
                     $order                 = new PlanOrder();
                     $order->order_id       = $orderID;
                     $order->name           = $user->name;
@@ -490,22 +471,9 @@ class PaystackPaymentController extends Controller
                     $order->user_id        = $user->id;
                     $order->save();
 
-                    if(!empty($request->coupon))
-                    {
-                        $userCoupon         = new PlanUserCoupon();
-                        $userCoupon->user   = $user->id;
-                        $userCoupon->coupon = $coupons->id;
-                        $userCoupon->order  = $orderID;
-                        $userCoupon->save();
+                    $this->recordPlanCouponRedemption($this->planCouponForPricing($paystackCouponCode), $user, $orderID);
+                    $this->forgetStartedPlanCoupon($plan);
 
-                        $usedCoupun = $coupons->used_coupon();
-                        if($coupons->limit <= $usedCoupun)
-                        {
-                            $coupons->is_active = 0;
-                            $coupons->save();
-                        }
-
-                    }
                     $assignPlan = $user->assignPlan($plan->id);
                     if($assignPlan['is_success'])
                     {

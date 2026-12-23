@@ -1,0 +1,243 @@
+{
+ "artifacts": [
+  {
+   "bytes": 210313,
+   "coordinate": "androidx.datastore:datastore-core-android:1.2.1",
+   "file": "datastore-core.aar",
+   "group": "androidx.datastore",
+   "licences_declared_in_pom": [
+    {
+     "name": "The Apache Software License, Version 2.0",
+     "url": "http://www.apache.org/licenses/LICENSE-2.0.txt"
+    }
+   ],
+   "name": "datastore-core-android",
+   "native_libraries": [
+    {
+     "abi": "arm64-v8a",
+     "bytes": 10360,
+     "path": "jni/arm64-v8a/libdatastore_shared_counter.so"
+    },
+    {
+     "abi": "armeabi-v7a",
+     "bytes": 8432,
+     "path": "jni/armeabi-v7a/libdatastore_shared_counter.so"
+    },
+    {
+     "abi": "x86",
+     "bytes": 7976,
+     "path": "jni/x86/libdatastore_shared_counter.so"
+    },
+    {
+     "abi": "x86_64",
+     "bytes": 9424,
+     "path": "jni/x86_64/libdatastore_shared_counter.so"
+    }
+   ],
+   "notice_files": [],
+   "pulled_in_by": "shared_preferences / datastore",
+   "sha256": "435edad7bcb1fbb1a2a46de7be4d6daf299479b3328ebf757ebdfe02810cbdd8",
+   "version": "1.2.1"
+  },
+  {
+   "bytes": 16291,
+   "coordinate": "com.facebook.android:facebook-android-sdk:18.3.0",
+   "file": "facebook-android-sdk-18.3.0.aar",
+   "group": "com.facebook.android",
+   "licences_declared_in_pom": [
+    {
+     "name": "Facebook Platform License",
+     "url": "https://github.com/facebook/facebook-android-sdk/blob/main/LICENSE.txt"
+    }
+   ],
+   "name": "facebook-android-sdk",
+   "native_libraries": [],
+   "notice_files": [],
+   "pulled_in_by": "facebook_app_events",
+   "sha256": "61e282b8c5eafec1b798039b1c41a5ec9a533f02a81230ee017930fefd3dfd41",
+   "version": "18.3.0"
+  },
+  {
+   "bytes": 74356,
+   "coordinate": "com.github.marain87:AndroidPdfViewer:3.2.8",
+   "file": "AndroidPdfViewer-3.2.8.aar",
+   "group": "com.github.marain87",
+   "licences_declared_in_pom": [
+    {
+     "name": "Apache License 2.0",
+     "url": "https://api.github.com/licenses/apache-2.0"
+    }
+   ],
+   "name": "AndroidPdfViewer",
+   "native_libraries": [],
+   "notice_files": [],
+   "pulled_in_by": "flutter_pdfview (PDF preview)",
+   "sha256": "b9c7aaaf46119c47fdef2660d5f384f5f3443a8569f84f1917d885447b476833",
+   "version": "3.2.8"
+  },
+  {
+   "bytes": 9676733,
+   "coordinate": "com.github.marain87:PdfiumAndroid:1.9.8",
+   "file": "PdfiumAndroid-1.9.8.aar",
+   "group": "com.github.marain87",
+   "licences_declared_in_pom": [
+    {
+     "name": "Other",
+     "url": ""
+    }
+   ],
+   "name": "PdfiumAndroid",
+   "native_libraries": [
+    {
+     "abi": "arm64-v8a",
+     "bytes": 4721224,
+     "path": "jni/arm64-v8a/libpdfium.cr.so"
+    },
+    {
+     "abi": "arm64-v8a",
+     "bytes": 369384,
+     "path": "jni/arm64-v8a/libpdfiumandroid.so"
+    },
+    {
+     "abi": "armeabi-v7a",
+     "bytes": 3167848,
+     "path": "jni/armeabi-v7a/libpdfium.cr.so"
+    },
+    {
+     "abi": "armeabi-v7a",
+     "bytes": 230912,
+     "path": "jni/armeabi-v7a/libpdfiumandroid.so"
+    },
+    {
+     "abi": "x86",
+     "bytes": 4469428,
+     "path": "jni/x86/libpdfium.cr.so"
+    },
+    {
+     "abi": "x86",
+     "bytes": 317352,
+     "path": "jni/x86/libpdfiumandroid.so"
+    },
+    {
+     "abi": "x86_64",
+     "bytes": 4397232,
+     "path": "jni/x86_64/libpdfium.cr.so"
+    },
+    {
+     "abi": "x86_64",
+     "bytes": 360120,
+     "path": "jni/x86_64/libpdfiumandroid.so"
+    }
+   ],
+   "notice_files": [],
+   "pulled_in_by": "flutter_pdfview (PDF preview)",
+   "sha256": "8897d2ad45d59b233a44c5493f8c1055f3c843839d86e3e73aa7c8e3fc3371c2",
+   "version": "1.9.8"
+  },
+  {
+   "bytes": 563971,
+   "coordinate": "commons-io:commons-io:2.20.0",
+   "file": "commons-io-2.20.0.jar",
+   "group": "commons-io",
+   "licences_declared_in_pom": [],
+   "name": "commons-io",
+   "native_libraries": [],
+   "notice_files": [
+    {
+     "bytes": 11360,
+     "path": "META-INF/LICENSE.txt"
+    },
+    {
+     "bytes": 172,
+     "path": "META-INF/NOTICE.txt",
+     "text": "Apache Commons IO\nCopyright 2002-2025 The Apache Software Foundation\n\nThis product includes software developed at\nThe Apache Software Foundation (https://www.apache.org/).\n"
+    }
+   ],
+   "pulled_in_by": "org.apache.tika:tika-core (transitively)",
+   "sha256": "df90bba0fe3cb586b7f164e78fe8f8f4da3f2dd5c27fa645f888100ccc25dd72",
+   "version": "2.20.0"
+  },
+  {
+   "bytes": 2395890,
+   "coordinate": "eu.simonbinder:sqlite3-native-library:3.52.0",
+   "file": "sqlite3-native-library-3.52.0.aar",
+   "group": "eu.simonbinder",
+   "licences_declared_in_pom": [
+    {
+     "name": "Public Domain",
+     "url": "https://www.sqlite.org/copyright.html"
+    }
+   ],
+   "name": "sqlite3-native-library",
+   "native_libraries": [
+    {
+     "abi": "arm64-v8a",
+     "bytes": 1526536,
+     "path": "jni/arm64-v8a/libsqlite3.so"
+    },
+    {
+     "abi": "armeabi-v7a",
+     "bytes": 1524844,
+     "path": "jni/armeabi-v7a/libsqlite3.so"
+    },
+    {
+     "abi": "x86_64",
+     "bytes": 1550040,
+     "path": "jni/x86_64/libsqlite3.so"
+    }
+   ],
+   "notice_files": [],
+   "pulled_in_by": "sqlite3_flutter_libs (via drift)",
+   "sha256": "ff67b2bad158b93f660616d6cc1f8a73bfc6cb1e10dfdd9e682a05122571cb58",
+   "version": "3.52.0"
+  },
+  {
+   "bytes": 42168220,
+   "coordinate": "io.flutter:arm64_v8a_release:1.0.0-deb287481e3ce9468f3434937ced4240a70539ca",
+   "file": "arm64_v8a_release-1.0.0-deb287481e3ce9468f3434937ced4240a70539ca.jar",
+   "group": "io.flutter",
+   "licences_declared_in_pom": [],
+   "name": "arm64_v8a_release",
+   "native_libraries": [
+    {
+     "abi": "arm64-v8a",
+     "bytes": 165164528,
+     "path": "lib/arm64-v8a/libflutter.so"
+    }
+   ],
+   "notice_files": [],
+   "pulled_in_by": "the Flutter engine itself",
+   "sha256": "d940eba5aca3b58c785ef7f093cb351c871e1410c6b122c7eb1b31a9ca18225f",
+   "version": "1.0.0-deb287481e3ce9468f3434937ced4240a70539ca"
+  },
+  {
+   "bytes": 778543,
+   "coordinate": "org.apache.tika:tika-core:3.2.3",
+   "file": "tika-core-3.2.3.jar",
+   "group": "org.apache.tika",
+   "licences_declared_in_pom": [],
+   "name": "tika-core",
+   "native_libraries": [],
+   "notice_files": [
+    {
+     "bytes": 21531,
+     "path": "META-INF/LICENSE"
+    },
+    {
+     "bytes": 171,
+     "path": "META-INF/NOTICE",
+     "text": "Apache Tika core\nCopyright 2007-2025 The Apache Software Foundation\n\n\nThis product includes software developed at\nThe Apache Software Foundation (http://www.apache.org/).\n"
+    }
+   ],
+   "pulled_in_by": "file_picker (file type detection)",
+   "sha256": "4b697ae09a76b50102750816e9bd3ad26d89161ba65ddabdeee7ef3830428fd1",
+   "version": "3.2.3"
+  }
+ ],
+ "not_covered": [
+  "CocoaPods / iOS native dependencies (no macOS machine in this project)",
+  "pub packages (tool/licenses/license_inventory.py covers those) — including the ones whose native code is COMPILED here rather than fetched: a debug APK of a generated merchant also carries libdartjni.so, which the `jni` package builds from source with CMake and the NDK, so it is a pub dependency and not a Gradle artifact"
+ ],
+ "scope": "Android, Gradle-resolved artifacts on the app's release runtime classpath",
+ "verified_from": "the Gradle module cache of a machine that built this application; a coordinate is not an artifact, so each row carries the digest of the file that was read; restricted to the 225 modules on the app's release runtime classpath, as resolved by Gradle"
+}

@@ -186,9 +186,9 @@ class PlanReceiptLinkSurvivesTheBuyersLanguageTest extends SecurityTestCase
             static fn ($write) => $write['file'] === self::WRITE_SITE
         ));
 
-        $this->assertCount(1, $writes,
-            'StripePaymentController no longer has exactly one payment_type column write, so '
-            . 'storedValueFor() is reading the wrong one.');
+        $this->assertCount(2, $writes,
+            'StripePaymentController no longer has exactly two payment_type column writes, the plan that costs '
+            . 'nothing and the charged one, so storedValueFor() may be reading the wrong one.');
 
         $source = (string) file_get_contents(base_path(self::WRITE_SITE));
 
@@ -213,7 +213,8 @@ class PlanReceiptLinkSurvivesTheBuyersLanguageTest extends SecurityTestCase
             static fn ($write) => $write['file'] === self::WRITE_SITE
         ));
 
-        $this->assertCount(1, $writes, 'PREMISE: one payment_type column write in ' . self::WRITE_SITE);
+        $this->assertCount(2, $writes, 'PREMISE: two payment_type column writes in ' . self::WRITE_SITE);
+        $this->assertCount(1, array_unique(array_column($writes, 'expression')), 'PREMISE: both write the same word.');
 
         $expression = $writes[0]['expression'];
 

@@ -19,7 +19,7 @@
             <i class="ti ti-plus"></i>
         </a>
          <!-- Search Input -->
-         <input type="text" id="user-search" class="form-control btn-badge user-search" placeholder="{{ __('Search Users') }}" style="width: 200px;">
+         <input type="text" id="user-search" aria-label="{{ __('Search Users') }}" class="form-control btn-badge user-search" placeholder="{{ __('Search Users') }}" style="width: 200px;">
     </div>
 @endsection
 
@@ -94,7 +94,7 @@
                                                     data-url="{{ route('stores.link', encrypt($user->id)) }}" data-size="md"
                                                     data-ajax-popup="true" data-title="{{ __('Store Links') }}">
                                                     <i class="ti ti-unlink py-1" data-bs-toggle="tooltip"
-                                                        title="Store Links"></i>
+                                                        title="{{ __('Store Links') }}"></i>
                                                     <span> {{ __('Store Link') }}</span>
                                                 </a>
 

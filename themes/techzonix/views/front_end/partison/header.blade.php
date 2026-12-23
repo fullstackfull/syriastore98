@@ -65,7 +65,7 @@
                     {{-- M2-E a11y: this button was a direct child of the <ul>, which only permits <li>
                          (axe list, serious). Wrapped; `display:contents` keeps the flex layout identical. --}}
                     <li style="display: contents;">
-                    <button id="search-toggle" class="lg:hidden text-gray-700 hover:text-orange-500">
+                    <button id="search-toggle" aria-label="{{ __('Search') }}" class="lg:hidden text-gray-700 hover:text-orange-500">
                         <svg class="w-5 h-5" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
                             <path
                                 d="M9.58366 17.5003C13.9559 17.5003 17.5003 13.9559 17.5003 9.58366C17.5003 5.21141 13.9559 1.66699 9.58366 1.66699C5.21141 1.66699 1.66699 5.21141 1.66699 9.58366C1.66699 13.9559 5.21141 17.5003 9.58366 17.5003Z"
@@ -189,7 +189,7 @@
                     </li>
                 @endguest
                 <li class="lg:hidden ms-1">
-                    <a href="javascript:void(0);" id="mobile-menu-toggle">
+                    <a href="javascript:void(0);" id="mobile-menu-toggle" role="button" aria-label="{{ __('Menu') }}">
                         <svg class="w-5 h-5" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
                             <path d="M2 4H18" stroke="#111827" stroke-width="1.25" stroke-linecap="round" />
                             <path d="M2 10H18" stroke="#111827" stroke-width="1.25" stroke-linecap="round" />

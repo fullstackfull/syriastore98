@@ -100,6 +100,8 @@ return [
         | server, a model flush on one would leave the others serving stale
         | rows, which is the one thing D-28a says must not happen. Offered here
         | so the owner can choose it knowingly if the deployment is single-node.
+        | It also keeps rows read inside a transaction, which the database stores
+        | do not: a row that was rolled back can stay until the next save.
         |
         */
         'model_cache_file' => [

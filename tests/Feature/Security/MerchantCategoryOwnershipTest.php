@@ -92,11 +92,11 @@ class MerchantCategoryOwnershipTest extends SecurityTestCase
      * ways a test passes for the wrong reason, and the only instrument that separates them is a
      * mutation, which is what the figures above are.
      *
-     * WHY NO OTHER CLASS NEEDS IT. The READERS and DELETERS of a stored upload --
+     * WHY HARDLY ANY OTHER CLASS NEEDS IT. The READERS and DELETERS of a stored upload --
      * `App\Services\StoredUpload`, `App\Services\StoredPathPolicy` -- work on `base_path()` and
      * `File::` with the `Storage` facade nowhere in their path, so faking the disk cannot change
-     * what they answer; only where a WRITE lands. This class is the one that asserts about where a
-     * write landed, on the real tree, as the proxy for whether a guard ran.
+     * what they answer; only where a WRITE lands. This class asserts about where a write landed, on
+     * the real tree, as the proxy for whether a guard ran.
      *
      * AND IT OWNS THE CONSEQUENCE, which is the condition of the opt-out. `$uploadBaselines` is
      * swept in `tearDown()` whatever the outcome -- see its own note, which records the leak that

@@ -41,6 +41,26 @@ trait ProxiesToLynomia
      */
     private function proxy(Request $request, callable $operation): JsonResponse
     {
+        // THE KILL SWITCH, enforced before anything resolves a client. `config('lynomia.enabled')`
+        // stays false until the owner clears the secret-exposure prerequisite (D-N27), and the
+        // module's config promises that nothing performs a remote call while it is false. The
+        // provisioning path already refuses when disabled, but a STALE link (a store linked while
+        // the switch was on, then flipped off) still resolves here, so without this guard a
+        // disabled merchant surface would reach the wire. Refused as KIND_DISABLED -> 503 with the
+        // per-surface sentence, before the link is even read, so the refusal is identical whether
+        // or not a link exists and no client is constructed.
+        if (! config('lynomia.enabled')) {
+            $disabled = new LynomiaApiException(
+                LynomiaApiException::KIND_DISABLED,
+                'The Lynomia integration is disabled.'
+            );
+
+            return response()->json(
+                ['error' => $this->merchantMessage($disabled), 'kind' => $disabled->kind],
+                $this->statusFor($disabled)
+            );
+        }
+
         /** @var LynomiaStoreLink|null $link */
         $link = $request->attributes->get(EnsureStoreOwnsLink::ATTRIBUTE);
 

@@ -1,0 +1,5 @@
+# `crontab -e` as the user that runs the application (the web server's user, never root). Set the path.
+# Everything timed hangs on the first line, and nothing reports its absence.
+* * * * * cd /var/www/storesyria && php artisan schedule:run >> /dev/null 2>&1
+# Database and uploaded files, every night. cron mails what it prints, so set MAILTO to hear of a failure.
+17 2 * * * cd /var/www/storesyria && ./deployment/backup.sh > /dev/null

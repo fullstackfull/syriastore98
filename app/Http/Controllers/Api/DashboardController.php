@@ -1115,15 +1115,13 @@ $storeId = getCurrentStore();
         }
 
         try {
-            DB::transaction(function () use (
-                $request,
-                $order,
-                $deliveredStatusChanges,
-                $newDeliveredStatus,
-                $hasPaymentStatus,
-                $newPaymentStatus,
-                $oldPaymentStatus
-            ) {
+            $applied = \App\Support\Database\RetriedTransaction::run(function () use ($request, $order, $deliveredStatusChanges, $newDeliveredStatus, $hasPaymentStatus, $newPaymentStatus, $oldPaymentStatus): bool {
+                /* Everything above was judged on the order as it was read. If another request has
+                   moved it since, nothing is written and this one is judged again, below. */
+                if (! $order->lockForJudgedMove()) {
+                    return false;
+                }
+
                 if ($deliveredStatusChanges) {
                     $order->delivered_status = $newDeliveredStatus;
 
@@ -1150,12 +1148,11 @@ $storeId = getCurrentStore();
                              * due. The guard above means this only ever runs from Pending, so a
                              * replay -- including the second POST carrying a `note`, which this
                              * handler's no-op branch does NOT catch -- is refused before here; the
-                             * trait's per-line markers bound it a second time.
+                             * trait's per-line markers bound it a second time. Two orders for the
+                             * same goods can block each other in the stock table; MySQL then ends
+                             * this whole transaction, and it is run once more from its start.
                              */
-                            $this->restoreCancelledOrderStock(
-                                $order,
-                                is_array($cancelLines = json_decode((string) $order->product_json, true)) ? $cancelLines : []
-                            );
+                            $this->restoreCancelledOrderStock($order);
 
                             /*
                              * P4-F124 -- THE MONEY. This door writes `delivered_status = 2`
@@ -1312,7 +1309,23 @@ $storeId = getCurrentStore();
                 }
 
                 $order->save();
-            });
+
+                return true;
+            }, $order);
+
+            if (! $applied && ! $request->attributes->has('order_moved')) {
+                $request->attributes->set('order_moved', true);
+
+                return $this->updateStatus($request);
+            }
+
+            if (! $applied) {
+                return response()->json([
+                    'success' => false,
+                    'message' => __('This order was just updated. Please review it and try again.'),
+                    'data' => $this->orderResponse($order),
+                ]);
+            }
 
             $order->refresh();
 
@@ -5241,9 +5254,12 @@ public function AddProduct(Request $request)
         return $this->error(['message' => __('Label not found.')]);
     }
 
+    /*
+     * The plan is the merchant's, also when a staff member adds the product: staff rows carry no plan of their own. And
+     * the products counted are those of the store this one goes into, not of the one that is open in the panel.
+     */
     $user = \Auth::user();
-    $total_products = $user->countProducts();
-    $plan = Plan::find($user->plan_id);
+    $entitlements = \App\Support\Saas\PlanEntitlements::forActor($user);
     $dir = 'uploads/' . $store->id;
 
     // description array processing (نفس الكود الخاص بك)
@@ -5274,7 +5290,7 @@ public function AddProduct(Request $request)
         }
     }
     
-    if ($total_products < $plan->max_products || $plan->max_products == -1) {
+    if ($entitlements->allowsOneMore($entitlements::PRODUCTS, (float) $entitlements->countProductsAgainstQuota($store->id))) {
         if ($request->hasFile('cover_image')) {
             $fileName = rand(10, 100) . '_' . time() . "_" . basename($request->cover_image->getClientOriginalName());
             $path = Utility::upload_file($request, 'cover_image', $fileName, $dir, []);
@@ -5356,7 +5372,12 @@ public function AddProduct(Request $request)
 
         $Product->store_id = $request->store_id;
         $Product->created_by = $user->id;
-        $Product->save();
+
+        if (! $entitlements->saveOneMore($entitlements::PRODUCTS, $Product)) {
+            \App\Services\StoredUpload::delete($Product->cover_image_path, $user->creatorId());
+
+            return $this->error(['message' => __('Your Product limit is over, Please upgrade plan')]);
+        }
 
         if ($request->hasFile('product_image')) {
             foreach ($request->product_image as $key => $image) {
@@ -8994,27 +9015,23 @@ public function DeleteStore(Request $request)
 
         $data['order_id'] = $order->id;
         $data['order_status'] = $request->delivered;
-        $responce = Order::order_status_change($data);
-
         /*
          * THE GOODS.  P4-F034, the doors P4-4 did not reach -- found by the P4-F124 ledger
          * inventory, which noticed the exact inverse of that finding: this door routes through
-         * `Order::order_status_change()`, so it writes `payment_status = 'Unpaid'` and
-         * `OrderObserver` reverses the merchant's wallet credit, and then loses the stock.
-         * P4-F124 restores the stock and loses the money; this one restored the money and lost
-         * the goods.
+         * `Order::order_status_change()`, which reverses the merchant's entitlement, and then
+         * loses the stock. P4-F124 restores the stock and loses the money; this one restored the
+         * money and lost the goods.
          *
-         * `=== 'success'` is the replay guard: the engine answers `error` for a cancel from any
-         * non-pending state (app/Models/Order.php:702), so a second attempt never reaches here.
-         * The trait's per-line markers bound it again.
+         * THE ENGINE RUNS THE RESTORE, for a cancel it has just saved and in the same transaction.
+         * It used to run here, in a transaction of its own after the cancel was committed. Two
+         * orders for the same goods can block each other there, and MySQL then ends one of them:
+         * that order stayed cancelled, its goods never came back, and nothing could repair it,
+         * because a cancelled order cannot be cancelled again. Now both are saved or neither is.
+         *
+         * A REPLAY never gets that far: the engine refuses a cancel from any state but pending. The
+         * trait's per-line markers bound it a second time, because not every door has that guard.
          */
-        if (($responce['status'] ?? null) === 'success'
-            && strtolower(trim((string) ($data['order_status'] ?? ''))) === 'cancel') {
-            $this->restoreCancelledOrderStock(
-                $order,
-                is_array($cancelLines = json_decode((string) $order->product_json, true)) ? $cancelLines : []
-            );
-        }
+        $responce = Order::order_status_change($data, $this->restoreCancelledOrderStock(...));
 
         $order = $order->fresh();
 
@@ -9562,15 +9579,15 @@ public function changeProfile(Request $request)
                  * THE GOODS.  P4-F034, the third door P4-4 did not reach. This one writes
                  * `delivered_status = 2` DIRECTLY rather than through the engine, so it moves no
                  * money either -- it simply lost the stock. The `== '0'` test above is its replay
-                 * guard: a second call finds the order already cancelled and is refused.
+                 * guard: a second call finds the order already cancelled and is refused. The goods
+                 * go back in the transaction that saves the cancel, so neither happens alone.
                  */
-                $cancelLines = json_decode((string) $order->product_json, true);
-
                 if ($user && $order->deliveryboy_id == $user->id) {
                     $order->deliveryboy_id = null; // Removed quotes around null
                     $order->delivered_status = 2;
-                    $order->save();
-                    $this->restoreCancelledOrderStock($order, is_array($cancelLines) ? $cancelLines : []);
+                    if (! $order->saveUnlessMoved($this->restoreCancelledOrderStock(...))) {
+                        return $this->error(['message' => __('You cannot cancel this order.')]);
+                    }
                     /*
                      * P4-F124 -- THE MONEY, on both branches of this handler.
                      *
@@ -9587,8 +9604,9 @@ public function changeProfile(Request $request)
                     return $this->success(['message' => __('Order cancel Successfully.')]);
                 } else {
                     $order->delivered_status = 2;
-                    $order->save();
-                    $this->restoreCancelledOrderStock($order, is_array($cancelLines) ? $cancelLines : []);
+                    if (! $order->saveUnlessMoved($this->restoreCancelledOrderStock(...))) {
+                        return $this->error(['message' => __('You cannot cancel this order.')]);
+                    }
                     /*
                      * P4-F124 -- THE MONEY, on both branches of this handler.
                      *
@@ -12124,21 +12142,20 @@ public function Top_orders(Request $request)
         }
 
         if ($user->type == 'admin') {
-            $total_store = $user->countStore();
-            $plan = Plan::find($user->plan_id);
+            $store = new Store([
+                'name'             => $request->storename,
+                'email'            => $user->email,
+                'theme_id'         => $request->theme_id ?? 'stylique',
+                'default_language' => $user->default_language ?? 'en',
+                'created_by'       => $user->id,
+            ]);
 
-            if ($total_store < $plan->max_stores || $plan->max_stores == -1) {
-                
-                $slug = User::slugs($request->storename);
-
-                $store = Store::create([
-                    'name'             => $request->storename,
-                    'email'            => $user->email,
-                    'theme_id'         => $request->theme_id ?? 'stylique',
-                    'slug'             => $slug,
-                    'default_language' => $user->default_language ?? 'en',
-                    'created_by'       => $user->id,
-                ]);
+            /*
+             * Counted and saved in one step, and its address is made there too, as in `StoreController::store()`.
+             * An account without a readable plan is refused here as well; reading the limit off a missing plan was
+             * an HTTP 500.
+             */
+            if (\App\Support\Saas\PlanEntitlements::forOwner($user)->saveOneMore(\App\Support\Saas\PlanEntitlements::STORES, $store, fn () => $store->slug = User::slugs($request->storename))) {
 
                 /*
                  * P4-F032 -- THE WALLET. This is the second of the two doors that created a store
@@ -13094,9 +13111,7 @@ public function updateCurrencyApi(Request $request)
          * conversion runs first, as it does on the web screen, and only when the currency really
          * changes.
          */
-        \Illuminate\Support\Facades\DB::transaction(function () use ($decision, $storeId, $settingsToUpdate, $adminUser) {
-            \App\Services\StoreCurrencyChange::apply((int) $storeId, $decision['from'], $decision['currency']);
-
+        \App\Services\StoreCurrencyChange::apply((int) $storeId, $decision['currency'], function () use ($storeId, $settingsToUpdate, $adminUser): void {
             $settingQuery = \App\Models\Setting::query();
             foreach ($settingsToUpdate as $key => $data) {
                 (clone $settingQuery)->updateOrCreate(
@@ -15095,60 +15110,74 @@ public function searchCustomerByName(Request $request)
             ], 404);
         }
 
-        DB::beginTransaction();
         try {
-            if ($order->deliveryboy_id != $request->delivery_boy) {
-                DeliveryEarning::where('order_id', $order->id)->delete();
-            }
-
-            $order->deliveryboy_id = $request->delivery_boy;
-            $order->save();
-
-            $shippingMethod = \App\Support\Shipping\OrderShippingMethod::methodForStore($order->delivery_id, $order->store_id); // P04-RET-01 RESIDUAL: the fifteenth reader, inside `assignOrder()`, the Flutter admin app's door, same defect and same fix as `OrderController::order_assign()`. See `OrderShippingMethod::methodForStore()`. ONE LINE so no `DashboardController.php:<n>` citation moves.
-
-            if (
-                $shippingMethod &&
-                $deliveryBoy->is_commission_enabled == 1 &&
-                \App\Support\Shipping\ShippingMethodKind::ofForDriverCommission($shippingMethod) === \App\Support\Shipping\ShippingMethodKind::LOCAL_PICKUP // GAP-1421: the same conversion as `OrderController::order_assign()`, in the handler the Flutter admin app calls. See ShippingMethodKind::ofForDriverCommission(). ONE LINE so no `DashboardController.php:<n>` citation moves.
-            ) {
-                $commissionPercentage = (float) ($deliveryBoy->commission_percentage ?? 0);
-                $shippingCost = (float) ($order->delivery_price ?? 0);
-
-                /*
-                 * P1-SEC-42 -- ONE COMMISSION ROW PER ORDER. The same defect as
-                 * OrderController::order_assign(), in the handler the Flutter admin app calls, and
-                 * fixed the same way. Read the long note there for the measurement.
-                 *
-                 * In short: the cleanup above is gated on a CHANGE of driver, the insert was gated
-                 * on nothing, so re-assigning the SAME driver credited them again. 3 POSTs produced
-                 * 3 rows and 6.00 owed where 2.00 is correct.
-                 *
-                 * `DB::beginTransaction()` does NOT help here and it is worth saying why: each
-                 * request is its own transaction and each one commits a valid-looking duplicate.
-                 * A transaction makes a write atomic, not idempotent.
-                 *
-                 * `exists()` rather than an unconditional delete or `updateOrCreate`, because both
-                 * of those reset a row already moved to `paid` back to `pending`. Evaluated after
-                 * the delete, so a genuine driver change still replaces the row.
-                 */
-                $alreadyRecorded = DeliveryEarning::where('order_id', $order->id)->exists();
-
-                if ($commissionPercentage > 0 && $shippingCost > 0 && ! $alreadyRecorded) {
-                    $earningAmount = ($shippingCost * $commissionPercentage) / 100;
-
-                    DeliveryEarning::create([
-                        'delivery_boy_id'       => $deliveryBoy->id,
-                        'order_id'              => $order->id,
-                        'shipping_method_id'    => $shippingMethod->id,
-                        'shipping_cost'         => $shippingCost,
-                        'commission_percentage' => $commissionPercentage,
-                        'commission_amount'     => $earningAmount,
-                        'status'                => 'pending',
-                    ]);
+            // One assignment of an order at a time: two clicks at once both found no commission yet, and wrote one each.
+            $assigned = \App\Support\Database\RetriedTransaction::run(function () use ($order, $deliveryBoy): bool {
+                if (! $order->reloadForUpdate()) {
+                    return false;
                 }
-            }
 
-            DB::commit();
+                // A delete that finds nothing would still hold back every other order that is given to a driver.
+                if ($order->deliveryboy_id != $deliveryBoy->id && DeliveryEarning::where('order_id', $order->id)->exists()) {
+                    DeliveryEarning::where('order_id', $order->id)->delete();
+                }
+
+                $order->deliveryboy_id = $deliveryBoy->id;
+                $order->save();
+
+                $shippingMethod = \App\Support\Shipping\OrderShippingMethod::methodForStore($order->delivery_id, $order->store_id); // P04-RET-01 RESIDUAL: the fifteenth reader, inside `assignOrder()`, the Flutter admin app's door, same defect and same fix as `OrderController::order_assign()`. See `OrderShippingMethod::methodForStore()`. ONE LINE so no `DashboardController.php:<n>` citation moves.
+
+                if (
+                    $shippingMethod &&
+                    $deliveryBoy->is_commission_enabled == 1 &&
+                    \App\Support\Shipping\ShippingMethodKind::ofForDriverCommission($shippingMethod) === \App\Support\Shipping\ShippingMethodKind::LOCAL_PICKUP // GAP-1421: the same conversion as `OrderController::order_assign()`, in the handler the Flutter admin app calls. See ShippingMethodKind::ofForDriverCommission(). ONE LINE so no `DashboardController.php:<n>` citation moves.
+                ) {
+                    $commissionPercentage = (float) ($deliveryBoy->commission_percentage ?? 0);
+                    $shippingCost = (float) ($order->delivery_price ?? 0);
+
+                    /*
+                     * P1-SEC-42 -- ONE COMMISSION ROW PER ORDER. The same defect as
+                     * OrderController::order_assign(), in the handler the Flutter admin app calls, and
+                     * fixed the same way. Read the long note there for the measurement.
+                     *
+                     * In short: the cleanup above is gated on a CHANGE of driver, the insert was gated
+                     * on nothing, so re-assigning the SAME driver credited them again. 3 POSTs produced
+                     * 3 rows and 6.00 owed where 2.00 is correct.
+                     *
+                     * The transaction alone does NOT help here and it is worth saying why: each
+                     * request is its own transaction and each one commits a valid-looking duplicate.
+                     * A transaction makes a write atomic, not idempotent.
+                     *
+                     * `exists()` rather than an unconditional delete or `updateOrCreate`, because both
+                     * of those reset a row already moved to `paid` back to `pending`. Evaluated after
+                     * the delete, so a genuine driver change still replaces the row.
+                     */
+                    $alreadyRecorded = DeliveryEarning::where('order_id', $order->id)->exists();
+
+                    if ($commissionPercentage > 0 && $shippingCost > 0 && ! $alreadyRecorded) {
+                        $earningAmount = ($shippingCost * $commissionPercentage) / 100;
+
+                        DeliveryEarning::create([
+                            'delivery_boy_id'       => $deliveryBoy->id,
+                            'order_id'              => $order->id,
+                            'shipping_method_id'    => $shippingMethod->id,
+                            'shipping_cost'         => $shippingCost,
+                            'commission_percentage' => $commissionPercentage,
+                            'commission_amount'     => $earningAmount,
+                            'status'                => 'pending',
+                        ]);
+                    }
+                }
+
+                return true;
+            }, $order);
+
+            if (! $assigned) { // deleted since it was read above
+                return response()->json([
+                    'status'  => 'error',
+                    'message' => __('Order not found or does not belong to this store.')
+                ], 404);
+            }
 
             return response()->json([
                 'status'  => 'success',
@@ -15161,8 +15190,6 @@ public function searchCustomerByName(Request $request)
             ], 200);
 
         } catch (\Exception $e) {
-            DB::rollBack();
-            
             Log::error('Order Assignment Dashboard API Error: ' . $e->getMessage(), [
                 'order_id' => $request->order_id,
                 'trace'    => $e->getTraceAsString()

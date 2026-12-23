@@ -20,7 +20,7 @@
                 </td>
                 <td class="text-end">
                     <input type="text" value="{{ route('landing_page', $store->slug) }}" id="myInput_{{ $store->slug }}"
-                        class="form-control d-inline-block theme-link" aria-label="Recipient's username"
+                        class="form-control d-inline-block theme-link" aria-label="{{ __('Recipient\'s username') }}"
                         aria-describedby="button-addon2" readonly>
                     <button class="btn btn-outline-primary btn-badge" type="button"
                         onclick="myFunction('myInput_{{ $store->slug }}')" id="button-addon2"><i

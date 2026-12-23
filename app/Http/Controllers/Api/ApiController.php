@@ -1125,8 +1125,8 @@ public function saveStoreFcmToken(Request $request)
                 $cart_array[ 'product_list' ][ $key ][ 'image' ] = !empty( $value->product_data->cover_image_path ) ? $value->product_data->cover_image_path : ' ';
             }
             $cart_array[ 'product_list' ][ $key ][ 'name' ] = !empty( $value->product_data->name ) ? $value->product_data->name : ' ';
-            $cart_array[ 'product_list' ][ $key ][ 'orignal_price' ] = SetNumber( $product_orignal_price );
-            $cart_array[ 'product_list' ][ $key ][ 'total_orignal_price' ] = SetNumber( $total_product_orignal_price );
+            $cart_array[ 'product_list' ][ $key ][ 'orignal_price' ] = SetNumber( (float) $product_orignal_price );
+            $cart_array[ 'product_list' ][ $key ][ 'total_orignal_price' ] = SetNumber( (float) $total_product_orignal_price );
             $cart_array[ 'product_list' ][ $key ][ 'per_product_discount_price' ] = SetNumber( $per_product_discount_price );
             $cart_array[ 'product_list' ][ $key ][ 'discount_price' ] = SetNumber( $product_discount_price );
             $cart_array[ 'product_list' ][ $key ][ 'final_price' ] = SetNumber( $final_price );
@@ -4109,35 +4109,31 @@ public function saveStoreFcmToken(Request $request)
     }
 
     /**
-     * PUT BACK WHAT A POST-LOOP COUPON-CAP REFUSAL WOULD OTHERWISE THROW AWAY.
+     * PUT BACK WHAT AN ORDER THAT IS REFUSED INSIDE ITS TRANSACTION HAD ALREADY TAKEN.
      *
      * F1 (independent review, 2026-12-06), and the correction of a comment that was wrong in the
-     * only way that mattered. The guard's call site said *"Nothing of this order exists yet, so a
-     * refusal is a plain `rollBack()` -- no stock to return, no intake claim to release"*. That is
-     * true of the ORDER and false of everything else: in both writers the stock decrements, the
-     * per-line cart deletes and the 120-second intake claim all happen **outside and before** the
-     * transaction the guard runs in, so at the moment of a refusal the transaction holds no writes
-     * at all and `DB::rollBack()` is correct and undoes nothing.
+     * only way that mattered. The coupon guard's call site said *"Nothing of this order exists yet,
+     * so a refusal is a plain `rollBack()` -- no stock to return, no intake claim to release"*. That
+     * is true of the ORDER and false of everything else: in both writers the stock decrements and
+     * the 120-second intake claim happen **outside and before** the transaction, so `DB::rollBack()`
+     * is correct and undoes neither of them.
      *
-     * Three things therefore survived a refusal: the stock stayed decremented, the basket stayed
-     * deleted, and the intake claim stayed at `'writing'`. The third is the one that hurt most --
-     * the fingerprint excludes the coupon, so the shopper's immediate retry *without* the coupon
-     * was refused as a duplicate submission for up to two minutes.
-     * **MEASURED FREQUENCY: 7 of 8 concurrent children are refused** by this guard in
-     * `verify-coupon-redemption-cap-on-mysql.php` section [3]'s guarded arm, so seven of eight
-     * leaked a decrement and lost a basket.
+     * The claim is the one that hurts most -- the fingerprint excludes the coupon, so the shopper's
+     * immediate retry *without* the coupon was refused as a duplicate submission for up to two
+     * minutes. **MEASURED FREQUENCY: 7 of 8 concurrent children are refused** by the coupon guard in
+     * `verify-coupon-redemption-cap-on-mysql.php` section [3]'s guarded arm.
+     *
+     * THE BASKET WAS THE THIRD THING ON THIS LIST until 2026-12-22, and this was the only failure
+     * that gave it back. {@see takeOrderedLinesOutOfTheBasket()} now empties it inside the
+     * transaction, so no refusal and no failure has a basket to restore.
      *
      * THE GUARD STAYS WHERE IT IS. Moving it above the basket loop would put it outside the
      * transaction, which costs it the row lock that is the entire fix, and would re-open F276.
-     * The answer is to compensate, which is what every other post-loop early return in these two
-     * methods already does for the stock -- these refusals were the only ones in either method
-     * that compensated nothing.
      *
-     * `orderRowSurvived()` is NOT consulted, unlike the `catch`'s give-back: this runs before the
-     * `try`, so no `$order` has been saved and no observer has run. There is nothing that could
-     * claim the stock.
+     * `orderRowSurvived()` is NOT consulted, unlike the `catch`'s give-back: both refusals return
+     * before `$order->save()`, so no observer has run and nothing could claim the stock.
      */
-    private function ssCompensateCouponCapRefusal(?string $intakeClaim, array $stockChanges, array $removedCartLines): void
+    private function ssCompensateRefusedOrder(?string $intakeClaim, array $stockChanges): void
     {
         /*
          * THE PARAMETER IS **NOT** NAMED `$appliedStockChanges`, AND THAT IS A SAFEGUARD'S DOING.
@@ -4153,59 +4149,45 @@ public function saveStoreFcmToken(Request $request)
          */
         $this->releaseStorefrontIntakeClaim($intakeClaim);
         $this->restoreStockDecrements($stockChanges);
-        $this->restoreRemovedCartLines($removedCartLines);
     }
 
     /**
-     * PUT THE SHOPPER'S BASKET BACK WHEN A POST-LOOP REFUSAL THROWS THEIR CHECKOUT AWAY.
+     * TAKE THE LINES AN ORDER IS MADE FROM OUT OF THE SHOPPER'S BASKET. Call it inside the order's
+     * transaction and before the order is written; when it answers false, nothing may be ordered.
      *
-     * **THIS IS THE FIRST CART GIVE-BACK IN EITHER WRITER AND IT IS DELIBERATELY NARROW.** Every
-     * other post-loop early return -- `Please fill proper product json field .`,
-     * `Product not found .`, the out-of-stock refusals -- still compensates the stock and not the
-     * cart. That asymmetry is PRE-EXISTING and is not fixed here; it is recorded rather than
-     * quietly inherited, because the honest statement is "the refusal introduced by `P04-P2-02`
-     * gives the basket back; the ones that were already here do not".
+     * BOTH WRITERS USED TO EMPTY THE BASKET IN THEIR STOCK LOOP, line by line and before the order
+     * existed. A checkout that failed after that answered an error with no order, the goods back on
+     * the shelf, and the basket gone for good. In here the order and the empty basket come about
+     * together or not at all.
      *
-     * Re-inserted WITHOUT the original ids. A cart row's id is referenced by nothing that outlives
-     * the request -- {@see \App\Http\Controllers\Concerns\ClaimsCheckoutIntake::storefrontIntakeFingerprint()}
-     * reads `cart_id` from the REQUEST and never from the table -- so a fresh id is correct, and
-     * reusing a deleted one would be a guess about a sequence this code does not own.
+     * AND A LINE CAN BE ORDERED ONCE. Two checkouts may read the same basket before either has
+     * written its order; the intake claim stops two that are alike, not the same basket sent with two
+     * payment methods. Deleting a row waits for whoever is deleting it, so the second checkout finds
+     * its lines gone and is refused.
      *
-     * The existence check makes it idempotent: a line the shopper has meanwhile re-added is left
-     * alone rather than duplicated.
+     * BY ROW ID, AND THAT IS ABOUT LOCKS: `carts` is indexed on `store_id` and not on the shopper, so
+     * a delete by shopper and product would hold every basket of the store until the order is written.
+     *
+     * `withoutGlobalScopes()` because the owner and the store are named here, and `Cart`'s scope can
+     * only hide rows that belong to the order.
+     *
+     * @param  mixed  $products  the lines `cart_list()` answered; each names its `carts` row as `cart_id`
      */
-    private function restoreRemovedCartLines(array $removed): void
+    private function takeOrderedLinesOutOfTheBasket($products, int $customerId, int $storeId): bool
     {
-        foreach ($removed as $line) {
-            if (! is_array($line) || empty($line['store_id']) || ! isset($line['product_id'])) {
-                continue;
-            }
+        $lines = [];
 
-            $exists = Cart::withoutGlobalScopes()
-                ->where('store_id', $line['store_id'])
-                ->where('customer_id', $line['customer_id'] ?? null)
-                ->where('product_id', $line['product_id'])
-                ->where('variant_id', $line['variant_id'] ?? null)
-                ->exists();
-
-            if ($exists) {
-                continue;
-            }
-
-            try {
-                $cart = new Cart();
-                $cart->forceFill(collect($line)->except(['id'])->all());
-                $cart->save();
-            } catch (\Throwable $ssCartRestoreFailure) {
-                /* A basket that could not be restored is a shopper who re-adds a product. An
-                   exception here would turn a clean refusal into a 500, which is strictly worse. */
-                \Illuminate\Support\Facades\Log::warning('A cart line could not be restored after a checkout refusal.', [
-                    'store_id' => $line['store_id'] ?? null,
-                    'product_id' => $line['product_id'] ?? null,
-                    'error' => $ssCartRestoreFailure->getMessage(),
-                ]);
-            }
+        foreach ((array) $products as $line) {
+            $lines[] = (int) data_get($line, 'cart_id');
         }
+
+        $lines = array_values(array_unique(array_filter($lines)));
+
+        return Cart::withoutGlobalScopes()
+            ->whereKey($lines)
+            ->where('customer_id', $customerId)
+            ->where('store_id', $storeId)
+            ->delete() === count($lines);
     }
 
     public function place_order(Request $request, $slug = '')
@@ -4309,7 +4291,7 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
         if ($customer === null) {
             return $this->error(['message' => __('Unauthenticated.')], __('Unauthenticated.'), 401);
         }
-        $customerId = (int) $customer->id;
+        $customerId = (int) $customer->id; $this->forgetLooseCouponCode($request); // only `coupon_info` is a coupon here
         $cartlist_final_price = 0;
         $final_price = 0;
 
@@ -4361,7 +4343,7 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
             $final_sub_total_price = !empty($cartlist['total_sub_price']) ? $cartlist['total_sub_price'] : 0;
             $final_price = $cartlist['total_final_price'];
             $taxes = !empty($cartlist['tax_info']) ? $cartlist['tax_info'] : '';
-            $billing = is_string($request->billing_info) ? (array) json_decode($request->billing_info) : $request->billing_info;
+            $billing = (array) (is_string($request->billing_info) ? json_decode($request->billing_info) : $request->billing_info) + ['firstname' => '', 'email' => '', 'billing_user_telephone' => '']; // none of them is asked for
             $taxes = !empty($cartlist['tax_info']) ? $cartlist['tax_info'] : '';
             $products = $cartlist['product_list'];
 
@@ -4483,7 +4465,7 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                 $coupon_price = $apply_coupon['amount'];
                 $ssServerCouponFinalPrice = (float) $apply_coupon['final_price'];
                 $order_array['coupon']['status'] = true;
-            }
+            } else { if ($request->attributes->get('quoted')) { return $this->error(['code' => 'coupon_refused', 'message' => $apply_coupon['message'] ?? '']); } $this->forgetLooseCouponCode($request); } // a refused code must not price the tax below
         }
 
         $delivery_price = 0;
@@ -4496,9 +4478,9 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                 $delivery_price = $data['total_final_price'];
                 $tax_price = $data['final_tax_price'];
             } 
-            // else {
-            //     return $this->error(['message' => __('Shipping Method not found')]);
-            // }
+            else { // no method: refused below while the store offers one, else delivery is free and the tax is the basket's
+                $tax_price = (new \App\Services\OrderTaxResolver())->resolve(is_array($cartlist) ? $cartlist : []); }
+            if ($ssRefusedMethod = \App\Services\Commerce\OfferedShippingMethods::refusal($store, $billing, $cartlist, $order_array['coupon']['status'] ?? false, $request->method_id)) { return $this->error($ssRefusedMethod, $ssRefusedMethod['message']); }
         } else {
             /*
              * GAP-1390 -- `orders.tax_price` WAS ALWAYS 0.00 ON THIS ARM, AND THAT IS A VAT RECORD.
@@ -4706,6 +4688,7 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                  * consistent with the two paths that already behave this way.
                  */
                 if (!empty($product_id) && $product_id != 0 && empty($Product)) {
+                    $this->releaseStorefrontIntakeClaim($ssIntakeClaim);
                     $this->restoreStockDecrements($appliedStockChanges);
 
                     return $this->error(['message' => __('Product not found .')]);
@@ -4723,6 +4706,7 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                          * refusal. Same correction as NMIPayController received in S33.
                          */
                         if (empty($ProductStock)) {
+                            $this->releaseStorefrontIntakeClaim($ssIntakeClaim);
                             $this->restoreStockDecrements($appliedStockChanges);
 
                             return $this->error(['message' => __('Product not found .')]);
@@ -4792,16 +4776,17 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                                         $smtp_error = __('E-Mail has been not sent due to SMTP configuration');
                                     }
                                     try {
-                                        $mobile_no = $request['billing_info']['billing_user_telephone'];
-                                        $customer_name = $request['billing_info']['firstname'];
+                                        $mobile_no = $billing['billing_user_telephone'];
+                                        $customer_name = $billing['firstname'];
                                         $msg =   __("Dear,$customer_name .Hi,We are excited to inform you that the product you have been waiting for is now back in stock.Product Name: :$Product->name. ");
-                                        $resp  = Utility::SendMsgs('Stock Status', $mobile_no, $msg);
+                                        $resp  = empty($mobile_no) ? null : Utility::SendMsgs('Stock Status', $mobile_no, $msg);
                                     } catch (\Exception $e) {
                                         $smtp_error = __('Invalid OAuth access token - Cannot parse access token');
                                     }
                                 }
                             }
                         } else {
+                            $this->releaseStorefrontIntakeClaim($ssIntakeClaim);
                             $this->restoreStockDecrements($appliedStockChanges);
 
                             return $this->error(['message' => 'Product not found .']);
@@ -4829,7 +4814,7 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
 
                             if ($Product->product_stock <= $stockSettings->outOfStockThresholdOrPlatformDefault() && $Product->stock_order_status == 'notify_customer') {
                                 //Stock Mail
-                                $order_email = $request['billing_info']['email'];
+                                $order_email = $billing['email'];
                                 $owner = User::find($store->created_by);
                                 // $owner_email = $owner->email;
                                 $ProductId    = '';
@@ -4838,7 +4823,7 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                                     $dArr = [
                                         'item_variable' => $Product->id,
                                         'product_name' => $Product->name,
-                                        'customer_name' => $request['billing_info']['firstname'],
+                                        'customer_name' => $billing['firstname'],
                                     ];
 
                                     // Send Email
@@ -4848,49 +4833,29 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                                 }
 
                                 try {
-                                    $mobile_no = $request['billing_info']['billing_user_telephone'];
-                                    $customer_name = $request['billing_info']['firstname'];
+                                    $mobile_no = $billing['billing_user_telephone'];
+                                    $customer_name = $billing['firstname'];
                                     $msg =   __("Dear,$customer_name .Hi,We are excited to inform you that the product you have been waiting for is now back in stock.Product Name: :$Product->name. ");
 
-                                    $resp  = Utility::SendMsgs('Stock Status', $mobile_no, $msg);
+                                    $resp  = empty($mobile_no) ? null : Utility::SendMsgs('Stock Status', $mobile_no, $msg);
                                 } catch (\Exception $e) {
                                     $smtp_error = __('Invalid OAuth access token - Cannot parse access token');
                                 }
                             }
                         } else {
+                            $this->releaseStorefrontIntakeClaim($ssIntakeClaim);
                             $this->restoreStockDecrements($appliedStockChanges);
 
                             return $this->error(['message' => __('Product not found .')]);
                         }
                     } else {
+                        $this->releaseStorefrontIntakeClaim($ssIntakeClaim);
                         $this->restoreStockDecrements($appliedStockChanges);
 
                         return $this->error(['message' => __('Please fill proper product json field .')]);
                     }
                 }
-                /*
-                 * F1 (independent review, 2026-12-06). THE CART LINE IS CAPTURED BEFORE IT IS
-                 * DELETED, so the coupon-cap refusal below can give it back.
-                 *
-                 * This delete runs in AUTOCOMMIT -- the basket loop closes before
-                 * `DB::beginTransaction()` -- so `DB::rollBack()` in a refusal branch undoes
-                 * nothing of it. Until this capture existed, a refused shopper lost their basket
-                 * as well as their checkout. `withoutGlobalScopes()` is deliberate: `Cart` is one
-                 * of the eleven models `config/tenancy.php` really scopes, and the four predicates
-                 * here already name the tenant, so the scope can only hide rows this code has
-                 * just decided belong to the order.
-                 */
-                $ssRemovedCartLines = array_merge($ssRemovedCartLines ?? [], Cart::withoutGlobalScopes()
-                    ->where('customer_id', $customerId)
-                    ->where('product_id', $product_id)
-                    ->where('variant_id', $variant_id)
-                    ->where('store_id', $store->id)
-                    ->get()
-                    ->map(fn ($row) => collect($row->getAttributes())->except(['id'])->all())
-                    ->all());
-
-                // remove from cart
-                Cart::where( 'customer_id', $customerId )->where( 'product_id', $product_id )->where( 'variant_id', $variant_id )->where( 'store_id', $store->id )->delete();
+                // The line leaves the basket with the order: takeOrderedLinesOutOfTheBasket(), below.
             }
         }
         // Order stock decrease end
@@ -5074,6 +5039,15 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
 
         DB::beginTransaction();
 
+        try {
+
+        if (! $this->takeOrderedLinesOutOfTheBasket($products, $customerId, (int) $store->id)) {
+            DB::rollBack(); (new Cart)->flushCache(); // or the shopper is shown the old basket again
+            $this->ssCompensateRefusedOrder($ssIntakeClaim ?? null, $appliedStockChanges ?? []);
+
+            return $this->error(['message' => __('Your cart has changed. Please review it and try again.')]);
+        }
+
         /*
          * THE COUPON CAP IS DECIDED HERE, UNDER A ROW LOCK, AND NOT WHERE IT WAS READ.
          * `P04-P2-02`.
@@ -5093,26 +5067,29 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
          * coupon -- and re-counts. The lock is released when this transaction ends, which is after
          * the redemption row is written, so the next caller counts a table that holds it.
          *
-         * PLACED BEFORE THE `try`, AND BEFORE ANY ORDER WRITE, deliberately: there is no need to
-         * throw through the catch below, which rethrows and would answer the shopper 500.
-         * `place_order` writes `payment_status = 'Unpaid'` and takes no money, so a refusal here
-         * cannot strand a payment.
+         * BEFORE ANY ORDER WRITE, deliberately, and refused with a `return`: the catch below
+         * rethrows and would answer the shopper 500. `place_order` writes `payment_status =
+         * 'Unpaid'` and takes no money, so a refusal here cannot strand a payment.
+         *
+         * INSIDE THE `try` since 2026-12-22, for the day the guard itself breaks down -- it waits
+         * for the coupon's row, and a server stops waiting at some point. Above the `try` nobody
+         * ended the transaction then: the goods were given back inside it, and the closing
+         * connection took them away again.
          *
          * **THIS PARAGRAPH USED TO SAY "no stock to return, no intake claim to release" AND THAT
          * WAS THE DEFECT.** It is true of the ORDER and false of everything else: the stock
-         * decrements, the per-line cart deletes and the 120-second intake claim all happen OUTSIDE
-         * and BEFORE this transaction, so `DB::rollBack()` here is correct and undoes none of them.
-         * F1, found by independent review of this very change. The compensation is
-         * {@see ssCompensateCouponCapRefusal()}, which carries the measured frequency; the comment
-         * is corrected here rather than deleted because a comment that reasoned its way to "there
-         * is nothing to give back" is why three give-backs were missing.
+         * decrements and the 120-second intake claim happen OUTSIDE and BEFORE this transaction, so
+         * `DB::rollBack()` here is correct and undoes neither. F1, found by independent review of
+         * this very change. The compensation is {@see ssCompensateRefusedOrder()}, which carries the
+         * measured frequency; the comment is corrected here rather than deleted because a comment
+         * that reasoned its way to "there is nothing to give back" is why the give-backs were missing.
          *
          * THE COMPARISONS ARE `apply_coupon()`'s OWN, unchanged: a guard stricter than the preview
          * would tell the shopper "applied successfully" and then refuse the order. The per-user
          * e-mail is the CUSTOMER ROW's, not the posted `billing_info`, matching
          * `Coupon::usesByCustomer()`.
          */
-        if ($coupon_price > 0) {
+        if (($ssCouponOpensDelivery = ($order_array['coupon']['status'] ?? false) && $planShippingMethod == 'on' && \App\Services\Commerce\OfferedShippingMethods::needsCoupon($store, $request->method_id)) || $coupon_price > 0) { // worth 0 itself, it still gave free delivery: a use
             $ssCapCode = is_array($request->coupon_info)
                 ? ($request->coupon_info['coupon_code'] ?? null)
                 : null;
@@ -5126,20 +5103,18 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
 
             if ($ssCapVerdict === \App\Services\CouponRedemptionGuard::TOTAL_SPENT) {
                 DB::rollBack();
-                $this->ssCompensateCouponCapRefusal($ssIntakeClaim ?? null, $appliedStockChanges ?? [], $ssRemovedCartLines ?? []);
+                $this->ssCompensateRefusedOrder($ssIntakeClaim ?? null, $appliedStockChanges ?? []);
 
                 return $this->error(['message' => __('This coupon has been fully redeemed.')]);
             }
 
             if ($ssCapVerdict === \App\Services\CouponRedemptionGuard::USER_SPENT) {
                 DB::rollBack();
-                $this->ssCompensateCouponCapRefusal($ssIntakeClaim ?? null, $appliedStockChanges ?? [], $ssRemovedCartLines ?? []);
+                $this->ssCompensateRefusedOrder($ssIntakeClaim ?? null, $appliedStockChanges ?? []);
 
                 return $this->error(['message' => __("Sorry, you've exceeded the usage limit for this coupon. Please choose another coupon or proceed without applying one.")]);
             }
         }
-
-        try {
 
         /*
          * RECONCILE THE STORED TOTAL AGAINST ITS OWN COMPONENTS.  P1-ORD-02 criterion 3.
@@ -5250,12 +5225,12 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
         $OrderBillingDetail = new OrderBillingDetail();
         $OrderBillingDetail->order_id = $order->id;
         $OrderBillingDetail->product_order_id = $order->product_order_id;
-        $OrderBillingDetail->first_name = $other_info->firstname;
-        $OrderBillingDetail->last_name = $other_info->lastname;
-        $OrderBillingDetail->email = $other_info->email;
-        $OrderBillingDetail->telephone = $other_info->billing_user_telephone;
-        $OrderBillingDetail->address = $other_info->billing_address;
-        $OrderBillingDetail->postcode = $other_info->billing_postecode;
+        $OrderBillingDetail->first_name = $other_info->firstname ?? '';
+        $OrderBillingDetail->last_name = $other_info->lastname ?? '';
+        $OrderBillingDetail->email = $other_info->email ?? '';
+        $OrderBillingDetail->telephone = $other_info->billing_user_telephone ?? '';
+        $OrderBillingDetail->address = $other_info->billing_address ?? '';
+        $OrderBillingDetail->postcode = $other_info->billing_postecode ?? '';
         // P1-ORD-15: the RESOLVED ids. This handler already resolved the city above and then
         // DISCARDED it, writing the raw posted value into all six of these columns -- which are
         // strings joined to countries.id / states.id / cities.id by OrderBillingDetail's relations
@@ -5264,9 +5239,9 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
         $OrderBillingDetail->country = $billingGeography['country_id'];
         $OrderBillingDetail->state = $billingGeography['state_id'];
         $OrderBillingDetail->city = $billing_city_id;
-        $OrderBillingDetail->delivery_address = $other_info->delivery_address;
+        $OrderBillingDetail->delivery_address = $other_info->delivery_address ?? '';
         $OrderBillingDetail->delivery_city = $delivery_city_id;
-        $OrderBillingDetail->delivery_postcode = $other_info->delivery_postcode;
+        $OrderBillingDetail->delivery_postcode = $other_info->delivery_postcode ?? '';
         $OrderBillingDetail->delivery_country = $deliveryGeography['country_id'];
         $OrderBillingDetail->delivery_state = $deliveryGeography['state_id'];
         $OrderBillingDetail->save();
@@ -5297,7 +5272,7 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
          * store and takes every other value from the coupon row or from this handler's arithmetic.
          * The caller's `coupon_info` is used for exactly one thing: the code to look up.
          */
-        if ($coupon_price > 0) {
+        if ($coupon_price > 0 || $ssCouponOpensDelivery) {
             $ssCouponCode = is_array($request->coupon_info)
                 ? ($request->coupon_info['coupon_code'] ?? null)
                 : null;
@@ -5344,7 +5319,7 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                  * *"a fixed-amount coupon larger than the subtotal is capped"* -- where
                  * `$coupon_price` would overstate what was actually taken off.
                  */
-                max(0.0, round($ssPreCouponPayable - (float) $order->final_price, 4)),
+                max(0.0, round($ssPreCouponPayable - (float) $order->final_price, 4)), $ssCouponOpensDelivery,
             );
 
             /*
@@ -5406,7 +5381,7 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
          * THE FLAG MEANS COMMITTED. See `ordersave()` for why its old position -- immediately
          * after `$order->save()` -- stopped being the right question once a boundary existed.
          */
-        $ssOrderWritten = true;
+        $ssOrderWritten = true; rescue(fn () => \App\Services\ProductCustomisations::attachCartToOrder($store->id, array_map(fn ($line) => data_get($line, 'cart_id'), (array) $products), $order->id)); // what the shopper asked for is what the merchant makes
         } catch (\Throwable $e) {
             /* OURS ONLY. See the depth capture above: unconditional, this unwinds a caller's
                transaction for a failure that happened after our own commit returned. */
@@ -9686,21 +9661,13 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
      */
     private function resolveStoreCustomer($store): ?Customer
     {
-        $customer = auth('customers')->user();
-
-        if (! $customer instanceof Customer) {
-            return null;
-        }
-
-        if (empty($store)) {
-            return null;
-        }
-
-        if ($customer->store_id !== null && (int) $customer->store_id !== (int) $store->id) {
-            return null;
-        }
-
-        return $customer;
+        // Phase 07 (Amendment 04): the predicate now lives in
+        // App\Support\Api\StorefrontCustomerResolver so the new api/v1 customer
+        // API and this legacy storefront API share ONE implementation and cannot
+        // drift. Behaviour is byte-for-byte what this method carried before;
+        // StorefrontCustomerResolverParityTest pins the equivalence in both
+        // directions.
+        return \App\Support\Api\StorefrontCustomerResolver::resolve($store);
     }
 
     /**
@@ -9982,10 +9949,10 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
         $ssShopper = $this->resolveStoreCustomer($store) ?? auth('customers')->user();
 
         if ($ssShopper instanceof Customer) {
-            $ssRefusal = \App\Support\Orders\FulfilmentStateMachine::refusalForShopper($request->order_status);
+            $ssRefusal = \App\Support\Orders\FulfilmentStateMachine::refusalForShopper($order->wasSoldAtTheTill() ? null : $request->order_status); // a till sale left with its buyer: no word of theirs undoes it
 
             if ($ssRefusal !== null) {
-                return $this->error(['message' => $ssRefusal], $ssRefusal);
+                return $this->error(['message' => __($ssRefusal)], __($ssRefusal));
             }
         }
 
@@ -10009,8 +9976,6 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
            reaches either. */
         $data['order_status'] = is_string($request->order_status) ? $request->order_status : '';
 
-        $date = Order::order_status_change($data);
-
         /*
          * THE GOODS.  P4-F034, the doors P4-4 did not reach -- found by the P4-F124 ledger
          * inventory, which noticed the exact inverse of that finding: this door routes through
@@ -10026,22 +9991,21 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
          * `payment_status` reads `Paid` before and after a successful cancel. Corrected with
          * SEC-INTAKE #188, which is itself a check whose stated premise had gone false.)
          *
-         * `=== 'success'` is the replay guard: the engine answers `error` for a cancel from any
-         * non-pending state (app/Models/Order.php:702), so a second attempt never reaches here.
-         * The trait's per-line markers bound it again.
+         * THE ENGINE RUNS THE RESTORE, for a cancel it has just saved and in the same transaction.
+         * It used to run here, in a transaction of its own after the cancel was committed. Two
+         * orders for the same goods can block each other there, and MySQL then ends one of them:
+         * that order stayed cancelled, its goods never came back, and nothing could repair it,
+         * because a cancelled order cannot be cancelled again. Now both are saved or neither is.
+         *
+         * A REPLAY never gets that far: the engine refuses a cancel from any state but pending. The
+         * trait's per-line markers bound it a second time, because not every door has that guard.
          */
-        if (($date['status'] ?? null) === 'success'
-            && strtolower(trim((string) ($data['order_status'] ?? ''))) === 'cancel') {
-            $this->restoreCancelledOrderStock(
-                $order,
-                is_array($cancelLines = json_decode((string) $order->product_json, true)) ? $cancelLines : []
-            );
-        }
+        $date = Order::order_status_change($data, $this->restoreCancelledOrderStock(...));
 
         if ($date['status'] == 'success') {
-            return $this->success(['message' => $date['message']], $date['message']);
+            return $this->success(['message' => __($date['message'])], __($date['message']));
         } else {
-            return $this->error(['message' => $date['message']], $date['message']);
+            return $this->error(['message' => __($date['message'])], __($date['message']));
         }
     }
 
@@ -11342,7 +11306,7 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
         if ($customer === null) {
             return $this->error(['message' => __('Unauthenticated.')], __('Unauthenticated.'), 401);
         }
-        $customer_id         = $customer->id;
+        $customer_id         = $customer->id; $this->forgetLooseCouponCode($request); // see place_order
         $cartlist_final_price = 0;
         $final_price = 0;
         // cart list api call
@@ -11589,7 +11553,7 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                      * back door. Found by independent review of the P4-F134 fix.
                      */
                     $verified_coupon = $apply_coupon;
-                } else {
+                } else { $this->forgetLooseCouponCode($request); // nor a discount that was not given
                     \Illuminate\Support\Facades\Log::warning('coupon: refused an implausible discounted total', [
                         'handler' => __FUNCTION__,
                         'store_id' => $store->id,
@@ -11598,7 +11562,7 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                     ]);
                 }
                 $order_array['coupon_info']['status'] = true;
-            }
+            } else { $this->forgetLooseCouponCode($request); } // a refused code must not price the tax below
         }
 
         $delivery_price = 0;
@@ -11624,7 +11588,7 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                 $delivery_price = $data['total_final_price'];
 
                 $tax_price = $data['final_tax_price'];
-            }
+            } if ($ssRefusedMethod = \App\Services\Commerce\OfferedShippingMethods::refusal($store, (array) $billing, $cartlist, $ssCouponChargedDiscount > 0, $request->method_id)) { return $this->error($ssRefusedMethod, $ssRefusedMethod['message']); }
         } else {
             if (!empty($tax_price)) {
                 $tax_price = $tax_price;
@@ -11835,6 +11799,7 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                  * query that answers it.
                  */
                 if (!empty($product_id) && $product_id != 0 && empty($Product)) {
+                    $this->releaseStorefrontIntakeClaim($ssIntakeClaim);
                     $this->restoreStockDecrements($appliedStockChanges);
 
                     return $this->error(['message' => 'Product not found .']);
@@ -11862,6 +11827,7 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                          * proven by removal.
                          */
                         if (empty($ProductStock)) {
+                            $this->releaseStorefrontIntakeClaim($ssIntakeClaim);
                             $this->restoreStockDecrements($appliedStockChanges);
 
                             return $this->error(['message' => 'Product not found .']);
@@ -11941,6 +11907,7 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                                 }
                             }
                         } else {
+                            $this->releaseStorefrontIntakeClaim($ssIntakeClaim);
                             $this->restoreStockDecrements($appliedStockChanges);
 
                             return $this->error(['message' => 'Product not found .']);
@@ -11994,30 +11961,19 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
                                 }
                             }
                         } else {
+                            $this->releaseStorefrontIntakeClaim($ssIntakeClaim);
                             $this->restoreStockDecrements($appliedStockChanges);
 
                             return $this->error(['message' => 'Product not found .']);
                         }
                     } else {
+                        $this->releaseStorefrontIntakeClaim($ssIntakeClaim);
                         $this->restoreStockDecrements($appliedStockChanges);
 
                         return $this->error(['message' => 'Please fill proper product json field .']);
                     }
                 }
-                // remove from cart
-                /* F1: captured before the delete so the coupon-cap refusal below can give it
-                   back. Same reasoning as `place_order()`'s copy -- the delete is in autocommit
-                   and no rollback reaches it. */
-                $ssRemovedCartLines = array_merge($ssRemovedCartLines ?? [], Cart::withoutGlobalScopes()
-                    ->where('customer_id', $customer_id)
-                    ->where('product_id', $product_id)
-                    ->where('variant_id', $variant_id)
-                    ->where('store_id', $store->id)
-                    ->get()
-                    ->map(fn ($row) => collect($row->getAttributes())->except(['id'])->all())
-                    ->all());
-
-                Cart::where('customer_id', $customer_id)->where('product_id', $product_id)->where('variant_id', $variant_id)->where('store_id', $store->id)->delete();
+                // The line leaves the basket with the order: takeOrderedLinesOutOfTheBasket(), below.
             }
             // Order stock decrease end
 
@@ -12365,6 +12321,15 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
 
         DB::beginTransaction();
 
+        try {
+
+        if (! $this->takeOrderedLinesOutOfTheBasket($products, (int) $customer_id, (int) $store->id)) {
+            DB::rollBack(); (new Cart)->flushCache(); // or the shopper is shown the old basket again
+            $this->ssCompensateRefusedOrder($ssIntakeClaim ?? null, $appliedStockChanges ?? []);
+
+            return $this->error(['message' => __('Your cart has changed. Please review it and try again.')]);
+        }
+
         /*
          * THE COUPON CAP, UNDER A ROW LOCK, INSIDE THIS TRANSACTION. `P04-P2-02`. The sibling
          * writer carries the full reasoning; in one sentence: `apply_coupon()` compared
@@ -12378,14 +12343,14 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
          * -- the exact pair the recorder below is gated on, so the guard and the writer cannot
          * disagree about whether there is a redemption to cap.
          *
-         * BEFORE `$order->save()` AND BEFORE THE `try`: no ORDER exists yet, so the refusal is a
+         * BEFORE `$order->save()`: no ORDER exists yet, so the refusal is a
          * `rollBack()` and a response rather than a throw through a catch that rethrows.
          * `ApiResponser::error()` answers HTTP 200 with `status: 0`, so no client is handed a new
          * 401 or a new 500 on a path it already calls.
          *
-         * BUT "NOTHING EXISTS YET" IS FALSE OF THE STOCK, THE CART AND THE INTAKE CLAIM, which are
+         * BUT "NOTHING EXISTS YET" IS FALSE OF THE STOCK AND THE INTAKE CLAIM, which are
          * written before this transaction opens and which `rollBack()` therefore does not reach.
-         * F1. {@see ssCompensateCouponCapRefusal()} gives all three back in each refusal branch.
+         * F1. {@see ssCompensateRefusedOrder()} gives both back in each refusal branch.
          */
         if (!empty($verified_coupon) && $ssCouponChargedDiscount > 0) {
             $ssCapVerdict = app(\App\Services\CouponRedemptionGuard::class)->claim(
@@ -12399,20 +12364,19 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
 
             if ($ssCapVerdict === \App\Services\CouponRedemptionGuard::TOTAL_SPENT) {
                 DB::rollBack();
-                $this->ssCompensateCouponCapRefusal($ssIntakeClaim ?? null, $appliedStockChanges ?? [], $ssRemovedCartLines ?? []);
+                $this->ssCompensateRefusedOrder($ssIntakeClaim ?? null, $appliedStockChanges ?? []);
 
                 return $this->error(['message' => __('This coupon has been fully redeemed.')]);
             }
 
             if ($ssCapVerdict === \App\Services\CouponRedemptionGuard::USER_SPENT) {
                 DB::rollBack();
-                $this->ssCompensateCouponCapRefusal($ssIntakeClaim ?? null, $appliedStockChanges ?? [], $ssRemovedCartLines ?? []);
+                $this->ssCompensateRefusedOrder($ssIntakeClaim ?? null, $appliedStockChanges ?? []);
 
                 return $this->error(['message' => __("Sorry, you've exceeded the usage limit for this coupon. Please choose another coupon or proceed without applying one.")]);
             }
         }
 
-        try {
         $order->save();
         /* F237: phase two of the two-phase attribution -- point this request's
            movements at the order that now exists.
@@ -12584,7 +12548,7 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
          * flag there would tell the guard below that an order claims the stock when none does,
          * and the shopper would lose both the order AND the goods.
          */
-        $ssOrderWritten = true;
+        $ssOrderWritten = true; rescue(fn () => \App\Services\ProductCustomisations::attachCartToOrder($store->id, array_map(fn ($line) => data_get($line, 'cart_id'), (array) $products), $order->id)); // what the shopper asked for is what the merchant makes
         } catch (\Throwable $e) {
             /* OURS ONLY. See the depth capture above: unconditional, this unwinds a caller's
                transaction for a failure that happened after our own commit returned. */
@@ -12864,6 +12828,19 @@ $currentCurrencySymbol = \App\Support\Money\OrderCurrencyStamp::symbolFor($store
             return $this->success($return, __("Variant get successfully."));
         } else {
             return $this->error(['message' => __('Variant not found.')], __("Variant not found."));
+        }
+    }
+
+    /**
+     * An order's coupon is `coupon_info`: it is checked, recorded and counted against the coupon's
+     * limits. A bare `coupon_code` beside it is none of that, but the basket reader honours it, so it
+     * took the discount off the goods with no redemption written -- a single-use code worked on every
+     * order, and sent both ways the discount was taken twice.
+     */
+    private function forgetLooseCouponCode(Request $request): void
+    {
+        foreach ([$request->request, $request->query, $request->json()] as $bag) {
+            $bag->remove('coupon_code');
         }
     }
 }

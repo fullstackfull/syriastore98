@@ -8,7 +8,7 @@
         <div>
             <div class="form-group">
                 <label class="block mb-2 font-medium md:text-base text-sm">{{ __('Title') }}:</label>
-                {!! Form::text('title', null, ['class' => 'form-input', 'placeholder' => 'Enter Title']) !!}
+                {!! Form::text('title', null, ['class' => 'form-input', 'placeholder' => __('Enter Title')]) !!}
             </div>
         </div>
         <div>
@@ -20,7 +20,7 @@
         <div>
             <label class="block mb-2 font-medium md:text-base text-sm">{{ __('Attachments') }}:<small>({{__('You can select multiple files')}})</small></label>
             <div class="input-group file-select-set mb-3">
-                <input type="hidden" class="form-input p-2 rounded" readonly="" placeholder="Choose file" id="attachments">
+                <input type="hidden" class="form-input p-2 rounded" readonly="" placeholder="{{ __('Choose file here') }}" id="attachments">
                 <input type="file" class="form-input file-opc {{ $errors->has('attachments') ? ' is-invalid' : '' }}" name="attachments[]" id="file" aria-label="{{ __('Upload') }}" multiple=""  data-filename="multiple_file_selection" onchange="document.getElementById('blah').src = window.URL.createObjectURL(this.files[0])">
                 {{-- <label class="input-group-text file-opc bg-primary" for="attachments"><i
                         class="ti ti-circle-plus"></i>{{__('Browse')}}</label> --}}

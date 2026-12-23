@@ -162,7 +162,7 @@ $low_stock_threshold = \App\Models\Utility::GetValueByName('low_stock_threshold'
                                 <div class="col-md-6 col-12">
                                     {!! Form::label('tax_id', __('Tax Status'), ['class' => 'form-label']) !!}
                                     {!! Form::select('tax_status', $Tax_status, null, [ 'class' => 'form-control',
-                                    'data-role' => 'tagsinput', 'id' => 'tax_id', ]) !!}   {{-- duplicate id: F68, see create.blade.php --}}
+                                    'data-role' => 'tagsinput', 'id' => 'tax_id', 'aria-label' => __('Tax Status'), ]) !!}   {{-- duplicate id: F68, see create.blade.php --}}
                                 </div>
                                 <div class=" col-sm-6 col-12" data_val='0'>
                                     {!! Form::label('brand-dropdown', __('Brand'), ['class' => 'form-label']) !!}

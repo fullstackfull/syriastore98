@@ -63,7 +63,7 @@ entirely pre-existing third-party-integration failure reporting, `info` (22) and
 diagnostics; none of them is a security signal and enumerating them would bury the ones that are.
 
 
-### `critical` — 40 lines
+### `critical` — 41 lines
 > **[2026-11-01] THIS COUNT WAS STALE, AND NOT BY THIS CHANGE'S DOING.** It read **21** against a
 > table of **28** rows before F241 and F263 added two more; the `warning` heading read **166**
 > against **174**. The rows themselves were right — `SecurityLogInventoryTest` asserts the table
@@ -81,6 +81,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/Concerns/GuardsGatewayReturn.php` | Gateway return gave up after the capture was classified: |
 | `app/Http/Controllers/Concerns/GuardsGatewayReturn.php` | Gateway return refused: the basket names a product or variant row that no longer exists. |
 | `app/Http/Controllers/KhaltiPaymnetController.php` | Khalti order written for RECONCILIATION: the gateway could not be asked whether money moved |
+| `app/Http/Controllers/OrderRefundController.php` | A refund the gateway has paid could not be recorded; the order still shows it as open |
 | `app/Http/Controllers/PaymentCallbackController.php` | Paytm plan callback: the payment is verified but could not be settled. Nothing was activated and this needs a human. |
 | `app/Http/Controllers/PaymentController.php` | Paymera trigger verified the payment but wrote no order; the capture is unreconciled |
 | `app/Http/Controllers/PaymentController.php` (1 of 2) | Paymera write threw and a committed order cannot be ruled out; the claim is kept so no replay can write a second order |
@@ -115,7 +116,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Support/Modules/ModuleTrust.php` | module trust: the review register exists and could not be read, so the package is refused |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded because the review register is not migrated |
 | `app/Support/Modules/ModuleTrust.php` | module trust: an upload could not be recorded, so nothing holds this package back from loading |
-### `warning` — 462 lines
+### `warning` — 465 lines
 
 > **[2026-12-16, INTEGRATION] 458 -> 460, AND THE WAY IT NEARLY LANDED AT 459 IS THE REASON THIS
 > NOTE EXISTS: TWO BRANCHES BUMPED THIS HEADING TO THE SAME VALUE AND GIT MERGED THEM SILENTLY.**
@@ -416,7 +417,6 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/Api/ApiController.php` (1 of 2) | Storefront intake claim could not record the order id; a retry inside the window will be refused rather than answered. |
 | `app/Http/Controllers/Api/ApiController.php` (1 of 2) | Storefront intake claim could not be released; it will expire on its own. |
 | `app/Http/Controllers/Api/ApiController.php` | Coupon refused: the basket could not be priced |
-| `app/Http/Controllers/Api/ApiController.php` | A cart line could not be restored after a checkout refusal. |
 | `app/Http/Controllers/Api/ApiController.php` | Coupon refused: its stored maximum spend is not a usable limit |
 | `app/Http/Controllers/Api/ApiController.php` (2 of 3) | order: refused, basket holds a non-positive quantity |
 | `app/Http/Controllers/Api/ApiController.php` | place_order refused: basket names a product this store does not sell |
@@ -473,6 +473,9 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | Plan activation refused: this provider reference has already activated a plan. |
 | `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | Plan activation refused: provider is disabled pending verification. |
 | `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | Plan activation not re-run: the period this payment bought has already ended. |
+| `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | Plan purchase refused: the purchase intent could not be recorded. |
+| `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | Plan activation refused: the payment does not match a recorded purchase intent. |
+| `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | Plan payment return could not be finished. |
 | `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | A plan coupon redemption was recorded without its serialising lock |
 | `app/Http/Controllers/Concerns/GuardsPlanActivation.php` | A plan coupon was redeemed beyond its limit |
 | `app/Support/Delivery/DeliverySyriaEndpoint.php` | Delivery Syria parcel request is going to the hardcoded tunnel |
@@ -568,6 +571,7 @@ diagnostics; none of them is a security signal and enumerating them would bury t
 | `app/Http/Controllers/OrderController.php` | Order assignment refused: the delivery boy is not in a store this caller owns |
 | `app/Http/Controllers/OrderController.php` | Manual order total did not match its components; the computed total was stored |
 | `app/Http/Controllers/OrderController.php` | Status Change webhook skipped: no store could be resolved for the order |
+| `app/Http/Controllers/OrderRefundController.php` | A refund the gateway has paid was recorded over an order or request that had moved meanwhile |
 | `app/Http/Controllers/OrderRefundController.php` | Refund refused the shipping component: the store does not offer a shipping refund |
 | `app/Http/Controllers/OrderRefundController.php` | Refund transition refused: illegal transition |
 | `app/Http/Controllers/OrderRefundController.php` | Refund transition refused: unrecognised current state |

@@ -116,9 +116,9 @@
                         <form method="POST" action="{{ route('marketing.campaigns.schedule', $campaign->id) }}" class="mt-3">
                             @csrf
                             <label class="ss-field__label" for="scheduled_at">{{ __('Or send it later') }}</label>
-                            <input class="form-control" type="datetime-local" id="scheduled_at" name="scheduled_at"
+                            <input class="form-control" type="datetime-local" id="scheduled_at" aria-describedby="scheduled_at-help" name="scheduled_at"
                                    value="{{ $campaign->scheduled_at ? \Illuminate\Support\Carbon::parse($campaign->scheduled_at)->format('Y-m-d\TH:i') : '' }}">
-                            <p class="ss-field__hint">
+                            <p class="ss-field__hint" id="scheduled_at-help">
                                 {{ __('Times are read in the shop\'s own clock, :zone.', ['zone' => config('app.timezone')]) }}
                             </p>
                             <button type="submit" class="ss-btn ss-btn--secondary mt-2">{{ __('Schedule') }}</button>

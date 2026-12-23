@@ -3,9 +3,11 @@
 namespace Tests\Feature\Security;
 
 use App\Models\DeliveryBoy;
+use App\Models\Order;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * P1-SEC-42 -- ONE DELIVERY COMMISSION ROW PER ORDER, ON BOTH HANDLERS THAT WRITE ONE.
@@ -379,5 +381,73 @@ class DeliveryCommissionIdempotencyTest extends SecurityTestCase
             . 'guard has been changed to an unconditional delete or an updateOrCreate, either of '
             . 'which destroys money state while appearing to fix the duplication.'
         );
+    }
+
+    /** @return array<string, array{0: string}> */
+    public static function doors(): array
+    {
+        return ['in the merchant app' => ['app'], 'on the web' => ['web']];
+    }
+
+    /**
+     * TWO CLICKS AT ONCE. Three submissions after one another left one row, and a double click still
+     * wrote two: both requests asked for a commission before either had saved one. Now an assignment
+     * waits for the one before it and starts from what that one saved. Here the first click is saved
+     * right after the second request read the order, and the driver is even paid already; the second
+     * one took the order for one without a driver, threw that commission away and wrote a new one.
+     *
+     * The requests that really run at the same time are in `verify-merchant-double-click-on-mysql.php`,
+     * and what each door locks is in `LostTransactionTest`.
+     */
+    #[DataProvider('doors')]
+    public function test_an_assignment_that_was_saved_meanwhile_keeps_its_commission(string $door): void
+    {
+        [$merchant, $store, $order, $driver] = $this->commissionScenario("meanwhile-{$door}@example.test");
+        $landed = 0;
+        Order::retrieved(function () use ($order, $driver, &$landed): void {
+            if ($landed === 0) {
+                $landed = 1;
+                DB::table('orders')->where('id', $order->id)->update(['deliveryboy_id' => $driver->id]);
+                DB::table('delivery_earnings')->insert([
+                    'delivery_boy_id' => $driver->id, 'order_id' => $order->id, 'shipping_method_id' => $order->delivery_id,
+                    'shipping_cost' => self::DELIVERY_PRICE, 'commission_percentage' => self::PERCENTAGE, 'commission_amount' => self::OWED,
+                    'status' => 'paid',
+                ]);
+            }
+        });
+        $input = ['order_id' => $order->id, 'delivery_boy' => $driver->id];
+
+        $answer = $door === 'web'
+            ? $this->actingAs($merchant->fresh())->postJson('/order-assign', $input)
+            : $this->withToken($merchant->fresh()->createToken('auth_token')->plainTextToken)
+                ->postJson("/api/admin/assignOrders?store_id={$store->id}", $input);
+
+        $answer->assertOk();
+        $this->assertSame(1, $landed, 'premise: the first click was never saved, so nothing was in between');
+        $this->assertSame(['paid'], $this->earnings((int) $order->id)->pluck('status')->all());
+    }
+
+    /** The order is deleted between the look at it and the assignment. */
+    #[DataProvider('doors')]
+    public function test_an_order_that_was_deleted_meanwhile_is_not_there_any_more(string $door): void
+    {
+        [$merchant, $store, $order, $driver] = $this->commissionScenario("deleted-{$door}@example.test");
+        $landed = 0;
+        Order::retrieved(function () use ($order, &$landed): void {
+            if ($landed === 0) {
+                $landed = DB::table('orders')->where('id', $order->id)->delete();
+            }
+        });
+        $input = ['order_id' => $order->id, 'delivery_boy' => $driver->id];
+
+        $answer = $door === 'web'
+            ? $this->actingAs($merchant->fresh())->postJson('/order-assign', $input)
+            : $this->withToken($merchant->fresh()->createToken('auth_token')->plainTextToken)
+                ->postJson("/api/admin/assignOrders?store_id={$store->id}", $input);
+
+        $this->assertSame(1, $landed, 'premise: the order was still there, so nothing was in between');
+        $answer->assertNotFound();
+        $this->assertSame(0, $this->earnings((int) $order->id)->count());
+        $this->assertFalse(DB::table('orders')->where('id', $order->id)->exists());
     }
 }

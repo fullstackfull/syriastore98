@@ -5,6 +5,7 @@ namespace Tests\Feature\Security;
 use App\Khalti\Khalti;
 use App\Models\PlanOrder;
 use App\Services\CinetPayTransactionVerifier;
+use App\Services\PlanPurchaseIntent;
 use App\Support\Saas\SubscriptionLifecycle;
 use App\Xendit\ApiRequestor as XenditApiRequestor;
 use App\Xendit\Exceptions\ApiException as XenditApiException;
@@ -388,6 +389,15 @@ class PlanActivationRailguardTest extends PlanPaymentTestCase
 
     private function recordSpentReference(string $paymentType, string $reference, int $planId, int $userId): PlanOrder
     {
+        if ($paymentType === 'CinetPay') {
+            // It takes the plan from the purchase that was written down, and a spent payment has a spent purchase.
+            PlanPurchaseIntent::create([
+                'provider' => 'CinetPay', 'reference' => $reference, 'user_id' => $userId, 'plan_id' => $planId,
+                'expected_amount' => '499', 'currency' => 'USD',
+            ]);
+            PlanPurchaseIntent::consumeForPlanBinding('CinetPay', $reference, $userId, $reference);
+        }
+
         return PlanOrder::create([
             'order_id' => 'SPENT-' . uniqid(),
             'name' => 'Earlier buyer',
@@ -444,6 +454,15 @@ class PlanActivationRailguardTest extends PlanPaymentTestCase
             (int) DB::table('plan_orders')->count(),
             $provider . ': a replayed provider reference wrote a second plan order.'
         );
+
+        $this->assertNotSame($dear->id, (int) $merchant->fresh()->plan_id, $provider . ': the dear plan was given for the price of the cheap one.');
+
+        if ($provider === 'CinetPay') {
+            // It does not read the plan in the address any more, so this is the ordinary reload of the cheap purchase.
+            $this->assertSame($cheap->id, (int) $merchant->fresh()->plan_id);
+
+            return;
+        }
 
         $this->assertTheGuardRefused($provider);
     }
@@ -869,15 +888,15 @@ class PlanActivationRailguardTest extends PlanPaymentTestCase
             . '`$order->txn_id = time()` overwritten by `$order->txn_id = \'\'`.'
         );
 
-        $this->assertNull(
-            DB::table('users')->where('id', $merchant->id)->value('plan_id'),
-            'premise: on SQLite the unguarded `BINARY `code`` predicate truncates this handler '
-            . 'between the order write and assignPlan(), so the buyer is STRANDED — which is the '
-            . 'state the repair arm exists for and what makes the replay below a repair. If this '
-            . 'is no longer null the handler reached assignPlan(), and the replay below is then '
-            . 'the already-holds-it arm instead: re-read both halves before changing the '
-            . 'expectation.'
+        $this->assertSame(
+            $plan->id,
+            (int) DB::table('users')->where('id', $merchant->id)->value('plan_id'),
+            'A confirmed payment gives its plan in the same request.'
         );
+
+        // The buyer whose payment was recorded and whose plan never arrived. Until 2026-12-22 the handler's own
+        // coupon query made one here, because SQLite does not run it; a failure between the two writes still can.
+        $merchant->newQuery()->whereKey($merchant->id)->update(['plan_id' => null, 'plan_expire_date' => null]);
 
         $paidAt = (string) DB::table('plan_orders')->value('created_at');
 

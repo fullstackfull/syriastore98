@@ -21,8 +21,10 @@
 #     before it.
 #   * It compares revisions BEFORE backing up, so re-running an already-deployed revision costs
 #     nothing instead of a full database dump.
-#   * It takes a database backup and VERIFIES it is readable. A dump nobody has ever read is not
-#     a backup.
+#   * It takes a database backup (backup.sh) and VERIFIES that it is complete. A dump nobody has ever read
+#     is not a backup.
+#   * It puts the site in maintenance mode before the code changes and leaves it there if a step fails, so
+#     no order is taken by new code on an old database.
 #   * It records the outgoing revision, so a rollback has a target rather than a guess.
 #   * It shows the pending migrations and requires them to have been reviewed. Store Syria's
 #     migration set changed in Phase 7 -- the host now registers addon migrations that a module's
@@ -48,42 +50,22 @@ APP_DIR="${APP_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/storesyria}"
 HEALTH_URL="${HEALTH_URL:-http://127.0.0.1/login}"
 DRY_RUN="${DRY_RUN:-0}"
-STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 
-log()  { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
-warn() { printf '\033[1;33m  ! %s\033[0m\n' "$*"; }
-fail() { printf '\n\033[1;31m!!! %s\033[0m\n' "$*" >&2; exit 1; }
+MAINTENANCE=0
+fail() {
+  printf '\n\033[1;31m!!! %s\033[0m\n' "$*" >&2
+  if [[ "$MAINTENANCE" == "1" ]]; then
+    printf '%s\n' "THE SITE IS STILL IN MAINTENANCE MODE, on purpose: the code and the database may not agree." \
+      "Fix the cause and run this script again, or roll back (deployment/ROLLBACK.md)." >&2
+  fi
+  exit 1
+}
 trap 'fail "failed at line $LINENO -- nothing further was attempted"' ERR
 
-# READ ONE KEY FROM .env, AND DO NOT GUESS.
-#
-# Not parse_ini_file(): a Laravel .env is not an ini file, and php's parser mangles values holding
-# `#`, `=` or unquoted special characters -- silently, producing a wrong password and a failed
-# backup. Not `source .env` either: that EVALUATES the file, so a value containing $( ) or a
-# backtick would run as a command, and the result would depend on which shell invoked the deploy.
-#
-# This takes the LAST assignment of the key, strips one matching pair of surrounding quotes, and
-# returns the rest verbatim. An unquoted value containing a character whose meaning depends on the
-# reader is refused rather than guessed at -- single-quote it in .env to make it literal for the
-# application and for this script alike.
-env_get() {
-  local key="$1" line value
-  line="$(grep -E "^[[:space:]]*${key}[[:space:]]*=" .env | tail -n 1)" || true
-  [[ -n "$line" ]] || return 1
-  value="${line#*=}"
-  value="${value#"${value%%[![:space:]]*}"}"              # ltrim
-  value="${value%"${value##*[![:space:]]}"}"              # rtrim
-  if [[ $value == \"*\" && ${#value} -ge 2 ]]; then value="${value:1:${#value}-2}"
-  elif [[ $value == \'*\' && ${#value} -ge 2 ]]; then value="${value:1:${#value}-2}"
-  elif [[ $value == *'$'* || $value == *'`'* ]]; then
-    # NOT fail(): this function runs inside $( ), where `exit` kills only the subshell and the
-    # caller would carry on with an empty value. It reports and returns 2 instead, and every
-    # required key below is read WITHOUT `|| true` so `set -e` aborts the deploy on that status.
-    printf '%s in .env is unquoted and contains $ or a backtick, so its value depends on who reads it. Single-quote it and re-run.\n' "$key" >&2
-    return 2
-  fi
-  printf '%s' "$value"
-}
+# Every required key below is read so that a value env_get refuses to guess at stops the deploy.
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=deployment/lib.sh
+source "$HERE/lib.sh"
 
 # ---------------------------------------------------------------- 1. preflight
 log "1. Preflight"
@@ -104,9 +86,8 @@ COMPOSER_ALLOW_SUPERUSER=0 composer check-platform-reqs --no-interaction >/dev/n
   || fail "composer check-platform-reqs failed -- a required PHP extension is missing"
 
 # The skeleton default is sqlite, which is never what a server should be running.
-# `|| [[ $? -eq 1 ]]` tolerates "key absent" (1) while letting the ambiguous-value status (2)
-# propagate and abort under set -e. The case statement below handles an empty value explicitly.
-DB_CONNECTION="$(env_get DB_CONNECTION || [[ $? -eq 1 ]])"
+# The case statement below handles an empty value explicitly.
+DB_CONNECTION="$(env_or_empty DB_CONNECTION)"
 case "$DB_CONNECTION" in
   mysql|mariadb|pgsql|sqlsrv) : ;;
   "")      fail ".env sets no DB_CONNECTION" ;;
@@ -132,8 +113,12 @@ TARGET="$(git rev-parse "${REVISION:-origin/$BRANCH}")"
 log "   target revision   : $TARGET"
 
 if [[ "$OUTGOING" == "$TARGET" ]]; then
-  log "Already at the target revision. Nothing to do."
-  exit 0
+  if [[ ! -f storage/framework/down ]]; then
+    log "Already at the target revision. Nothing to do."
+    exit 0
+  fi
+  warn "The code is at the target revision but the site is in maintenance mode: an earlier update stopped halfway."
+  warn "Going on with it. The rollback target stays the one that was recorded then."
 fi
 
 git --no-pager log --oneline "$OUTGOING..$TARGET" | sed 's/^/     /' || true
@@ -155,60 +140,39 @@ fi
 # ------------------------------------------------------------- 4. backup first
 log "4. Database backup"
 
-mkdir -p "$BACKUP_DIR"
-DUMP="$BACKUP_DIR/storesyria-${STAMP}-${OUTGOING:0:12}.sql"
+# backup.sh reads the dump back and refuses one that is not complete. Only the database: an update adds and
+# replaces files that git knows and leaves uploads alone. The nightly backup has those (SERVER-SETUP.md).
+DUMP="$(APP_DIR="$APP_DIR" BACKUP_DIR="$BACKUP_DIR" FILES=0 "$HERE/backup.sh" "before-${OUTGOING:0:12}" | tail -n 1)" \
+  || fail "no complete backup -- NOT proceeding without one"
+[[ -s "$DUMP" ]] || fail "the backup is empty -- NOT proceeding"
 
-# Credentials are read by artisan from .env rather than being echoed into this script's
-# environment or its log, so nothing secret is ever printed or passed on a command line.
-php artisan db:show >/dev/null 2>&1 || warn "php artisan db:show failed; continuing to the dump"
-
-DB_HOST="$(env_get DB_HOST || [[ $? -eq 1 ]])"; DB_HOST="${DB_HOST:-127.0.0.1}"
-DB_USERNAME="$(env_get DB_USERNAME || [[ $? -eq 1 ]])"
-DB_DATABASE="$(env_get DB_DATABASE || [[ $? -eq 1 ]])"
-[[ -n "$DB_DATABASE" ]] || fail "DB_DATABASE is missing from .env, so the backup cannot run"
-
-# The password is placed in the dump command's OWN environment only -- never in this script's
-# environment, never in a variable that outlives the call, and never on a command line where `ps`
-# would show it.
-case "$DB_CONNECTION" in
-  mysql|mariadb)
-    MYSQL_PWD="$(env_get DB_PASSWORD || [[ $? -eq 1 ]])" mysqldump \
-      --single-transaction --quick --routines --triggers \
-      -h "$DB_HOST" -u "$DB_USERNAME" "$DB_DATABASE" > "$DUMP" \
-      || fail "mysqldump failed -- NOT proceeding without a backup"
-    ;;
-  pgsql)
-    PGPASSWORD="$(env_get DB_PASSWORD || [[ $? -eq 1 ]])" pg_dump -Fc \
-      -h "$DB_HOST" -U "$DB_USERNAME" -d "$DB_DATABASE" > "$DUMP" \
-      || fail "pg_dump failed -- NOT proceeding without a backup"
-    ;;
-  *)
-    fail "no backup method for DB_CONNECTION='$DB_CONNECTION'. Take and VERIFY a backup by hand, then deploy by following deployment/ROLLBACK.md in reverse."
-    ;;
-esac
-
-[[ -s "$DUMP" ]] || fail "the dump is empty -- NOT proceeding"
-
-# VERIFY IT IS READABLE. An unread dump is not a backup.
-case "$DB_CONNECTION" in
-  pgsql)        pg_restore -l "$DUMP" >/dev/null || fail "the dump is not readable by pg_restore -- NOT proceeding" ;;
-  mysql|mariadb) grep -qiE "CREATE TABLE|INSERT INTO" "$DUMP" || fail "the dump contains no DDL or data -- NOT proceeding" ;;
-esac
-
-printf '%s\n' "$OUTGOING" > "$BACKUP_DIR/last-deployed-revision"
-log "   backup  : $DUMP ($(du -h "$DUMP" | cut -f1)), verified readable"
+[[ "$OUTGOING" == "$TARGET" ]] || printf '%s\n' "$OUTGOING" > "$BACKUP_DIR/last-deployed-revision"
+log "   backup  : $DUMP ($(du -h "$DUMP" | cut -f1)), complete"
 log "   rollback target recorded in $BACKUP_DIR/last-deployed-revision"
 
 # --------------------------------------------------------------- 5. update code
-log "5. Update code"
+log "5. Maintenance mode, then update code"
 
-git merge --ff-only "$TARGET" || fail "cannot fast-forward to $TARGET -- resolve by hand rather than letting this script rewrite history"
+[[ ! -f storage/framework/down ]] || MAINTENANCE=1
+# Before the first file changes. New code on the old database, or the other way round, can take an order and lose
+# half of it; for these minutes a visitor gets "503, try again in a minute" instead.
+php artisan down --retry=60 || fail "could not enter maintenance mode"
+MAINTENANCE=1
+
+if ! git merge --ff-only "$TARGET"; then
+  # Nothing has changed yet, so the site can come back.
+  php artisan up && MAINTENANCE=0
+  fail "cannot fast-forward to $TARGET -- resolve by hand rather than letting this script rewrite history"
+fi
 
 composer install --no-dev --optimize-autoloader --no-interaction --prefer-dist \
   || fail "composer install failed"
 
 # ----------------------------------------------------------------- 6. migrate
 log "6. Migrate"
+# The cached configuration is the old version's. config:clear, and NEVER cache:clear: the cache store also holds the
+# claims that stop a payment from being taken twice.
+php artisan config:clear
 php artisan migrate --force || fail "migrate failed -- restore from $DUMP before retrying"
 
 # ------------------------------------------------------- 7. caches and restart
@@ -222,6 +186,9 @@ php artisan storage:link 2>/dev/null || true
 [[ -n "${FPM_SERVICE:-}" ]]   && { sudo systemctl restart "$FPM_SERVICE"   || fail "could not restart $FPM_SERVICE"; }
 [[ -n "${QUEUE_SERVICE:-}" ]] && { sudo systemctl restart "$QUEUE_SERVICE" || fail "could not restart $QUEUE_SERVICE"; }
 php artisan queue:restart 2>/dev/null || true
+
+php artisan up || fail "could not leave maintenance mode"
+MAINTENANCE=0
 
 # ------------------------------------------------------------ 8. health gate
 log "8. Health check"
@@ -239,7 +206,7 @@ done
 # -------------------------------------------------------------- 9. scheduler
 log "9. Scheduler reminder"
 crontab -l 2>/dev/null | grep -q "schedule:run" \
-  || warn "NO 'schedule:run' CRON ENTRY FOUND for this user. The Lynomia integration's five scheduled commands will not run, and the failure is SILENT: commerce events and consent decisions accumulate in their outboxes and nothing reaches Lynomia. See section 13.10."
+  || warn "NO 'schedule:run' CRON ENTRY FOR THIS USER. If no other user has it, these stop without any error: campaigns, basket reminders, scheduled reports, identity-paper expiry, app builds and everything sent to Lynomia. See deployment/SERVER-SETUP.md."
 
 log "Deployed $OUTGOING -> $TARGET"
 log "Rollback: deployment/ROLLBACK.md"

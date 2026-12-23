@@ -13,7 +13,7 @@ while the site is down.
 | Artefact | Where |
 |---|---|
 | The outgoing revision | `$BACKUP_DIR/last-deployed-revision` (default `/var/backups/storesyria/`) |
-| A verified database dump | `$BACKUP_DIR/storesyria-<stamp>-<revision>.sql` |
+| A complete database dump | `$BACKUP_DIR/storesyria-before-<revision>-<stamp>.sql` |
 | The deploy's own log | wherever you redirected it — redirect it |
 
 If any of those is missing, the deploy did not get far enough to have changed anything that needs
@@ -32,9 +32,11 @@ cd /path/to/app
 git merge --ff-only "$(cat /var/backups/storesyria/last-deployed-revision)" 2>/dev/null \
   || git checkout "$(cat /var/backups/storesyria/last-deployed-revision)"
 composer install --no-dev --optimize-autoloader
+php artisan config:clear          # never cache:clear: it also wipes the claims that stop a double payment
 php artisan config:cache && php artisan route:cache && php artisan view:cache
 sudo systemctl restart "$FPM_SERVICE"
 php artisan queue:restart
+php artisan up          # deploy.sh leaves the site in maintenance mode when a step fails
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/login     # expect 200
 ```
 
@@ -45,6 +47,9 @@ know about, and dropping it is strictly riskier than keeping it.
 ---
 
 ## 2. Rollback with a schema restore — only when you must
+
+First put the site in maintenance mode (`php artisan down --retry=60`) and take one more dump
+(`FILES=0 ./deployment/backup.sh before-restore`): it holds the orders that the restore is about to discard.
 
 Only if a migration was **not** additive, or the database is actually corrupt.
 
@@ -97,8 +102,8 @@ php artisan queue:failed           # inspect, then queue:retry
 
 ### Scheduled integration work has silently stopped
 
-The failure mode to suspect first, because it is silent. Five commands are scheduled by
-`LynomiaChatServiceProvider`; **all five depend on one cron entry**:
+The failure mode to suspect first, because it is silent. Everything timed — campaigns, basket reminders, reports,
+identity-paper expiry, app builds, and the commands of `LynomiaChatServiceProvider` — **depends on one cron entry**:
 
 ```bash
 crontab -l | grep schedule:run
@@ -139,7 +144,7 @@ yet the table is absent, the host migration registration in
 
 ## 5. What this document deliberately does not cover
 
-- **Provisioning a new server.** This is for an installation that already exists.
+- **Provisioning a new server.** This is for an installation that already exists; see `SERVER-SETUP.md`.
 - **`APP_KEY` rotation.** Blocker A2, and a separate operation with its own plan: anything encrypted
   with the old key must be re-encrypted. Never part of a deploy or a rollback.
 - **Seeding.** No deployment or rollback step runs a seeder. `Seeders::AccountSeeder` and Lynomia's

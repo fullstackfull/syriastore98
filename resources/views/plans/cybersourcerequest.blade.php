@@ -68,7 +68,7 @@
                             <div class="col-12">
                                 <div class="form-group mb-3">
                                     <label for="cybersource_owner_name" class="d-block mb-1">{{ __('Owner Name') }} <span class="ss-label__required" aria-hidden="true">*</span></label>
-                                    <input class="form-control" id="cybersource_owner_name" type="text" placeholder="Name"
+                                    <input class="form-control" id="cybersource_owner_name" type="text" placeholder="{{ __('Name') }}"
                                         value="{{ $name }}" disabled>
                                 </div>
                             </div>
@@ -78,7 +78,7 @@
                                     <div class="input-group">
                                         <span class="input-group-prepend"><span
                                                 class="input-group-text">{{ admin_setting('defult_currancy') ? admin_setting('defult_currancy') : 'USD' }}</span></span>
-                                        <input class="form-control" id="cybersource_amount" type="number" placeholder="Amount"
+                                        <input class="form-control" id="cybersource_amount" type="number" placeholder="{{ __('Amount') }}"
                                             value="{{ $price }}" disabled>
                                     </div>
                                 </div>
@@ -86,7 +86,7 @@
                             <div class="col-12">
                                 <div class="form-group mb-3">
                                     <label for="cybersource_card_number" class="d-block mb-1">{{ __('Card Number') }}<span class="ss-label__required" aria-hidden="true">*</span></label>
-                                    <input class="form-control" type="text" placeholder="Enter Card Number"
+                                    <input class="form-control" type="text" placeholder="{{ __('Enter Card Number') }}"
                                         id="cybersource_card_number" name="cardNumber" required>
                                     <small
                                         class="form-text text-muted">{{ __('Please enter a 16-digit card number.') }}</small>
@@ -95,7 +95,7 @@
                             <div class="col-6">
                                 <div class="form-group ">
                                     <label for="cybersource_cvv" class="d-block mb-1">{{ __('CVV') }}<span class="ss-label__required" aria-hidden="true">*</span></label>
-                                    <input class="form-control" type="text" placeholder="Enter CVV" id="cybersource_cvv" name="cvv"
+                                    <input class="form-control" type="text" placeholder="{{ __('Enter CVV') }}" id="cybersource_cvv" name="cvv"
                                         maxlength="3" size="3" required>
                                 </div>
                             </div>
@@ -112,7 +112,7 @@
                             <div class="col-6">
                                 <div class="form-group mb-3">
                                     <label for="cybersource_first_name" class="d-block mb-1">{{ __('First Name') }}<span class="ss-label__required" aria-hidden="true">*</span></label>
-                                    <input class="form-control" type="text" placeholder="Enter First Name"
+                                    <input class="form-control" type="text" placeholder="{{ __('Enter First Name') }}"
                                         id="cybersource_first_name" name="first_name" required>
 
                                 </div>
@@ -120,7 +120,7 @@
                             <div class="col-6">
                                 <div class="form-group mb-3">
                                     <label for="cybersource_last_name" class="d-block mb-1">{{ __('Last Name') }}<span class="ss-label__required" aria-hidden="true">*</span></label>
-                                    <input class="form-control" type="text" placeholder="Enter Last Name"
+                                    <input class="form-control" type="text" placeholder="{{ __('Enter Last Name') }}"
                                         id="cybersource_last_name" name="last_name" required>
 
                                 </div>
@@ -128,21 +128,21 @@
                             <div class="col-12">
                                 <div class="form-group mb-3">
                                     <label for="cybersource_address" class="d-block mb-1">{{ __('Address') }}<span class="ss-label__required" aria-hidden="true">*</span></label>
-                                    <input class="form-control" type="text" placeholder="Enter Address"
+                                    <input class="form-control" type="text" placeholder="{{ __('Enter Address') }}"
                                         id="cybersource_address" name="address" required>
                                 </div>
                             </div>
                             <div class="col-6">
                                 <div class="form-group mb-3">
                                     <label for="cybersource_locality" class="d-block mb-1">{{ __('Locality') }}<span class="ss-label__required" aria-hidden="true">*</span></label>
-                                    <input class="form-control" type="text" placeholder="Enter locality"
+                                    <input class="form-control" type="text" placeholder="{{ __('Enter City') }}"
                                         id="cybersource_locality" name="locality" required>
                                 </div>
                             </div>
                             <div class="col-6">
                                 <div class="form-group mb-3">
                                     <label for="cybersource_administrativearea" class="d-block mb-1">{{ __('AdministrativeArea') }}<span class="ss-label__required" aria-hidden="true">*</span></label>
-                                    <input class="form-control" type="text" placeholder="Enter AdministrativeArea"
+                                    <input class="form-control" type="text" placeholder="{{ __('Enter State') }}"
                                         id="cybersource_administrativearea" name="administrativearea" required>
                                 </div>
                             </div>
@@ -156,14 +156,14 @@
                             <div class="col-6">
                                 <div class="form-group mb-3">
                                     <label for="cybersource_country" class="d-block mb-1">{{ __('Country') }}<span class="ss-label__required" aria-hidden="true">*</span></label>
-                                    <input class="form-control" type="text" placeholder="Enter Country"
+                                    <input class="form-control" type="text" placeholder="{{ __('Enter Country') }}"
                                         id="cybersource_country" name="country" required>
                                 </div>
                             </div>
                             <div class="col-12">
                                 <div class="form-group mb-3">
                                     <label for="cybersource_phone_no" class="d-block mb-1">{{ __('Phone No') }}<span class="ss-label__required" aria-hidden="true">*</span></label>
-                                    <input class="form-control" type="number" placeholder="Enter Phone No"
+                                    <input class="form-control" type="number" placeholder="{{ __('Enter Phone No') }}"
                                         id="cybersource_phone_no" name="phone_no" required>
                                 </div>
                             </div>

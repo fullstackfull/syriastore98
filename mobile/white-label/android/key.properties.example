@@ -1,0 +1,24 @@
+# Template for android/key.properties (which is git-ignored). Copy it to
+# android/key.properties on the machine that builds the release, and fill it in
+# THERE. Never commit the filled-in file, never paste its values into an issue,
+# a log or a chat.
+#
+# These describe the merchant's own *upload* key (Google Play App Signing: the
+# app signing key is created and held by Google; it is never needed here and
+# must not be requested). The keystore itself stays outside the repository.
+#
+# The four names below are exactly the ones the Gradle release-signing guard in
+# android/app/build.gradle.kts requires; a release build that signs fails
+# without all four (docs/architecture/MERCHANT-SIGNING-AND-PUBLISHING.md).
+#
+# storeFile     absolute path of the upload keystore (.jks / .keystore)
+# storePassword password of the keystore
+# keyAlias      alias of the upload key (public; also recorded in the merchant's
+#               publishing identity document, the --publishing input of
+#               tool/validate_build_config.dart; a fictional example is
+#               test/fixtures/publishing/acme.publishing.json)
+# keyPassword   password of that key
+storeFile=
+storePassword=
+keyAlias=
+keyPassword=

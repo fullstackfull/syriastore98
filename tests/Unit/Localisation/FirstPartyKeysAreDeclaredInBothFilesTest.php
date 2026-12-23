@@ -390,6 +390,45 @@ final class FirstPartyKeysAreDeclaredInBothFilesTest extends TestCase
     }
 
     /**
+     * What is typed straight into a form, past `__()`: the census above cannot see it, because there is
+     * no key. 212 places were like that, the checkout among them ("John", "address", "post code").
+     */
+    private const NOT_WORDS = '/^(UA-|console\.log|https?:|shop@|acme\.com$|(MM|YYYY|mm\/yy|MM\/YY)$)/';
+
+    /** @return list<string> */
+    private static function typedPastTheTranslator(string $blade): array
+    {
+        $blade = (string) preg_replace('/\{\{--.*?--\}\}|<script\b.*?<\/script>/s', '', $blade);
+        preg_match_all('/[\'"]placeholder[\'"]\s*=>\s*([\'"])([A-Za-z][^\'"]*)\1/', $blade, $attributes);
+        preg_match_all('/(?<![\w-])(?:placeholder|aria-label|title)="([A-Za-z][^"{}@$]*)"/', $blade, $html);
+        preg_match_all('/<option[^>]*>\s*([A-Za-z][^<{}@]*?)\s*<\/option>/', $blade, $options);
+        preg_match_all('/Form::select\(\s*[\'"][^\'"]+[\'"]\s*,\s*\[[^\]]*?=>\s*\'([A-Z][^\']*)\'/', $blade, $lists);
+
+        return array_values(preg_grep(self::NOT_WORDS, [...$attributes[2], ...$html[1], ...$options[1], ...$lists[1]], PREG_GREP_INVERT));
+    }
+
+    public function test_no_form_shows_words_that_were_typed_past_the_translator(): void
+    {
+        $this->assertSame(['a', 'b', 'c', 'D'], self::typedPastTheTranslator(
+            "{{-- placeholder=\"no\" --}} {{ Form::text('x', null, ['placeholder' => 'a']) }} <input placeholder=\"b\"> <option value=\"1\">c</option>"
+            . " {{ Form::select('y', ['1' => 'D']) }} <input placeholder=\"{{ __('fine') }}\"> <input placeholder=\"MM\">"
+        ), 'premise: each of the four ways is recognised');
+
+        $found = [];
+        foreach ($this->population() as $file) {
+            // Copies of the modules' payment pages: `PaymentDocumentModeTest` keeps them word for word like the original.
+            if (preg_match('#resources/views/vendor/[^/]+/payment/#', $file)) {
+                continue;
+            }
+            foreach (str_ends_with($file, '.blade.php') ? self::typedPastTheTranslator((string) file_get_contents($file)) : [] as $words) {
+                $found[] = str_replace(self::root() . '/', '', $file) . ': ' . $words;
+            }
+        }
+
+        $this->assertSame([], $found, "These words stay English on the Arabic page. Put them in `__()`:\n  " . implode("\n  ", $found));
+    }
+
+    /**
      * The eight files the stripper empties are exactly the eight known no-op slots.
      *
      * Both directions matter. A NINTH would mean a real view had become unreadable to this census

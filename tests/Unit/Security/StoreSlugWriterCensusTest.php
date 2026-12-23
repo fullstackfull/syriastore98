@@ -32,12 +32,14 @@ use Tests\TestCase;
  * census keyed on the literals `'slug' =>`, `"slug" =>` and `'slug'=>` and reported **32** methods
  * where the regex reports **51**. The nineteen it missed were aligned array keys
  * (`'slug'             => $slug`), and one of them was a real store-slug writer:
- * `Api\DashboardController::createStoreApi`, the Flutter store-create door. A census hunting for
+ * `Api\DashboardController::createStoreApi`, the Flutter store-create door (a property write since
+ * 2026-12-22). A census hunting for
  * dangerous spellings is short by the one nobody thought of -- in this case by WHITESPACE, inside the
  * very census written to answer that question for this column.
  *
  *   A  a property write whose receiver is named for a store: `$store->slug = `, `$business->slug = `.
- *   B  a `Store::` creation: create / firstOrNew / firstOrCreate / updateOrCreate / forceCreate / insert.
+ *   B  a store that is made: `new Store([...])`, or `Store::` create / firstOrNew / firstOrCreate /
+ *      updateOrCreate / forceCreate / insert.
  *   C  a RAW write to the table, which reaches no model and no mutator at all. Empty today, and
  *      asserted empty, because that is the shape a future writer takes when somebody avoids the model.
  *
@@ -56,8 +58,8 @@ final class StoreSlugWriterCensusTest extends TestCase
     /** A property write on a receiver named for a store. */
     private const PROPERTY_WRITE = '/\$[a-zA-Z_]*(?:[Ss]tore|[Bb]usiness)[a-zA-Z_]*\s*->\s*slug\s*=(?!=)/';
 
-    /** A creation through the host `Store` model. */
-    private const MODEL_CREATE = '/\bStore::(?:create|firstOrNew|firstOrCreate|updateOrCreate|forceCreate|insert)\s*\(/';
+    /** A creation through the host `Store` model. `(new Store)->flushCache()` makes none and is not one. */
+    private const MODEL_CREATE = '/\bStore::(?:create|firstOrNew|firstOrCreate|updateOrCreate|forceCreate|insert)\s*\(|\bnew\s+\\\\?(?:App\\\\Models\\\\)?Store\s*\(\s*[^)\s]/';
 
     /** A raw write to the table, reaching no model. */
     private const RAW_WRITE = '/table\(\s*[\'"]stores[\'"]\s*\)(?:(?!;).)*->\s*(?:update|insert|upsert|updateOrInsert)\s*\(/s';
@@ -78,13 +80,13 @@ final class StoreSlugWriterCensusTest extends TestCase
     private const DECLARED_WRITERS = [
         // ---- the mint, and the four doors that call it. `User::slugs()` suffixes a reserved slug.
         'app/Http/Controllers/StoreController.php::store'
-            => 'MINT: Store::create([... User::slugs($request->storename)]) -- the operator/merchant store-create screen.',
+            => 'MINT: $store->slug = User::slugs($request->storename) right before the save for a merchant, Store::create() for the operator -- the store-create screen.',
         'app/Http/Controllers/StoreController.php::update'
             => 'MINT: $store->slug = User::slugs($request->storename) -- rename follows the store NAME, not a slug field.',
         'app/Http/Controllers/Auth/RegisteredUserController.php::store'
             => 'MINT: two Store::create() calls (merchant self-registration), both with User::slugs().',
         'app/Http/Controllers/Api/DashboardController.php::createStoreApi'
-            => 'MINT: Store::create([... User::slugs()]) from the Flutter app. THE WRITER THE LITERAL-KEYED DRAFT OF THIS CENSUS MISSED.',
+            => 'MINT: $store->slug = User::slugs() right before the save, from the Flutter app. THE WRITER THE LITERAL-KEYED DRAFT OF THIS CENSUS MISSED.',
 
         // ---- the rename doors, which REFUSE rather than suffix, because a merchant typing a name is told.
         'app/Http/Controllers/AppSettingController.php::ThemeSettings'
@@ -179,8 +181,8 @@ final class StoreSlugWriterCensusTest extends TestCase
         $this->assertArrayHasKey(
             'app/Http/Controllers/Api/DashboardController.php::createStoreApi',
             $sites,
-            'The recognition no longer finds the aligned array key (\'slug\'  => $slug) that the '
-            . 'literal-keyed first draft of this census missed.'
+            'The recognition no longer finds the Flutter store-create door, which the literal-keyed '
+            . 'first draft of this census missed.'
         );
     }
 
