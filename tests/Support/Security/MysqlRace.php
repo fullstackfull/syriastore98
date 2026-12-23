@@ -156,11 +156,19 @@ final class MysqlRace
     /**
      * In a seat: does what it is told, at the instant it is told, until the parent leaves. For a job with `locks` =>
      * false the words `for update` are taken out of every statement, and everybody who asks for a `Cache::lock()` gets it.
+     *
+     * After a read under a lock a seat goes on at once or waits 20 ms, by chance, with the locks and without them. A race
+     * goes wrong when one request reads, another one finishes, and the first one then writes. On a machine that runs the
+     * seats one after the other, the request with the least to do always finished first, and 120 rounds without the
+     * locks came out right.
      */
     public function serve(callable $do): never
     {
         $job = [];
-        DB::connection()->beforeExecuting(function (&$sql) use (&$job): void {
+        $hasRead = false;
+        DB::connection()->beforeExecuting(function (&$sql) use (&$job, &$hasRead): void {
+            $hasRead && random_int(0, 1) && usleep(20000);
+            $hasRead = stripos($sql, ' for update') !== false;
             $sql = ($job['locks'] ?? true) ? $sql : str_ireplace([' for update', 'insert into `cache_locks`'], ['', 'replace into `cache_locks`'], $sql);
         });
         DB::connection()->getPdo();
