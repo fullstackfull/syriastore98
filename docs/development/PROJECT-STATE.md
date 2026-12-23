@@ -12,6 +12,7 @@
 > - **`main` already holds Phases 01 to 06 up to 2026-12-20:** the owner merged #144 and #153 on 2026-12-15 and #154 on 2026-12-20, and `StoreSyria_app98` #13. Read with GitHub on 2026-12-22. Sentences below that call #144 waiting are history. What is not in `main` is Phase 07 and this review.
 > - A generated customer app now completes a purchase against a real server, and payment claims survive a save without any setting on the server (F194, D-28a).
 > - Open and ready, not merged: `fullstackfull/syriastore98#155`, then `fullstackfull/StoreSyria_app98#14`. Order and blockers: `INTEGRATION-MAP-2026-12-22.md`; versions and contracts: `COMPATIBILITY-MATRIX-2026-12-22.md`.
+> - The owner's report in Arabic: `FINAL-REPORT-2026-12-23-AR.md`.
 > **Next:** the human security review (H1) and financial review (H2), the owner's answers in the review document, then the merge of this branch to `main`. No assistant may do or record either review.
 >
 > ## MASTER-PLAN CONTINUATION — VERIFY-FIRST SWEEP, 2026-12-21 (READ FIRST; no code changed)

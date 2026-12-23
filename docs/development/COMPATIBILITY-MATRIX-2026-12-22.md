@@ -63,5 +63,5 @@ checkout was changed with it in mind, and that is all that can be said about it.
 | Firebase | One file per platform in App Builder; it must name the app's own identifier | Checked at upload and again in the generator. Without a file the app is built without notifications |
 | Payment and sign-in services | Per store, in the merchant's settings | No live call was made. The customer app offers cash on delivery only |
 | Merchant app | Flutter 3.47.7, Dart 3.11 or later | Tests and `analyze` |
-| Customer app | Flutter 3.47.7, Android SDK 36, Java 21, Gradle 8.14.3 | Tests, `analyze`. iOS needs a Mac and was not built |
+| Customer app | Flutter 3.47.7, Android SDK 36, Java 21, Gradle 8.14.3 | Tests, `analyze`, and a debug app built in CI from a generated package. iOS needs a Mac and was not built |
 | Generator | A compiled Dart program, `APP_STUDIO_GENERATOR_COMMAND` | Two apps generated with their own name, identifier and store address, 4,795 checks on the archives |
